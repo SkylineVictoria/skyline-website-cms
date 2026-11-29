@@ -246,6 +246,9 @@ async function up() {
     // (20261113140000) adds; hosted applied them after it.
     "20261113025808_business_onboarding.sql": "20261113140001_business_onboarding.sql",
     "20261113031341_staff_signed_documents.sql": "20261113140002_staff_signed_documents.sql",
+    // The CRICOS-tuition letter patch: hosted applied it after the offer-letter rewrite (20261116150000), which redefines
+    // application_letter_course; replayed in version order the rewrite drops it and 20261128161517's anchor is missing (lab 2026-11-29).
+    "20261116111454_letter_fees_cricos_tuition_and_face_to_face.sql": "20261116150001_letter_fees_cricos_tuition_and_face_to_face.sql",
     // Hosted-only AVETMISS files (pulled into the repo 2026-11-25) that read the LMS-BATCHES tables (batch_students, 20261125030517+).
     "20261125024946_avetmiss_rto_hours_and_batch_location.sql": "20261125050518_avetmiss_rto_hours_and_batch_location.sql",
     "20261125025533_avetmiss_results_withdrawals_enrolment_rules.sql": "20261125050519_avetmiss_results_withdrawals_enrolment_rules.sql",

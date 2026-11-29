@@ -21,11 +21,14 @@ export interface ReviewIssue { key: string; step: string; text: string; onJump: 
  * Review & submit: "13 of 14 complete", every missing or invalid item first (each a link to its field), then the steps grouped by
  * stage, one row each (✓ / ⚠, Edit), opening to a tight label / value grid. What follows (declaration, Submit) is the caller's.
  */
-export default function ReviewSummary({ groups, issues = [], meta, readOnly, onEdit, children, hideSteps = false, title = "Review & submit" }: {
+  // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
+export default function ReviewSummary({ groups, issues = [], meta, readOnly, onEdit, children, hideSteps = false, title = "Review & submit", issuesAfter = "before you can submit" }: {
   groups: readonly ReviewGroup[];
   /** One-page form: the steps are on the page above, so only what is missing and the signature are shown here. */
   hideSteps?: boolean;
   title?: string;
+  /** The end of the attention line ("2 items need attention <issuesAfter>"); the student profile says what it blocks there. */
+  issuesAfter?: string;
   issues?: readonly ReviewIssue[];
   meta?: string;
   readOnly?: boolean;
@@ -51,7 +54,7 @@ export default function ReviewSummary({ groups, issues = [], meta, readOnly, onE
         <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50/60 p-3" data-testid="review-issues">
           <p className="flex items-center gap-1.5 text-sm font-medium text-amber-900">
             <i className="ri-error-warning-line text-base leading-none" aria-hidden="true" />
-            {issues.length === 1 ? "1 item needs attention before you can submit" : `${issues.length} items need attention before you can submit`}
+            {issues.length === 1 ? `1 item needs attention ${issuesAfter}` : `${issues.length} items need attention ${issuesAfter}`}
           </p>
           <ul className="mt-1.5 space-y-0.5">
             {issues.map((issue) => (

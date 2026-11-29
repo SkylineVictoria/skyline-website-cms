@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import ReviewSummary, { type ReviewGroup, type ReviewIssue, type ReviewStep } from "@/components/shared/application-form/ReviewSummary";
 
 type Details = Record<string, unknown>;
 interface Loaded { details: Details; columns: Record<string, unknown>; profile: Record<string, unknown> | null; photo: string; missing: string[] | null }
@@ -75,51 +76,44 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
   const other = Object.keys(d).filter((k) => !LABELLED.has(k) && !HIDDEN.has(k) && show(d[k]) !== "").sort();
   const ax = data.profile ? AXCELERATE.filter(([k]) => show(data.profile![k]) !== "") : [];
   const name = String(data.columns.full_name ?? "");
-  // Answers stored as AVETMISS "not stated" are reportable but should be asked again.
-  const labels = Object.fromEntries(GROUPS.flatMap((g) => g.fields));
-  const notStated = Object.keys(d).filter((k) => /^@+$/.test(String(d[k] ?? "").trim())).map((k) => labels[k] ?? words(k));
+  const value = (k: string) => (k === "english_proficiency_code" ? ENGLISH[String(d[k])] ?? show(d[k]) : show(d[k]));
+  // The AVETMISS check's problems, each on the section it belongs to (the same pattern as the wizard's Review).
   const problems = data.missing ?? [];
-  return <section className="rounded-xl border border-background-200 bg-background-50" data-testid="student-profile">
-    <div className="flex flex-wrap items-center gap-4 border-b border-background-200 px-5 py-4">
-      {data.photo ? <img src={data.photo} alt={`Photo of ${name}`} className="h-24 w-24 rounded-xl border border-background-300 object-cover shadow-sm" data-testid="student-profile-photo" />
-        : <div className="flex h-24 w-24 items-center justify-center rounded-xl border border-dashed border-background-300 text-3xl text-foreground-400" aria-label="No photo"><i className="ri-user-3-line" aria-hidden="true" /></div>}
+  const sectionOf = (m: string) => {
+    const s = m.toLowerCase();
+    if (/usi|passport|visa/.test(s)) return "Visa and identity";
+    if (/postcode|suburb|state|address|street/.test(s)) return "Address in Australia";
+    if (/language|english|school|prior|year/.test(s)) return "Language and study background";
+    if (/aboriginal|torres|employment|disability|reason/.test(s)) return "Work, disability and study reason";
+    return "Personal";
+  };
+  const goFix = () => document.getElementById("student-avetmiss")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const steps: ReviewStep[] = GROUPS.map((g, i) => ({
+    index: i, title: g.title,
+    issues: problems.filter((m) => sectionOf(m) === g.title).map((m) => `AVETMISS: ${m}`),
+    rows: g.fields.filter(([k]) => show(d[k]) !== "").map(([k, label]) => ({ key: k, label, value: value(k) })),
+  }));
+  if (ax.length) steps.push({ index: steps.length, title: "From aXcelerate", issues: [], rows: ax.map(([k, label]) => ({ key: k, label, value: show(data.profile![k]) })) });
+  if (other.length) steps.push({ index: steps.length, title: "Other details", issues: [], rows: other.map((k) => ({ key: k, label: words(k), value: show(d[k]) })) });
+  const groups: ReviewGroup[] = [
+    { key: "student", title: "Student", steps: steps.slice(0, 5) },
+    { key: "background", title: "Background and reporting", steps: steps.slice(5) },
+  ];
+  const issues: ReviewIssue[] = problems.map((m) => ({ key: m, step: sectionOf(m), text: `AVETMISS: ${m}`, onJump: goFix }));
+  const notStated = Object.keys(d).filter((k) => /^@+$/.test(String(d[k] ?? "").trim()));
+  return <div className="space-y-3" data-testid="student-profile">
+    <div className="flex flex-wrap items-center gap-4 rounded-xl border border-background-200 bg-background-50 p-4">
+      {data.photo ? <img src={data.photo} alt={`Photo of ${name}`} className="h-20 w-20 rounded-xl border border-background-300 object-cover shadow-sm" data-testid="student-profile-photo" />
+        : <div className="flex h-20 w-20 items-center justify-center rounded-xl border border-dashed border-background-300 text-3xl text-foreground-400" aria-label="No photo"><i className="ri-user-3-line" aria-hidden="true" /></div>}
       <div className="min-w-0">
-        <h2 className="font-heading text-lg font-bold text-foreground-950">{name || "Student"}</h2>
+        <p className="font-heading text-base font-semibold text-foreground-950">{name || "Student"}</p>
         <p className="text-sm text-foreground-600">{[data.columns.student_number, show(d.email), show(d.mobile)].filter(Boolean).join(" · ")}</p>
-        {data.missing === null ? null : problems.length
-          ? <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900" data-testid="avetmiss-warning">
-            <i className="ri-error-warning-fill text-amber-600" aria-hidden="true" />AVETMISS: {problems.length} to fix</span>
-          : <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-green-300 bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-800" data-testid="avetmiss-ok">
-            <i className="ri-checkbox-circle-fill text-green-600" aria-hidden="true" />AVETMISS complete{notStated.length ? ` · ${notStated.length} not stated` : ""}</span>}
   // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
-        <p className="text-xs text-foreground-500">{data.columns.residency_status ? `${String(data.columns.residency_status).replace(/^./, (c) => c.toUpperCase())} student` : ""}{data.photo ? "" : (data.columns.residency_status ? " · " : "") + "No photo yet"}</p>
+        <p className="text-xs text-foreground-500">{[data.columns.residency_status ? `${String(data.columns.residency_status).replace(/^./, (c) => c.toUpperCase())} student` : "", data.photo ? "" : "No photo yet",
+          notStated.length ? `${notStated.length} answer${notStated.length === 1 ? "" : "s"} not stated (ask the student)` : ""].filter(Boolean).join(" · ")}</p>
       </div>
     </div>
-  // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
-    {problems.length || notStated.length ? <div role={problems.length ? "alert" : "status"} className={"mx-5 mt-4 rounded-lg border px-4 py-3 text-sm " + (problems.length ? "border-amber-300 bg-amber-50 text-amber-950" : "border-background-300 bg-background-100 text-foreground-800")}>
-      {problems.length ? <p className="flex items-start gap-2 font-semibold"><i className="ri-error-warning-fill mt-0.5 text-amber-600" aria-hidden="true" />
-        AVETMISS is not complete: {problems.join(", ")}. Fix it in the AVETMISS section below; the student cannot be reported to NCVER until it is.</p> : null}
-      {notStated.length ? <p className={problems.length ? "mt-1 text-amber-900" : ""}>Not stated (reportable, but ask the student): {notStated.join(", ")}.</p> : null}
-    </div> : null}
-    <div className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-2 xl:grid-cols-3">
-      {GROUPS.map((g) => {
-        const rows = g.fields.filter(([k]) => show(d[k]) !== "");
-        const value = (k: string) => (k === "english_proficiency_code" ? ENGLISH[String(d[k])] ?? show(d[k]) : show(d[k]));
-        return <div key={g.title} className="min-w-0">
-          <h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className={g.icon + " text-primary-600"} aria-hidden="true" />{g.title}</h3>
-          {rows.length ? <dl className="space-y-2 text-sm">{rows.map(([k, label]) => <div key={k}><dt className="text-xs text-foreground-500">{label}</dt><dd className="break-words text-foreground-950">{value(k)}</dd></div>)}</dl>
-            : <p className="text-sm text-foreground-500">Not recorded</p>}
-        </div>;
-      })}
-      {ax.length ? <div className="min-w-0">
-        <h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-database-2-line text-primary-600" aria-hidden="true" />From aXcelerate</h3>
-        <dl className="space-y-2 text-sm">{ax.map(([k, label]) => <div key={k}><dt className="text-xs text-foreground-500">{label}</dt><dd className="break-words text-foreground-950">{show(data.profile![k])}</dd></div>)}</dl>
-        <p className="mt-2 text-xs text-foreground-500">Every aXcelerate field is on the aXcelerate record tab.</p>
-      </div> : null}
-      {other.length ? <div className="min-w-0">
-        <h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-more-line text-primary-600" aria-hidden="true" />Other details</h3>
-        <dl className="space-y-2 text-sm">{other.map((k) => <div key={k}><dt className="text-xs text-foreground-500">{words(k)}</dt><dd className="break-words text-foreground-950">{show(d[k])}</dd></div>)}</dl>
-      </div> : null}
-    </div>
-  </section>;
+    <ReviewSummary title="Student profile" groups={groups} issues={issues} readOnly onEdit={() => goFix()} issuesAfter="before this student can be reported to NCVER"
+      meta={problems.length ? "Fix them in the AVETMISS section below." : data.missing ? "AVETMISS details complete." : undefined} />
+  </div>;
 }

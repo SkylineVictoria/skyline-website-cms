@@ -144,7 +144,7 @@ export default function StudentDetailPage() {
       {/* Re-add to intake (20261123191517): after a course was deleted and created again, or to join another intake. */}
       <div className="mt-4 flex justify-end"><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /></div>
       <div className="mt-2"><StudentStudyPanel key={studyKey} studentId={id} /></div>
-      <div className="mt-4"><StudentAvetmissPanel studentId={id} /></div>
+      <div className="mt-4 scroll-mt-20" id="student-avetmiss"><StudentAvetmissPanel studentId={id} /></div>
       <div className="mt-4"><StudentTimelinePanel studentId={id} /></div>
       <div className="mt-4"><Card className="p-5"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><AttendanceSummary studentId={id} /></Card></div>
       <div className="mt-4"><StudentProgressPanel studentId={id} /></div>

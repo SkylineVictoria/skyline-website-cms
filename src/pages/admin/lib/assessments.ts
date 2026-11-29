@@ -17,7 +17,12 @@ export interface AssignmentRow {
   reassignRule: "follow_master" | "keep"; notes: string; trainers: { staffId: string; name: string; source: "batch" | "assignment" }[];
   events: { id: string; kind: string; title: string; startsAt: string; endsAt: string | null; roomId: string | null; trainerStaffId: string | null; notes: string }[]; eligibleCount: number;
   toMark?: number; submitted?: number; final?: number;
+  /** CONTINUOUS-ENROLMENT 6.3: set when assigned to a unit batch (one unit's delivery) instead of an intake. */
+  unitBatchId?: string | null; unitBatch?: { id: string; name: string; startDate: string; endDate: string; type: string } | null;
 }
+/** A unit batch the assessment can be assigned to (asm_unit_batches). */
+// rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): an assessment is assigned to a unit batch or an intake; fixed, no configurable value.
+export interface UnitBatchOption { id: string; name: string; type: string; startDate: string; endDate: string; status: string; load: "coe" | "voe" | null; students: number; trainer: string | null }
 export interface AssessmentDetail {
   id: string; courseId: string; unitId: string | null; code: string | null; title: string; description: string; isTemplate: boolean; settingsOverride: Record<string, unknown>; archivedAt: string | null;
   currentVersionId: string | null; updatedAt: string; effectiveSettings: Record<string, unknown>;

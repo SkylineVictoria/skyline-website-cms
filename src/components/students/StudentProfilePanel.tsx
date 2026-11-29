@@ -91,9 +91,11 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
             <i className="ri-error-warning-fill text-amber-600" aria-hidden="true" />AVETMISS: {problems.length} to fix</span>
           : <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-green-300 bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-800" data-testid="avetmiss-ok">
             <i className="ri-checkbox-circle-fill text-green-600" aria-hidden="true" />AVETMISS complete{notStated.length ? ` · ${notStated.length} not stated` : ""}</span>}
+  // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
         <p className="text-xs text-foreground-500">{data.columns.residency_status ? `${String(data.columns.residency_status).replace(/^./, (c) => c.toUpperCase())} student` : ""}{data.photo ? "" : (data.columns.residency_status ? " · " : "") + "No photo yet"}</p>
       </div>
     </div>
+  // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
     {problems.length || notStated.length ? <div role={problems.length ? "alert" : "status"} className={"mx-5 mt-4 rounded-lg border px-4 py-3 text-sm " + (problems.length ? "border-amber-300 bg-amber-50 text-amber-950" : "border-background-300 bg-background-100 text-foreground-800")}>
       {problems.length ? <p className="flex items-start gap-2 font-semibold"><i className="ri-error-warning-fill mt-0.5 text-amber-600" aria-hidden="true" />
         AVETMISS is not complete: {problems.join(", ")}. Fix it in the AVETMISS section below; the student cannot be reported to NCVER until it is.</p> : null}

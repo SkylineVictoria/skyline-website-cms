@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { generateClassSessions, loadClassSessions, rto, type RtoCourse, type RtoIntake } from "@/pages/admin/lib/rto";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
-/** courseId null: the break applies to every course. */
+/** Every break belongs to one course (owner, 2026-11-26; migration 20261127040517). courseId null only on a database without course_id. */
 interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null }
 type Draft = { id: string | null; label: string; startDate: string; endDate: string; courseId: string | null };
 
@@ -67,7 +69,8 @@ export default function LmsTermBreaksPage() {
   };
   const replanNote = (n: number) => n ? ` Classes updated for ${n} intake${n === 1 ? "" : "s"}.` : "";
 
-  const draftProblem = !draft ? "" : !draft.label.trim() ? "Enter a name."
+  const draftProblem = !draft ? "" : perCourse && !draft.courseId ? "Choose the course."
+    : !draft.label.trim() ? "Enter a name."
     : draft.label.trim().length > 80 ? "The name can be at most 80 characters."
     : !draft.startDate || !draft.endDate ? "Enter the first and last day."
     : draft.endDate < draft.startDate ? "The last day must be on or after the first day." : "";
@@ -110,10 +113,13 @@ export default function LmsTermBreaksPage() {
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
         <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Term breaks</h1>
-        <p className="mt-2 text-sm text-foreground-600">No classes are held on these days. A break can apply to every course or to one course. When you add, change or delete a break, every running intake's classes move automatically. Public holidays come from HR (confirmed holidays only) and are skipped too.</p>
+        <p className="mt-2 text-sm text-foreground-600">No classes are held on these days. Each break is for one course only. When you add, change or delete a break, every running intake's classes move automatically. Public holidays come from HR (confirmed holidays only) and are skipped too.</p>
       </div>
+      <div className="flex flex-wrap gap-2">
+      <AxcelerateImportButton entities={["breaks"]} label="Import breaks from aXcelerate" onDone={() => void load()} />
       {canEdit && !draft && <button type="button" onClick={() => { setDraft({ id: null, label: "", startDate: "", endDate: "", courseId: filter || null }); setNotice(""); }}
         className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Add break</button>}
+      </div>
     </div>
 
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
@@ -122,10 +128,10 @@ export default function LmsTermBreaksPage() {
     {draft && <section className={card + " p-5"} aria-label={draft.id ? "Edit break" : "Add break"}>
       <h2 className="font-heading text-lg font-bold text-foreground-950">{draft.id ? "Edit break" : "Add break"}</h2>
       {perCourse && <label className="mt-3 block text-sm font-medium text-foreground-800">Applies to
-        <select className={inputClass + " mt-1"} value={draft.courseId ?? ""} onChange={e => setDraft(d => d && { ...d, courseId: e.target.value || null })}>
-          <option value="">All courses</option>
+        <SearchableSelect className={inputClass + " mt-1"} value={draft.courseId ?? ""} onChange={e => setDraft(d => d && { ...d, courseId: e.target.value || null })}>
+          <option value="">Choose a course</option>
           {courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-        </select></label>}
+        </SearchableSelect></label>}
       <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_180px]">
         <label className="block text-sm font-medium text-foreground-800">Name
           <input autoFocus maxLength={80} placeholder="e.g. Term 1 break" className={inputClass + " mt-1"} value={draft.label} onChange={e => setDraft(d => d && { ...d, label: e.target.value })} /></label>
@@ -149,10 +155,10 @@ export default function LmsTermBreaksPage() {
     <section className={card + " min-w-0 p-5"}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-heading text-lg font-bold text-foreground-950">{showPast ? "All breaks" : "Current and upcoming breaks"}</h2>
-        {perCourse && <select aria-label="Show breaks for" className="rounded-lg border border-background-300 bg-background-50 px-3 py-1.5 text-sm" value={filter} onChange={e => setFilter(e.target.value)}>
+        {perCourse && <SearchableSelect aria-label="Show breaks for" className="rounded-lg border border-background-300 bg-background-50 px-3 py-1.5 text-sm" value={filter} onChange={e => setFilter(e.target.value)}>
           <option value="">Every course</option>
           {courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-        </select>}
+        </SearchableSelect>}
         {pastCount > 0 && <label className="flex items-center gap-2 text-sm text-foreground-600">
           <input type="checkbox" checked={showPast} onChange={e => setShowPast(e.target.checked)} />Show {pastCount} past</label>}
       </div>

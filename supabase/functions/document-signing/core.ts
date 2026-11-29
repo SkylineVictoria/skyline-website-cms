@@ -4,16 +4,20 @@
 // credential is the token of an emailed link. No file is ever reachable by a public URL: links are signed for a few minutes after the
 // stored bytes were re-hashed against the recorded sha256.
 import { MAX_OFFER_BYTES } from "../_shared/offer-rules.ts";
+import { loadRules, ruleNumber, ruleObject, type RuleValues } from "../_shared/business-rules.ts";
 import type { Letterhead } from "../_shared/letterhead.ts";
+import { institutionTimeZone, setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
 import { checkRecipients, fillHtmlVariables, fillSigningTemplate, renderSigningCodeEmail, renderSigningEmail, sampleFill, signingHtml, signingNameValid, signingToday, signingVariables, templateVariables, SIGNING_CONSENT,
   type SigningMailJob } from "../_shared/signing.ts";
 import { toBase64 } from "../_shared/notification/attachment.ts";
+import { newCode, newLinkToken, sendText, sha256Hex as sha256Text } from "../_shared/contact-links.ts";
 import { PLACEHOLDERS, placeholderLabels, renderTemplate, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues, type TemplatePerson } from "../_shared/hr-template.ts";
 
 import { isTokenFieldLabel } from "../_shared/template-variables.ts";
 import { abrApplicationValues, abrFacts, acnDigits, checkApplicationAnswers, factsToDetails, lookupAbrCached, phoneE164, type AbrCache, type AbrConfirmed, type AbrDetails, type AbrFacts } from "../_shared/validation/abr.ts";
+import type { PlacesCache } from "../_shared/google-places.ts";
 import type { AddressSearchResult } from "../_shared/validation/address.ts";
-import { AGREEMENT_FROM_DECLARATION, answerKey, collectAnswers, composeRegistrationNumber, composeSuburb, correctionDraftProblem, correctionEditable, F04_ATTACHMENT_MAX, WITNESS_NAME_KEY, F04_ATTACHMENTS, F04_DECLARATIONS, F04_OPEN_PREFILL_KEYS, F04_RECORD_KEYS, groupOf,
+import { AGREEMENT_FROM_DECLARATION, answerKey, collectAnswers, composeRegistrationNumber, composeSuburb, correctionDraftProblem, correctionEditable, WITNESS_NAME_KEY, F04_ATTACHMENTS, F04_DECLARATIONS, F04_OPEN_PREFILL_KEYS, F04_RECORD_KEYS, groupOf,
   normalizeOfficeAddress, splitSuburb } from "../_shared/agent-onboarding.ts";
 import { afterCompletion, ONBOARDING_ACTIONS, onboardingSignRules, stepTimer, takePdfWorkMs, type OnboardingContext } from "./onboarding.ts";
 
@@ -38,6 +42,17 @@ export interface SigningPorts {
   /** Any other RPC with the service role (the onboarding follow-up after a signature: public.agency_onboarding_* service functions). */
   // deno-lint-ignore no-explicit-any
   serviceRpc?(name: string, args: Record<string, unknown>): Promise<any>;
+  /**
+   * Agent portal login (owner 2026-11-24: "while signing the application we must create his password"): the signer's Auth account with
+   * the password they chose on the signing page. Never changes an existing account. "exists" also when the email already signs in.
+   */
+  portalAccount?: {
+    create(email: string, name: string, password: string): Promise<"created" | "exists">;
+    /** Whether this email's account was made with a password chosen while signing (then approval says "sign in", not "set password"). */
+    setAtSigning(email: string): Promise<boolean>;
+    /** BUSINESS-DOCUMENT-ACTIONS: moves an existing login to another email (confirmed); throws a plain message when the email is taken. */
+    changeEmail?(authUserId: string, email: string): Promise<void>;
+  };
   /** Any other RPC as the caller (the staff record's letter variables, hr_admin_template_values: Admin only in the database). */
   // deno-lint-ignore no-explicit-any
   callerRpc?(name: string, args: Record<string, unknown>): Promise<any>;
@@ -53,6 +68,12 @@ export interface SigningPorts {
   mail: { provider: EmailProvider | null; config: HrMailConfig };
   /** ABN Lookup (ABR JSON service): the registered party's GUID (secret EF_ABR_GUID; empty = not set up). Tests inject fetch. */
   abr?: { guid: string; fetch?: typeof fetch };
+  /**
+   * Google Places (New) Text Search: the business's office address, website and phone. The key is the Google Maps connection saved in
+   * Integrations > Connections (Vault, read by placesKey through the service RPC integration_google_maps_key); `key` here is only the
+   * fallback secret EF_GOOGLE_MAPS_KEY. Empty both = not set up. Tests inject fetch.
+   */
+  places?: { key: string; fetch?: typeof fetch };
   /** Australian address suggestions (the address-search function's Geoscape lookup, same key, server side): the F04 wizard's address boxes. */
   address?(query: string): Promise<AddressSearchResult>;
   /** True when the request carries the service-role key itself (the scheduled job). */
@@ -70,6 +91,27 @@ const LINK_INVALID = "This signing link is invalid or expired.";
 /** A link whose request was deleted (2026-11-20): neutral; no "request a new link". */
 export const LINK_GONE = "This link is no longer available.";
 const TOO_MANY = "Too many requests. Please wait a few minutes and try again.";
+/**
+ * Business Rules the signing page reads (BUSINESS-RULES-LIVE batch 5), once per ports object: signing.link_rate_limits (per address / per
+ * link every 10 minutes, address searches a minute, F04 file uploads every 10 minutes) and signing.pdf_upload_max_mib (a PDF sent for signing),
+ * and general.time_zone (the institution time zone of every date printed or compared, set at the start of handleSigning).
+ */
+const LINK_RATE_DEFAULTS = { perAddressPer10Min: 120, perLinkPer10Min: 60, addressSearchesPerMinute: 40, attachmentUploadsPer10Min: 20 };
+const signingRulesRead = new WeakMap<object, Promise<RuleValues>>();
+function signingRules(ports: Pick<SigningPorts, "serviceRpc">): Promise<RuleValues> {
+  let read = signingRulesRead.get(ports);
+  if (!read) {
+    read = loadRules({ rpc: async (fn, args) => { try { if (!ports.serviceRpc) throw new Error("no rpc"); return { data: await ports.serviceRpc(fn, args), error: null }; } catch (error) { return { data: null, error }; } } },
+      ["signing.link_rate_limits", "signing.pdf_upload_max_mib", TIME_ZONE_RULE]);
+    signingRulesRead.set(ports, read);
+  }
+  return read;
+}
+async function linkRateLimits(ports: Pick<SigningPorts, "serviceRpc">): Promise<typeof LINK_RATE_DEFAULTS> {
+  const v = ruleObject(await signingRules(ports), "signing.link_rate_limits", LINK_RATE_DEFAULTS);
+  const pick = (k: keyof typeof LINK_RATE_DEFAULTS) => (typeof v[k] === "number" && (v[k] as number) >= 1 ? Math.round(v[k] as number) : LINK_RATE_DEFAULTS[k]);
+  return { perAddressPer10Min: pick("perAddressPer10Min"), perLinkPer10Min: pick("perLinkPer10Min"), addressSearchesPerMinute: pick("addressSearchesPerMinute"), attachmentUploadsPer10Min: pick("attachmentUploadsPer10Min") };
+}
 /** What a link holder (no account) may do: open, sign, decline, the emailed code (offer letters) and "Request a new link". */
 const LINK_ACTIONS = ["open", "download", "sign", "decline", "code_send", "code_verify", "link_request", "draft_save", "address_search", "attachment_upload", "attachment_remove"];
 /** The F04 wizard's draft ("Save and continue later"): at most this many characters of JSON. */
@@ -83,6 +125,35 @@ export function abrCache(ports: Pick<SigningPorts, "serviceRpc">): AbrCache | nu
     get: async (abn) => (await ports.serviceRpc!("abr_business_cache_get", { p_abn: abn })) ?? null,
     put: async (details) => { await ports.serviceRpc!("abr_business_cache_put", { p_details: details }); },
   };
+}
+
+/** Google Maps answers cached by ABN in public.google_place_lookups (service RPCs, agents.abn_cache_days); null without the service port. */
+export function placesCache(ports: Pick<SigningPorts, "serviceRpc">): PlacesCache | null {
+  if (!ports.serviceRpc) return null;
+  return {
+    get: async (abn) => (await ports.serviceRpc!("google_place_cache_get", { p_abn: abn })) ?? null,
+    put: async (abn, query, place) => { await ports.serviceRpc!("google_place_cache_put", { p_abn: abn, p_query: query, p_place: place }); },
+  };
+}
+
+/**
+ * The Google Maps key, once per ports object (= per request): the Integrations > Connections key (Vault, service RPC
+ * integration_google_maps_key) first, the secret EF_GOOGLE_MAPS_KEY (ports.places.key) as fallback. Never throws; "" = not set up.
+ */
+const placesKeyRead = new WeakMap<object, Promise<string>>();
+export function placesKey(ports: Pick<SigningPorts, "serviceRpc" | "places">): Promise<string> {
+  let read = placesKeyRead.get(ports);
+  if (!read) {
+    read = (async () => {
+      let saved = "";
+      if (ports.serviceRpc) {
+        try { const value = await ports.serviceRpc("integration_google_maps_key", {}); if (typeof value === "string") saved = value.trim(); } catch { saved = ""; }
+      }
+      return saved || String(ports.places?.key ?? "").trim();
+    })();
+    placesKeyRead.set(ports, read);
+  }
+  return read;
 }
 
 /** The Agent Application Form's template: sent by itself (Add business, corrections), never from "Send a document to sign". */
@@ -134,7 +205,8 @@ export function f04Prefill(input: { details: AbrDetails | null; confirmed: (AbrC
   const out: Record<string, string> = { ...abr };
   for (const key of F04_RECORD_KEYS) { const v = textOf(record[key]); if (v) out[key] = v; }
   // The register's postcode joins a suburb the record names; a postcode alone never fills the Suburb box (round 3).
-  const postcode = String(input.confirmed?.postcode ?? "").trim() || details?.postcode || "";
+  // The office's own postcode (Google Maps on Add business, 2026-11-24, kept as office_postcode on the business) first.
+  const postcode = textOf(record.office_postcode).replace(/\D/g, "").slice(0, 4) || String(input.confirmed?.postcode ?? "").trim() || details?.postcode || "";
   if (out.office_suburb) { const kept = splitSuburb(out.office_suburb); out.office_suburb = kept.suburb ? composeSuburb(kept.suburb, kept.postcode || postcode) : ""; }
   const phone = phoneE164(out.contact_phone); if (phone) out.contact_phone = phone;
   // Round 3: the declarant is the agency contact (name and position) unless the record names someone else.
@@ -205,8 +277,8 @@ const documentPdfModule = () => import("../_shared/document-pdf.ts");
 const onboardingPdfModule = () => import("../_shared/agent-onboarding-pdf.ts");
 /** The error the CMS acts on: it uploads the two blanks shipped with the site (agent_onboarding_install) and sends again. */
 export const ONBOARDING_TEMPLATES_MISSING = "Install the agent onboarding templates first.";
-/** Today in Melbourne as YYYY-MM-DD (the date printed next to the institution's signature). */
-export const isoToday = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+/** Today in the institution time zone (general.time_zone) as YYYY-MM-DD (the date printed next to the institution's signature). */
+export const isoToday = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: institutionTimeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 const ASSET_PATH = /\/template-assets\/([^?#]+)/;
 /** The bytes of each template-assets picture by its public URL (one that cannot be read is left out, and the PDF prints without it). */
 export async function templateAssetImages(ports: Pick<SigningPorts, "assets">, urls: readonly string[]): Promise<Record<string, Uint8Array>> {
@@ -225,6 +297,7 @@ export async function templateAssetImages(ports: Pick<SigningPorts, "assets">, u
 const safeName = (title: string) => (title.replace(/[^A-Za-z0-9 ._-]/g, "").trim().slice(0, 80) || "document");
 
 export async function handleSigning(call: SigningCall, ports: SigningPorts): Promise<unknown> {
+  setInstitutionTimeZoneFrom(await signingRules(ports));
   const body = { ...call.body };
   // The released single-recipient form (20261110154917, 20261113100000): recipientName / recipientEmail and a staff member's profileId.
   if (typeof body.profileId === "string" && UUID.test(body.profileId) && !body.subjectType) { body.subjectType = "employee"; body.subjectId = body.profileId; }
@@ -255,8 +328,9 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const limited = async (key: string, limit: number, seconds: number) => {
         try { return (await ports.service("rate", { data: { key, limit, seconds } })) === false; } catch { return false; }
       };
-      if (call.ip && await limited(`ip:${call.ip.replace(/[^A-Za-z0-9.:_-]/g, "").slice(0, 60) || "unknown"}`, 120, 600)) throw new SigningError(TOO_MANY, 429);
-      if (TOKEN.test(token) && await limited(`link:${(await sha256Hex(new TextEncoder().encode(token))).slice(0, 40)}`, 60, 600)) throw new SigningError(TOO_MANY, 429);
+      const rates = await linkRateLimits(ports);
+      if (call.ip && await limited(`ip:${call.ip.replace(/[^A-Za-z0-9.:_-]/g, "").slice(0, 60) || "unknown"}`, rates.perAddressPer10Min, 600)) throw new SigningError(TOO_MANY, 429);
+      if (TOKEN.test(token) && await limited(`link:${(await sha256Hex(new TextEncoder().encode(token))).slice(0, 40)}`, rates.perLinkPer10Min, 600)) throw new SigningError(TOO_MANY, 429);
       if (action === "link_request") {
         // "Request a new link": the same answer whether or not the link was ours; admissions are told when it was.
         if (TOKEN.test(token)) {
@@ -277,6 +351,11 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
         }
       };
       const record = await linkCall("open", { ip: call.ip });
+      // CONTACT-VERIFY (2026-11-26): the email and the text carry different links. Opened from the text: the mobile is proven and the
+      // signer confirms their email with a code before signing (the page shows its code step: requireCode below).
+      const contact = ports.serviceRpc
+        ? await ports.serviceRpc("sign_link_opened", { p_hash: hash }).catch(() => null) as { via?: string; emailPending?: boolean } | null : null;
+      const emailPending = contact?.emailPending === true && record.require_code !== true;
       if (action === "download") {
         // The signing page's Download button (2026-11-20): a new short-lived link on every click, so the page never holds a stale one.
         // The same document "open" shows (the signed PDF once signed); never the completion certificate.
@@ -304,7 +383,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       if (action === "address_search") {
         // The wizard's address boxes: the address-search function's lookup (same Geoscape key, server side) for a link holder, who has no login.
         waitingApplication();
-        if (await limited(`addr:${hash.slice(0, 40)}`, 40, 60)) throw new SigningError("Too many address searches. Please wait a moment.", 429);
+        if (await limited(`addr:${hash.slice(0, 40)}`, rates.addressSearchesPerMinute, 60)) throw new SigningError("Too many address searches. Please wait a moment.", 429);
         const q = String(body.q ?? "").trim().slice(0, 200);
         if (q.length < 4) return { ok: true, suggestions: [] };
         const found = ports.address ? await ports.address(q).catch(() => ({ kind: "unavailable" as const })) : { kind: "unavailable" as const };
@@ -321,14 +400,32 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
           await ports.serviceRpc!("agency_onboarding_attachment_remove", { p_request: record.id, p_recipient: record.recipient.id, p_kind: kind });
           return { removed: true, kind };
         }
-        if (await limited(`attach:${hash.slice(0, 40)}`, 20, 600)) throw new SigningError(TOO_MANY, 429);
+        if (await limited(`attach:${hash.slice(0, 40)}`, rates.attachmentUploadsPer10Min, 600)) throw new SigningError(TOO_MANY, 429);
         if (!call.upload?.bytes.length) throw new SigningError("Choose a file.");
-        if (call.upload.bytes.length > F04_ATTACHMENT_MAX) throw new SigningError("The file must be smaller than 5 MB.");
+        const attachMax = (await onboardingSignRules(ports)).attachmentMaxBytes;
+        if (call.upload.bytes.length > attachMax) throw new SigningError(`The file must be smaller than ${Math.round(attachMax / 1048576 * 10) / 10} MB.`);
         const contentType = attachmentType(call.upload.bytes);
         if (!contentType) throw new SigningError("Upload a PDF, PNG or JPEG file.");
         const name = call.upload.name.replace(/[\u0000-\u001f\u007f/\\]/g, " ").trim().slice(0, 160) || `${kind}.${contentType.split("/")[1]}`; // eslint-disable-line no-control-regex
         return await ports.serviceRpc!("agency_onboarding_attachment_save", { p_request: record.id, p_recipient: record.recipient.id, p_kind: kind,
           p_data: { name, contentType, base64: toBase64(call.upload.bytes) } });
+      }
+      if (action === "code_send" && emailPending) {
+        const { provider, config } = ports.mail;
+        if (!provider || !config.from) throw new SigningError("The code cannot be emailed right now. Please try again later or contact admissions.", 503);
+        const code = newCode();
+        let issued: { to: string };
+        try { issued = await ports.serviceRpc!("link_code_issue", { p_scope: "sign", p_subject: record.recipient.id, p_code: code }) as { to: string }; }
+        catch (error) { throw new SigningError(String((error as RpcError).message ?? "A code could not be sent."), 429); }
+        const message = renderSigningCodeEmail({ name: record.recipient?.name, code, title: record.title, minutes: 10 });
+        const outcome = outcomeState(await provider.send({ deliveryId: `sign-contact-${record.recipient.id}-${Date.now()}`, from: config.from, to: issued.to, subject: message.subject, textBody: message.text, htmlBody: message.html }));
+        if (outcome.state !== "sent") throw new SigningError("The code could not be emailed. Please try again in a minute.", 502);
+        return { sent: true, to: maskEmail(issued.to), minutes: 10 };
+      }
+      if (action === "code_verify" && emailPending) {
+        const result = await ports.serviceRpc!("link_code_verify", { p_scope: "sign", p_subject: record.recipient.id, p_code: String(body.code ?? "").replace(/\D/g, "").slice(0, 6) }) as
+          { ok?: boolean; reason?: string; remaining?: number };
+        return { ok: result.ok === true, session: result.ok === true ? "email-confirmed" : null, reason: result.reason ?? null, remaining: result.remaining ?? null };
       }
       if (action === "code_send") {
         const { provider, config } = ports.mail;
@@ -349,6 +446,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
         return { declined: true, state: after.state };
       }
       if (action === "sign") {
+        if (emailPending) throw new SigningError("Confirm your email with the code we send you before signing.", 403);
         const name = typeof body.name === "string" ? body.name.trim() : "";
         if (body.agreed !== true || !signingNameValid(name)) throw new SigningError("Enter your full name and tick the agreement.");
         const kind = ["typed", "drawn", "uploaded"].includes(String(body.signatureKind)) ? String(body.signatureKind) : "typed";
@@ -364,6 +462,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
         // Agent Application Form (2026-11-19): the title comes from the list; the two referees need different email addresses. F04 wizard: the
         // declarations, the MARN and the ACN (checkApplicationSubmission); the registration box prints "ACN … / MARN …" from them.
         let submission: ApplicationSubmission | null = null;
+        // The agent portal password chosen on the signing page (business application, signed once); the login is made after the signature.
+        let portalPassword: string | null = null;
         const combinedPlan = record.onboarding as { combined?: boolean; witness?: { preset?: boolean; box?: { page: number; x: number; y: number; w: number; h: number } | null } | null } | null;
         let witness: { name: string; png: unknown } | null = null;
         if (isApplication(record)) {
@@ -388,6 +488,12 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
           const checked = checkApplicationAnswers(byKey, { refereeEmailsDistinct: signRules.refereeEmailsDistinct });
           if (checked.error) throw new SigningError(checked.error);
           submission = checkApplicationSubmission(body.application, collectAnswers(fields.map((f) => ({ key: f.key, type: f.type, value: String(values[f.id] ?? f.value ?? "") }))));
+          const chosen = (body.application as { account?: { password?: unknown } } | undefined)?.account?.password;
+          if (typeof chosen === "string" && chosen.length) {
+            if (chosen.length < 8 || chosen.length > 72) throw new SigningError("Your password needs 8 to 72 characters.");
+            if (!/[A-Za-z]/.test(chosen) || !/\d/.test(chosen)) throw new SigningError("Use letters and at least one number in your password.");
+            portalPassword = chosen;
+          }
           // A correction (2026-11-18): only the fields staff flagged can change; the ACN and the MARN stay as reviewed unless flagged.
           if (correction) {
             const flagged = new Set(Object.keys(correction.flags ?? {}));
@@ -495,6 +601,11 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
             if (witness && witnessPng && ports.serviceRpc) {
               await ports.serviceRpc("agency_onboarding_witness_record", { p_request: record.id, p_name: witness.name, p_png: witnessPng }).catch(() => undefined);
             }
+            // The agent portal login with the password chosen here (never changes an existing account; a failure never undoes the signature).
+            let account: "created" | "exists" | "failed" | null = null;
+            if (portalPassword && combinedPlan?.combined && ports.portalAccount && record.recipient?.email) {
+              account = await ports.portalAccount.create(String(record.recipient.email).toLowerCase(), String(record.recipient.name ?? ""), portalPassword).catch(() => "failed" as const);
+            }
             await ports.later(drainSigningMail(ports));
             // An onboarding document completed: the referee checks go out after the application form; staff hear when the second referee is back.
             // CPU budget (2026-11-20): an application form's follow-up (the split of the combined document, the referee checks, the staff
@@ -508,7 +619,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
               } else await ports.later(inline());
             }
             signTimer?.lap("io_after"); signTimer?.done({ fields: stampFields.length, bytes: signed.length });
-            return { signed: true, complete: after.state === "signed", state: after.state };
+            return { signed: true, complete: after.state === "signed", state: after.state, ...(account ? { account } : {}) };
           } catch (error) {
             const e = error as RpcError;
             // Someone else signed between the plan and the commit: this copy is out of date, render again from the new state.
@@ -568,7 +679,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const expected = done ? record.signed_hash : record.current_hash ?? record.original_hash;
       return { id: record.id, reference: record.reference, title: record.title, state: record.state, message: record.message, expiresAt: record.expires_at, signedAt: record.signed_at,
         recipient: record.recipient, fields, signers: record.signers, consent: SIGNING_CONSENT, documentHash: record.original_hash,
-        requireCode: record.require_code === true, offer: record.offer ?? null, onboarding: record.onboarding ?? null, application, codeTo: record.require_code === true ? maskEmail(record.recipient?.email ?? "") : null,
+        requireCode: record.require_code === true || emailPending, offer: record.offer ?? null, onboarding: record.onboarding ?? null, application,
+        codeTo: record.require_code === true || emailPending ? maskEmail(record.recipient?.email ?? "") : null,
         // Only the signed document: the completion certificate (audit record: IP, browser, history) never goes to a link holder (owner 2026-11-20).
         url: await fileUrl(path, expected, `${safeName(record.title)}${done ? "-signed" : ""}.pdf`) };
     }
@@ -724,7 +836,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       return subject;
     };
     const inspect = async (bytes: Uint8Array) => {
-      const inspected = await (await offerPdfModule()).inspectOfferPdf(bytes);
+      const maxMib = Math.max(1, ruleNumber(await signingRules(ports), "signing.pdf_upload_max_mib", MAX_OFFER_BYTES / 1048576));
+      const inspected = await (await offerPdfModule()).inspectOfferPdf(bytes, maxMib * 1048576);
       if (!inspected.ok) throw new SigningError(inspected.error.replaceAll("offer letter", "document"));
       return inspected.pages;
     };
@@ -924,11 +1037,34 @@ export async function drainSigningMail(ports: SigningPorts, limit = 20): Promise
       }
       const outcome = outcomeState(await provider.send({ deliveryId: `sign-${job.id}`, from: config.from, to, subject: message.subject, textBody: message.text, ...(attachments ? { attachments } : {}) }));
       await result(outcome.state, outcome.messageId, outcome.error);
+      // CONTACT-VERIFY: the signer's invitation / reminder also goes by text, with its own link (only after the email went out).
+      if (outcome.state === "sent" && job.audience !== "admin" && job.token && (job.kind === "invite" || job.kind === "reminder")) await textSigningLink(ports, job, config.siteUrl);
     } catch (error) {
       await result("queued", undefined, String((error as Error)?.message ?? error).slice(0, 200));
     }
   }
   return totals;
+}
+
+/** CONTACT-VERIFY: the text with the signer's own text link (never blocks the email; nothing is texted without a mobile or ClickSend). */
+// deno-lint-ignore no-explicit-any
+async function textSigningLink(ports: SigningPorts, job: Record<string, any>, siteUrl: string): Promise<void> {
+  const rpc = ports.serviceRpc;
+  if (!rpc) return;
+  try {
+    const target = await rpc("sign_sms_target", { p_email_hash: await sha256Text(String(job.token)) }) as { recipientId: string; name: string; title: string; mobile: string } | null;
+    if (!target?.mobile) return;
+    const service = { rpc: (name: string, args?: Record<string, unknown>) => rpc(name, args ?? {}).then((data) => ({ data, error: null }), (e) => ({ data: null, error: e as { message: string } })) };
+    const settings = await rpc("invite_sms_settings", {}).catch(() => null) as { username?: string } | null;
+    if (!settings?.username) return;
+    const token = newLinkToken();
+    if (await rpc("sign_sms_link_add", { p_recipient: target.recipientId, p_hash: await sha256Text(token), p_mobile: target.mobile }) !== true) return;
+    const first = String(target.name ?? "").trim().split(/\s+/)[0] || "there";
+    const title = String(target.title ?? "your document").replace(/[\u0000-\u001f]/g, " ").slice(0, 80); // eslint-disable-line no-control-regex
+    const sent = await sendText(service, { mobile: target.mobile, deliveryId: `sign-sms-${job.id}`,
+      body: `Hi ${first}, Skyline Institute of Technology sent you "${title}" to review and sign. We also emailed you; you will confirm your email with a code before signing.\n${siteUrl}/sign#t=${token}` });
+    if (sent.state !== "skipped") await rpc("sign_sms_record", { p_recipient: target.recipientId, p_outcome: sent.state, p_code: sent.code, p_last_digits: sent.to.slice(-3) }).catch(() => undefined);
+  } catch { /* a text never fails the email */ }
 }
 
 /** Bounded read of the request body, even when Content-Length is omitted. JSON, or multipart with "data" (JSON) and "file". */

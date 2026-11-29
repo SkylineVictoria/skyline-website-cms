@@ -2,10 +2,7 @@ import LmsPage, { OldBatchRedirect } from "@/pages/admin/lms/LmsPage";
 import CommunicationHubPage from "@/pages/admin/CommunicationHubPage";
 import EmailManagementPage from "@/pages/admin/EmailManagementPage";
 import IntegrationConnectionsPage from "@/pages/admin/integrations/ConnectionsPage";
-import IntegrationWebhooksPage from "@/pages/admin/integrations/WebhooksPage";
-import IntegrationSyncHistoryPage from "@/pages/admin/integrations/SyncHistoryPage";
-import IntegrationLogsPage from "@/pages/admin/integrations/LogsPage";
-import IntegrationSettingsPage from "@/pages/admin/integrations/SettingsPage";
+import AxcelerateImportCentre from "@/pages/admin/integrations/AxcelerateImportCentre";
 import ApplicationStatusesPage from "@/pages/admin/ApplicationStatusesPage";
 import { Navigate } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
@@ -27,6 +24,8 @@ import CmsFormPage from "@/pages/form/page";
 import { contentPages } from "@/data/pages";
 import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import AcceptInvitePage from "@/pages/agency/accept-invite/page";
+import ApplicationInvitePage from "@/pages/agency/application-invite/page";
+import PortalStudentsPage from "@/pages/agency/students/page";
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
 
 import PortalProviders from "@/pages/agency/components/PortalProviders";
@@ -78,6 +77,8 @@ import AdminAgentsPage from "@/pages/admin/AgentsPage";
 import AgentDetailPage from "@/pages/admin/AgentDetailPage";
 import StudentsPage from "@/pages/admin/StudentsPage";
 import StudentDetailPage from "@/pages/admin/StudentDetailPage";
+import QualificationsPage from "@/pages/admin/QualificationsPage";
+import QualificationDetailPage from "@/pages/admin/QualificationDetailPage";
 import TicketsPage, { TicketDetailPage } from "@/pages/admin/TicketsPage";
 import PortalTicketsPage, { PortalTicketDetailPage } from "@/pages/agency/tickets/page";
 import StaffPage from "@/pages/admin/StaffPage";
@@ -85,7 +86,10 @@ import StaffDetailPage from "@/pages/admin/StaffDetailPage";
 import TemplatesPage from "@/pages/admin/TemplatesPage";
 import AdminSigningPage from "@/pages/admin/SigningPage";
 import FinancePaymentsPage from "@/pages/admin/finance/PaymentsPage";
+import FinanceInvoicesPage from "@/pages/admin/finance/InvoicesPage";
 import SigningPage from "@/pages/SigningPage";
+import GuardianSignPage from "@/pages/guardian-sign/page";
+import TextInvitePage from "@/pages/TextInvitePage";
 import { LegacyCandidateRedirect, LegacyEmployeeRedirect, LegacyStaffDetailRedirect } from "@/pages/admin/staffRoutes";
 import CandidatesPage, { CandidateDetailPage } from "@/pages/admin/CandidatesPage";
 import StaffHomePage from "@/pages/staff/StaffHomePage";
@@ -96,7 +100,10 @@ import AssessmentDetailPage from "@/pages/admin/assessments/AssessmentDetailPage
 import StudentAssessmentsPage from "@/pages/agency/assessments/page";
 import StudentAssessmentPage from "@/pages/agency/assessments/detail/page";
 import StudentLearningPage from "@/pages/agency/learning/page";
+import MyQualificationPage from "@/pages/agency/qualification/page";
+import { PracticeRedirect } from "@/pages/agency/practice/page";
 import StudentTimetablePage from "@/pages/agency/timetable/page";
+import StudentMessagesPage from "@/pages/agency/messages/page";
 import StaffTimetablePage from "@/pages/staff/TimetablePage";
 import CertificatePage from "@/pages/CertificatePage";
 import StaffOnboardingPage from "@/pages/staff/StaffOnboardingPage";
@@ -162,6 +169,11 @@ const routes: RouteObject[] = [
   { path: "/staff/onboard", element: <StaffOnboardingPage /> },
   { path: "/staff/offer", element: <StaffOfferPage /> },
   { path: "/sign", element: <SigningPage /> },
+  // APPLICATION-STUDENT-SIGNS: a parent / guardian signs a minor's application from the emailed link (no account; one-time code).
+  { path: "/guardian-sign", element: <GuardianSignPage /> },
+  // CONTACT-VERIFY: a CMS invitation opened from the text message (email confirmed with a code, then the password).
+  { path: "/admin/text-invite", element: <TextInvitePage /> },
+  { path: "/agency/text-invite", element: <TextInvitePage fn="portal-admin-users" /> },
   // BOOK-01: the booking module. /book/... and /booking work signed out (the emailed token is in the URL fragment).
   { path: "/bookings", element: <BookingsPage /> },
   { path: "/book/:handle", element: <PublicBookingPage /> },
@@ -184,6 +196,7 @@ const routes: RouteObject[] = [
     children: [
       { path: "login", element: <LoginRedirect /> },
       { path: "accept-invite", element: <AcceptInvitePage /> },
+      { path: "application-invite", element: <ApplicationInvitePage /> },
       {
         element: <RequirePortal />,
         children: [
@@ -193,12 +206,17 @@ const routes: RouteObject[] = [
           { path: "applications", element: <PortalApplicationsPage /> },
           { path: "applications/new", element: <NewApplicationPage /> },
           { path: "applications/:id", element: <ApplicationDetailPage /> },
+          { path: "students", element: <PortalStudentsPage /> },
           { path: "documents", element: <PortalDocumentsPage /> },
           // Assessment Management for students (ASM-01): my assessments, the form, results, calendar.
           { path: "assessments", element: <StudentAssessmentsPage /> },
           { path: "assessments/:id", element: <StudentAssessmentPage /> },
           { path: "learning", element: <StudentLearningPage /> },
+          { path: "qualification", element: <MyQualificationPage /> },
+          // Practice is a tab of My learning now; old links keep working.
+          { path: "practice", element: <PracticeRedirect /> },
           { path: "timetable", element: <StudentTimetablePage /> },
+          { path: "messages", element: <StudentMessagesPage /> },
           { path: "notifications", element: <PortalNotificationsPage /> },
           { path: "bookings", element: <BookingsHub /> },
           { path: "tickets", element: <PortalTicketsPage /> },
@@ -267,6 +285,8 @@ const routes: RouteObject[] = [
           { path: "agents/:id", element: <RequireAdmin><AgentDetailPage /></RequireAdmin> },
           { path: "students", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
           { path: "students/:id", element: <RequireAdmin><StudentDetailPage /></RequireAdmin> },
+          { path: "qualifications", element: <RequireAdmin><QualificationsPage /></RequireAdmin> },
+          { path: "qualifications/:id", element: <RequireAdmin><QualificationDetailPage /></RequireAdmin> },
           { path: "bookings", element: <BookingsHub /> },
           { path: "tickets", element: <RequireAdmin><TicketsPage /></RequireAdmin> },
           { path: "tickets/:id", element: <RequireAdmin><TicketDetailPage /></RequireAdmin> },
@@ -302,6 +322,7 @@ const routes: RouteObject[] = [
           { path: "staff/xero-export", element: <RequireAdmin><XeroExportPage /></RequireAdmin> },
           { path: "staff/templates", element: <RequireAdmin><TemplatesPage /></RequireAdmin> },
           { path: "finance/payments", element: <FinancePaymentsPage /> },
+          { path: "finance/invoices", element: <FinanceInvoicesPage /> },
           { path: "signing", element: <RequireAdmin><AdminSigningPage /></RequireAdmin> },
           { path: "signing/:view", element: <RequireAdmin><AdminSigningPage /></RequireAdmin> },
           { path: "staff/jobs", element: <Navigate to="/admin/jobs" replace /> },
@@ -321,10 +342,11 @@ const routes: RouteObject[] = [
           { path: "integrations/applications", element: <IntegrationConnectionsPage /> },
           { path: "integrations/add", element: <IntegrationConnectionsPage /> },
           { path: "integrations/credentials", element: <IntegrationConnectionsPage /> },
-          { path: "integrations/webhooks", element: <IntegrationWebhooksPage /> },
-          { path: "integrations/sync-history", element: <IntegrationSyncHistoryPage /> },
-          { path: "integrations/logs", element: <IntegrationLogsPage /> },
-          { path: "integrations/settings", element: <RequireAdmin><IntegrationSettingsPage /></RequireAdmin> },
+          { path: "integrations/webhooks", element: <IntegrationConnectionsPage /> },
+          { path: "integrations/sync-history", element: <IntegrationConnectionsPage /> },
+          { path: "integrations/logs", element: <IntegrationConnectionsPage /> },
+          { path: "integrations/settings", element: <RequireAdmin><IntegrationConnectionsPage /></RequireAdmin> },
+          { path: "integrations/axcelerate", element: <RequireAdmin><AxcelerateImportCentre /></RequireAdmin> },
           { path: "knowledge", element: <RequireAdmin><KnowledgePage /></RequireAdmin> },
           { path: "settings/application-statuses", element: <RequireAdmin><ApplicationStatusesPage /></RequireAdmin> },
           // The Document Extraction page was removed; old links land on the dashboard.

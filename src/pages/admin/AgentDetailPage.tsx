@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import DeleteAgentDialog from "@/pages/admin/components/DeleteAgentDialog";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, ConfirmDialog, PageHeader, Select } from "@/pages/admin/components/ui";
 import { AgencyStatusBadge, ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
@@ -11,7 +12,7 @@ import ApplicationsList from "@/pages/admin/components/ApplicationsList";
 import { ListMessage } from "@/pages/admin/components/ListControls";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
-import { agentOnboardingWords, deactivateAgent, getAgentOverview, resendInvitation, type AgentOverview, awaitingPassword } from "@/pages/admin/lib/businessData";
+import { agentOnboardingWords, deactivateAgent, getAgentOverview, resendInvitation, type AgentOverview, awaitingPassword, agentSignInStatus } from "@/pages/admin/lib/businessData";
 import { groupByStudent } from "@/pages/admin/lib/businessGroups";
 import { formatDate } from "@/pages/agency/lib/portalData";
 
@@ -27,6 +28,8 @@ export default function AgentDetailPage() {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     try {
@@ -93,16 +96,17 @@ export default function AgentDetailPage() {
         title={agent.name}
         description={[agent.marn ? `MARN ${agent.marn}` : null, agent.role === "agency_admin" ? "Business admin agent" : "Agent", `with ${agent.business.name}`].filter(Boolean).join(", ")}
         actions={<>
-          <AgentStatusBadge status={agent.status} />
+          <AgentStatusBadge status={agentSignInStatus(agent)} />
           <MessagePersonButton kind="agent" refId={agent.profileId ?? agent.agentId} name={agent.name} />
           {awaitingPassword(agent) && agent.email
-            ? <Button variant="outline" icon="ri-mail-send-line" disabled={busy} onClick={() => void resend()}>{busy ? "Sending…" : "Resend invite"}</Button>
+            ? <Button variant="outline" icon="ri-mail-send-line" disabled={busy} onClick={() => void resend()}>{busy ? "Sending…" : agent.invitationId ? "Resend invite" : "Send invite"}</Button>
             : null}
           {agent.status === "Onboarding"
             ? <Link to={`/admin/businesses/${agent.business.id}`} className="text-sm font-semibold text-primary-700 hover:underline">Open the business&apos;s onboarding</Link>
             : agent.status === "Inactive" || agent.status === "Declined"
             ? <Button onClick={() => setDialog(true)}>Activate agent</Button>
             : <Button variant="outline" disabled={busy} onClick={() => setConfirm(true)}>Deactivate agent</Button>}
+          <Button variant="outline" icon="ri-delete-bin-line" className="text-red-700" disabled={busy} onClick={() => setDeleting(true)} data-testid="delete-agent">Delete agent</Button>
         </>}
       />
       {awaitingPassword(agent) ? (
@@ -184,6 +188,9 @@ export default function AgentDetailPage() {
       <ActivateAgentDialog open={dialog} onClose={() => setDialog(false)} onDone={() => void load()}
         agent={{ agentId: agent.agentId, name: agent.name, email: agent.email, phone: agent.phone, marn: agent.marn, role: agent.role,
           hasLogin: Boolean(agent.profileId), business: agent.business }} />
+      {deleting ? <DeleteAgentDialog agent={{ agentId: agent.agentId, name: agent.name, businessName: agent.business.name }}
+        onClose={() => setDeleting(false)}
+        onDeleted={(message) => { push(message); navigate(`/admin/businesses/${agent.business.id}`); }} /> : null}
       <ConfirmDialog open={confirm} title={`Deactivate ${agent.name}?`}
         message="They will not be able to sign in, and an invitation still waiting is withdrawn. Their students and applications stay with the business. You can activate them again at any time."
         confirmLabel={busy ? "Deactivating…" : "Deactivate agent"} onConfirm={() => { if (!busy) void deactivate(); }} onCancel={() => { if (!busy) setConfirm(false); }} />

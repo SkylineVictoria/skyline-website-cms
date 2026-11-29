@@ -1,24 +1,25 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
-import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, resetRateLimits, shot, signInThroughTheForm, signedInClient, sql } from "./support";
+import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
 import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
 test.describe.configure({ mode: "serial" });
 test.beforeAll(() => { resetRateLimits(); });
 
-test("student registration still works and asks 'Do you want to apply at SLIT?'", async ({ page }) => {
+test("student registration still works and opens the application wizard", async ({ page }) => {
   const student = person("reg-student");
   await page.goto("/login?mode=enroll&as=student");
   await expect(page.getByRole("radio", { name: /Student/ })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Asha");
+  await page.getByTestId("enrol-last-name").fill("Student");
   await page.getByPlaceholder("you@example.com").fill(student.email);
-  await page.locator("#enrol-mobile").fill(student.local);
   await page.locator('input[type="password"]').fill(PASSWORD);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Create student account" }).click();
-  await expect(page.getByRole("heading", { name: "Do you want to apply at SLIT?" })).toBeVisible();
+  await expect(page.locator("#wizard-title")).toBeVisible();
   // Same records as before: a student on record, a login, and no staff data.
   expect(sql(`select count(*) from public.enrollment_students where lower(email) = '${student.email}'`)).toBe("1");
   expect(sql(`select count(*) from auth.users where lower(email) = '${student.email}'`)).toBe("1");
@@ -92,30 +93,214 @@ test("the admin staff invitation still works: invite, mail, sign in", async ({ p
 // staff onboarding wizard (src/components/shared/wizard). With E2E_SHOTS_DIR set, this walk saves screenshots and the dialog's
 // markup at fixed points, so a run before a change and a run after it can be compared. No reader is called: the browser's request
 // to portal-document-extract is answered here and each reading is recorded in the lab database.
+// BULK-DOCUMENTS (owner 2026-11-28): "upload all the documents at once" -> only the missing ones -> the one page of cards.
+test("bulk documents: all files at once, each scanned and attached to its document (no type to choose), only the missing one asked again, then the card view", async ({ page }) => {
+  test.setTimeout(240_000);
+  const student = person("bulk-student");
+  await page.route("**/functions/v1/portal-document-extract", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
+  await page.goto("/login?mode=enroll&as=student");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Asha");
+  await page.getByTestId("enrol-last-name").fill("Student");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  const wizard = page.getByRole("dialog");
+  await expect(wizard.getByTestId("document-mode")).toBeVisible();
+  await page.screenshot({ path: "test-results/bulk-choice.png" });
+  await wizard.getByTestId("doc-mode-bulk").click();
+  await expect(wizard.getByTestId("bulk-documents")).toBeVisible();
+  // The names say nothing: each file is scanned (document-classify) and attached to its document, with no type to choose.
+  const files = [
+    { name: `scan-a-${student.local}.pdf`, cat: "Academic" }, { name: `scan-b-${student.local}.pdf`, cat: "Visa" },
+    { name: `scan-c-${student.local}.pdf`, cat: "Passport" }, { name: `scan-d-${student.local}.pdf`, cat: "Health Insurance" },
+  ];
+  await wizard.getByTestId("bulk-files").setInputFiles(files.map((f) => ({ name: f.name, mimeType: "application/pdf", buffer: pdfFor(f.cat) })));
+  await expect(wizard.getByTestId("bulk-staged")).toContainText(/Scanning|not attached/);
+  await page.screenshot({ path: "test-results/bulk-staged.png" });
+  await expect.poll(() => sql(`select string_agg(d.category, ',' order by d.category) from public.enrollment_application_documents d where d.filename like 'scan-%-${student.local}.pdf' and d.is_current`), { timeout: 60_000 }).toBe("Academic,Passport,Visa");
+  // The health insurance file is not one the application asks for: it is shown, not attached.
+  await expect(wizard.getByTestId("bulk-staged")).toContainText("Not one of the documents this application needs");
+  await expect(wizard.getByTestId("bulk-type-0")).toHaveCount(0);
+  const passportFile = files[2];
+  const applicationId = sql(`select application_id from public.enrollment_application_documents where filename = '${passportFile.name}' order by created_at desc limit 1`);
+  markStudentDocumentRead(applicationId, "Passport", { first_name: "BULK", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PB1234567", passport_expiry: "2034-01-01", nationality: "India" });
+  markStudentDocumentRead(applicationId, "Visa", { visa_subclass: "500", visa_grant_number: "0012345678901", visa_stay_until: "2034-01-01" });
+  markStudentDocumentRead(applicationId, "Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" });
+  // Only the English result is still needed; Continue waits for it and the residency answer.
+  await expect(page.getByTestId("bulk-continue")).toBeDisabled();
+  await wizard.getByRole("group", { name: /Australian permanent resident/ }).getByText("No", { exact: true }).click({ timeout: 30_000 });
+  await expect(wizard.getByTestId("bulk-item-english")).toHaveAttribute("data-state", "missing", { timeout: 30_000 });
+  for (const id of ["passport", "visa", "academic"]) await expect(wizard.getByTestId(`bulk-item-${id}`)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  await expect(wizard.getByTestId("bulk-item-licence")).toHaveAttribute("data-state", "optional");
+  await expect(page.getByTestId("bulk-continue")).toBeDisabled();
+  await page.screenshot({ path: "test-results/bulk-missing.png" });
+  await wizard.getByTestId("bulk-missing-english").setInputFiles({ name: `results-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor("English") });
+  await expect.poll(() => sql(`select count(*) from public.enrollment_application_documents where application_id = '${applicationId}' and category = 'English Test' and is_current`), { timeout: 60_000 }).toBe("1");
+  markStudentDocumentRead(applicationId, "English Test", { english_type: "IELTS Academic", english_score: "7.0", english_date: "2025-03-01" });
+  await expect(wizard.getByTestId("bulk-item-english")).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  await expect(page.getByTestId("bulk-continue")).toBeEnabled();
+  await page.getByTestId("bulk-continue").click();
+  // The card view: every section as a card, what is missing marked, then sign and submit.
+  await expect(page.getByTestId("one-page-cards")).toBeVisible({ timeout: 60_000 });
+  // STUDENT-PHONE-OPTIONAL: the mobile is not shown or asked.
+  await expect(page.getByTestId("one-page-cards")).not.toContainText("Mobile");
+  expect(sql(`select (a.data->'wizard'->>'bulkDone') || '/' || (s.details->>'holds_visa') || '/' || (s.details->>'english_pathway') from public.enrollment_applications a
+    join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("true/Yes/English test");
+  await page.screenshot({ path: "test-results/bulk-cards.png", fullPage: true });
+});
+
+// DOCUMENT-FINDER (owner 2026-11-28): the student gives first and last name at sign-up; on the bulk screen "Find my documents" asks
+// for consent, then a folder (the browser's own folder picker: here a stand-in folder), searches it with its sub-folders on the device
+// and attaches only the student's own documents (a sibling's passport in the same folder is left out).
+test("find my documents: consent, one folder searched with its sub-folders, only the student's own documents attached", async ({ page }) => {
+  test.setTimeout(240_000);
+  const student = person("finder-student");
+  await page.route("**/functions/v1/portal-document-extract", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
+  const doc = (category: string, holder: string) => `%PDF-1.4\n%lab-category:${category}\n%lab-holder:${holder}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`;
+  const folder = {
+    files: [
+      { name: `IMG_2041-${student.local}.pdf`, body: doc("Passport", "Asha Finder") },
+      { name: `scan_${student.local}.pdf`, body: doc("Passport", "Ravi Finder") },
+      { name: `holiday-${student.local}.pdf`, body: doc("Other", "Asha Finder") },
+    ],
+    sub: { name: "Uni stuff", files: [
+      { name: `doc1-${student.local}.pdf`, body: doc("Academic", "Asha Finder") },
+      { name: `grant-${student.local}.pdf`, body: doc("Australian Visa", "Asha Finder") },
+    ] },
+  };
+  // The browser's folder picker cannot be clicked by a test: a stand-in returns this folder (the same calls the real one answers).
+  await page.addInitScript((tree) => {
+    const fileOf = (f: { name: string; body: string }) => ({ kind: "file", name: f.name, getFile: async () => new File([f.body], f.name, { type: "application/pdf", lastModified: Date.now() }) });
+    const dirOf = (name: string, files: Array<{ name: string; body: string }>, sub?: { name: string; files: Array<{ name: string; body: string }> }) => ({
+      kind: "directory", name,
+      async *values() { for (const f of files) yield fileOf(f); if (sub) yield dirOf(sub.name, sub.files); },
+    });
+    (window as unknown as { showDirectoryPicker: () => Promise<unknown> }).showDirectoryPicker = async () => dirOf("Downloads", tree.files, tree.sub);
+  }, folder);
+  await page.goto("/login?mode=enroll&as=student");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Asha");
+  await page.getByTestId("enrol-last-name").fill("Finder");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  expect(sql(`select coalesce(details->>'first_name', '') || ' ' || coalesce(details->>'last_name', '') from public.enrollment_students where lower(email) = '${student.email}'`)).toBe("Asha Finder");
+  const wizard = page.getByRole("dialog");
+  await wizard.getByTestId("doc-mode-bulk").click();
+  await wizard.getByTestId("bulk-find").click();
+  await expect(wizard.getByTestId("bulk-find-consent")).toContainText("Asha Finder");
+  await page.screenshot({ path: "test-results/finder-consent.png" });
+  await wizard.getByTestId("bulk-find-allow").click();
+  await expect.poll(() => sql(`select string_agg(category, ',' order by category) from public.enrollment_application_documents where filename like '%-${student.local}.pdf' and is_current`), { timeout: 90_000 }).toBe("Academic,Passport,Visa");
+  expect(sql(`select filename from public.enrollment_application_documents where category = 'Passport' and filename like '%${student.local}.pdf' and is_current`)).toBe(`IMG_2041-${student.local}.pdf`);
+  await expect(wizard.getByTestId("bulk-find-result")).toContainText("Found and attached");
+  await expect(wizard.getByTestId("bulk-find-result")).toContainText("1 document of someone else was left out");
+  await page.screenshot({ path: "test-results/finder-result.png" });
+});
+
+// DOCUMENT-FINDER cloud sources: a source the student allows (here Dropbox, whose own window is a stand-in) hands over the chosen
+// files; they are scanned and attached like any others, and someone else's document is not attached.
+test("find my documents from a cloud source: the chosen files are scanned and attached, someone else's is not", async ({ page }) => {
+  test.setTimeout(240_000);
+  const student = person("cloud-student");
+  await page.route("**/functions/v1/portal-document-extract", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
+  const doc = (category: string, holder: string) => `%PDF-1.4\n%lab-category:${category}\n%lab-holder:${holder}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`;
+  const chosen = [
+    { name: `p-${student.local}.pdf`, link: `data:application/pdf;base64,${Buffer.from(doc("Passport", "Cleo Cloud")).toString("base64")}` },
+    { name: `e-${student.local}.pdf`, link: `data:application/pdf;base64,${Buffer.from(doc("English Evidence", "Cleo Cloud")).toString("base64")}` },
+    { name: `x-${student.local}.pdf`, link: `data:application/pdf;base64,${Buffer.from(doc("Academic", "Max Other")).toString("base64")}` },
+  ];
+  await page.addInitScript((files) => {
+    (window as unknown as { Dropbox: unknown }).Dropbox = { choose: (o: { success: (f: unknown) => void }) => setTimeout(() => o.success(files), 50) };
+  }, chosen);
+  await page.goto("/login?mode=enroll&as=student");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Cleo");
+  await page.getByTestId("enrol-last-name").fill("Cloud");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  const wizard = page.getByRole("dialog");
+  await wizard.getByTestId("doc-mode-bulk").click();
+  await wizard.getByTestId("bulk-find").click();
+  await expect(wizard.getByTestId("bulk-find-sources")).toContainText("Dropbox");
+  await page.screenshot({ path: "test-results/finder-sources.png" });
+  await wizard.getByTestId("bulk-find-dropbox").click();
+  await expect.poll(() => sql(`select string_agg(category, ',' order by category) from public.enrollment_application_documents where filename like '%-${student.local}.pdf' and is_current`), { timeout: 90_000 }).toBe("English Test,Passport");
+  await expect(wizard.getByTestId("bulk-staged")).toContainText("someone else's document");
+});
+
+// STUDENT-INVITE-DOCUMENTS (owner 2026-11-28): an application the agent sent to the student with documents still missing opens on the
+// documents step (all at once / one at a time / Find my documents), not straight on the one page of cards.
+test("a student opening an application sent to them with documents missing gets the documents choice first", async ({ page }) => {
+  test.setTimeout(240_000);
+  const student = person("invite-docs");
+  await page.goto("/login?mode=enroll&as=student");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Ines");
+  await page.getByTestId("enrol-last-name").fill("Vite");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  await expect(page.getByRole("dialog").getByTestId("document-mode")).toBeVisible();
+  const applicationId = sql(`select a.id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = '${student.email}' order by a.created_at desc limit 1`);
+  // As if the agent had prepared it (the student's details on it) and sent it to the student, without documents.
+  sql(`update public.enrollment_applications set data = jsonb_set(coalesce(data, '{}'::jsonb), '{values,first_name}', '"Ines"') where id = '${applicationId}';
+    insert into skyline_private.application_handoffs(application_id, state, sent_at) values ('${applicationId}', 'with_student', now())
+    on conflict (application_id) do update set state = 'with_student', sent_at = now()`);
+  await page.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.includes("wizard")) localStorage.removeItem(key); });
+  await page.goto(`/agency/applications/${applicationId}`);
+  await expect(page.getByRole("dialog").getByTestId("document-mode")).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: "test-results/invite-docs-choice.png" });
+  await page.getByRole("dialog").getByTestId("doc-mode-bulk").click();
+  await expect(page.getByRole("dialog").getByTestId("bulk-find")).toBeVisible();
+});
+
 test("the student document wizard: upload, reading, emergency contact and the phone rules look and behave as before", async ({ page }) => {
   test.setTimeout(240_000);
   const student = person("wizard-student");
   await page.route("**/functions/v1/portal-document-extract", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) }));
   await page.goto("/login?mode=enroll&as=student");
   await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Asha");
+  await page.getByTestId("enrol-last-name").fill("Student");
   await page.getByPlaceholder("you@example.com").fill(student.email);
-  await page.locator("#enrol-mobile").fill(student.local);
   await page.locator('input[type="password"]').fill(PASSWORD);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Create student account" }).click();
-  await page.getByRole("button", { name: "Yes, start my application" }).click();
   const alone = page.getByRole("button", { name: /I am applying by myself/ });
   await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
   if (await alone.isVisible()) await alone.click();
   await expect(page.locator("#wizard-title")).toBeVisible();
   const wizard = page.getByRole("dialog");
   const next = wizard.getByRole("button", { name: "Next" });
+  // BULK-DOCUMENTS: the documents start with the choice; this walk is the one-at-a-time path.
+  await wizard.getByTestId("doc-mode-steps").click();
   await expect(wizard.getByText("Upload file")).toBeVisible();
   await shot(page, "student-wizard-upload");
   await domSnapshot(page, '[role="dialog"]', "student-wizard-upload");
 
   let applicationId = "";
   const upload = async (category: string, file: string, read: Record<string, string>) => {
+    // The next screen is shown (nothing uploaded on it yet) before its file is chosen.
+    await expect(wizard.getByText("Ready for review")).toHaveCount(0);
     await wizard.locator('input[type="file"]').first().setInputFiles({ name: file, mimeType: "application/pdf", buffer: pdfFor(category === "English Test" ? "English" : category) });
     await expect.poll(() => sql(`select count(*) from public.enrollment_application_documents where filename = '${file}' and category = '${category}' and is_current`)).not.toBe("0");
     applicationId ||= sql(`select application_id from public.enrollment_application_documents where filename = '${file}' order by created_at desc limit 1`);
@@ -128,9 +313,11 @@ test("the student document wizard: upload, reading, emergency contact and the ph
   };
   await upload("Passport", `passport-${student.local}.pdf`, { first_name: "WIZARD", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PA1234567", passport_expiry: "2034-01-01", nationality: "India" });
   await expect(page.getByText(/We filled 6 fields from your passport\. Please review\./)).toBeVisible();
+  await wizard.getByRole("group", { name: /Australian permanent resident/ }).getByText("No", { exact: true }).click();
   await expect(next).toBeEnabled();
   await shot(page, "student-wizard-uploaded");
   await next.click();
+  await expect(wizard.getByText("Required. Upload the visa grant notice or VEVO record.")).toBeVisible();
   await upload("Visa", `visa-${student.local}.pdf`, { visa_subclass: "500", visa_grant_number: "0012345678901", visa_stay_until: "2034-01-01" });
   await next.click();
   await upload("English Test", `english-${student.local}.pdf`, { english_type: "IELTS Academic", english_score: "7.0" });
@@ -168,11 +355,11 @@ test("the student document wizard: upload, reading, emergency contact and the ph
 
   // Finish into the full form, then a document on it: Replace uploads the new file, the shared reading panel shows while it is
   // read, then the compact row, the filled fields and a toast; the old file goes only once the new one is in.
-  await wizard.locator("#wizard-course").selectOption({ index: 1 });
-  const intake = wizard.locator("#wizard-preferred_intake");
+  await choose(wizard.locator("#wizard-course"), { index: 1 });
+  const intake = selectOf(wizard.locator("#wizard-preferred_intake"));
   await expect(intake).toBeEnabled();
   await expect.poll(async () => (await intake.locator("option").count())).toBeGreaterThan(1);
-  await intake.selectOption({ index: 1 });
+  await choose(intake, { index: 1 });
   await wizard.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByTestId("form-step-nav")).toBeVisible({ timeout: 30_000 });
   // The drawer lists each stage with its steps nested underneath; a step is one click away.
@@ -208,12 +395,12 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   const student = person("intake-student");
   await page.goto("/login?mode=enroll&as=student");
   await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Asha");
+  await page.getByTestId("enrol-last-name").fill("Student");
   await page.getByPlaceholder("you@example.com").fill(student.email);
-  await page.locator("#enrol-mobile").fill(student.local);
   await page.locator('input[type="password"]').fill(PASSWORD);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Create student account" }).click();
-  await page.getByRole("button", { name: "Yes, start my application" }).click();
   const alone = page.getByRole("button", { name: /I am applying by myself/ });
   await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
   if (await alone.isVisible()) await alone.click();
@@ -247,11 +434,11 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   await expect(wizard.locator("#wizard-course")).toBeVisible();
 
   // INT-01: the intake dropdown follows the course and lists only the course's open intakes, from the database.
-  const intake = wizard.locator("#wizard-preferred_intake");
+  const intake = selectOf(wizard.locator("#wizard-preferred_intake"));
   const finish = wizard.getByRole("button", { name: "Finish" });
   await expect(intake).toBeDisabled();
   await expect(intake.locator("option").first()).toHaveText("Choose the course first");
-  const labels = (await wizard.locator("#wizard-course option").allTextContents()).filter((l) => l && l !== "Select a course");
+  const labels = (await wizard.locator("#wizard-course + select option").allTextContents()).filter((l) => l && l !== "Select a course");
   const slugOf = (label: string) => courses.find((c) => `${c.code} - ${c.name}` === label)!.slug;
   const [withIntakes, withoutIntakes] = [labels[0], labels[1]];
   // Re-runnable: the course behind each label is upserted by its slug and its intakes reset to this run's.
@@ -263,23 +450,23 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
     insert into public.course_intakes(course_id, start_date, label, is_active) values ('${courseA}', current_date + 45, null, true), ('${courseA}', current_date + 12, 'Early start', true), ('${courseA}', current_date - 5, null, true), ('${courseB}', current_date + 30, null, false)
     on conflict (course_id, start_date) do update set label = excluded.label, is_active = excluded.is_active`);
   const expected = sql(`select string_agg(public.course_intake_display(i), '|' order by i.start_date) from public.course_intakes i where i.course_id = '${courseA}' and i.is_active and i.start_date >= current_date`).split("|");
-  await wizard.locator("#wizard-course").selectOption(withIntakes);
+  await choose(wizard.locator("#wizard-course"), withIntakes);
   await expect(intake).toBeEnabled();
   await expect.poll(async () => (await intake.locator("option").allTextContents()).slice(1)).toEqual(expected);
   expect(expected[0]).toMatch(/^Early start \(starts /);
-  await intake.selectOption({ label: expected[1] });
+  await choose(intake, { label: expected[1] });
   await shot(page, "student-wizard-intake-chosen");
   // A course with no open intake (course B's only one is inactive): the previous automatic start months, from the database.
   const months = sql(`select string_agg(x->>'display', '|' order by n) from jsonb_array_elements(public.course_intakes_open('${courseB}')) with ordinality e(x, n)`).split("|");
   expect(months).toHaveLength(12);
-  await wizard.locator("#wizard-course").selectOption(withoutIntakes);
+  await choose(wizard.locator("#wizard-course"), withoutIntakes);
   await expect(intake).toHaveValue("");
   await expect.poll(async () => (await intake.locator("option").allTextContents()).slice(1)).toEqual(months);
   await expect(wizard.getByTestId("intake-help")).toContainText("No intake dates are published for this course yet");
   await shot(page, "student-wizard-intake-fallback");
   await finish.click();
   await expect(wizard.getByText("Choose the intake.").first()).toBeVisible();
-  await intake.selectOption({ label: months[1] });
+  await choose(intake, { label: months[1] });
   await finish.click();
   await expect.poll(() => sql(`select coalesce(c.intake_id::text, '-') || '|' || a.intake from public.enrollment_application_courses c join public.enrollment_applications a on a.id = c.application_id where a.id = '${applicationId}'`))
     .toBe(`-|${months[1]}`);
@@ -399,28 +586,119 @@ test("identity email: Admin > Users flags another CMS user's email live, a free 
   await shot(page, "identity-users-free");
 });
 
-// (Another business's student is "taken" for an agent: phase4_authorization_positive.sql, find_student_by_email.)
-test("identity email: New application offers the existing student for reuse and makes no second student; an agent's email is free", async ({ page }) => {
-  const admin = await createAdmin("idx-app");
-  const mine = person("idx-app-student");
-  const agency = sql(`insert into public.agencies(name, code, status) values ('E2E identity business', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id`).split("\n")[0];
-  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email, phone) values ('${agency}', 'Reuse Me', '${mine.email}', '${mine.local}') returning id`).split("\n")[0];
-  const agentEmail = person("idx-app-agent").email;
-  sql(`insert into public.agents(business_id, full_name, email) values ('${agency}', 'E2E Agent', '${agentEmail}')`);
+// STUDENT-PICKER (20261127160517): New student application picks the student from a search; agency users see their agency only.
+const pickerAgency = (name: string): string => {
+  const agency = sql(`insert into public.agencies(name, code, status) values ('${name}', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id`).split("\n")[0];
+  sql(`insert into public.business_documents(business_id, kind, file_name, storage_path) values ('${agency}', 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/${agency}/agreement.pdf')`);
+  return agency;
+};
+const pickerAgentLogin = async (label: string, agency: string) => {
+  const who = person(label);
+  const authId = await createAuthUser(who.email);
+  const profile = sql(`insert into public.portal_profiles(auth_user_id, full_name, email, phone, status) values ('${authId}', 'E2E ${label}', '${who.email}', '${who.local}', 'Active') returning id`).split("\n")[0];
+  sql(`insert into public.agency_memberships(user_id, agency_id, role) values ('${profile}', '${agency}', 'agent')`);
+  const agentId = sql(`select id from public.agents where profile_id = '${profile}'`).split("\n")[0];
+  return { ...who, profile, agentId };
+};
+const pickerStudent = (agency: string, agentId: string | null, name: string, email: string, phone: string): string =>
+  sql(`insert into public.enrollment_students(agency_id, agent_id, full_name, email, phone) values ('${agency}', ${agentId ? `'${agentId}'` : "null"}, '${name}', '${email}', '${phone}') returning id`).split("\n")[0];
+
+test("student picker: an admin searches, selects an existing student (mobile prefilled) and starts the application for them", async ({ page }) => {
+  const admin = await createAdmin("pick-admin");
+  const agency = pickerAgency("E2E picker business");
+  const agentId = sql(`insert into public.agents(business_id, full_name, email) values ('${agency}', 'E2E Picker Agent', '${person("pick-agent").email}') returning id`).split("\n")[0];
+  const who = person("pick-existing");
+  const tag = who.local.slice(-6);
+  const student = pickerStudent(agency, agentId, `Pickable ${tag}`, who.email, who.phone);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/applications/new");
-  const email = page.locator("#student-email");
-  await email.fill(agentEmail);
-  await expect(page.getByTestId("email-available")).toContainText("Email available");
-  await email.fill(mine.email.toUpperCase());
-  await expect(page.getByTestId("student-email-reuse")).toContainText("A student with this email already exists: Reuse Me");
-  await shot(page, "identity-application-reuse");
-  await page.getByRole("button", { name: "Add application to this student" }).click();
-  await expect(page.getByText("Add New Form — document wizard")).toBeVisible({ timeout: 30_000 });
-  await shot(page, "identity-application-reuse-wizard");
-  expect(sql(`select count(*) from public.enrollment_students where lower(email) = '${mine.email}'`)).toBe("1");
+  await expect(page.getByTestId("student-continue")).toBeDisabled();
+  await page.getByTestId("student-search").fill(`Pickable ${tag}`);
+  await expect(page.getByTestId("student-result")).toHaveCount(1);
+  await expect(page.getByTestId("student-result")).toContainText(who.email);
+  await expect(page.getByTestId("student-add-new")).toBeVisible();
+  await shot(page, "student-picker-results");
+  await page.getByTestId("student-result").click();
+  await expect(page.getByTestId("student-picked")).toContainText(`Pickable ${tag}`);
+  await expect(page.getByTestId("student-picked")).toContainText(who.email);
+  await page.getByRole("radio", { name: "No" }).check();
+  await page.getByTestId("student-continue").click();
+  await expect(page.getByRole("heading", { name: "New application", level: 2 })).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select count(*) from public.enrollment_students where lower(email) = '${who.email}'`)).toBe("1");
   expect(sql(`select count(*) from public.enrollment_applications where student_id = '${student}'`)).toBe("1");
+});
+
+test("student picker: an agent adds a new student from the popup (search text prefilled) and the new student is selected", async ({ page }) => {
+  const agency = pickerAgency("E2E picker agent business");
+  const agent = await pickerAgentLogin("pick-new-agent", agency);
+  const fresh = person("pick-new-student");
+  const tag = fresh.local.slice(-6);
+  await signInThroughTheForm(page, agent.email);
+  await expect(page).toHaveURL(/\/agency/);
+  await page.goto("/agency/applications/new");
+  await page.getByTestId("student-search").fill(`Newbie Student${tag}`);
+  await expect(page.getByText(`No student matches “Newbie Student${tag}”.`)).toBeVisible();
+  await page.getByTestId("student-add-new").click();
+  const form = page.getByTestId("new-student-form");
+  await expect(form.locator("#new-student-first")).toHaveValue("Newbie");
+  await expect(form.locator("#new-student-last")).toHaveValue(`Student${tag}`);
+  await form.locator("#new-student-email").fill(fresh.email);
+  // STUDENT-PHONE-OPTIONAL: no mobile is asked when adding a student.
+  await expect(form.locator("#new-student-mobile")).toHaveCount(0);
+  await shot(page, "student-picker-new-student");
+  await page.getByTestId("new-student-save").click();
+  await expect(page.getByTestId("student-picked")).toContainText(`Newbie Student${tag}`);
+  await expect(page.getByTestId("student-picked")).toContainText(fresh.email);
+  expect(sql(`select agency_id || '|' || agent_id || '|' || coalesce(phone, 'none') from public.enrollment_students where lower(email) = '${fresh.email}'`)).toBe(`${agency}|${agent.agentId}|none`);
+  await expect(page.getByTestId("student-continue")).toBeEnabled();
+});
+
+test("student picker: a duplicate email in the popup says it is in use and offers the existing student", async ({ page }) => {
+  const agency = pickerAgency("E2E picker duplicate business");
+  const agent = await pickerAgentLogin("pick-dup-agent", agency);
+  const taken = person("pick-dup-student");
+  pickerStudent(agency, agent.agentId, "Already Here", taken.email, taken.phone);
+  await signInThroughTheForm(page, agent.email);
+  await expect(page).toHaveURL(/\/agency/);
+  await page.goto("/agency/applications/new");
+  await page.getByTestId("student-search").fill(taken.email);
+  await page.getByTestId("student-add-new").click();
+  const form = page.getByTestId("new-student-form");
+  await expect(form.locator("#new-student-email")).toHaveValue(taken.email);
+  await form.locator("#new-student-first").fill("Second");
+  await form.locator("#new-student-last").fill("Copy");
+  await page.getByTestId("new-student-save").click();
+  await expect(form).toContainText("Email already in use.");
+  await expect(page.getByTestId("new-student-in-use")).toContainText("Already Here");
+  await shot(page, "student-picker-duplicate");
+  await page.getByTestId("new-student-use-existing").click();
+  await expect(page.getByTestId("student-picked")).toContainText("Already Here");
+  expect(sql(`select count(*) from public.enrollment_students where lower(email) = '${taken.email}'`)).toBe("1");
+});
+
+test("student picker: an agent cannot find another agency's student (only their own agency's)", async ({ page }) => {
+  const agency = pickerAgency("E2E picker own business");
+  const other = pickerAgency("E2E picker other business");
+  const agent = await pickerAgentLogin("pick-scope-agent", agency);
+  const mine = person("pick-scope-mine");
+  const theirs = person("pick-scope-theirs");
+  const tag = mine.local.slice(-6);
+  pickerStudent(agency, agent.agentId, `Scope${tag} Mine`, mine.email, mine.phone);
+  pickerStudent(other, null, `Scope${tag} Theirs`, theirs.email, theirs.phone);
+  await signInThroughTheForm(page, agent.email);
+  await expect(page).toHaveURL(/\/agency/);
+  await page.goto("/agency/applications/new");
+  await page.getByTestId("student-search").fill(`Scope${tag}`);
+  await expect(page.getByTestId("student-result")).toHaveCount(1);
+  await expect(page.getByTestId("student-result")).toContainText(`Scope${tag} Mine`);
+  await page.getByTestId("student-search").fill(theirs.email);
+  await expect(page.getByText(`No student matches “${theirs.email}”.`)).toBeVisible();
+  await expect(page.getByTestId("student-result")).toHaveCount(0);
+  // The page cannot widen it: the database function answers the same.
+  const client = await signedInClient(agent.email);
+  const { data } = await client.rpc("portal_student_search", { p_query: theirs.email });
+  expect(data).toEqual([]);
 });
 
 test("identity email: portal Add user flags another agency's agent live, and a student login on submit (one portal role per login)", async ({ page }) => {
@@ -460,8 +738,9 @@ test("identity email: public student sign-up with an email that already has an a
   const existing = await createStudentLogin("idx-public");
   await page.goto("/login?mode=enroll&as=student");
   await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Asha");
+  await page.getByTestId("enrol-last-name").fill("Student");
   await page.getByPlaceholder("you@example.com").fill(existing.email);
-  await page.locator("#enrol-mobile").fill(existing.local);
   await page.locator('input[type="password"]').fill(PASSWORD);
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Create student account" }).click();
@@ -546,7 +825,7 @@ test("status workflow: the list opens an application from its name; Take action 
   await expect(dialog.getByTestId("reason-confirm")).toBeDisabled();
   const reasons = (await dialog.getByTestId("reason-select").locator("option").allInnerTexts()).slice(1);
   expect(reasons).toEqual(sql(`select string_agg(label, '|' order by is_other, sort, lower(label)) from public.status_reasons where status = 'rejected' and is_active`).split("|"));
-  await dialog.getByTestId("reason-select").selectOption({ label: "Other" });
+  await choose(dialog.getByTestId("reason-select"), { label: "Other" });
   await expect(dialog.getByTestId("reason-confirm")).toBeDisabled();
   await dialog.getByTestId("reason-other").fill("Course is full");
   await dialog.getByTestId("reason-confirm").click();
@@ -569,7 +848,7 @@ test("status workflow: the list opens an application from its name; Take action 
   expect(automatic.error?.message).toMatch(/automatically/);
 });
 
-test("status flow: Submitted → Issue offer letter → accepted → Issue CoE / VoE → Enrol → Enrolled; Withdraw needs a reason", async ({ page, browser }) => {
+test("status flow: Submitted → Issue offer letter → accepted → Issue CoE / VoE → Enrolled (one step); Withdraw needs a reason", async ({ page, browser }) => {
   const admin = await createAdmin("flow-main");
   const agency = wfAgency("main flow");
   const agent = await wfPortalUser("flow-agent", agency, "agent");
@@ -620,21 +899,15 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   await coe.getByTestId("coe-number").fill(`COE${tag}`);
   await coe.locator("#coe-upload").setInputFiles({ name: "CoE.pdf", mimeType: "application/pdf", buffer: PDF });
   await expect(coe.getByTestId("coe-recipient")).toContainText(agent.email);
+  await expect(coe.getByTestId("coe-enrols")).toContainText("makes the application Enrolled");
   await coe.getByTestId("coe-confirm").click();
-  await expect.poll(statusOf).toBe("coe_issued");
-  await expect(row(name).getByTestId("status-badge")).toHaveText(wfStatusLabel("coe_issued"));
-  expect(sql(`select kind || '|' || document_number || '|' || (issued_at is not null)::text from public.enrollment_coe_documents where application_id = '${id}'`)).toBe(`coe|COE${tag}|true`);
-
-  // 4. CoE / VoE issued: Enrol (the date defaults to the intake's start or today) → Enrolled, then only Withdraw is left.
-  await expect(row(name).getByTestId("primary-action")).toHaveAttribute("aria-label", primaryOf("coe_issued"));
-  await row(name).getByTestId("primary-action").click();
-  const enrol = page.getByTestId("enrol-dialog");
-  await expect(enrol.getByTestId("enrol-date")).not.toHaveValue("");
-  await enrol.getByTestId("enrol-date").fill("2027-02-03");
-  await enrol.getByTestId("enrol-confirm").click();
+  // 4. QUALIFICATION-BRIEF (owner 2026-11-27): recording the CoE / VoE makes the application Enrolled in the same step (enrolment date =
+  // the issue date); there is no separate "Mark as enrolled"; then only Withdraw is left.
   await expect.poll(statusOf).toBe("enrolled");
   await expect(row(name).getByTestId("status-badge")).toHaveText(wfStatusLabel("enrolled"));
-  expect(sql(`select payload->>'enrolment_date' from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'enrolled'`)).toBe("2027-02-03");
+  expect(sql(`select kind || '|' || document_number || '|' || (issued_at is not null)::text from public.enrollment_coe_documents where application_id = '${id}'`)).toBe(`coe|COE${tag}|true`);
+  expect(sql(`select (h.payload->>'enrolment_date') = d.issue_date::text from public.enrollment_application_status_history h join public.enrollment_coe_documents d on d.application_id = h.application_id
+    where h.application_id = '${id}' and h.new_status = 'enrolled'`)).toBe("t");
   await expect(row(name).getByTestId("primary-action")).toHaveCount(0);
   await row(name).getByTestId("take-action").click();
   expect((await page.getByTestId("take-action-menu").getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(wfMenu("enrolled").menu);
@@ -646,12 +919,43 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: wfLabel("submitted", "withdraw") }).click();
   const reason = page.getByTestId("reason-dialog");
   await expect(reason.getByTestId("reason-confirm")).toBeDisabled();
-  await reason.getByTestId("reason-select").selectOption({ label: "Student request" });
+  await choose(reason.getByTestId("reason-select"), { label: "Student request" });
   await reason.getByTestId("dialog-notify").uncheck();
   await reason.getByTestId("reason-confirm").click();
   await expect(row(`Flow${tag} Other`).getByTestId("status-badge")).toHaveText(wfStatusLabel("withdrawn"));
   await expect(row(`Flow${tag} Other`).getByTestId("final-badge")).toBeVisible();
   expect(sql(`select h.reason || '|' || (select count(*) from public.admission_event_outbox o where o.application_id = h.application_id) from public.enrollment_application_status_history h where h.application_id = '${other}' and h.new_status = 'withdrawn'`)).toBe("Student request|0");
+});
+
+// STATUS-PER-PERSON (owner 2026-11-27): each person sees the current status and only the actions their role may take.
+test("status per person: agent and student see the current status and only their own actions; no staff menu", async ({ page }) => {
+  const agency = wfAgency("per-person");
+  sql(`insert into public.business_documents(business_id, kind, file_name, storage_path) values ('${agency}', 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/${agency}/agreement.pdf')`);
+  const agent = await wfPortalUser("pp-agent", agency, "agent");
+  // fixtures: drafts moved straight to the status (the submit checks are tested elsewhere)
+  const moveTo = (app: string, status: string) => sql(`begin; set local session_replication_role = replica; update public.enrollment_applications set status = '${status}', submitted_at = now() where id = '${app}'; commit;`);
+  const id = wfApplication(agency, "draft", `Pp${agent.local.slice(-6)} Student`, { created_by: agent.profile, assigned_agent_id: agent.profile });
+  moveTo(id, "under_review");
+  await signInThroughTheForm(page, agent.email);
+  await expect(page).toHaveURL(/\/agency/, { timeout: 30_000 });
+  await page.goto(`/agency/applications/${id}`);
+  const panel = page.getByTestId("status-now");
+  await expect(panel.getByTestId("status-badge")).toHaveText(wfStatusLabel("under_review"));
+  await expect(panel.getByTestId("status-now-none")).toBeVisible();
+  await expect(page.getByTestId("take-action")).toHaveCount(0);
+  await expect(page.getByTestId("offer-banner")).toHaveCount(0);
+  await signOutEverywhere(page);
+
+  const student = await createStudentLogin("pp-student");
+  const own = wfApplication(student.agency, "draft", "Pp Own Student", { student_id: student.student });
+  moveTo(own, "submitted");
+  await signInThroughTheForm(page, student.email);
+  await expect(page).toHaveURL(/\/(agency|portal)/, { timeout: 30_000 });
+  await page.goto(`/agency/applications/${own}`);
+  const mine = page.getByTestId("status-now");
+  await expect(mine.getByTestId("status-badge")).toHaveText(wfStatusLabel("submitted"));
+  await expect(mine.getByTestId("status-now-actions")).toContainText("Withdraw");
+  await expect(page.getByTestId("take-action")).toHaveCount(0);
 });
 
 test("Action required: the agent and staff get Resubmit application on Review (checked like Submit, the declaration confirmed again and recorded)", async ({ page }) => {
@@ -790,7 +1094,7 @@ test("status workflow: a template letter goes to the student when staff created 
   await expect(drawer.getByTestId("offer-recipient")).toContainText("Student");
   await expect(drawer.getByTestId("offer-recipient")).toContainText(`tem.plate.${tag}@example.test`);
   await expect(drawer.getByTestId("offer-recipient")).toContainText("Staff created this application for the student");
-  await drawer.getByLabel("Template").selectOption({ label: `E2E LOO ${tag} · v1` });
+  await choose(drawer.getByLabel("Template"), { label: `E2E LOO ${tag} · v1` });
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", "1", { timeout: 30_000 });
   await expect(drawer.getByTestId("needs-input")).toContainText("Every detail is filled from the application");
   // The fixture has no answers, so Review has open items: an admin issues the letter anyway with a note.
@@ -862,9 +1166,9 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
   const drawer = page.getByTestId("offer-letter-drawer");
-  const picked = drawer.getByLabel("Template");
+  const picked = selectOf(drawer.getByLabel("Template"));
   await expect(picked).toHaveValue("");
-  await picked.selectOption(standard);
+  await choose(picked, standard);
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
   // Needs your input: the start date, CRICOS and fees the course setup does not have (the course is found by its slug).
   const keys = await drawer.getByTestId("needs-input-item").evaluateAll((items) => items.map((el) => el.getAttribute("data-key") ?? ""));
@@ -933,7 +1237,7 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
   await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
   const drawer = page.getByTestId("offer-letter-drawer");
-  await drawer.getByLabel("Template").selectOption(standard);
+  await choose(drawer.getByLabel("Template"), standard);
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[0-9]+$/, { timeout: 30_000 });
   await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
   // Both courses have their setup: no course or fee detail is asked for, of either course.
@@ -1007,6 +1311,8 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
   await dialog.getByRole("option", { name: `+ Add new: E2E LOO tpl ${tag}` }).click();
   await expect(dialog.getByLabel("Document title")).toHaveCount(0);
   await expect(dialog.getByLabel("Document type")).toHaveCount(0);
+  // LETTERHEAD-ON-DOCUMENTS: ticked by default; this test writes its own header and footer.
+  await dialog.getByTestId("template-use-letterhead").uncheck();
   // Header: the logo through Insert image is uploaded to template-assets (not embedded).
   await dialog.getByTestId("section-tab-header").click();
   const header = dialog.getByTestId("section-editor-header");
@@ -1043,7 +1349,7 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
   await expect(check.getByTestId("unmapped-token")).toHaveCount(1);
   await expect(check.getByTestId("unmapped-token")).toHaveAttribute("data-token", "$[dogField]");
   await page.getByRole("button", { name: "Save as inactive" }).click();
-  await page.getByTestId("template-for-filter").selectOption("student");
+  await choose(page.getByTestId("template-for-filter"), "student");
   const row = page.getByTestId("sign-template-row").filter({ hasText: `E2E LOO tpl ${tag}` });
   await expect(row).toContainText("inactive");
   await expect(row).toContainText("Letter of Offer (student)");
@@ -1059,7 +1365,7 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
   expect((await client.rpc("letter_template_set_active", { p_id: id, p_active: true })).error?.message).toMatch(/Map every variable/);
   // Map to variable converts it everywhere; saved again (version 2) it can be made active.
   await row.getByRole("button", { name: "Edit" }).click();
-  await page.getByTestId("unmapped-tokens").getByTestId("unmapped-map-select").selectOption("application.reference");
+  await choose(page.getByTestId("unmapped-tokens").getByTestId("unmapped-map-select"), "application.reference");
   await page.getByTestId("unmapped-tokens").getByTestId("unmapped-convert").click();
   await expect(page.getByTestId("unmapped-tokens")).toHaveCount(0);
   await page.getByTestId("template-save").click();
@@ -1098,7 +1404,7 @@ test("offer letter: values from the application, course, intake and fees; missin
   await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
   const drawer = page.getByTestId("offer-letter-drawer");
-  await drawer.getByLabel("Template").selectOption({ label: `E2E LOO issue ${tag} · v1` });
+  await choose(drawer.getByLabel("Template"), { label: `E2E LOO issue ${tag} · v1` });
   const preview = drawer.getByTestId("offer-letter-preview");
   await expect(preview).toHaveAttribute("data-pages", /^[2-9]$/, { timeout: 30_000 });
   // Needs your input: the passport and CRICOS (required) and the material fee (optional); Send says how many.
@@ -1209,7 +1515,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
   await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
   const drawer = page.getByTestId("offer-letter-drawer");
-  await drawer.getByLabel("Template").selectOption(standard);
+  await choose(drawer.getByLabel("Template"), standard);
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
   const keys = await drawer.getByTestId("needs-input-item").evaluateAll((items) => items.map((el) => el.getAttribute("data-key") ?? ""));
   const registry = Object.fromEntries(sql(`select key || chr(9) || required::text || chr(9) || input_type from public.letter_variables`).split("\n").map((l) => l.split("\t")).map(([k, r, t]) => [k, { required: r === "true", input: t }]));

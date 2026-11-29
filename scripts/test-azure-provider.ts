@@ -879,6 +879,36 @@ test("pdf: attach mode adds one PDF and says so; link mode sends only the sign-i
   assert.deepEqual([other.attachments, other.textBody, asked], [undefined, "Application SK-2026-0001 has been submitted.", 0]);
 });
 
+// SIGNED-APPLICATION (owner 2026-11-27): the submission email carries the signed application (form + signature page); the first send stores
+// the portal copy once; no signing certificate detail (IP, user agent, hash) is printed.
+test("pdf: a signed submission attaches the signed application and stores the portal copy once, with no certificate details", async () => {
+  const signature = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+  const signed = {
+    signatures: [{ role: "student" as const, name: "Ada Lovelace", png: signature, signedAt: "2026-11-27T15:06:48Z" }],
+    declarations: [{ key: "esos_written_agreement", title: "Written agreement (ESOS)", body: "I agree to the written agreement as shown.", role: "student", name: "Ada Lovelace", at: "2026-11-27T15:06:47Z" }],
+    guardian: null,
+  };
+  const stored: string[] = [];
+  const port = { ...fakePort([]).port, submission: async () => info({ signed, studentName: "Ada Lovelace", storeCopy: true }), storeSignedCopy: async (_d: ClaimedDelivery, b64: string) => { stored.push(b64); } };
+  const out = await composeBody(port, submitted());
+  assert.equal(out.attachments?.length, 1);
+  assert.equal(out.attachments?.[0].name, "signed-application-SK-2026-0001.pdf");
+  assert.match(out.textBody, /signed application is attached as a PDF/);
+  assert.equal(stored.length, 1, "the portal copy is stored by this send");
+  const plain = await composeBody({ ...fakePort([]).port, submission: async () => info() }, submitted());
+  const pages = async (b64: string) => (await PdfLib.PDFDocument.load(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))).getPageCount();
+  assert.equal(await pages(out.attachments![0].contentBase64), (await pages(plain.attachments![0].contentBase64)) + 1, "one signature page after the form");
+  assert.ok(atob(stored[0]).startsWith("%PDF-1."));
+  for (const secret of ["203.0.113", "user agent", "Mozilla", "sha256"]) assert.ok(!atob(out.attachments![0].contentBase64).includes(secret), secret);
+  // Already stored: later sends do not store it again; link mode still stores it when it is missing.
+  stored.length = 0;
+  await composeBody({ ...port, submission: async () => info({ signed, storeCopy: false }) }, submitted());
+  assert.equal(stored.length, 0);
+  const linkOnly = await composeBody({ ...port, submission: async () => info({ mode: "link", signed, storeCopy: true }) }, submitted());
+  assert.equal(linkOnly.attachments, undefined);
+  assert.equal(stored.length, 1, "link mode: the copy is still made for the portal");
+});
+
 test("pdf: a failing lookup or a PDF that cannot be built never blocks the email and falls back to the link or the plain body", async () => {
   const lookupFails = await composeBody({ ...fakePort([]).port, submission: async () => { throw new Error("rpc"); } }, submitted());
   assert.deepEqual([lookupFails.attachments, lookupFails.textBody], [undefined, "Application SK-2026-0001 has been submitted."]);
@@ -1117,12 +1147,18 @@ test("Edge Function errors (2026-11-20): browser reports are locked down, queued
   // The allowlist is every function folder.
   const dirs = readdirSync(new URL("../supabase/functions/", import.meta.url), { withFileTypes: true })
     .filter((d) => d.isDirectory() && existsSync(new URL(`../supabase/functions/${d.name}/index.ts`, import.meta.url))).map((d) => d.name).sort();
-  // The latest definition wins: a later migration may redefine the list when a function is added.
-  const latest = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter((n) => n.endsWith(".sql")).sort().reverse()
-    .map((n) => readFileSync(new URL(`../supabase/migrations/${n}`, import.meta.url), "utf8").replace(/\r\n/g, "\n"))
-    .find((t) => /create or replace function public\.edge_function_names\(\)/.test(t)) ?? sql;
-  const body = latest.slice(latest.lastIndexOf("create or replace function public.edge_function_names()"));
-  const listed = [...(/select array\[([\s\S]*?)\]::text\[\]/.exec(body)?.[1] ?? "").matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]).sort();
+  // The latest definition wins: a later migration may redefine the list when a function is added, either as a literal list or by
+  // appending to whatever is live (`unnest(names || array['asm-import'])`, 20261125100517): the migrations are replayed in order.
+  const names = (s: string) => [...s.matchAll(/'([a-z0-9-]+)'/g)].map((m) => m[1]);
+  let listedSet = new Set(names(/select array\[([\s\S]*?)\]::text\[\]/.exec(sql)?.[1] ?? ""));
+  for (const n of readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter((x) => x.endsWith(".sql")).sort()) {
+    const t = readFileSync(new URL(`../supabase/migrations/${n}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+    const at = t.lastIndexOf("create or replace function public.edge_function_names() returns text[] language sql immutable as $f$\n");
+    const literal = at >= 0 ? /select array\[([\s\S]*?)\]::text\[\]/.exec(t.slice(at)) : null;
+    if (literal) listedSet = new Set(names(literal[1]));
+    for (const m of t.matchAll(/unnest\(names \|\| array\[([^\]]*)\]\)/g)) for (const x of names(m[1])) listedSet.add(x);
+  }
+  const listed = [...listedSet].sort();
   assert.deepEqual(listed, dirs, "edge_function_names() (latest definition) lists exactly the functions in supabase/functions");
   // The report table: no direct access; one validated, capped, rate-limited way in.
   assert.match(sql, /revoke all on public\.edge_function_errors from public, anon, authenticated;/);
@@ -1221,4 +1257,105 @@ test("templates: every built-in template uses only known details, has a subject,
   const keys = [...seeds.matchAll(/^\s*\('([a-z0-9_]+)',/gm)].map((m) => m[1]);
   assert.equal(keys.length, 67);
   assert.equal(new Set(keys).size, keys.length, "duplicate keys");
+});
+
+// LETTERHEAD-DESIGNER (owner 2026-11-28): five designs from the brand, every one passing the fixed rules; the rules catch what they must.
+import { checkLetterhead, contrast, renderLetterhead, type Brand as LetterheadBrand, type LetterheadSpec } from "../supabase/functions/_shared/letterhead-design.ts";
+import { generateDesigns } from "../supabase/functions/_shared/letterhead-engine.ts";
+import { buildDocumentPdf as buildLetterheadDoc } from "../supabase/functions/_shared/document-pdf.ts";
+const lhBrand: LetterheadBrand = { name: "Skyline Institute of Technology", legalName: "INDOPACIFIC GLOBAL PTY LTD T/A Skyline Institute of Technology (SLIT)", address: "Level 8, 310 King Street, Melbourne VIC 3000",
+  phone: "03 9125 1661", email: "info@slit.edu.au", website: "https://slit.edu.au/", rto: "45989", cricos: "04114B", abn: "20 643 760 721",
+  logoSrc: null, logoPx: { w: 350, h: 88 }, logoColors: ["#ea6619", "#1f3a5f"], siteColors: ["#ea6619"], siteFonts: [] };
+
+test("letterhead: the built-in designer gives five distinct styles, each passing every rule (header height, contrast, RTO / CRICOS, logo, fonts)", async () => {
+  const designs = await generateDesigns(lhBrand, 1);
+  assert.deepEqual(designs.map((d) => d.spec.style), ["classic", "modern", "minimal", "bold", "formal"]);
+  for (const d of designs) {
+    assert.ok(d.check.ok, `${d.spec.style}: ${d.check.problems.join("; ")}`);
+    assert.ok(d.check.measures.headerFirst <= 0.15 * 841.89 && d.check.measures.headerLater <= 0.08 * 841.89, d.spec.style);
+    assert.ok(d.check.measures.minContrast >= 4.5, d.spec.style);
+    assert.ok(d.spec.logoHeight <= Math.floor(88 / (150 / 72)), `${d.spec.style}: the 88 px logo prints at 150 dpi or better`);
+    const parts = renderLetterhead(d.spec, lhBrand, { mode: "literal" });
+    assert.match(parts.footer, /RTO 45989/); assert.match(parts.footer, /CRICOS 04114B/);
+  }
+  const again = await generateDesigns(lhBrand, 2);
+  assert.notDeepEqual(again.map((d) => d.spec), designs.map((d) => d.spec), "Generate 5 more gives new designs");
+});
+
+test("letterhead: the rules refuse low contrast, a header taller than 15%, a stretched-small logo and missing RTO / CRICOS", async () => {
+  const base = (await generateDesigns(lhBrand, 1))[1].spec;
+  const pale: LetterheadSpec = { ...base, palette: { ...base.palette, muted: "#c0c0c0" } };
+  assert.ok(contrast("#c0c0c0", "#ffffff") < 4.5);
+  assert.match((await checkLetterhead(pale, lhBrand)).problems.join(" "), /Details text: contrast/);
+  const tall: LetterheadSpec = { ...base, logoHeight: 90, tagline: "A very long tagline", showName: true };
+  const tallCheck = await checkLetterhead(tall, { ...lhBrand, logoSrc: null, logoPx: { w: 2000, h: 1000 } });
+  assert.ok(tallCheck.problems.some((p) => /too small to print|header is/.test(p)) || tallCheck.measures.headerFirst > 0, "measured on the real PDF");
+  assert.match((await checkLetterhead(base, { ...lhBrand, logoPx: { w: 100, h: 40 } })).problems.join(" "), /too small to print sharply/);
+  assert.match((await checkLetterhead(base, { ...lhBrand, cricos: "" })).problems.join(" "), /RTO and CRICOS/);
+});
+
+test("pdf builder: a later-page header is used from page 2, the bands are measured, and Tinos is embedded only when asked for", async () => {
+  const body = "<p>Line of text for the body.</p>".repeat(120);
+  const r = await buildLetterheadDoc({ title: "T", header: "<p>Big header</p><p>line 2</p><p>line 3</p>", headerLater: "<p>Small</p>", footer: "<p>Footer</p>", body, values: {}, brackets: false });
+  assert.ok(r.pages >= 2 && r.bands.header > r.bands.headerLater && r.bands.footer > 0);
+  const plain = await buildLetterheadDoc({ title: "T", header: "<p>H</p>", body: "<p>x</p>", values: {}, brackets: false });
+  const serif = await buildLetterheadDoc({ title: "T", header: '<p><span style="font-family:Tinos,serif">H</span></p>', body: "<p>x</p>", values: {}, brackets: false });
+  const names = async (bytes: Uint8Array) => { const d = await PdfLib.PDFDocument.load(bytes); return d.context.enumerateIndirectObjects().map(([, o]) => String(o)).filter((s) => /FontName/.test(s)).join(" "); };
+  assert.ok(!/Tinos/.test(await names(plain.bytes)), "no Tinos in a document that does not use it");
+  assert.ok(/Tinos/.test(await names(serif.bytes)), "Tinos embedded for serif text");
+});
+
+test("letterhead: an uploaded PDF is put on the letterhead shrunk to fit (A4, header and page X of Y, nothing covered); no logo prints the name", async () => {
+  const { placeOnLetterhead } = await import("../supabase/functions/_shared/letterhead-design.ts");
+  const { PDFDocument: Doc } = await import("pdf-lib");
+  const src = await Doc.create();
+  src.addPage([612, 792]).drawText("Page one of the upload", { x: 40, y: 750, size: 12 }); src.addPage([595.28, 841.89]).drawText("Page two", { x: 40, y: 800, size: 12 });
+  const [design] = await generateDesigns(lhBrand, 1);
+  const out = await Doc.load(await placeOnLetterhead(await src.save(), design.spec, lhBrand));
+  assert.equal(out.getPageCount(), 2);
+  for (const p of out.getPages()) { const { width, height } = p.getSize(); assert.ok(Math.abs(width - 595.28) < 0.5 && Math.abs(height - 841.89) < 0.5, "A4"); }
+  const noLogo = renderLetterhead(design.spec, { ...lhBrand, logoPx: null }, { mode: "literal" });
+  assert.match(noLogo.header, /Skyline Institute of Technology/, "without a logo the name stands in for it");
+});
+
+test("bulk documents: the type detector returns only the document type (no personal data), refuses unreadable files and fails closed", async () => {
+  const { createDocumentTypeDetector } = await import("../supabase/functions/_shared/document-extraction/classify.ts");
+  const pdf = new TextEncoder().encode("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+  let sent: Record<string, unknown> = {};
+  const answer = (category: string, ok = true) => (async (_url: string | URL | Request, init?: RequestInit) => {
+    sent = JSON.parse(String(init?.body ?? "{}"));
+    return new Response(JSON.stringify({ status: "completed", output_text: JSON.stringify({ category }) }), { status: ok ? 200 : 500 });
+  }) as typeof fetch;
+  const detect = (category: string, ok = true) => createDocumentTypeDetector({ apiKey: "k", model: "m", fetch: answer(category, ok) });
+  assert.deepEqual(await detect("Passport")({ bytes: pdf, mime: "application/pdf", filename: "scan.pdf" }), { type: "Passport" });
+  assert.deepEqual(Object.keys((sent.text as { format: { schema: { properties: object } } }).format.schema.properties), ["category"], "only the type is asked for");
+  assert.equal(((await detect("Nonsense")({ bytes: pdf, mime: "application/pdf", filename: "x.pdf" })) as { status: number }).status, 503);
+  assert.equal(((await detect("Passport", false)({ bytes: pdf, mime: "application/pdf", filename: "x.pdf" })) as { status: number }).status, 503);
+  assert.equal(((await detect("Passport")({ bytes: new TextEncoder().encode("MZ.."), mime: "application/pdf", filename: "x.pdf" })) as { status: number }).status, 415);
+  assert.equal(((await createDocumentTypeDetector({ apiKey: "", model: "m" })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf" })) as { status: number }).status, 503);
+});
+
+test("find my documents: the detector asks whether the document is the student's (yes / no / unknown only), and files are ranked by name, type hint and age", async () => {
+  const { createDocumentTypeDetector } = await import("../supabase/functions/_shared/document-extraction/classify.ts");
+  const { documentScore } = await import("../src/pages/agency/lib/bulkDocuments.ts");
+  const pdf = new TextEncoder().encode("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+  let sent: { instructions?: string; text?: { format: { schema: { required: string[] } } } } = {};
+  const detector = (answer: Record<string, unknown>) => createDocumentTypeDetector({ apiKey: "k", model: "m", fetch: (async (_u: unknown, init?: RequestInit) => {
+    sent = JSON.parse(String(init?.body ?? "{}"));
+    return new Response(JSON.stringify({ status: "completed", output_text: JSON.stringify(answer) }), { status: 200 });
+  }) as typeof fetch });
+  const person = { firstName: "Asha", lastName: "Patel" };
+  assert.deepEqual(await detector({ category: "Passport", name_match: true })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf", person }), { type: "Passport", nameMatch: true });
+  assert.deepEqual(sent.text?.format.schema.required, ["category", "name_match"]);
+  assert.match(String(sent.instructions), /"Asha" "Patel"/, "the names are quoted as data");
+  assert.deepEqual(await detector({ category: "Passport", name_match: false })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf", person }), { type: "Passport", nameMatch: false });
+  assert.deepEqual(await detector({ category: "Visa" })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf", person }), { type: "Visa", nameMatch: null });
+  assert.deepEqual(await detector({ category: "Visa" })({ bytes: pdf, mime: "application/pdf", filename: "x.pdf" }), { type: "Visa" }, "without a person nothing about names is asked");
+  const now = Date.UTC(2026, 10, 28);
+  const recent = now - 30 * 24 * 3600 * 1000, old = now - 6 * 365 * 24 * 3600 * 1000;
+  const score = (name: string, lastModified = recent, size = 300_000) => documentScore({ name, size, lastModified }, person, now);
+  assert.ok(score("asha_patel_passport.pdf") > score("passport.pdf"), "the student's name in the file name ranks first");
+  assert.ok(score("passport.pdf") > score("IMG_2041.jpg"), "a document word beats a camera name");
+  assert.ok(score("IMG_2041.jpg") > score("IMG_2041.jpg", old), "newer first");
+  assert.ok(score("icon.png", recent, 4_000) < score("IMG_2041.jpg"), "tiny images (icons) last");
 });

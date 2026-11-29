@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { copyApplicationDocumentsToQualifications } from "@/lib/qualification";
 import { createPortal } from "react-dom";
 import ActionDrawer from "./ActionDrawer";
 import SegmentedControl from "@/components/shared/application-form/SegmentedControl";
@@ -10,6 +11,7 @@ import { changeApplicationStatus, issueCoeVoe, offerLetterRecipient, type OfferR
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { ruleNumber } from "@/lib/businessRules";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /** Business Rules admissions.registration_coe_voe_pdf_mib (3 MB today), never above the 3 MB the database stores. */
 const coeMaxMib = () => Math.min(3, ruleNumber("admissions.registration_coe_voe_pdf_mib", 3));
@@ -93,10 +95,10 @@ export function ReasonDialog({ application, action, onClose, onDone }: { applica
       <Who application={application} />
       <div>
         <label htmlFor="status-reason" className={`${FORM_LABEL} mb-1 block`}>Reason <span className="text-red-600" aria-hidden="true">*</span></label>
-        <select id="status-reason" value={reasonId} onChange={(e) => setReasonId(e.target.value)} data-testid="reason-select" className={`${INPUT} h-10 py-0`}>
+        <SearchableSelect id="status-reason" value={reasonId} onChange={(e) => setReasonId(e.target.value)} data-testid="reason-select" className={`${INPUT} h-10 py-0`}>
           <option value="">Choose a reason</option>
           {reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-        </select>
+        </SearchableSelect>
       </div>
       {chosen?.other ? (
         <div className="fade-in">
@@ -128,7 +130,12 @@ export function EnrolDialog({ application, action, onClose, onDone }: { applicat
   const confirm = async () => {
     if (!date || busy) return;
     setBusy(true); setError("");
-    try { onDone(await changeApplicationStatus(application.id, action.action, { enrolment_date: date, note: note.trim(), notify })); }
+    try {
+      const result = await changeApplicationStatus(application.id, action.action, { enrolment_date: date, note: note.trim(), notify });
+      // QUALIFICATION: Enrolled created the Qualification; copy the application's files onto it (a copy, never shared).
+      await copyApplicationDocumentsToQualifications(application.id).catch(() => undefined);
+      onDone(result);
+    }
     catch (e) { setError(e instanceof Error ? e.message : "The student could not be enrolled."); setBusy(false); }
   };
   return (
@@ -142,7 +149,7 @@ export function EnrolDialog({ application, action, onClose, onDone }: { applicat
       <div>
         <label htmlFor="enrol-date" className={`${FORM_LABEL} mb-1 block`}>Enrolment date</label>
         <input id="enrol-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="enrol-date" className={INPUT} />
-        <p className="mt-1 text-xs text-foreground-500">The intake&rsquo;s start date unless you change it.</p>
+        <p className="mt-1 text-xs text-foreground-500">The intake&rsquo;s start date unless you change it. The student&rsquo;s Qualification is created in the application&rsquo;s intake as Tentative and moves to In Progress on the course start date.</p>
       </div>
       <div>
         <label htmlFor="enrol-note" className={`${FORM_LABEL} mb-1 block`}>Note (optional)</label>
@@ -187,6 +194,10 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
       const result = await issueCoeVoe({ applicationId: application.id, kind, number: number.trim(), issueDate, fileName: file.name.replace(/[^A-Za-z0-9 ._()-]+/g, " ").trim() || "CoE.pdf",
         contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())), note: note.trim(), notify });
       if (ccOn && notify) await sendCc(application.id, "coe_voe_issued", cc);
+      // QUALIFICATION-BRIEF (owner 2026-11-27): recording the CoE / VoE makes the application Enrolled and creates its Qualification:
+      // the application's files are copied onto it here, as "Mark as enrolled" did
+      // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
+      if (result.status === "enrolled") await copyApplicationDocumentsToQualifications(application.id).catch(() => undefined);
       onDone({ status: result.status ?? action.to ?? "", label: result.label ?? action.label });
     } catch (e) { setError(e instanceof Error ? e.message : "The CoE / VoE could not be issued."); setBusy(false); }
   };
@@ -199,6 +210,8 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
           {busy ? <i className="ri-loader-4-line animate-spin" aria-hidden="true" /> : <i className="ri-award-line" aria-hidden="true" />}Issue {kind === "coe" ? "CoE" : "VoE"}
         </button></>}>
       <div className="space-y-4">
+        {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
+        <p className="rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-700" data-testid="coe-enrols">Recording the {kind === "coe" ? "CoE" : "VoE"} makes the application Enrolled and creates the student&apos;s Qualification, placed in its intake (when that is not possible, a &ldquo;Place student manually&rdquo; task is raised).</p>
         <SegmentedControl<"coe" | "voe"> label="Document" value={kind} onChange={setKind} testId="coe-kind"
           options={[{ value: "coe", label: "CoE", icon: "ri-award-line" }, { value: "voe", label: "VoE", icon: "ri-file-shield-2-line" }]} />
         <div className="grid grid-cols-2 gap-3">

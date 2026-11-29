@@ -22,11 +22,13 @@ export type DeleteOutcome =
   | { id: string; ok: true; reference: string; documents: number }
   | { id: string; ok: false; error: string; failedFiles?: string[] };
 
-/** Only objects under <applicationId>/ in the documents bucket may be removed through this flow. */
+/** Only objects under an application folder in the documents bucket may be removed through this flow: the application's own, or
+ *  (STUDENT-DOCUMENTS) the folder a student document was first uploaded in before it moved to this application. The list comes from
+ *  the database (application_delete_document_ids), never from the caller. */
 export function validStoragePath(applicationId: string, object: StoredObject): boolean {
   const segments = object.path.split("/");
   // eslint-disable-next-line no-control-regex -- storage paths must not contain control characters
-  return object.bucket === "enrollment-documents" && segments.length >= 2 && segments[0] === applicationId && !segments.some((s) => !s || s === "." || s === "..") && !/[\\%\u0000-\u001f]/.test(object.path);
+  return object.bucket === "enrollment-documents" && segments.length >= 2 && (segments[0] === applicationId || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(segments[0])) && !segments.some((s) => !s || s === "." || s === "..") && !/[\\%\u0000-\u001f]/.test(object.path);
 }
 
 export async function deleteDraft(port: DeletePort, applicationId: string): Promise<DeleteOutcome> {
@@ -54,10 +56,12 @@ export async function deleteDraft(port: DeletePort, applicationId: string): Prom
   }
 }
 
-export async function deleteDrafts(port: DeletePort, ids: unknown): Promise<DeleteOutcome[] | { error: string }> {
+/** `maxBulk`: Business Rules admissions.draft_bulk_delete_max (50 before the rule). */
+export async function deleteDrafts(port: DeletePort, ids: unknown, maxBulk: number = MAX_BULK_DELETE): Promise<DeleteOutcome[] | { error: string }> {
+  const most = Number.isFinite(maxBulk) && maxBulk >= 1 ? Math.round(maxBulk) : MAX_BULK_DELETE;
   if (!Array.isArray(ids) || !ids.length || ids.some((id) => typeof id !== "string" || !/^[0-9a-f-]{36}$/i.test(id))) return { error: "Choose the drafts to delete." };
   const unique = Array.from(new Set(ids as string[]));
-  if (unique.length > MAX_BULK_DELETE) return { error: `Choose at most ${MAX_BULK_DELETE} drafts at a time.` };
+  if (unique.length > most) return { error: `Choose at most ${most} drafts at a time.` };
   const outcomes: DeleteOutcome[] = [];
   for (const id of unique) outcomes.push(await deleteDraft(port, id));
   return outcomes;

@@ -15,26 +15,45 @@ import type { ApplicationStatus } from "@/pages/agency/lib/portalData";
  */
 
 const draftVersions = new Map<string, number>();
+const wizardSaveStamps = new Map<string, string | null>();
 const draftQueues = new Map<string, Promise<unknown>>();
 if (typeof window !== "undefined") window.addEventListener("portal-scope-changed", () => {
-  draftVersions.clear(); draftQueues.clear();
+  draftVersions.clear(); wizardSaveStamps.clear(); draftQueues.clear();
 });
 export async function flushApplicationEdits(id: string): Promise<void> { await draftQueues.get(id); }
+/** An Error carrying the Postgres code (23514 = check_violation: its message is meant for the user). */
+export function dbError(error: { message: string; code?: string }): Error & { code?: string } {
+  return Object.assign(new Error(error.message), { code: error.code });
+}
+export const isCheckViolation = (e: unknown): e is Error => e instanceof Error && (e as { code?: string }).code === "23514";
+
+/** AVETMISS-CHECK: answers checked against the AVETMISS code lists (public.avetmiss_check_answers). fieldErrors only flags values that
+ * are filled in and invalid (blank passes); missingForSubmit lists what the student's record still lacks to submit. Null when the
+ * database has no such check (the save itself still refuses a bad value). */
+/** missingInAnswers (AVETMISS-PAGE-CHECK, 20261127110517): the same required answers as missingForSubmit, read from the answers sent. */
+export interface AvetmissCheck { fieldErrors: Record<string, string>; missingForSubmit: string[]; missingInAnswers: string[] }
+export async function avetmissCheckAnswers(values: Record<string, unknown>, studentId: string | null): Promise<AvetmissCheck | null> {
+  const { data, error } = await supabase.rpc("avetmiss_check_answers", { p_values: values, p_student: studentId });
+  if (error) { if (error.code === "PGRST202") return null; throw new Error(error.message); }
+  const row = (data ?? {}) as { fieldErrors?: Record<string, string>; missingForSubmit?: string[]; missingInAnswers?: string[] };
+  return { fieldErrors: row.fieldErrors ?? {}, missingForSubmit: Array.isArray(row.missingForSubmit) ? row.missingForSubmit.map(String) : [],
+    missingInAnswers: Array.isArray(row.missingInAnswers) ? row.missingInAnswers.map(String) : [] };
+}
+
 async function draftCommand(id: string, fn: string, args: Record<string, unknown>): Promise<unknown> {
   const prior = draftQueues.get(id) ?? Promise.resolve();
   const task = prior.catch(() => undefined).then(async () => {
     if (!draftVersions.has(id)) throw new Error("Reload the application before editing.");
-    const { data, error } = await supabase.rpc(fn, { p_application_id: id, p_expected_version: draftVersions.get(id), ...args });
-    if (error) throw new Error(error.message);
+    const stamp = fn === "portal_wizard_save" ? { p_saved_at: wizardSaveStamps.get(id) ?? null } : {};
+    const { data, error } = await supabase.rpc(fn, { p_application_id: id, p_expected_version: draftVersions.get(id), ...stamp, ...args });
+    if (error) throw dbError(error);
     draftVersions.set(id, Number(typeof data === "number" ? data : data.draft_version));
+    if (fn === "portal_wizard_save") wizardSaveStamps.set(id, data.saved_at ?? null);
     return data;
   });
   draftQueues.set(id, task);
   return task;
 }
-
-const APP_COLUMNS =
-  "id, reference, status, student_name, student_email, intake, completion, agency_id, assigned_agent_id, created_at, updated_at, submitted_at, is_test";
 
 export interface ApplicationCourseRow {
   courseId: string;
@@ -334,35 +353,22 @@ export interface DocumentRow {
 
 export async function getApplication(id: string, refreshDraftRevision = true): Promise<ApplicationDetail | null> {
   countPortalMetric("applications.detail");
-  const base = `${APP_COLUMNS}, created_by, submitted_by, data, version, draft_version, tenant_id`;
-  let { data, error } = await supabase
-    .from("enrollment_applications")
-    .select(`${base}, student:enrollment_students!enrollment_applications_student_fk(id, details, qualifications)`)
-    .eq("id", id)
-    .maybeSingle();
-  // Before migration 103 the student relation does not exist and every answer is still on the application.
-  if (error && /relationship|enrollment_applications_student_fk/i.test(error.message)) {
-    ({ data, error } = await supabase.from("enrollment_applications").select(base).eq("id", id).maybeSingle());
-  }
+  const { data, error } = await supabase.rpc("portal_wizard_application", { p_application: id });
   if (error) throw new Error(error.message);
   if (!data) return null;
 
   const r = data as Record<string, unknown>;
-  // Student answers live on the student record; the form works on one merged map.
-  const studentRow = (Array.isArray(r.student) ? r.student[0] : r.student) as { id?: string; details?: Record<string, unknown>; qualifications?: unknown } | null | undefined;
-  const rawData = (r.data as Record<string, unknown>) ?? {};
-  const merged: Record<string, unknown> = {
-    ...rawData,
-    values: { ...(studentRow?.details ?? {}), ...((rawData.values as Record<string, unknown> | undefined) ?? {}) },
-  };
-  if (merged.academicQualifications === undefined && Array.isArray(studentRow?.qualifications)) merged.academicQualifications = studentRow.qualifications;
-  if (refreshDraftRevision) draftVersions.set(id, Number(r.draft_version ?? 0));
+  const merged = (r.data as Record<string, unknown>) ?? {};
+  if (refreshDraftRevision) {
+    draftVersions.set(id, Number(r.draft_version ?? 0));
+    wizardSaveStamps.set(id, str(merged.savedAt) || null);
+  }
   const agencyId = str(r.agency_id);
   const [nameMap, agencyMap, courseMap, consents, agentContact] = await Promise.all([
     profileNames([str(r.created_by), str(r.assigned_agent_id), str(r.submitted_by)]),
     fetchAgencyNames([agencyId]),
     fetchCoursesByApplication([id]),
-    listConsents(id),
+    r.status === "draft" ? Promise.resolve([]) : listConsents(id),
     profileContact(str(r.assigned_agent_id)),
   ]);
 
@@ -381,7 +387,7 @@ export async function getApplication(id: string, refreshDraftRevision = true): P
     submittedByName: nameMap.get(str(r.submitted_by)) ?? "",
     studentName: str(r.student_name),
     studentEmail: str(r.student_email),
-    studentId: studentRow?.id ? String(studentRow.id) : null,
+    studentId: str(r.student_id) || null,
     intake: str(r.intake),
     completion: Number(r.completion ?? 0),
     data: merged,
@@ -439,12 +445,22 @@ export async function listStatusHistory(applicationId: string): Promise<StatusHi
   });
 }
 
+/** STUDENT-DOCUMENTS (20261127150517): an application's documents are its own (consent, offer, ...) plus its student's personal
+ *  documents, which every application of the student shares. */
+async function applicationDocumentIds(applicationId: string): Promise<string[]> {
+  const { data, error } = await supabase.rpc("portal_application_document_ids", { p_application: applicationId });
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? (data as unknown[]).map(String) : [];
+}
+
 export async function listApplicationDocuments(applicationId: string): Promise<DocumentRow[]> {
   countPortalMetric("documents.metadata");
+  const ids = await applicationDocumentIds(applicationId).catch(() => null);
+  if (!ids || ids.length === 0) return [];
   const { data, error } = await supabase
     .from("enrollment_application_documents")
     .select("id, category, filename, mime_type, file_size, review_state, is_current, created_at, storage_path, metadata")
-    .eq("application_id", applicationId)
+    .in("id", ids)
     .order("created_at", { ascending: false });
   if (error) return [];
   return (data ?? []).map((row) => {
@@ -492,6 +508,31 @@ export async function findStudents(email: string, mobileE164: string, passport =
   }));
 }
 
+/** STUDENT-PICKER: one student in the New application search (portal_student_search; scope enforced in the database). */
+export interface StudentPick {
+  id: string; name: string; email: string; studentNumber: string; phone: string; dateOfBirth: string | null;
+  businessId: string; businessName: string; agentId: string | null; agentName: string; applications: number;
+  /** The caller may start an application for this student (an agent: only the students they look after). */
+  canStart: boolean;
+}
+
+function toStudentPick(r: Record<string, unknown>): StudentPick {
+  return {
+    id: str(r.id), name: str(r.name), email: str(r.email), studentNumber: str(r.studentNumber), phone: str(r.phone),
+    dateOfBirth: r.dateOfBirth ? str(r.dateOfBirth) : null, businessId: str(r.businessId), businessName: str(r.businessName),
+    agentId: r.agentId ? str(r.agentId) : null, agentName: str(r.agentName), applications: Number(r.applications ?? 0),
+    canStart: r.canStart === true,
+  };
+}
+
+/** Students matching a name, email, student ID, mobile or passport number (2+ characters). SLIT staff: every student; agency users: their agency's. */
+export async function searchStudents(query: string, limit = 12): Promise<StudentPick[]> {
+  if (query.trim().length < 2) return [];
+  const { data, error } = await supabase.rpc("portal_student_search", { p_query: query.trim(), p_limit: limit });
+  if (error) throw new Error(error.message, { cause: error });
+  return ((data ?? []) as Array<Record<string, unknown>>).map(toStudentPick);
+}
+
 /**
  * The application email step (20261113230000): free = a new student; student = one the caller may start an application for
  * (reuse it, never a second one); taken = another student the caller cannot see (only the generic message is shown).
@@ -532,12 +573,75 @@ export async function saveStudent(input: StudentInput): Promise<{ id: string; na
   return { id: str(r.id), name: str(r.name), email: str(r.email), phone: str(r.phone), businessId: str(r.businessId), agentId: r.agentId ? str(r.agentId) : null, reused: Boolean(r.reused) };
 }
 
+/** A draft just created has no draft version yet: read it once (as getApplication does) so the first save can be checked
+ * against it (STUDENT-NEW-APPLICATION-SAVE). An error leaves it untracked; draftCommand then asks for a reload as before. */
+async function trackNewDraft(id: string): Promise<void> {
+  const { data, error } = await supabase.rpc("portal_wizard_application", { p_application: id });
+  if (error || !data) return;
+  const r = data as Record<string, unknown>;
+  const merged = (r.data as Record<string, unknown>) ?? {};
+  draftVersions.set(id, Number(r.draft_version ?? 0));
+  wizardSaveStamps.set(id, str(merged.savedAt) || null);
+}
+
+/** Creates the student and draft in one transaction. */
+export async function createStudentDraft(email: string, agentId: string, clientKey: string): Promise<string> {
+  const { data, error } = await supabase.rpc("portal_start_student_draft", {
+    p_email: email, p_agent: agentId, p_client_key: clientKey,
+  });
+  if (error) throw new Error(error.message, { cause: error });
+  if (typeof data !== "string") throw new Error("The draft could not be created.");
+  await trackNewDraft(data);
+  return data;
+}
+
+/** INVITE-SMS: what happened to the text message sent with the invitation email. */
+export type InviteSmsResult = "sent" | "failed" | "no_mobile" | "not_connected" | "not_requested" | "skipped";
+export const INVITE_SMS_LABEL: Record<InviteSmsResult, string> = {
+  sent: "Also sent by text message.", failed: "The text message could not be sent (the email went).",
+  no_mobile: "No text sent: the application has no mobile number.", not_connected: "No text sent: ClickSend is not connected (Integrations › Connections).",
+  not_requested: "", skipped: "",
+};
+
+export async function sendApplicationInvitation(applicationId: string, correctedEmail?: string, text = true): Promise<InviteSmsResult> {
+  const { data, error } = await supabase.functions.invoke("student-application-invite", {
+    body: { applicationId, correctedEmail, channels: text ? ["email", "sms"] : ["email"] },
+  });
+  if (error) {
+    const detail = error.context instanceof Response ? await error.context.json().catch(() => null) : null;
+    throw new Error(detail?.error ?? "The invitation could not be sent. Try again from Finish Application.");
+  }
+  return (data?.sms as InviteSmsResult) ?? "not_requested";
+}
+
+export interface WizardSummary {
+  invitationStatus: string;
+  status: string;
+  completion: number;
+  lastSaved: string;
+  lastStep: string | null;
+  updatedBy: string;
+  /** Every required answer filled except the student's own declaration and signature (20261127200517; undefined before it). */
+  agentComplete?: boolean;
+  agentMissing?: number;
+}
+
+export async function getWizardSummary(id: string): Promise<WizardSummary | null> {
+  const { data, error } = await supabase.rpc("portal_wizard_invitation_status", { p_application: id });
+  if (error) throw new Error(error.message);
+  return data as WizardSummary | null;
+}
+
+export const needsInitialWizard = (application: { status: string; submittedAt?: string | null }): boolean =>
+  application.status === "draft" && !application.submittedAt;
+
 /** A new draft application for a student; its business and assigned agent come from the student. */
 export async function createApplicationForStudent(clientKey: string, studentId: string): Promise<{ id: string; reference: string }> {
   const { data, error } = await supabase.rpc("portal_create_student_application", { p_client_key: clientKey, p_student: studentId });
   if (error) throw new Error(error.message, { cause: error });
   const row = (Array.isArray(data) ? data[0] : data) as { application_id?: string; application_reference?: string } | null | undefined;
   if (!row?.application_id) throw new Error("The application could not be created.");
+  await trackNewDraft(String(row.application_id));
   return { id: String(row.application_id), reference: String(row.application_reference ?? "") };
 }
 
@@ -546,6 +650,8 @@ export interface StudentAgencyOptions {
   ask: boolean;
   businesses: Array<{ id: string; name: string }>;
   agents: Array<{ id: string; name: string; role: string }>;
+  /** Who the student is recorded with now (STUDENT-NEW-APPLICATION-AGENT; null before migration 20261127030517). */
+  current: { businessId: string | null; businessName: string | null; direct: boolean; agentId: string | null; agentName: string | null; hasApplications: boolean } | null;
 }
 
 /** Active businesses a self-enrolled student may choose, and (for one business) its active agents. */
@@ -553,7 +659,14 @@ export async function studentAgencyOptions(businessId?: string): Promise<Student
   const { data, error } = await supabase.rpc("portal_student_agency_options", { p_business: businessId ?? null });
   if (error) throw new Error(error.message);
   const row = (data ?? {}) as Partial<StudentAgencyOptions>;
-  return { ask: row.ask === true, businesses: row.businesses ?? [], agents: row.agents ?? [] };
+  return { ask: row.ask === true, businesses: row.businesses ?? [], agents: row.agents ?? [], current: row.current ?? null };
+}
+
+/** The signed-in student picks another active agent of their own business (portal_student_change_agent). */
+export async function changeStudentAgent(agentId: string): Promise<{ agentName: string }> {
+  const { data, error } = await supabase.rpc("portal_student_change_agent", { p_agent: agentId });
+  if (error) throw new Error(error.message);
+  return { agentName: String((data as { agentName?: string } | null)?.agentName ?? "") };
 }
 
 /** Moves the signed-in student (record, sign-in and pending invitation) under the chosen business and agent. */
@@ -587,6 +700,24 @@ export async function listAgentsOfBusiness(businessId: string): Promise<Business
   return (data ?? []).map((r) => toAgentOption(r as Record<string, unknown>));
 }
 
+/** Can be given a student: the agent record is Active (signed in or not yet; owner 2026-11-25: "Invited" agents were hidden). */
+export const agentPickable = (a: BusinessAgentOption) => a.status !== "Inactive";
+
+/** Active agents of every other Active business (SLIT staff pick any agent; owner 2026-11-25), with their business. */
+export async function listActiveAgentsElsewhere(excludeBusinessId: string): Promise<{ agent: BusinessAgentOption; business: { id: string; name: string; status: "Active" } }[]> {
+  const { data, error } = await supabase.from("agents").select("id, profile_id, full_name, email, role, status, business_id")
+    .eq("status", "Active").neq("business_id", excludeBusinessId).order("full_name").limit(500);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as Record<string, unknown>[];
+  const ids = [...new Set(rows.map((r) => str(r.business_id)).filter(Boolean))];
+  if (!ids.length) return [];
+  const { data: biz, error: bizError } = await supabase.from("agencies").select("id, name, status").in("id", ids);
+  if (bizError) throw new Error(bizError.message);
+  const active = new Map(((biz ?? []) as Record<string, unknown>[]).filter((b) => b.status === "Active").map((b) => [str(b.id), str(b.name)]));
+  return rows.filter((r) => active.has(str(r.business_id)))
+    .map((r) => ({ agent: toAgentOption(r), business: { id: str(r.business_id), name: active.get(str(r.business_id)) ?? "", status: "Active" as const } }));
+}
+
 /** The agent record behind a portal login, if any. */
 export async function findAgentByProfile(profileId: string): Promise<BusinessAgentOption | null> {
   const { data, error } = await supabase.from("agents").select("id, profile_id, full_name, email, role, status").eq("profile_id", profileId).maybeSingle();
@@ -607,6 +738,10 @@ export interface DraftPatch {
 /** Atomically saves form values while retaining wizard/review metadata under RLS. */
 export async function saveApplicationDraft(id: string, patch: DraftPatch): Promise<void> {
   await draftCommand(id, "portal_save_draft_v2", { p_patch: patch.data });
+}
+
+export async function saveWizardDraft(id: string, patch: Record<string, unknown>): Promise<void> {
+  await draftCommand(id, "portal_wizard_save", { p_patch: patch });
 }
 
 export async function listInstitutionCourses(): Promise<ApplicationCourseRow[]> {
@@ -685,17 +820,21 @@ export async function assignApplicationAgent(applicationId: string, agentProfile
   if (error) throw new Error(error.message);
 }
 
+/**
+ * APPLICATION-STUDENT-SIGNS: only the student signs and submits (the database refuses anyone else). consent = { declarations:
+ * { key: hash of the text shown } }. A student under 18 waits for their parent / guardian (waitingGuardian, no reference yet).
+ */
 export async function submitApplication(
   applicationId: string,
-  snapshot: Record<string, unknown>,
-): Promise<string> {
+  consent: { declarations: Record<string, string>; signature?: string },
+): Promise<{ reference: string; waitingGuardian: boolean }> {
   const key = "submission:" + applicationId + ":" + (draftVersions.get(applicationId) ?? "unknown");
   const { data, error } = await supabase.rpc("portal_submit_v2", {
     p_application_id: applicationId, p_expected_version: draftVersions.get(applicationId),
-    p_request_key: key, p_consent: snapshot.consent,
+    p_request_key: key, p_consent: consent,
   });
-  if (error) throw new Error(error.message);
-  return String(data?.reference ?? "");
+  if (error) throw dbError(error);
+  return { reference: String(data?.reference ?? ""), waitingGuardian: data?.state === "waiting_guardian" };
 }
 
 export async function setApplicationStatus(applicationId: string, status: string, note = ""): Promise<void> {
@@ -805,9 +944,8 @@ export async function openOfferLetter(letterId: string): Promise<void> {
 }
 /** Accept offer: the student or agent confirms (no signature); the application moves to Offer accepted. */
 export const acceptOffer = (applicationId: string) => rpcOrThrow<void>("portal_offer_accept", { p_application: applicationId });
-/** Resubmit: the student or agent sends a corrected application back from Action required. */
-/** Resubmit (Action required → Submitted), with the declaration recorded again when it is given (as on the first submission). */
-export const resubmitApplication = (applicationId: string, note = "", consent: Record<string, unknown> | null = null) =>
+/** Resubmit (Action required → Submitted): the student signs the declarations again ({ declarations: { key: hash } }); only the student. */
+export const resubmitApplication = (applicationId: string, note = "", consent: { declarations: Record<string, string>; signature?: string } | null = null) =>
   rpcOrThrow<void>("portal_application_resubmit", { p_application: applicationId, p_note: note, p_consent: consent });
 /** Send reminder: emails the student or agent what Action required still asks for. */
 export const sendActionReminder = (applicationId: string, note = "") => rpcOrThrow<void>("portal_application_reminder", { p_application: applicationId, p_note: note });
@@ -909,9 +1047,10 @@ export async function uploadApplicationDocument(input: UploadDocumentInput): Pro
   // A retry after a lost response must return the original document, rather than
   // creating another private object and another qualification.
   const protectedCategory = checkedDocumentCategory(category);
+  const documentIds = await applicationDocumentIds(applicationId);
   const { data: duplicate, error: duplicateError } = await supabase.from("enrollment_application_documents")
-    .select("id, storage_path, category, filename")
-    .eq("application_id", applicationId)
+    .select("id, application_id, storage_path, category, filename")
+    .in("id", documentIds.length ? documentIds : ["00000000-0000-0000-0000-000000000000"])
     .eq("category", category)
     .eq("is_current", true)
     .eq("metadata->>contentSha256", contentSha256)
@@ -920,8 +1059,9 @@ export async function uploadApplicationDocument(input: UploadDocumentInput): Pro
   if (duplicate) {
     const id = String(duplicate.id);
     const path = String(duplicate.storage_path);
-    if (protectedCategory) {
-      // Check retries against the current passport before returning the saved file.
+    // Check retries against the current passport before returning the saved file. The same file the student already gave in another
+    // application (STUDENT-DOCUMENTS) is simply theirs already: nothing to upload or check again.
+    if (protectedCategory && String(duplicate.application_id) === applicationId) {
       await uploadValidatedDocument("enrollment", applicationId, category, file, id);
     }
     return { id, path, category: String(duplicate.category), filename: String(duplicate.filename) };
@@ -1012,4 +1152,65 @@ export async function getDocumentSignedUrl(storagePath: string, expiresIn = 300,
 export async function deleteApplicationDraft(id: string): Promise<void> {
   const { error } = await supabase.from("enrollment_applications").delete().eq("id", id);
   if (error) throw new Error(error.message);
+}
+
+/** STUDENT-PORTAL-INVITE (2026-11-24): the student's workspace sign-in as the agent, the business admin agent or SLIT sees it. */
+export type StudentPortalStatus = "active" | "no_password" | "invited" | "expired" | "disabled" | "none";
+export interface StudentPortalState { status: StudentPortalStatus; invitationId: string | null; invitedAt: string | null; email: string }
+export async function getStudentPortalState(studentId: string): Promise<StudentPortalState> {
+  const { data, error } = await supabase.rpc("portal_student_portal_state", { p_student: studentId });
+  if (error) throw new Error(error.message || "The student's sign-in could not be loaded.");
+  const r = (data ?? {}) as Record<string, unknown>;
+  return { status: String(r.status ?? "none") as StudentPortalStatus, invitationId: r.invitationId ? String(r.invitationId) : null,
+    invitedAt: r.invitedAt ? String(r.invitedAt) : null, email: String(r.email ?? "") };
+}
+/** What the screen shows and offers for a student's sign-in state (Active only once the student has created a password). */
+export function studentPortalLabel(status: StudentPortalStatus): { label: string; action: "invite" | "resend" | null } {
+  switch (status) {
+    case "active": return { label: "Portal: Active", action: null };
+    case "no_password": return { label: "Portal: no password yet", action: null };
+    case "invited": return { label: "Portal: Invited", action: "resend" };
+    case "expired": return { label: "Portal: Invited (link expired)", action: "resend" };
+    case "disabled": return { label: "Portal: Disabled", action: null };
+    default: return { label: "Portal: Not invited", action: "invite" };
+  }
+}
+
+/** Delete one draft application with its documents (portal-application-delete: drafts only, the caller must be able to edit it). */
+export async function deleteDraftApplication(id: string): Promise<void> {
+  const { data, error } = await supabase.functions.invoke("portal-application-delete", { body: { applicationIds: [id] } });
+  const result = data as { ok?: boolean; error?: string; results?: Array<{ ok: boolean; error?: string }> } | null;
+  if (error || !result?.ok) throw new Error(result?.error || "The application could not be deleted.");
+  const outcome = result.results?.[0];
+  if (!outcome?.ok) {
+    // The function only passes on a few database messages ("This draft can't be deleted." otherwise): ask the database for the
+    // real reason with its own check (portal_delete_draft_prepare; it only revokes links / cancels readings of this draft).
+    if (outcome?.error === "This draft can't be deleted.") {
+      const { error: why } = await supabase.rpc("portal_delete_draft_prepare", { p_application: id });
+      throw new Error(why?.message ? `This draft can't be deleted: ${why.message}` : "This draft can't be deleted. Try again, or ask SLIT Administration.");
+    }
+    throw new Error(outcome?.error || "The application could not be deleted.");
+  }
+}
+
+export interface MyStudentRow {
+  id: string; name: string; email: string; studentNumber: string; phone: string; businessName: string;
+  agentId: string | null; agentName: string; applications: number;
+  latest: { id: string; reference: string; status: string; updatedAt: string } | null;
+}
+
+/** PORTAL-MY-STUDENTS: the business admin agent's whole business, or an agent's own students (portal_my_students, 20261127210517). */
+export async function listMyStudents(query = "", limit = 25, offset = 0): Promise<{ total: number; rows: MyStudentRow[] }> {
+  const { data, error } = await supabase.rpc("portal_my_students", { p_query: query, p_limit: limit, p_offset: offset });
+  if (error) throw new Error(error.message);
+  const d = (data ?? {}) as { total?: number; rows?: Array<Record<string, unknown>> };
+  return {
+    total: Number(d.total ?? 0),
+    rows: (d.rows ?? []).map((r) => ({
+      id: str(r.id), name: str(r.name), email: str(r.email), studentNumber: str(r.studentNumber), phone: str(r.phone),
+      businessName: str(r.businessName), agentId: r.agentId ? str(r.agentId) : null, agentName: str(r.agentName),
+      applications: Number(r.applications ?? 0),
+      latest: r.latest && typeof r.latest === "object" ? (() => { const l = r.latest as Record<string, unknown>; return { id: str(l.id), reference: str(l.reference), status: str(l.status), updatedAt: str(l.updatedAt) }; })() : null,
+    })),
+  };
 }

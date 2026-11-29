@@ -1,19 +1,34 @@
+import FinishApplicationPanel from "@/pages/agency/components/FinishApplicationPanel";
+import { AgentHandoffPanel, HandoffStrip } from "@/pages/agency/components/ApplicationHandoff";
+import { HANDOFF_STATE_LABEL } from "@/pages/agency/lib/handoff";
+import { useHandoff } from "@/pages/agency/lib/handoff";
+import StudentPortalInvite from "@/pages/agency/components/StudentPortalInvite";
+import StudentWithdraw from "@/pages/agency/components/StudentWithdraw";
+import DeleteDraftButton from "@/pages/agency/components/DeleteDraftButton";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import DocumentPreviewModal from "@/pages/agency/components/DocumentPreviewModal";
+import { Modal } from "@/pages/admin/components/ui";
+import QualificationCard from "@/components/shared/qualification/QualificationCard";
+import SignedApplicationCard from "@/pages/agency/components/SignedApplicationCard";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
-import { useCallback, useEffect, useState } from "react";
-import { formatPhone } from "../../../../../supabase/functions/_shared/validation/identifiers";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { carryPreviousDocuments } from "@/lib/validatedDocumentUpload";
+
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { formatDate } from "@/pages/agency/lib/portalData";
-import { isEditableStatus, useApplicationStatuses } from "@/lib/applicationStatuses";
+import { isEditableStatus, statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
+import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
-import { AgentMetaEditor, ApplicantStatusBanner, OfferDepositCard, OfferLettersList, StaffReviewBar } from "@/pages/agency/components/ApplicationStatusPanels";
+import { AgentMetaEditor, ApplicantStatusBanner, OfferDepositCard, OfferLettersList } from "@/pages/agency/components/ApplicationStatusPanels";
 import {
   assignApplicationAgent,
   deleteApplicationDocument,
   getApplication,
+  listApplications,
+  needsInitialWizard,
   getDocumentSignedUrl,
   listApplicationDocuments,
   listAssignableAgents,
@@ -36,7 +51,13 @@ import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/componen
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
 
-type Tab = "form" | "documents" | "history" | "messages" | "notifications";
+/** Reports the Review step’s open problems to the page (the header’s Take action asks for an override note while there are any). */
+function ReviewIssuesReporter({ count, onCount }: { count: number; onCount: (n: number) => void }) {
+  useEffect(() => { onCount(count); }, [count, onCount]);
+  return null;
+}
+
+type Tab = "form" | "signing" | "documents" | "history" | "messages" | "notifications";
 
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "form", label: "Application form", icon: "ri-file-edit-line" },
@@ -53,17 +74,27 @@ function wasWizardOpen(applicationId: string): boolean {
   try { return window.localStorage.getItem(wizardOpenKey(applicationId)) === "1"; } catch { return false; }
 }
 
+/** The document reader's state in plain words (was the raw status, e.g. "unreviewed"). */
+const EXTRACTION_LABEL: Record<string, string> = {
+  queued: "Waiting to be read", processing: "Being read", unreviewed: "Read", confirmed: "Read and checked",
+  rejected: "Read, details not used", no_fields: "Nothing to read", failed: "Could not be read", cancelled: "Cancelled",
+};
+const extractionLabel = (status: string | undefined) => (status ? EXTRACTION_LABEL[status] ?? status : "Not read");
+
 export default function ApplicationDetailPage() {
   const { id = "" } = useParams();
   const paths = useApplicationPaths();
   const navigate = useNavigate();
   const { role, profile, agency } = usePortalAuth();
+  // APPLICATION-STUDENT-SIGNS: who has the application (the database enforces it; this keeps the screens in step).
+  const { handoff, loaded: handoffLoaded, reload: reloadHandoff } = useHandoff(id);
 
   const [application, setApplication] = useState<ApplicationDetail | null>(null);
   const [history, setHistory] = useState<StatusHistoryRow[]>([]);
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [tab, setTab] = useState<Tab>("form");
+  const [reviewIssues, setReviewIssues] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -82,6 +113,9 @@ export default function ApplicationDetailPage() {
     setSearchParams(next, { replace: true });
   }, [id, searchParams, setSearchParams]);
   const [workspaceKey, setWorkspaceKey] = useState(0);
+  // DOCUMENT-CARRY: once per opened draft, copy the student's documents from their earlier application if any are still waiting.
+  const [carryKey, setCarryKey] = useState(0);
+  const carriedFor = useRef<string | null>(null);
   const [documentBusy, setDocumentBusy] = useState("");
 
   const isSlit = role === "slit_admin";
@@ -91,7 +125,7 @@ export default function ApplicationDetailPage() {
     setLoading(true);
     setError("");
     try {
-      const detail = await getApplication(id);
+      const detail = await getApplication(id, false);
       if (!detail) {
         setApplication(null);
         setError("This application could not be found, or you do not have access to it.");
@@ -140,23 +174,17 @@ export default function ApplicationDetailPage() {
     }
   };
 
+  // Preview on the page (owner 2026-11-26), not a new tab.
+  const [preview, setPreview] = useState<{ doc: DocumentRow; url: string } | null>(null);
   const handleDocumentAction = async (doc: DocumentRow, action: "preview" | "download" | "retry" | "delete") => {
     setDocumentBusy(`${action}:${doc.id}`);
     setActionError("");
     try {
       if (action === "preview" || action === "download") {
-        // Open the tab first, while the click still counts as a user action; popup blockers refuse a tab opened after the awaits.
-        const tab = action === "preview" ? window.open("", "_blank") : null;
-        try {
-          if (isSlit) await logAdminAccess(id, action === "download" ? "document_downloaded" : "document_viewed", { documentId: doc.id, filename: doc.filename, category: doc.category });
-          const signedUrl = await getDocumentSignedUrl(doc.storagePath, 300, action === "download" ? doc.filename : undefined);
-          if (action === "download") window.location.assign(signedUrl);
-          else if (tab) { tab.opener = null; tab.location.href = signedUrl; }
-          else window.location.assign(signedUrl);
-        } catch (error) {
-          tab?.close();
-          throw error;
-        }
+        if (isSlit) await logAdminAccess(id, action === "download" ? "document_downloaded" : "document_viewed", { documentId: doc.id, filename: doc.filename, category: doc.category });
+        const signedUrl = await getDocumentSignedUrl(doc.storagePath, 300, action === "download" ? doc.filename : undefined);
+        if (action === "download") window.location.assign(signedUrl);
+        else setPreview({ doc, url: signedUrl });
       } else if (action === "retry") {
         await queueDocumentExtraction(doc.id, true);
         await load();
@@ -171,19 +199,84 @@ export default function ApplicationDetailPage() {
     }
   };
 
+  useEffect(() => {
+    if (!application || application.status !== "draft" || carriedFor.current === application.id) return;
+    carriedFor.current = application.id;
+    void carryPreviousDocuments(application.id).then((copied) => {
+      if (copied === 0) return;
+      setCarryKey((key) => key + 1);
+      setWorkspaceKey((key) => key + 1);
+      void load();
+    }, () => undefined);
+  }, [application, load]);
+
   const handleWizardFinish = async () => {
     closeWizard();
+    // Once submitted, it goes to the review queue: staff and agents see it in the applications list, a student in theirs.
+    if (application && application.status === "draft") { navigate(paths.list, { replace: true }); return; }
     setTab("form");
     setWorkspaceKey((key) => key + 1);
     await load();
   };
 
+  // STUDENT-FIRST-WIZARD (owner 2026-11-26): a student's FIRST application is finished in the document wizard; once the student has
+  // an application past draft (submitted before), a new one opens as the one page where only course and intake need changing.
+  // AGENT-FILLED-ONE-PAGE (owner 2026-11-26, replaces FIRST-APPLICATION-WIZARD): an application the agent filled and sent to the
+  // student (any handoff state) opens as the one page of cards, where the student checks, edits and signs; the wizard is only for
+  // an application the student started themselves.
+  // Only while blank (no details read from the passport yet): once the details are on it, the student gets the card view.
+  // BULK-DOCUMENTS (owner 2026-11-28): after "Upload all at once" the application goes on as the one page of cards, for every role.
+  const bulkDone = (application?.data?.wizard as { bulkDone?: boolean } | undefined)?.bulkDone === true;
+  const toCards = () => { closeWizard(); setWorkspaceKey((key) => key + 1); void load(); };
+  // STUDENT-INVITE-DOCUMENTS (owner 2026-11-28: "sent the student an invite, it opened only the one page with missing documents"): a
+  // student who opens an application their agent sent them, with a required document still missing (passport, English, academic),
+  // gets the documents step first (all at once, one at a time, or Find my documents), then the one page of cards.
+  const docsLoaded = useRef(false);
+  const [docsChecked, setDocsChecked] = useState(false);
+  const studentNeedsDocs = role === "student" && handoff?.state === "with_student" && application?.status === "draft" && docsChecked
+    && ["Passport", "Academic"].some((category) => !documents.some((doc) => doc.isCurrent !== false && doc.category === category));
+  useEffect(() => { if (!docsLoaded.current && !loading) { docsLoaded.current = true; setDocsChecked(true); } }, [loading]);
+  useEffect(() => {
+    if (studentNeedsDocs && !bulkDone && !wizardOpen) openWizard();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the student's documents are known to be missing
+  }, [studentNeedsDocs]);
+  const studentBlank = role === "student" && !!application && needsInitialWizard(application) && handoffLoaded && !bulkDone
+    && !handoff?.state && !String((application.data?.values as Record<string, unknown> | undefined)?.first_name ?? "").trim();
+
+  // PREVIOUS-DATA-REVIEW (owner 2026-11-27): a student applying again opens their new application in a popup "We have your details from
+  // your previous application" with the one-page cards (Edit on each); the signature comes after they confirm the details. Once per
+  // application on this browser (the popup also closes for good when they continue).
+  const reviewKey = `slit-previous-data-review:${portalScopeCacheKey()}:${id}`;
+  // undefined while the student's other applications are being read; null when this is their first.
+  const [previousRef, setPreviousRef] = useState<string | null | undefined>(undefined);
+  const [reviewDone, setReviewDone] = useState(() => { try { return window.localStorage.getItem(reviewKey) === "1"; } catch { return false; } });
+  const [signAfterReview, setSignAfterReview] = useState(false);
+  const draftForStudent = role === "student" && !!application && application.status === "draft";
+  useEffect(() => {
+    if (!draftForStudent || reviewDone) return;
+    let live = true;
+    listApplications()
+      .then((rows) => {
+        const earlier = rows.filter((row) => row.id !== id && (!!row.submittedAt || (row.status ?? "draft") !== "draft"))
+          .sort((a, b) => (b.submittedAt ?? b.updatedAt).localeCompare(a.submittedAt ?? a.updatedAt));
+        if (live) setPreviousRef(earlier[0] ? earlier[0].reference || "your previous application" : null);
+      })
+      .catch(() => { if (live) setPreviousRef(null); });
+    return () => { live = false; };
+  }, [draftForStudent, reviewDone, id]);
+  const finishReview = () => {
+    try { window.localStorage.setItem(reviewKey, "1"); } catch { /* per-browser convenience only */ }
+    setReviewDone(true);
+    setSignAfterReview(true);
+    setWorkspaceKey((key) => key + 1);
+  };
+
   // Do not unmount an open wizard during a background detail refresh. Its
   // document and form state are independently persisted by the wizard/RPCs.
   // Administrators of the main site manage applications inside the CMS (this also covers links from emails).
-  if (paths.area === "portal" && isSlit && !requestWebsiteDomain()) return <Navigate to={cmsPaths.detail(id)} replace />;
+  if (paths.area === "portal" && isSlit && !requestWebsiteDomain()) return <Navigate to={cmsPaths.detail(id) + (wizardOpen ? "?wizard=1" : "")} replace />;
 
-  if ((loading && !application) || !workflow.ready) {
+  if (loading && !application) {
     return <PortalLoading label="Loading application\u2026" />;
   }
 
@@ -202,9 +295,52 @@ export default function ApplicationDetailPage() {
     );
   }
 
+  // ONE-PAGE (owner 2026-11-26): once the agent has prepared the application and sent it to the student, it opens as one page with
+  // every answer (the student checks, edits and signs there); the document wizard is only for a blank application.
+  if (needsInitialWizard(application) && !handoffLoaded) return <PortalLoading label="Loading application…" />;
+  // An application the student started themselves (first or returning) is filled in the document wizard, the same one the agent
+  // uses, ending with the student's declarations and drawn signature (owner 2026-11-27).
+  if (studentBlank) {
+    return (
+      <ApplicationWizard key={`${application.id}:${carryKey}`} applicationId={application.id}
+        agencyName={application.agencyName || agency?.name || ""}
+        onFinish={() => void handleWizardFinish()} onCards={toCards} onCancel={() => { closeWizard(); navigate(paths.list, { replace: true }); }} />
+    );
+  }
+  const returningStudent = role === "student";
+  if (needsInitialWizard(application) && !handoff?.state && !returningStudent && !bulkDone) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link to={paths.list} className="text-sm font-medium text-primary-700">All applications</Link>
+          {application.studentId ? <StudentPortalInvite studentId={application.studentId} studentName={application.studentName} onMessage={(m) => toast.show(m)} /> : null}
+        </div>
+        <FinishApplicationPanel key={application.id} id={application.id} email={application.studentEmail}
+          canInvite={role === "slit_admin" || role === "agency_admin" || role === "agent"} onContinue={openWizard}
+          onDeleted={(message) => { closeWizard(); toast.show(message); navigate(paths.list, { replace: true }); }} />
+        {wizardOpen ? <ApplicationWizard key={`${application.id}:${carryKey}`} applicationId={application.id}
+          agencyName={application.agencyName || agency?.name || ""}
+          onFinish={() => void handleWizardFinish()} onCards={toCards} onCancel={() => { closeWizard(); void load(); }} /> : null}
+        <Toast message={toast.message} onDismiss={toast.dismiss} />
+      </div>
+    );
+  }
+
+  if (!workflow.ready) return <PortalLoading label="Loading application…" />;
   // SLIT administrators are not inherently read-only. Status alone controls
   // whether a record is editable; RLS separately determines who may edit it.
-  const readOnly = !isEditableStatus(workflow, application.status);
+  const handoffBlocks = role === "student"
+    ? ["with_agent", "change_requested", "waiting_guardian"].includes(handoff?.state ?? "")
+    : handoff?.state === "waiting_guardian"; // the agent and staff edit while the student has it too (migration 20261127020517)
+  // SIGNED-APPLICATION (owner 2026-11-27, replaces ADMIN-EDIT-SUBMITTED): once the student has signed, nobody edits the application
+  // (SLIT admins included; the database refuses it too, migration 20261128015517). It is corrected by Action required and signed again.
+  const signed = !["draft", "action_required"].includes(application.status) || handoff?.state === "waiting_guardian";
+  const readOnly = !isEditableStatus(workflow, application.status) || handoffBlocks || signed;
+  const workspaceAgentEmail = application.agentEmail || (role === "agent" ? profile?.email ?? "" : "");
+  const workspaceAgentPhone = application.agentPhone || (role === "agent" ? profile?.phone ?? "" : "");
+  const reviewOpen = draftForStudent && !readOnly && !reviewDone && typeof previousRef === "string";
+  const reviewPending = draftForStudent && !readOnly && !reviewDone && previousRef === undefined;
+  const nextHint = statusInfo(workflow, application.status).hint;
   const agentName = application.agentName || profile?.fullName || "";
   const agencyName = application.agencyName || agency?.name || "";
   const outstanding =
@@ -212,82 +348,92 @@ export default function ApplicationDetailPage() {
 
   return (
     <div>
-      <header className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <Link
-            to={isSlit && paths.area === "portal" ? "/agency/all-applications" : paths.list}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground-500 hover:text-primary-600"
-          >
-            <i className="ri-arrow-left-line" aria-hidden="true" />
-            All applications
-          </Link>
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <h1 className="font-heading text-xl font-bold text-foreground-950 md:text-2xl">
-              {application.studentName || "New application"}
-            </h1>
-            <StatusBadge status={application.status} />
-            {application.isTest ? (
-              <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">
-                Test data
-              </span>
-            ) : null}
-          </div>
-          {/* One compact meta row: reference, agency, agent (editable in a popover), dates. */}
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-500" data-testid="application-meta">
-            <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-foreground-800">
-              <i className="ri-hashtag" aria-hidden="true" />
-              {application.reference || "Draft"}
-            </span>
-            {agencyName ? <span>Agency: <span className="font-medium text-foreground-800">{agencyName}</span></span> : null}
-            {canManageAssignment ? (
-              <AgentMetaEditor agentId={application.agentId} agentName={application.agentName} agents={agents} busy={busy} onAssign={(profileId) => void handleReassign(profileId)} />
-            ) : application.agentName ? <span>Agent: <span className="font-medium text-foreground-800">{application.agentName}</span></span> : null}
-            {isSlit && application.agentEmail ? <span>{application.agentEmail}</span> : null}
-            {isSlit && application.agentPhone ? <span>{formatPhone(application.agentPhone)}</span> : null}
-            <span>Created {formatDate(application.createdAt)}</span>
-            <span>Updated {formatDate(application.updatedAt)}</span>
-            {application.submittedAt ? <span>Submitted {formatDate(application.submittedAt)}</span> : null}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="student" refId={application.studentId} name={application.studentName || "the student"} label="Message student" size="sm" /> : null}
-            {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="agent" refId={application.agentId} name={application.agentName || "the agent"} label="Message agent" size="sm" /> : null}
+      {/* Owner 2026-11-25 (clean view): one header line with the name, one status badge and the actions (Take action for SLIT staff);
+          one details line underneath with what is needed next. */}
+      <header>
+        <Link
+          to={isSlit && paths.area === "portal" ? "/agency/all-applications" : paths.list}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground-500 hover:text-primary-600"
+        >
+          <i className="ri-arrow-left-line" aria-hidden="true" />
+          All applications
+        </Link>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="min-w-0 font-heading text-xl font-bold text-foreground-950 md:text-2xl">
+            {application.studentName || "New application"}
+          </h1>
+          <StatusBadge status={application.status} />
+          {application.isTest ? (
+            <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>
+          ) : null}
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {role === "student" && !(application.status === "draft" && !application.submittedAt)
+              ? <StudentWithdraw applicationId={application.id} status={application.status} onDone={(m) => { toast.show(m); void load(); }} /> : null}
+            {/* APPLICATION-DELETE-ANY (owner 2026-11-27): every application except an Active one can be deleted by whoever can open it. */}
+            {application.status !== "active"
+              ? <DeleteDraftButton applicationId={application.id} submitted={!(application.status === "draft" && !application.submittedAt)}
+                  onDeleted={(m) => { closeWizard(); toast.show(m); navigate(paths.list, { replace: true }); }} /> : null}
+            {application.studentId ? <StudentPortalInvite studentId={application.studentId} studentName={application.studentName} onMessage={(m) => toast.show(m)} /> : null}
+            {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="student" refId={application.studentId} name={application.studentName || "the student"} label="Student" size="sm" variant="ghost" /> : null}
+            {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="agent" refId={application.agentId} name={application.agentName || "the agent"} label="Agent" size="sm" variant="ghost" /> : null}
             {isSlit ? (
               <button
                 type="button"
+                title="Download the application as a PDF"
                 onClick={() => { setActionError(""); void logAdminAccess(application.id, "pdf_exported").then(() => downloadApplicationPdf(application)).catch((e) => setActionError(e instanceof Error ? e.message : "The PDF could not be created.")); }}
-                className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md border border-background-300 bg-background-50 px-3.5 py-2 text-xs font-semibold text-foreground-800 hover:border-primary-300 hover:text-primary-700"
+                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold text-foreground-700 hover:bg-background-100 hover:text-primary-700"
               >
-                <i className="ri-file-pdf-2-line" aria-hidden="true" />
-                Download PDF
+                <i className="ri-file-pdf-2-line text-sm" aria-hidden="true" />
+                PDF
               </button>
             ) : null}
-            {!readOnly ? (
+            {!readOnly && (!(role === "student" && handoff?.state) || studentNeedsDocs) ? (
               <button
                 type="button"
                 onClick={openWizard}
-                className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-md border border-background-300 bg-background-50 px-3.5 py-2 text-xs font-semibold text-foreground-800 hover:border-primary-300 hover:text-primary-700"
+                className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-xs font-semibold text-foreground-800 hover:border-primary-300 hover:text-primary-700"
               >
                 <i className="ri-magic-line" aria-hidden="true" />
                 Document upload wizard
               </button>
             ) : null}
+            {isSlit ? (
+              <TakeActionMenu align="right" size="md" onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
+                onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)}
+                application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
+                  course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
+            ) : null}
           </div>
         </div>
-        <div className="shrink-0 rounded-card border border-background-200 bg-background-50 px-5 py-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-700">Completion</p>
-          <p className="mt-1 font-heading text-2xl font-bold text-foreground-950">{application.completion}%</p>
-          <div className="mt-2 h-1.5 w-32 overflow-hidden rounded-full bg-background-200">
-            <div className="h-full rounded-full bg-accent-500" style={{ width: `${application.completion}%` }} />
-          </div>
-        </div>
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-500" data-testid="application-meta">
+          <span className="inline-flex items-center gap-1 font-mono font-semibold text-foreground-800">
+            <i className="ri-hashtag" aria-hidden="true" />
+            {application.reference || "Draft"}
+          </span>
+          {agencyName ? <span>Agency: <span className="font-medium text-foreground-800">{agencyName}</span></span> : null}
+          {canManageAssignment ? (
+            <AgentMetaEditor agentId={application.agentId} agentName={application.agentName} agents={agents} busy={busy} onAssign={(profileId) => void handleReassign(profileId)} />
+          ) : application.agentName ? <span>Agent: <span className="font-medium text-foreground-800">{application.agentName}</span></span> : null}
+          {application.submittedAt ? <span>Submitted {formatDate(application.submittedAt)}</span> : <span>Created {formatDate(application.createdAt)}</span>}
+          <span>{application.completion}% complete</span>
+          {isSlit && nextHint ? <span className="font-medium text-foreground-800">Next: {nextHint}</span> : null}
+        </p>
       </header>
 
+      {/* The student review and signature (timeline, what the student changed, Take back / Resend / Request a change) is its own tab. */}
+      {handoff?.state ? (
+        <HandoffStrip applicationId={application.id} handoff={handoff} viewer={role === "student" ? "student" : "staff"}
+          onOpen={() => setTab("signing")} onChanged={() => { void reloadHandoff(); void load(); setWorkspaceKey((key) => key + 1); }} />
+      ) : null}
       {!isSlit ? <ApplicantStatusBanner application={application} history={history} onChanged={() => { void load(); setWorkspaceKey((key) => key + 1); }} /> : null}
       {/* OFFER-DEPOSIT: acceptance and deposit at a glance; staff and the agent remind, staff set the automatic reminders. */}
       <OfferDepositCard applicationId={application.id} canRemind={isSlit || role === "agent" || role === "agency_admin"} canConfigure={isSlit} refreshKey={application.status} />
+      {/* QUALIFICATION: once the application is Enrolled, its Qualification (status, dates, documents; staff open the full record). */}
+      <QualificationCard applicationId={application.id} staffLink={paths.area === "cms"} refreshKey={application.status} />
 
       <nav className="mt-6 flex flex-wrap gap-1.5 border-b border-background-200 pb-px">
-        {(paths.area === "cms" ? [...TABS, { id: "notifications" as Tab, label: "Notifications", icon: "ri-mail-line" }] : TABS).map((item) => (
+        {[...TABS.slice(0, 1), ...(handoff?.state || signed ? [{ id: "signing" as Tab, label: "Review & signature", icon: "ri-quill-pen-line" }] : []), ...TABS.slice(1),
+          ...(paths.area === "cms" ? [{ id: "notifications" as Tab, label: "Notifications", icon: "ri-mail-line" }] : [])].map((item) => (
           <button
             key={item.id}
             type="button"
@@ -300,6 +446,9 @@ export default function ApplicationDetailPage() {
           >
             <i className={item.icon} aria-hidden="true" />
             {item.label}
+            {item.id === "documents" && documents.length ? (
+              <span className="rounded-full bg-background-200 px-1.5 text-2xs font-semibold text-foreground-800">{documents.length}</span>
+            ) : null}
           </button>
         ))}
       </nav>
@@ -328,26 +477,64 @@ export default function ApplicationDetailPage() {
       ) : null}
 
       <div className="mt-5">
-        {tab === "form" ? (
+        {tab === "form" && reviewOpen ? (
+          <Modal open keepOpen width="max-w-6xl" title="We have your details from your previous application"
+            onClose={finishReview}>
+            <div className="space-y-4" data-testid="previous-data-review">
+              <p className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-foreground-800">
+                We filled this application in with your details and documents from <b>{previousRef}</b>. Check each section below and
+                press <b>Edit</b> to change anything. When everything is correct, continue to sign.
+              </p>
+            <ApplicationWorkspace
+              key={`${workspaceKey}:${reviewOpen ? "review" : "page"}`}
+              application={application}
+              agentName={agentName}
+              agentEmail={workspaceAgentEmail}
+              agentPhone={workspaceAgentPhone}
+              agencyName={agencyName}
+              readOnly={readOnly}
+              onePage
+              onReviewDone={reviewOpen ? finishReview : undefined}
+              startOnSign={!reviewOpen && signAfterReview}
+              initialEdit={searchParams.get("edit") === "course" ? "courses_of_interest" : undefined}
+              sentToStudent={handoff?.state === "with_student"}
+              auditAccess={isSlit}
+              reviewBar={isSlit ? (issues: number) => <ReviewIssuesReporter count={issues} onCount={setReviewIssues} /> : undefined}
+              onSaved={refreshAfterSave}
+              onSentToStudent={() => { void reloadHandoff(); void load(); setWorkspaceKey((key) => key + 1);
+                toast.show(role === "student" ? "Signed. Your parent or guardian signs next." : "Sent to the student to review and sign."); }}
+              onSubmitted={(reference, studentName) =>
+                navigate(isSlit && paths.area === "portal" ? "/agency/all-applications" : paths.list, { state: { submittedReference: reference, submittedName: studentName, submittedPath: paths.detail(application.id) } })}
+            />
+            </div>
+          </Modal>
+        ) : tab === "form" && reviewPending ? (
+          <PortalLoading label="Loading application…" />
+        ) : tab === "form" ? (
           <ApplicationWorkspace
-            key={workspaceKey}
+            key={`${workspaceKey}:${reviewOpen ? "review" : "page"}`}
             application={application}
             agentName={agentName}
-            agentEmail={application.agentEmail || (role === "agent" ? profile?.email ?? "" : "")}
-            agentPhone={application.agentPhone || (role === "agent" ? profile?.phone ?? "" : "")}
+            agentEmail={workspaceAgentEmail}
+            agentPhone={workspaceAgentPhone}
             agencyName={agencyName}
             readOnly={readOnly}
+            onePage
+            onReviewDone={reviewOpen ? finishReview : undefined}
+            startOnSign={!reviewOpen && signAfterReview}
+            initialEdit={searchParams.get("edit") === "course" ? "courses_of_interest" : undefined}
+            sentToStudent={handoff?.state === "with_student"}
             auditAccess={isSlit}
-            reviewBar={isSlit ? (reviewIssues: number) => (
-              <StaffReviewBar application={application} history={history} reviewIssues={reviewIssues} onDone={() => void load()}
-                onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} />
-            ) : undefined}
+            reviewBar={isSlit ? (issues: number) => <ReviewIssuesReporter count={issues} onCount={setReviewIssues} /> : undefined}
             onSaved={refreshAfterSave}
+            onSentToStudent={() => { void reloadHandoff(); void load(); setWorkspaceKey((key) => key + 1);
+              toast.show(role === "student" ? "Signed. Your parent or guardian signs next." : "Sent to the student to review and sign."); }}
             onSubmitted={(reference, studentName) =>
               navigate(isSlit && paths.area === "portal" ? "/agency/all-applications" : paths.list, { state: { submittedReference: reference, submittedName: studentName, submittedPath: paths.detail(application.id) } })}
           />
         ) : null}
 
+        {tab === "documents" ? <SignedApplicationCard application={application} compact /> : null}
         {tab === "documents" ? <OfferLettersList applicationId={application.id} refreshKey={application.status} /> : null}
         {tab === "documents" ? (
           documents.length === 0 ? (
@@ -376,7 +563,7 @@ export default function ApplicationDetailPage() {
                       <td className="px-4 py-3 text-xs text-foreground-700">{doc.filename}</td>
                       <td className="px-4 py-3 text-xs text-foreground-700">{doc.reviewState}</td>
                       <td className="px-4 py-3 text-xs text-foreground-700">
-                        {String((doc.metadata.extraction as { status?: string } | undefined)?.status ?? "Not requested")}
+                        {extractionLabel((doc.metadata.extraction as { status?: string } | undefined)?.status)}
                       </td>
                       <td className="px-4 py-3 text-xs text-foreground-600">{formatDate(doc.createdAt)}</td>
                       <td className="px-4 py-3 text-xs">
@@ -392,8 +579,16 @@ export default function ApplicationDetailPage() {
                   ))}
                 </tbody>
               </ResponsiveTable>
+              {preview ? <DocumentPreviewModal url={preview.url} filename={preview.doc.filename} onClose={() => setPreview(null)}
+                onDownload={() => { const d = preview.doc; setPreview(null); void handleDocumentAction(d, "download"); }} /> : null}
             </div>
           )
+        ) : null}
+
+        {tab === "signing" && signed ? <SignedApplicationCard application={application} /> : null}
+        {tab === "signing" && handoff?.state ? (
+          <AgentHandoffPanel applicationId={application.id} handoff={handoff} viewer={role === "student" ? "student" : "staff"}
+            onChanged={() => { void reloadHandoff(); void load(); setWorkspaceKey((key) => key + 1); }} />
         ) : null}
 
         {tab === "history" ? (
@@ -436,11 +631,11 @@ export default function ApplicationDetailPage() {
         ) : null}
       </div>
 
-      {wizardOpen ? (
+      {wizardOpen && (!(role === "student" && handoff?.state) || studentNeedsDocs) ? (
         <ApplicationWizard
           applicationId={application.id}
           agencyName={agencyName}
-          onFinish={() => void handleWizardFinish()}
+          onFinish={() => void handleWizardFinish()} onCards={toCards}
           onCancel={closeWizard}
         />
       ) : null}

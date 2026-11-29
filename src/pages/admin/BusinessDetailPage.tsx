@@ -1,7 +1,7 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ACTIVE_STAGES, STAGE_LABEL, type OnboardingStage } from "@/pages/admin/lib/agentOnboarding";
 import { Button, Card, ConfirmDialog, PageHeader } from "@/pages/admin/components/ui";
@@ -14,21 +14,27 @@ import AgentStatusBadge from "@/pages/admin/components/AgentStatusBadge";
 import { toActivate, type AgentToActivate } from "@/pages/admin/lib/agentActivation";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { ApplicationsTab, DetailsTab } from "@/pages/admin/AgencyDetailPage";
-import { agentOnboardingWords, awaitingPassword, changeBusinessStatus, deactivateAgent, getBusiness, resendInvitation, listBusinessAgents, type BusinessDetail, type BusinessStatus, type DirectoryAgent } from "@/pages/admin/lib/businessData";
+import { portalLoginState, type PortalLoginState } from "@/pages/admin/lib/businessData";
+import AddStudentDialog from "@/pages/admin/components/AddStudentDialog";
+import { agentOnboardingWords, agentSignInStatus, awaitingPassword, changeBusinessStatus, deactivateAgent, getBusiness, resendInvitation, listBusinessAgents, type BusinessDetail, type BusinessStatus, type DirectoryAgent } from "@/pages/admin/lib/businessData";
 import { formatDate, getAgency, type AgencySummary } from "@/pages/agency/lib/portalData";
 import { activateBusinessOnboarding } from "@/lib/signingApi";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import DeleteBusinessDialog from "@/pages/admin/components/DeleteBusinessDialog";
 import { businessDeleteCheck, isSlitAdmin } from "@/pages/admin/lib/businessData";
+import OmaraAgentsPanel from "@/pages/admin/components/OmaraAgentsPanel";
+import { listOnboarding } from "@/pages/admin/lib/agentOnboarding";
+import { BusinessOfficesCard } from "@/pages/admin/components/OfficeLocations";
+import BusinessCommissions from "@/pages/admin/components/commissions/BusinessCommissions";
 
-type Tab = "details" | "agents" | "students" | "applications";
-const TAB_IDS: Tab[] = ["details", "agents", "students", "applications"];
+type Tab = "details" | "documents" | "agents" | "students" | "applications" | "commissions";
+const TAB_IDS: Tab[] = ["details", "documents", "agents", "students", "applications", "commissions"];
 
 /** Agencies > Businesses > {name}: the business, its agents, their students and the students' applications. The tab lives in the URL. */
 export default function BusinessDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  // Delete business (2026-11-20): offered only when the database says this administrator may delete it now (Application sent).
+  // Delete business (2026-11-20): offered when the database says this administrator may delete it (any status since 2026-11-24).
   const { user } = useAuth();
   const isAdmin = isSlitAdmin(user?.role);
   const [deletable, setDeletable] = useState(false);
@@ -41,6 +47,10 @@ export default function BusinessDetailPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [addingStudent, setAddingStudent] = useState(false);
+  const [addedCount, setAddedCount] = useState(0);
+  const presetId = business?.id ?? "", presetName = business?.name ?? "", presetStatus = business?.status;
+  const presetBusiness = useMemo(() => presetStatus ? { id: presetId, name: presetName, status: presetStatus } : undefined, [presetId, presetName, presetStatus]);
 
   // Reloads can overlap (opening the page, closing Prepare application, Send): only the latest one's answer is shown, so an older,
   // slower answer never puts the header back to an earlier status ("Not sent yet" after Send, 2026-11-20).
@@ -122,9 +132,12 @@ export default function BusinessDetailPage() {
     : stage ? `Onboarding ${(STAGE_LABEL[stage] ?? stage).toLowerCase()}; start it again.` : "Onboarding not started.";
   const tabs: Array<{ id: Tab; label: string; count?: number }> = [
     { id: "details", label: "Details" },
+    { id: "documents", label: "Documents" },
     { id: "agents", label: "Agents", count: people + c.inactiveAgents },
     { id: "students", label: "Students", count: c.students },
     { id: "applications", label: "Applications", count: c.applications },
+    // AVETMISS-UI (2026-11-25): agent commissions, admins only (agent_commissions RLS is cms_is_admin).
+    ...(isAdmin ? [{ id: "commissions" as Tab, label: "Commissions" }] : []),
   ];
 
   return (
@@ -152,7 +165,7 @@ export default function BusinessDetailPage() {
       />
 
       {onboardingOpen ? (
-        <BusinessOnboarding business={business} onChanged={load} onActivate={() => void change("Active")} activating={busy} />
+        <BusinessOnboarding business={business} onChanged={load} />
       ) : null}
 
       <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 lg:grid-cols-3">
@@ -181,9 +194,21 @@ export default function BusinessDetailPage() {
 
       {tab === "details" ? <DetailsSection agencyId={agency.id} onSaved={load} /> : null}
       {tab === "details" && business.status === "Active" ? <div className="mt-6"><BusinessOnboarding business={business} onChanged={load} /></div> : null}
+      {tab === "documents" ? <BusinessOnboarding business={business} onChanged={load} part="documents" /> : null}
+      {tab === "details" ? <BusinessOfficesCard agencyId={business.id} businessName={business.name} /> : null}
+      {tab === "details" ? <OmaraAgentsPanel mode="linked" agencyId={business.id} /> : null}
       {tab === "agents" ? <AgentsSection business={{ id: business.id, name: business.name, status: business.status, operational, gateReason: business.gateReason ?? null, holding: !operational && business.status === "Onboarding" && stage !== "declined" }} onChanged={load} /> : null}
-      {tab === "students" ? <StudentsTable businessId={business.id} emptyText="Students appear here when this business’s agents add them." /> : null}
-      {tab === "applications" ? <ApplicationsTab key={`${agency.id}:${params.get("status") ?? ""}`} agencyId={agency.id} initialStatus={params.get("status") ?? ""} /> : null}
+      {/* Owner 2026-11-24: add a student (with their first application) for this business from its own page. */}
+      {tab === "students" || tab === "applications" ? <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-card border border-background-200 bg-white px-4 py-3">
+        <p className="text-sm text-foreground-600">{tab === "students" ? "Add a student for one of this business’s agents; you are then asked whether to add an application too." : "A new application starts in Applications: pick the student, the business and the agent, then the application opens."}</p>
+        <Button size="sm" icon={tab === "students" ? "ri-user-add-line" : "ri-file-add-line"} disabled={business.status !== "Active"} title={business.status !== "Active" ? "The business must be Active" : undefined}
+          onClick={() => { if (tab === "students") setAddingStudent(true); else navigate("/admin/applications/new"); }} data-testid="business-add-student">{tab === "students" ? "Add student" : "New application"}</Button>
+      </div> : null}
+      <AddStudentDialog open={addingStudent} onClose={() => setAddingStudent(false)} onAdded={() => { setAddedCount((n) => n + 1); void load(); }}
+        presetBusiness={addingStudent ? presetBusiness : undefined} />
+      {tab === "students" ? <StudentsTable key={`students:${addedCount}`} businessId={business.id} emptyText="Students appear here when this business’s agents add them." /> : null}
+      {tab === "commissions" && isAdmin ? <BusinessCommissions agencyId={business.id} /> : null}
+      {tab === "applications" ? <ApplicationsTab key={`${agency.id}:${params.get("status") ?? ""}:${addedCount}`} agencyId={agency.id} initialStatus={params.get("status") ?? ""} /> : null}
 
       <ConfirmDialog
         open={confirm}
@@ -214,28 +239,58 @@ function Summary({ label, value, note, warnText, action, onClick }: { label: str
 
 function DetailsSection({ agencyId, onSaved }: { agencyId: string; onSaved: () => Promise<void> }) {
   const [agency, setAgency] = useState<AgencySummary | null>(null);
+  // A failed load is shown with Try again (owner 2026-11-24: "Loading details is not loading"), never an endless "Loading".
+  const [failed, setFailed] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
-    void getAgency(agencyId).then((found) => { if (active) setAgency(found); }).catch(() => { if (active) setAgency(null); });
+    setFailed("");
+    void getAgency(agencyId).then((found) => {
+      if (!active) return;
+      setAgency(found);
+      if (!found) setFailed("The business details could not be found.");
+    }).catch((e: unknown) => { if (active) { setAgency(null); setFailed(e instanceof Error ? e.message : "The business details could not be loaded."); } });
     return () => { active = false; };
-  }, [agencyId]);
-  return agency ? <DetailsTab key={agency.id} agency={agency} onSaved={onSaved} /> : <p className="text-sm text-foreground-600">Loading details&hellip;</p>;
+  }, [agencyId, attempt]);
+  if (agency) return <DetailsTab key={agency.id} agency={agency} onSaved={onSaved} />;
+  return failed ? <p role="alert" className="text-sm text-red-700" data-testid="details-error">{failed}{" "}
+    <button type="button" className="font-semibold underline" onClick={() => setAttempt((n) => n + 1)}>Try again</button></p>
+    : <p className="text-sm text-foreground-600">Loading details&hellip;</p>;
 }
 
 /** The business's agents: add, activate, deactivate, and resend a sign-in invitation still waiting. */
 function AgentsSection({ business, onChanged }: { business: { id: string; name: string; status: BusinessStatus; operational: boolean; gateReason: string | null; holding: boolean }; onChanged: () => Promise<void> }) {
   const { push } = useToast();
   const [rows, setRows] = useState<DirectoryAgent[] | null>(null);
+  const [logins, setLogins] = useState<Record<string, PortalLoginState>>({});
+  const loginOf = (r: DirectoryAgent): PortalLoginState | undefined => logins[r.email.toLowerCase()];
+  /** Active once a password exists, also one created while signing the application (not yet linked until the first sign-in). */
+  const signIn = (r: DirectoryAgent) => { const st = agentSignInStatus(r); return st === "Invited" && loginOf(r)?.passwordSet ? "Active" : st; };
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [activating, setActivating] = useState<AgentToActivate | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [confirm, setConfirm] = useState<DirectoryAgent | null>(null);
   const [busyId, setBusyId] = useState("");
+  // Referee checks still out on the business's onboarding (shown under an Active agent as "Reference check pending").
+  const [refsPending, setRefsPending] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void listOnboarding(business.id).then((rows) => {
+      const latest = rows.find((r) => r.kind !== "agent") ?? rows[0];
+      if (live) setRefsPending(latest ? latest.referees.filter((r) => r.status !== "received" && r.status !== "cancelled").length : 0);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [business.id]);
   useEffect(() => {
     let active = true;
     setError("");
-    listBusinessAgents(business.id).then((r) => { if (active) setRows(r); }).catch((e) => { if (active) setError(e instanceof Error ? e.message : "We could not load agents."); });
+    listBusinessAgents(business.id).then((r) => {
+      if (!active) return;
+      setRows(r);
+      // A login made with the password chosen at signing is linked to the agent only at the first sign-in: ask Auth directly (2026-11-24).
+      void portalLoginState(r.map((x) => x.email.toLowerCase())).then((m) => { if (active) setLogins(m); }).catch(() => undefined);
+    }).catch((e) => { if (active) setError(e instanceof Error ? e.message : "We could not load agents."); });
     return () => { active = false; };
   }, [business.id, reload]);
   const refresh = () => { setReload((n) => n + 1); void onChanged(); };
@@ -297,12 +352,17 @@ function AgentsSection({ business, onChanged }: { business: { id: string; name: 
                   <td className="tabular-nums">{r.marn || <span className="text-xs text-foreground-500">None</span>}</td>
                   <td><Link to={`/admin/agents/${r.agentId}`} className="font-bold text-foreground-900 hover:text-primary-700">{r.students}</Link></td>
                   <td>{Object.keys(r.statusCounts).length ? <ApplicationStatusPills counts={r.statusCounts} limit={3} /> : <span className="text-xs text-foreground-500">None</span>}</td>
-                  <td><AgentStatusBadge status={r.status} />{r.status === "Invited" || (r.status === "Active" && !r.profileId) ? <p className="mt-1 text-2xs font-medium text-amber-700">Invited, waiting for password</p> : null}
+                  {/* Owner 2026-11-24: once the business is Active its admin agent shows Active; what is still open is a sub-status under it. */}
+                  {/* Owner 2026-11-24: Active only once the agent has created their password; Invited until then; Not invited when none was sent. */}
+                  <td><AgentStatusBadge status={signIn(r)} />
+                    {signIn(r) === "Invited" ? <p className="mt-1 text-2xs font-medium text-amber-700">Waiting for them to create a password</p> : null}
+                    {!r.profileId && loginOf(r)?.passwordSet ? <p className="mt-1 text-2xs font-medium text-emerald-700" data-testid="agent-password-set">{loginOf(r)?.setAtSigning ? "Password created at signing" : "Password set"}{loginOf(r)?.lastSignInAt ? `, last signed in ${new Date(loginOf(r)!.lastSignInAt!).toLocaleDateString()}` : ", not signed in yet"}</p> : null}
+                    {(r.status === "Active" || r.status === "Invited") && r.role === "agency_admin" && refsPending > 0 ? <p className="mt-1 text-2xs font-medium text-sky-800" data-testid="agent-refs-pending">Reference check pending ({refsPending})</p> : null}
                     {r.status === "Onboarding" ? <p className={`mt-1 text-2xs font-medium ${r.onboarding?.ready ? "text-emerald-700" : "text-sky-800"}`} data-testid="agent-onboarding-words">{agentOnboardingWords(r.onboarding)}</p> : null}
                     {r.status === "Declined" ? <p className="mt-1 text-2xs font-medium text-red-700">Rejected; no sign-in</p> : null}</td>
                   <td>
                     <div className="flex flex-wrap justify-end gap-1.5">
-                      {awaitingPassword(r) && r.email ? <Button size="sm" variant="outline" disabled={busyId === r.agentId} onClick={() => void resend(r)}>Resend invite</Button> : null}
+                      {awaitingPassword(r) && r.email && !loginOf(r)?.passwordSet ? <Button size="sm" variant={r.invitationId ? "outline" : "primary"} icon="ri-mail-send-line" disabled={busyId === r.agentId} onClick={() => void resend(r)} data-testid={`send-invite-${r.agentId}`}>{busyId === r.agentId ? "Sending…" : r.invitationId ? "Resend invite" : "Send invite"}</Button> : null}
                       {r.status === "Onboarding" ? <span className="text-xs text-foreground-500">Sent at Activate</span>
                         : r.status === "Inactive" || r.status === "Declined"
                         ? !business.operational ? null : <Button size="sm" onClick={() => openDialog(toActivate(r))}>Activate</Button>

@@ -4,13 +4,14 @@
 // module: PDF templates installed from the blanks, the sender's values printed, the signer's fields placed, the emailed link. The
 // database decides the stages (public.agency_onboarding_*); this module makes the PDFs and the emails. Runtime-neutral (tests mock the ports).
 import { AGENT_ONBOARDING_DOCS, AGENT_ONBOARDING_FIELDS, answerKey, composeRegistrationNumber, expiryDate, F04_RECORD_KEYS, groupOf, isPdfDate, normalizeOfficeAddress, resolveFields, signerRole, WITNESS_NAME_KEY,
-  WITNESS_SIGNATURE_KEY, yesNoDefaults, optionalAnswerGroups, relaxAnswerGroups, REQUIRED_GROUP_LABELS, commissionText, isCommissionGst, type OnboardingDoc, type PlacedField } from "../_shared/agent-onboarding.ts";
-import { loadRules, ruleList, ruleNumber, ruleText } from "../_shared/business-rules.ts";
+  WITNESS_SIGNATURE_KEY, F04_ATTACHMENT_MAX, yesNoDefaults, optionalAnswerGroups, relaxAnswerGroups, REQUIRED_GROUP_LABELS, commissionText, isCommissionGst, type OnboardingDoc, type PlacedField } from "../_shared/agent-onboarding.ts";
+import { loadRules, ruleBool, ruleList, ruleNumber, ruleText } from "../_shared/business-rules.ts";
+import { checkPlacesKey, DEFAULT_MATCH_PERCENT, PLACE_F04_KEYS, placeF04Values, searchPlaceCached, searchPlaces, stateCode, type PlaceDetails } from "../_shared/google-places.ts";
 import { ABR_PREFILL_KEYS, abnWithAcn, abrFacts, acnDigits, lookupAbr, lookupAbrCached, phoneE164, printAcn, type AbrConfirmed, type AbrDetails, type AbrFacts } from "../_shared/validation/abr.ts";
 import { checkRecipients, signingNameValid } from "../_shared/signing.ts";
 import { toBase64 } from "../_shared/notification/attachment.ts";
 import { outcomeState } from "../_shared/hr-mail.ts";
-import { abrCache, drainSigningMail, f04Prefill, isoToday, ONBOARDING_TEMPLATES_MISSING, sha256Hex, SigningError, type RpcError, type SigningPorts } from "./core.ts";
+import { abrCache, placesCache, placesKey, drainSigningMail, f04Prefill, isoToday, ONBOARDING_TEMPLATES_MISSING, sha256Hex, SigningError, type RpcError, type SigningPorts } from "./core.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const onboardingPdfModule = () => import("../_shared/agent-onboarding-pdf.ts");
@@ -49,11 +50,16 @@ const serviceRpc = async (ports: SigningPorts, name: string, args: Record<string
  *   agents.agency_witness_on_agreement / agents.slit_witness_on_agreement: whether each witness on the agreement is required;
  *   agents.referee_emails_must_differ: the two referees need different email addresses;
  *   agents.business_approval_waits_for_referees: approve / send back only once every referee replied (the database refuses too);
- *   agents.review_email_recipients: who the staff emails about an application go to.
+ *   agents.review_email_recipients: who the staff emails about an application go to;
+ *   agents.google_maps_autofill / agents.google_maps_match_percent (2026-11-24): look the business up on Google Maps, and how close a match must be.
  */
 interface OnboardingRules {
   expiryDays: number; reminderDays: number; yesNoDefault: boolean; optionalGroups: Set<string>;
   agencyWitnessRequired: boolean; slitWitnessRequired: boolean; refereeEmailsDistinct: boolean; waitForReferees: boolean; reviewRecipients: Set<string>;
+  /** agents.agreement_term_years; agents.agent_application_attachment_cap_mib (bytes) */
+  termYears: number; attachmentMaxBytes: number;
+  /** agents.google_maps_autofill; agents.google_maps_match_percent */
+  placesEnabled: boolean; placesMinPercent: number;
 }
 /** The three sources of the staff emails (agents.review_email_recipients); all three before the rule existed. */
 export const REVIEW_RECIPIENTS = { starter: "Staff member who started it", admins: "Active CMS administrators", contacts: "Admissions and office contacts" } as const;
@@ -64,7 +70,8 @@ function onboardingRules(ctx: Pick<OnboardingContext, "ports"> & Partial<Pick<On
     const call = ctx.ports.serviceRpc ? ctx.ports.serviceRpc.bind(ctx.ports) : ctx.rpc ? ctx.rpc.bind(ctx) : null;
     read = loadRules({ rpc: async (fn, args) => { try { if (!call) throw new Error("no rpc"); return { data: await call(fn, args), error: null }; } catch (error) { return { data: null, error }; } } },
       ["agents.onboarding_document_expiry_default", "agents.onboarding_document_reminder_default", "agents.agent_application_yes_no_fallback", "agents.onboarding_required_answer_groups",
-        "agents.agency_witness_on_agreement", "agents.slit_witness_on_agreement", "agents.referee_emails_must_differ", "agents.business_approval_waits_for_referees", "agents.review_email_recipients"])
+        "agents.agency_witness_on_agreement", "agents.slit_witness_on_agreement", "agents.referee_emails_must_differ", "agents.business_approval_waits_for_referees", "agents.review_email_recipients",
+        "agents.agreement_term_years", "agents.agent_application_attachment_cap_mib", "agents.google_maps_autofill", "agents.google_maps_match_percent"])
       .then((values) => ({
         expiryDays: Math.max(1, Math.round(ruleNumber(values, "agents.onboarding_document_expiry_default", 30))),
         reminderDays: Math.max(0, Math.round(ruleNumber(values, "agents.onboarding_document_reminder_default", 3))),
@@ -75,6 +82,10 @@ function onboardingRules(ctx: Pick<OnboardingContext, "ports"> & Partial<Pick<On
         refereeEmailsDistinct: ruleText(values, "agents.referee_emails_must_differ", "Must be different") !== "May be the same",
         waitForReferees: ruleText(values, "agents.business_approval_waits_for_referees", "Approve without waiting") === "Wait for every referee",
         reviewRecipients: new Set(ruleList(values, "agents.review_email_recipients", Object.values(REVIEW_RECIPIENTS))),
+        termYears: Math.max(1, Math.round(ruleNumber(values, "agents.agreement_term_years", 2))),
+        attachmentMaxBytes: Math.max(1, ruleNumber(values, "agents.agent_application_attachment_cap_mib", F04_ATTACHMENT_MAX / 1048576)) * 1048576,
+        placesEnabled: ruleBool(values, "agents.google_maps_autofill", true),
+        placesMinPercent: Math.min(100, Math.max(1, Math.round(ruleNumber(values, "agents.google_maps_match_percent", DEFAULT_MATCH_PERCENT)))),
       }));
     rulesRead.set(ctx, read);
   }
@@ -206,7 +217,50 @@ async function applicationValues(ctx: OnboardingContext, prepared: Prepared): Pr
   const acn = await businessAcn(ctx, prepared.agency.id);
   const values = { ...found.values }, prefill = found.prefill ? { ...found.prefill } : null;
   if (acn) { values.agent_acn = printAcn(acn); if (prefill) prefill.agent_acn = printAcn(acn); }
+  // Google Maps (2026-11-24): the office row and the website, blank ones only, from what Add business kept on the business or (a business
+  // added before) a lookup by name (cached by ABN). Never overwrites a value; nothing happens without the key or with the rule off.
+  const office = await placeBlanks(ctx, prepared, values);
+  for (const [key, value] of Object.entries(office)) { values[key] = value; if (prefill) prefill[key] = value; }
   return { values, prefill, facts: found.facts };
+}
+
+/**
+ * Google Maps lookup by the business's names and state (cached by ABN, agents.abn_cache_days). Never throws; null when the key is not set,
+ * the rule is off or there is nothing to search with. configured false: no key (the CMS shows nothing).
+ */
+export async function businessPlace(ctx: Pick<OnboardingContext, "ports"> & Partial<Pick<OnboardingContext, "rpc">>, abn: string, names: Array<string | null | undefined>,
+  state?: string | null, postcode?: string | null): Promise<{ configured: boolean; ok: boolean; place?: PlaceDetails; reason?: string; message?: string; cached?: boolean } | null> {
+  // The Integrations > Connections key first, the EF_GOOGLE_MAPS_KEY secret as fallback (cached per request).
+  const key = await placesKey(ctx.ports);
+  if (!key) return { configured: false, ok: false, reason: "not_configured" };
+  try {
+    const rules = await onboardingRules(ctx);
+    if (!rules.placesEnabled) return null;
+    const list = names.map((n) => String(n ?? "").trim()).filter(Boolean);
+    if (!list.length) return null;
+    const outcome = await searchPlaceCached(abn, { names: list, state, postcode }, key, placesCache(ctx.ports), ctx.ports.places?.fetch ?? fetch, { minPercent: rules.placesMinPercent });
+    if (outcome.ok) return { configured: true, ok: true, place: outcome.place, cached: outcome.cached };
+    return { configured: outcome.reason !== "not_configured", ok: false, reason: outcome.reason, message: outcome.message, cached: outcome.cached };
+  } catch {
+    return null;
+  }
+}
+/** The F04 office row / website values Google Maps gives for the keys still blank in values (the business record's own values win). */
+async function placeBlanks(ctx: OnboardingContext, prepared: Prepared, values: Record<string, string>): Promise<Record<string, string>> {
+  const blank = PLACE_F04_KEYS.filter((k) => !String(values[k] ?? "").trim());
+  const out: Record<string, string> = {};
+  // The office postcode kept on the business joins a named suburb that has none.
+  const kept = String((prepared.values ?? {}).office_postcode ?? "").replace(/\D/g, "").slice(0, 4);
+  if (kept && values.office_suburb && !/\s\d{4}$/.test(values.office_suburb) && !/^\d{4}$/.test(values.office_suburb)) out.office_suburb = `${values.office_suburb.trim()} ${kept}`;
+  // Only when the street address is blank: a business whose office is known is never looked up again.
+  if (!blank.includes("office_street_address") || !prepared.agency.abn) return out;
+  const found = await businessPlace(ctx, prepared.agency.abn, [values.agent_trading_name, values.agent_legal_entity, values.agent_organisation_name, prepared.agency.name], values.office_state, null);
+  if (!found?.ok || !found.place) return out;
+  // A place in another state than the business's own is not this business's office.
+  if (values.office_state && stateCode(found.place.state) && stateCode(found.place.state) !== stateCode(values.office_state)) return out;
+  const fill = placeF04Values(found.place);
+  for (const key of blank) if (fill[key]) out[key] = fill[key];
+  return out;
 }
 async function applicationValuesFromRegister(ctx: OnboardingContext, prepared: Prepared): Promise<{ values: Record<string, string>; prefill: Record<string, string> | null; facts: AbrFacts | null }> {
   let abr: BusinessAbr | null = null;
@@ -232,10 +286,52 @@ async function applicationValuesFromRegister(ctx: OnboardingContext, prepared: P
 export async function abnLookup(ctx: OnboardingContext): Promise<Json> {
   await ctx.admin("subject_search", null, { type: "none" });
   const outcome = await lookupAbr(String(ctx.body.abn ?? ""), ctx.ports.abr?.guid, ctx.ports.abr?.fetch ?? fetch);
-  if (!outcome.ok) return { configured: outcome.reason !== "not_configured", ok: false, reason: outcome.reason, message: outcome.message };
+  if (!outcome.ok) {
+    const failed = { configured: outcome.reason !== "not_configured", ok: false, reason: outcome.reason, message: outcome.message };
+    // No ABR GUID (2026-11-24): Google Maps still fills the office from the names on the public ABN Lookup page (cached by ABN).
+    if (outcome.reason === "not_configured" && await placesKey(ctx.ports)) {
+      const page = await lookupAbrCached(String(ctx.body.abn ?? ""), "", abrCache(ctx.ports), ctx.ports.abr?.fetch ?? fetch).catch(() => null);
+      if (page) {
+        const places = await businessPlace(ctx, page.details.abn, [...page.details.businessNames, page.details.entityName], page.details.state, page.details.postcode);
+        if (places) return { ...failed, places };
+      }
+    }
+    return failed;
+  }
   let cached = true;
   try { await ctx.rpc("abr_lookup_save", { p_abn: outcome.details.abn, p_raw: outcome.raw, p_details: outcome.details }); } catch { cached = false; }
-  return { configured: true, ok: true, details: outcome.details, fetchedAt: outcome.fetchedAt, cached };
+  // Google Maps (2026-11-24): the office address, website and phone, by the register's names in the register's state; never fails the lookup.
+  const d = outcome.details;
+  const places = await businessPlace(ctx, d.abn, [...d.businessNames, d.entityName], d.state, d.postcode);
+  return { configured: true, ok: true, details: outcome.details, fetchedAt: outcome.fetchedAt, cached, ...(places ? { places } : {}) };
+}
+
+/**
+ * Add business > Search Google Maps (owner 2026-11-24): staff search for another office by any text (name, branch, suburb, street) and
+ * pick one of up to five places. Same gate as the ABN lookup; one Text Search, nothing cached or saved until the business is saved.
+ */
+export async function placesSearch(ctx: OnboardingContext): Promise<Json> {
+  await ctx.admin("subject_search", null, { type: "none" });
+  const key = await placesKey(ctx.ports);
+  if (!key) return { configured: false, ok: false, reason: "not_configured", message: "Google Maps is not set up yet (Integrations > Connections)." };
+  const rules = await onboardingRules(ctx);
+  if (!rules.placesEnabled) return { configured: false, ok: false, reason: "not_configured", message: "Google Maps look-up is switched off in Business Rules." };
+  const outcome = await searchPlaces(String(ctx.body.query ?? ""), key, ctx.ports.places?.fetch ?? fetch, { state: typeof ctx.body.state === "string" ? ctx.body.state : null });
+  return { configured: true, ...outcome };
+}
+
+/** The office details staff confirmed on Add business (Google Maps, possibly edited, or typed): kept on the business profile, blank keys only. */
+function placesInput(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const out: Record<string, string> = {
+    street: text(r.street, 200), suburb: text(r.suburb, 100), state: stateCode(text(r.state, 40)), postcode: text(r.postcode, 4).replace(/\D/g, ""),
+    country: text(r.country, 80), website: /^https?:\/\//i.test(text(r.website, 300)) ? text(r.website, 300) : "", phone: text(r.phone, 40),
+    placeId: text(r.placeId, 300), mapsUri: /^https:\/\//i.test(text(r.mapsUri, 500)) ? text(r.mapsUri, 500) : "", name: text(r.name, 200),
+    source: r.source === "google" ? "google" : "staff",
+  };
+  const filled = Object.fromEntries(Object.entries(out).filter(([, v]) => v !== ""));
+  return Object.keys(filled).some((k) => ["street", "suburb", "website", "phone"].includes(k)) ? filled : null;
 }
 
 /** Stage 1: the application form (F04) to the business's agent. */
@@ -352,7 +448,7 @@ export async function sendAgreement(ctx: OnboardingContext): Promise<Json> {
   const record = await ctx.admin("create", id, { title, template_id: template.id, rendered_text: null, field_values: sentValues, original_hash: await sha256Hex(made.bytes), recipients,
     fields: recipientFields(made.recipient, signerRole("agreement").key), subject_type: "agent", subject_id: prepared.agent!.id, category: AGENT_ONBOARDING_DOCS.agreement.category,
     message: text(ctx.body.message, 2000) || null, edited: false, template_text: null, signing_mode: "sequential", expiry_days: template.expiryDays ?? (await onboardingRules(ctx)).expiryDays, reminder_days: template.reminderDays ?? (await onboardingRules(ctx)).reminderDays });
-  const onboarding = await ctx.rpc("agency_onboarding_agreement_create", { p_onboarding: onboardingId, p_request: id, p_data: { commencement_date: commencement, expiry_date: expiryDate(commencement),
+  const onboarding = await ctx.rpc("agency_onboarding_agreement_create", { p_onboarding: onboardingId, p_request: id, p_data: { commencement_date: commencement, expiry_date: expiryDate(commencement, (await onboardingRules(ctx)).termYears),
     territory, commission_percent: commission, admin_name: adminName, admin_position: adminPosition, values: sentValues, override_reason: text(ctx.body.overrideReason, 500) || null } });
   ctx.commit();
   return await sendRequest(ctx, id, { reference: record.reference, onboardingId, stage: onboarding.stage, override: onboarding.override === true, printed: made.printed.length, fields: made.recipient.length });
@@ -419,6 +515,12 @@ export async function createBusiness(ctx: OnboardingContext): Promise<Json> {
     try { await ctx.rpc("agency_abr_attach", { p_agency: created.agencyId, p_confirmed: abr }); }
     catch (error) { abrWarning = `The ABN details could not be kept on the business (${(error as Error).message}); the application form goes without the ABN prefill.`; }
   }
+  // Google Maps (2026-11-24): the office address, website and phone staff confirmed, on the business profile for the F04 (blank keys only).
+  const office = placesInput(ctx.body.places);
+  if (office) {
+    try { await ctx.rpc("agency_places_attach", { p_agency: created.agencyId, p_place: office }); }
+    catch (error) { abrWarning = [abrWarning, `The office address could not be kept on the business (${(error as Error).message}); type it when preparing the application.`].filter(Boolean).join(" "); }
+  }
   // The ACN (2026-11-20, owner): the ABN's register entry is looked up and cached (abr_businesses, the public ABN Lookup page when the ABR
   // service is not set up); the database keeps the business's ACN from it by the rule (register ACN, or derived for a company only).
   await businessAcn(ctx, created.agencyId, String(agency.registration_number ?? ""));
@@ -482,7 +584,7 @@ async function presendInput(body: Record<string, unknown>, sending: boolean): Pr
 }
 async function savePresend(ctx: OnboardingContext, agencyId: string, input: PresendInput, agentId: string | null): Promise<{ onboardingId: string; savedAt: string; contact: { id: string; name: string; email: string } }> {
   return await ctx.rpc("agency_onboarding_presend_save", { p_agency: agencyId, p_data: { agentId, answers: input.answers, acn: input.acn || null, marn: input.marn || null, message: input.message || null,
-    commencementDate: input.commencementDate || null, expiryDate: input.commencementDate ? expiryDate(input.commencementDate) : null, territory: input.territory, commissionPercent: input.commissionPercent || null,
+    commencementDate: input.commencementDate || null, expiryDate: input.commencementDate ? expiryDate(input.commencementDate, (await onboardingRules(ctx)).termYears) : null, territory: input.territory, commissionPercent: input.commissionPercent || null,
     commissionGst: input.commissionGst || null, adminName: text(input.signatory.adminName, 150) || null, adminPosition: text(input.signatory.adminPosition, 150) || null,
     witnessName: input.witness?.name ?? null, witnessPng: input.witness?.png ?? null } });
 }
@@ -498,6 +600,8 @@ export async function presendOpen(ctx: OnboardingContext): Promise<Json> {
   const prepared = await prepare(ctx, agencyId, saved.contact?.id ?? ctx.body.agentId);
   const { values, facts } = await applicationValues(ctx, prepared);
   const answers: Record<string, string> = { ...values, ...(saved.presend?.answers ?? {}) };
+  // A draft saved with the office row / website blank still gets the business's details (Google Maps, 2026-11-24): blanks only.
+  for (const key of PLACE_F04_KEYS) if (!String(answers[key] ?? "").trim() && values[key]) answers[key] = values[key];
   for (const key of Object.keys(answers)) if (REFERENCE_KEY.test(key)) delete answers[key];
   const rules = await onboardingRules(ctx);
   if (rules.yesNoDefault) yesNoDefaults(form.fields, answers);
@@ -508,7 +612,9 @@ export async function presendOpen(ctx: OnboardingContext): Promise<Json> {
   });
   const record = prepared.values ?? {};
   return { onboardingId: saved.onboardingId, agency: prepared.agency, contact: prepared.agent, fields, facts,
-    acn: saved.presend?.acn ?? acnDigits(String(answers.agent_acn ?? "")), marn: saved.presend?.marn ?? "", message: saved.presend?.message ?? "",
+    acn: saved.presend?.acn ?? acnDigits(String(answers.agent_acn ?? "")),
+    // The admin's MARN picked on Add business (agencies.profile.admin_marn, 2026-11-24) until staff save another.
+    marn: saved.presend?.marn ?? String((prepared.agency as { profile?: Record<string, unknown> }).profile?.admin_marn ?? "").replace(/\D/g, ""), message: saved.presend?.message ?? "",
     terms: { commencementDate: saved.terms?.commencementDate ?? "", territory: saved.terms?.territory || String(record.agent_territory ?? ""),
       commissionPercent: saved.terms?.commissionPercent != null ? String(saved.terms.commissionPercent) : String(record.agent_commission_percent ?? ""),
       // Never guessed: empty until SLIT staff choose (2026-11-21).
@@ -925,6 +1031,21 @@ const base64Url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).rep
 export async function sendSetPasswordEmail(ports: SigningPorts, inv: { invitationId: string; email: string; name: string; role: string; agencyName: string; expiresAt: string | null; kind?: "business" | "member" }): Promise<boolean> {
   const { provider, config } = ports.mail;
   if (!provider || !config.from || !config.siteUrl) return false;
+  // The password was chosen while signing the application (2026-11-24): the invitation is unlocked now (the signing link already proved
+  // the email) and the email says "sign in with your email and password", with no set-password link.
+  if (inv.kind !== "member" && ports.portalAccount && await ports.portalAccount.setAtSigning(inv.email).catch(() => false)) {
+    let unlocked = false;
+    try { await serviceRpc(ports, "portal_invitation_preconfirm", { p_invitation: inv.invitationId }); unlocked = true; } catch { unlocked = false; }
+    if (unlocked) {
+      const login = `${config.siteUrl.replace(/\/+$/, "")}/agency/login`;
+      const sent = outcomeState(await provider.send({ deliveryId: `onboarding-activation-${inv.invitationId}-signin`, from: config.from, to: inv.email,
+        subject: `${text(inv.agencyName, 100)} is active: sign in to the Skyline agent portal`,
+        textBody: `Hello ${text(inv.name, 80) || "there"},\n\nYour agent agreement with Skyline Institute of Technology is signed and ${text(inv.agencyName, 120)} is now active. `
+          + `You are the business admin agent for it.\n\nSign in to the agent portal with your email (${inv.email}) and the password you created when you signed the application:\n${login}\n\n`
+          + "Forgot it? Choose Forgot password on the sign-in page." + SIGN_OFF }));
+      return sent.state === "sent";
+    }
+  }
   const token = base64Url(crypto.getRandomValues(new Uint8Array(32)));
   const hash = await sha256Hex(new TextEncoder().encode(token));
   await serviceRpc(ports, "portal_invitation_link_issue", { p_invitation: inv.invitationId, p_token_hash: hash });
@@ -1174,6 +1295,86 @@ export async function notifyResubmitted(ctx: Pick<OnboardingContext, "ports">, o
   return { notified: outcome.state === "sent" };
 }
 
+/**
+ * Integrations > Connections > Google Maps > Check connection (CMS administrators only): one Text Search with the key the auto-fill uses
+ * (the saved connection, else the EF_GOOGLE_MAPS_KEY fallback). Answers ok or Google's error message, and which key was checked; never the key.
+ */
+export async function googleMapsCheck(ctx: OnboardingContext): Promise<Json> {
+  if ((await ctx.rpc("cms_is_admin", {})) !== true) throw new SigningError("Only administrators can check this connection.", 403);
+  let saved = "";
+  if (ctx.ports.serviceRpc) {
+    try { const value = await ctx.ports.serviceRpc("integration_google_maps_key", {}); if (typeof value === "string") saved = value.trim(); } catch { saved = ""; }
+  }
+  const fallback = String(ctx.ports.places?.key ?? "").trim();
+  const source = saved ? "connection" : fallback ? "fallback_secret" : "none";
+  const outcome = await checkPlacesKey(saved || fallback, ctx.ports.places?.fetch ?? fetch);
+  if (ctx.ports.serviceRpc && source !== "none") {
+    await ctx.ports.serviceRpc("integration_google_maps_check_record", { p_ok: outcome.ok, p_code: outcome.ok ? null : (outcome.code ?? outcome.reason) }).catch(() => undefined);
+  }
+  return { ...outcome, source };
+}
+
+// BUSINESS-DOCUMENT-ACTIONS (2026-11-24): the business page's Documents tab. Every check and record is in the database
+// (admin_business_resend_prepare / admin_business_contact_email_change, SLIT administrators only); this sends the emails and moves the login.
+
+/**
+ * Resend application: an unsigned application form is emailed again from the same signing request (a rotated link when it had expired);
+ * a signed one is emailed as the signed application form and agreement, never a certificate.
+ */
+export async function resendBusinessApplication(ctx: OnboardingContext): Promise<Json> {
+  const agencyId = agencyIdOf(ctx.body);
+  const prepared = await ctx.rpc("admin_business_resend_prepare", { p_business: agencyId }) as
+    { mode: "resent" | "signed"; onboardingId: string; to: string; name?: string; businessName?: string; hasForm?: boolean; hasAgreement?: boolean; linkRotated?: boolean; expiresAt?: string };
+  if (prepared.mode === "resent") {
+    const mail = await drainSigningMail(ctx.ports);
+    return { mode: "resent", to: prepared.to, linkRotated: !!prepared.linkRotated, expiresAt: prepared.expiresAt ?? null, mail };
+  }
+  const { provider, config } = ctx.ports.mail;
+  if (!provider || !config.from) throw new SigningError("Email is not set up, so nothing was sent.");
+  const attachments: Array<{ name: string; contentType: string; contentBase64: string }> = [];
+  for (const kind of [prepared.hasForm ? "form" : null, prepared.hasAgreement ? "agreement" : null].filter(Boolean) as string[]) {
+    // agency_onboarding_file refuses every certificate kind; only these two are ever asked for.
+    const file = await ctx.rpc("agency_onboarding_file", { p_id: prepared.onboardingId, p_kind: kind }) as { name: string; base64: string };
+    if (file?.base64) attachments.push({ name: text(file.name, 150).replace(/[^\w .()-]/g, "_"), contentType: "application/pdf", contentBase64: String(file.base64) });
+  }
+  if (!attachments.length) throw new SigningError("The signed documents are not stored yet. Try again in a minute.");
+  if (attachments.reduce((n, a) => n + a.contentBase64.length, 0) > 9_000_000) throw new SigningError("The signed documents are too large to email. Download them instead.");
+  const business = text(prepared.businessName, 120);
+  const outcome = outcomeState(await provider.send({ deliveryId: `onboarding-signed-copy-${prepared.onboardingId}-${Date.now()}`, from: config.from, to: prepared.to,
+    subject: `Your signed documents with Skyline Institute of Technology: ${business}`,
+    textBody: `Hello ${text(prepared.name, 80) || "there"},\n\nAs requested, attached are the signed documents for ${business}: `
+      + attachments.map((a) => a.name).join(", ") + "." + SIGN_OFF,
+    attachments }));
+  if (outcome.state !== "sent") throw new SigningError(`The email could not be sent${outcome.error ? `: ${text(outcome.error, 160)}` : ""}. Nothing was recorded; try again.`);
+  await ctx.rpc("admin_business_signed_copy_logged", { p_business: agencyId, p_onboarding: prepared.onboardingId, p_to: prepared.to, p_files: attachments.map((a) => a.name) });
+  return { mode: "signed", to: prepared.to, files: attachments.map((a) => a.name) };
+}
+
+/**
+ * Change the agency admin's email: the database checks it (unique among agents only) and changes the records; the Auth login moves with
+ * the service role first, and back again if the database then refuses. New signing links go out at once.
+ */
+export async function changeBusinessContactEmail(ctx: OnboardingContext): Promise<Json> {
+  const agencyId = agencyIdOf(ctx.body);
+  const args = { p_business: agencyId, p_email: text(ctx.body.email, 254), p_reason: text(ctx.body.reason, 500) };
+  const check = await ctx.rpc("admin_business_contact_email_change", { ...args, p_apply: false }) as { old: string; new: string; authUserId: string | null };
+  let loginChanged = false;
+  const changeEmail = ctx.ports.portalAccount?.changeEmail;
+  if (check.authUserId) {
+    if (!changeEmail) throw new SigningError("The sign-in email cannot be changed here.");
+    await changeEmail(check.authUserId, check.new);
+    loginChanged = true;
+  }
+  let result: Json;
+  try { result = await ctx.rpc("admin_business_contact_email_change", { ...args, p_apply: true }); }
+  catch (error) {
+    if (loginChanged && changeEmail) { try { await changeEmail(check.authUserId!, check.old); } catch { /* reported below */ } }
+    throw error;
+  }
+  const mail = Number(result?.signingLinks ?? 0) > 0 ? await drainSigningMail(ctx.ports) : null;
+  return { ...result, loginChanged, mail };
+}
+
 export const ONBOARDING_ACTIONS: Record<string, (ctx: OnboardingContext) => Promise<Json>> = {
   agent_onboarding_review_save: reviewSave,
   agent_onboarding_presend_open: presendOpen,
@@ -1193,8 +1394,12 @@ export const ONBOARDING_ACTIONS: Record<string, (ctx: OnboardingContext) => Prom
   agent_onboarding_referee_upload: uploadRefereeForm,
   agent_onboarding_business_create: createBusiness,
   agent_onboarding_business_delete: deleteBusiness,
+  agent_onboarding_business_resend: resendBusinessApplication,
+  agent_onboarding_contact_email: changeBusinessContactEmail,
   agent_onboarding_business_activate: activateBusinessByAdmin,
   agent_onboarding_abn_lookup: abnLookup,
+  agent_onboarding_places_search: placesSearch,
+  integration_google_maps_check: googleMapsCheck,
   // Retired (2026-11-19): agents have no onboarding of their own.
   agent_onboarding_add_agent: retired,
   agent_onboarding_agent_activate: retired,

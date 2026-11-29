@@ -7,7 +7,7 @@ import type { CheckDocumentOwnership } from "../_shared/document-ownership.ts";
 // anything is stored, and the database says whether this link may upload that document type BEFORE the file is written.
 import { STAFF_READER_CATEGORY } from "./reader.ts";
 import { OFFER_CONSENT, type Signature } from "../_shared/offer-rules.ts";
-import { DOCUMENT_MAX_BYTES, DOCUMENT_MIME, bankDigits, bankProblems, documentFileProblem, sniffDocumentKind } from "../_shared/validation/person.ts";
+import { DOCUMENT_LIMITS, DOCUMENT_MAX_BYTES, DOCUMENT_MIME, bankDigits, bankProblems, documentFileProblem, sniffDocumentKind, type DocumentLimits } from "../_shared/validation/person.ts";
 import { EMPTY_STAFF_DETAILS, STAFF_FIELDS, normalizeStaffField, staffProblems, type StaffDetails, type StaffField, type StaffTextField } from "../_shared/validation/staff-onboarding.ts";
 //
 // Onboarding wizard (2026-11-10): `save` and `bank_save` check what was typed with the SAME rules the page uses
@@ -39,13 +39,18 @@ export function setPasswordMin(n: unknown) { if (typeof n === "number" && Number
 export const PASSWORD_MAX = 72;
 export const MAX_DOCUMENT_BYTES = DOCUMENT_MAX_BYTES;
 export const MAX_REQUEST_BYTES = MAX_DOCUMENT_BYTES + 64 * 1024;
+/** The staff document size: Business Rule hrms.employee_document_max_bytes (index.ts sets it; 10 MB until then, the bucket's limit). */
+let documentRules: DocumentLimits = DOCUMENT_LIMITS;
+export function setDocumentMaxBytes(n: unknown) {
+  documentRules = typeof n === "number" && Number.isFinite(n) && n > 0 && n !== DOCUMENT_MAX_BYTES ? { ...DOCUMENT_LIMITS, maxBytes: Math.round(n) } : DOCUMENT_LIMITS;
+}
 /** Invalid-link answers allowed per caller IP in BAD_LINK_WINDOW seconds before that IP is refused for every action. */
 export const BAD_LINK_LIMIT = 20;
 export const BAD_LINK_WINDOW = 600;
 /** Address searches per link per minute, and the shortest text worth a search (both as in the address-search function). */
 export const ADDRESS_SEARCH_LIMIT = 40;
 export const ADDRESS_SEARCH_MIN = 4;
-export const ACTIONS = ["open", "save", "bank_save", "address_search", "upload", "remove", "expiry", "view_url", "extract", "submit", "offer_open", "offer_view_url", "offer_sign", "account_open", "account_setup", "my_document_url"] as const;
+export const ACTIONS = ["open", "save", "bank_save", "address_search", "upload", "remove", "expiry", "view_url", "extract", "submit", "offer_open", "offer_view_url", "offer_sign", "offer_decline", "documents_link", "account_open", "account_setup", "my_document_url", "contact_code_send", "contact_code_verify"] as const;
 export type OnboardingAction = (typeof ACTIONS)[number];
 
 export interface OnboardingRequest { action: string; token: unknown; ip: string | null; userAgent?: string | null; fields: Record<string, unknown>; file?: File | null;
@@ -73,6 +78,9 @@ export interface OnboardingDeps {
   now(): Date;
   /** The Geoscape lookup (searchAddresses with the function's key). Absent or failing: the page falls back to typing. */
   searchAddress?(query: string): Promise<{ kind: "ok"; suggestions: unknown[]; attribution: string } | { kind: "unavailable"; reason: string }>;
+  /** CONTACT-VERIFY: emails the code that confirms the email of a person who came by the text link. */
+  sendCodeEmail?(to: string, name: string, code: string): Promise<boolean>;
+  newCode?(): string;
   /** Auth admin: sets the password the person chose and confirms their email. Never logged. */
   setPassword?(userId: string, password: string): Promise<{ error: string | null }>;
 }
@@ -146,15 +154,40 @@ export async function handleOnboarding(req: OnboardingRequest, deps: OnboardingD
   if (!(await deps.takeRateLimit(`staff-onboarding:ip:${ipKey}`, 300, 600))) {
     return { status: 429, body: { error: "Please wait a few minutes before trying again." }, headers: { "Retry-After": "600" } };
   }
+  if (action === "documents_link") return documentsLink(req, deps);
   const result = await handleLink(action, req, deps);
   if (result.body.code === "link_invalid") await deps.takeRateLimit(badBucket, BAD_LINK_LIMIT, BAD_LINK_WINDOW);
   return result;
 }
 
-const SESSION_ACTIONS: readonly OnboardingAction[] = ["offer_open", "offer_view_url", "offer_sign", "my_document_url"];
+/**
+ * STAFF-OFFER-FULL-PART-TIME: the signed-in person whose offer is signed opens the document wizard. A new private link is made here
+ * (32 random bytes, base64url, as every emailed link); only its sha256 goes to the database (hr_svc_staff_documents_link), and the
+ * token comes back to this person alone for /staff/onboard#t=. Nothing is emailed.
+ */
+async function documentsLink(req: OnboardingRequest, deps: OnboardingDeps): Promise<OnboardingResult> {
+  if (!req.session) return { status: 401, body: { error: "Sign in to add your documents." } };
+  if (!(await deps.takeRateLimit(`staff-onboarding:docs-link:${req.session.userId}`, 20, 3600))) {
+    return { status: 429, body: { error: "Please wait a while before trying again." }, headers: { "Retry-After": "3600" } };
+  }
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const { data, error } = await deps.rpc("hr_svc_staff_documents_link", { p_user: req.session.userId, p_hash: await deps.hash(token) });
+  if (error) return error.code === "28000" ? { status: 404, body: { error: "There are no documents to add for this login.", code: "no_documents" } } : fromDb(error);
+  // OFFER-SIGN-LAST: the documents are already in and the offer waits: no link was made; the person signs on My HR.
+  if ((data as { purpose?: string } | null)?.purpose === "sign") return { status: 200, body: { purpose: "sign" } };
+  return { status: 200, body: { token, ...(data as Record<string, unknown>) } };
+}
+
+const SESSION_ACTIONS: readonly OnboardingAction[] = ["offer_open", "offer_view_url", "offer_sign", "offer_decline", "my_document_url"];
+
+const CONTACT_GATED: readonly OnboardingAction[] = ["account_setup", "submit", "offer_sign"];
+const EMAIL_UNCONFIRMED = { error: "Confirm your email with the code we send you first.", code: "email_unconfirmed" };
 
 async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps: OnboardingDeps): Promise<OnboardingResult> {
   let link: string;
+  let contact: { subject: string; emailPending: boolean; emailTo: string | null } | null = null;
   const hasToken = typeof req.token === "string" && req.token !== "";
   if (!hasToken && req.session && SESSION_ACTIONS.includes(action)) {
     // Signed in: the database resolves this user to their own record. Nobody else's offer or document can be reached this way.
@@ -173,6 +206,14 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
     if (action === "my_document_url") return { status: 401, body: { error: "Sign in to open your documents." } };
     if (typeof req.token !== "string" || !TOKEN.test(req.token)) return linkInvalid();
     link = await deps.hash(req.token);
+    // CONTACT-VERIFY (2026-11-26): the text carries its own link (an alias of the emailed one). Opened from the text, the mobile is
+    // proven and the email is confirmed with a code before the password, the documents or the signature (CONTACT_GATED below).
+    const opened = await deps.rpc("link_opened", { p_hash: link });
+    const state = opened.error ? null : opened.data as { scope?: string; subject?: string; base?: string; emailPending?: boolean; emailTo?: string | null } | null;
+    if (state?.scope === "staff" && state.subject) {
+      link = String(state.base ?? link);
+      contact = { subject: state.subject, emailPending: state.emailPending === true, emailTo: state.emailTo ?? null };
+    }
   }
   if (action === "address_search") {
     // Its own allowance (the student search's: 40 a minute), so typing an address never uses up the link's other calls.
@@ -191,13 +232,33 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
     return error ? fromDb(error) : { status: 200, body: { view: data } };
   };
   const docId = (): string | null => (typeof req.fields.id === "string" && UUID.test(req.fields.id) ? req.fields.id : null);
+  if (contact?.emailPending && CONTACT_GATED.includes(action)) return { status: 403, body: { ...EMAIL_UNCONFIRMED, emailTo: contact.emailTo } };
+  const withContact = (result: OnboardingResult): OnboardingResult => result.status === 200 && contact
+    ? { ...result, body: { ...result.body, contact: { emailPending: contact.emailPending, emailTo: contact.emailTo } } } : result;
 
   switch (action) {
+    case "contact_code_send": {
+      if (!contact?.emailPending) return bad("There is nothing to confirm.");
+      if (!deps.sendCodeEmail || !deps.newCode) return { status: 503, body: { error: "A code cannot be sent right now." } };
+      const code = deps.newCode();
+      const issued = await deps.rpc("link_code_issue", { p_scope: "staff", p_subject: contact.subject, p_code: code });
+      if (issued.error) return { status: 429, body: { error: issued.error.message ?? "A code could not be sent." } };
+      const to = String((issued.data as { to?: string }).to ?? "");
+      const person = await deps.rpc("link_person", { p_scope: "staff", p_subject: contact.subject });
+      if (!(await deps.sendCodeEmail(to, String((person.data as { name?: string } | null)?.name ?? ""), code))) return { status: 502, body: { error: "The code could not be emailed. Try again in a minute." } };
+      return { status: 200, body: { sent: true, to: contact.emailTo } };
+    }
+    case "contact_code_verify": {
+      if (!contact?.emailPending) return { status: 200, body: { ok: true } };
+      const checked = await deps.rpc("link_code_verify", { p_scope: "staff", p_subject: contact.subject, p_code: String(req.fields.code ?? "").replace(/\D/g, "").slice(0, 6) });
+      if (checked.error) return fromDb(checked.error);
+      return { status: 200, body: checked.data as Record<string, unknown> };
+    }
     case "account_open": {
       const { data, error } = await call("hr_svc_account_open");
       if (error) return fromDb(error);
       const view = data as { name: string; firstName: string; email: string; expiresAt: string };
-      return { status: 200, body: { view: { name: view.name, firstName: view.firstName, email: view.email, expiresAt: view.expiresAt }, passwordMin: PASSWORD_MIN } };
+      return withContact({ status: 200, body: { view: { name: view.name, firstName: view.firstName, email: view.email, expiresAt: view.expiresAt }, passwordMin: PASSWORD_MIN } });
     }
     case "account_setup": {
       if (!deps.setPassword) return { status: 503, body: { error: "Passwords cannot be set here." } };
@@ -219,7 +280,7 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
     }
     case "offer_open": {
       const { data, error } = await call("hr_svc_offer_open");
-      return error ? fromDb(error) : { status: 200, body: { view: data, consent: OFFER_CONSENT } };
+      return error ? fromDb(error) : withContact({ status: 200, body: { view: data, consent: OFFER_CONSENT } });
     }
     case "offer_view_url": {
       const which = req.fields.which === "signed" ? "signed" : "offer";
@@ -229,7 +290,16 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       return url ? { status: 200, body: { url } } : { status: 500, body: { error: "The offer could not be opened." } };
     }
     case "offer_sign": return signOffer(req, deps, call);
-    case "open": return view("hr_svc_onboarding_open");
+    case "documents_link": return documentsLink(req, deps); // handled before the link check; here for completeness
+    case "offer_decline": {
+      // STAFF-OFFER-FULL-PART-TIME: the person turns the offer down (an optional reason, kept on their record for HR).
+      const reason = String(req.fields.reason ?? "").replace(/\s+/g, " ").trim();
+      if (reason.length > 1000) return bad("Keep the reason under 1000 characters.", "reason");
+      if (req.fields.confirm !== true) return bad("Confirm that you want to decline the offer.", "confirm");
+      const { data, error } = await call("hr_svc_offer_decline", { p_reason: reason });
+      return error ? fromDb(error) : { status: 200, body: { view: data, declined: true } };
+    }
+    case "open": return withContact(await view("hr_svc_onboarding_open"));
     case "submit": return view("hr_svc_onboarding_submit");
     case "save": {
       const patch = req.fields.patch;
@@ -318,10 +388,10 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       const file = req.file;
       if (!file) return bad("Choose a file to upload.", "file");
       // The shared document rule: size, then name and declared type, then content (the same three messages as the page).
-      const early = documentFileProblem(file);
+      const early = documentFileProblem(file, undefined, documentRules);
       if (early) return bad(early, "file");
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const problem = documentFileProblem(file, bytes.subarray(0, 8));
+      const problem = documentFileProblem(file, bytes.subarray(0, 8), documentRules);
       const kind = problem ? null : sniffDocument(file.name, bytes);
       if (problem || !kind) return bad(problem || "Only PDF, JPG, and PNG documents are supported.", "file");
       // The database decides first whether this link may upload this type now; nothing is stored when it may not.
@@ -352,11 +422,25 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
 
 type Call = (name: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
 
+/** A drawn signature: null when none was sent, false when it is not a PNG of a sensible size, else its bytes. */
+function drawnSignature(value: unknown): Uint8Array | null | false {
+  if (value === undefined || value === null || value === "") return null;
+  const text = typeof value === "string" ? value.replace(/^data:image\/png;base64,/, "") : "";
+  if (!/^[A-Za-z0-9+/]+=*$/.test(text) || text.length < 100 || text.length > 400_000) return false;
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 ? bytes : false;
+}
+
 async function signOffer(req: OnboardingRequest, deps: OnboardingDeps, call: Call): Promise<OnboardingResult> {
   const name = String(req.fields.name ?? "").replace(/\s+/g, " ").trim();
   // eslint-disable-next-line no-control-regex -- a signature name never carries control characters
   if (!name || name.length > 200 || /[\u0000-\u001f\u007f<>]/.test(name)) return bad("Type your full name to sign.", "name");
   if (req.fields.consent !== true) return bad("Tick the box to agree.", "consent");
+  // OFFER-SIGNATURES (owner 2026-11-24): the signature the employee drew (PNG, base64, as the signature pad saves it); optional.
+  const image = drawnSignature(req.fields.signature);
+  if (image === false) return bad("Your signature could not be used. Clear it and draw it again.", "signature");
   const offer = await call("hr_svc_offer_file");
   if (offer.error) return fromDb(offer.error);
   const file = offer.data as { profileId: string; offerId: string; path: string; sha256: string; filename: string };
@@ -367,7 +451,7 @@ async function signOffer(req: OnboardingRequest, deps: OnboardingDeps, call: Cal
   let signed: Uint8Array;
   try {
     signed = await deps.stampOffer(original, { signerName: name, signedAt, ip: req.ip, userAgent: (req.userAgent ?? "").slice(0, 500) || null, consent: OFFER_CONSENT,
-      offerFilename: file.filename, offerSha256: file.sha256 });
+      offerFilename: file.filename, offerSha256: file.sha256, image });
   } catch {
     return { status: 500, body: { error: "The offer could not be signed. Please contact us." } };
   }

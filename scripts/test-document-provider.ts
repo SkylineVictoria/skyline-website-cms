@@ -399,3 +399,240 @@ test('OAuth refresh rotates provider credentials without exposing secrets or rac
  assert.deepEqual(await accessToken({id:'connection',connector_id:'xero',updated_at:'2026-11-11T12:00:00Z'},rpc,config,request),{token:'new-access',version:'2026-11-11T12:00:00Z',docusignProduction:false});
  assert.equal(acquired,1,'fresh access tokens do not start a second refresh');
 });
+test('aXcelerate client (AXCELERATE-IMPORT): read only: GET on the allow-list, everything else refused before any network call',async()=>{
+ const {axcelerateFields,axcelerateBaseUrl,axcelerateRequest,axcelerateFetchArgs,axcelerateAnswer,axcelerateAllowed,axcelerateClient,AxcelerateBlocked}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
+ const f=axcelerateFields(JSON.stringify({version:1,fields:{environment:'production',subdomain:'skyline',apiToken:'api-1234567890',wsToken:'ws-1234567890'}}));
+ assert.ok(f);assert.equal(axcelerateBaseUrl(f!),'https://skyline.app.axcelerate.com/api');
+ assert.equal(axcelerateBaseUrl({environment:'staging',subdomain:'skyline'}),'https://skyline.stg.axcelerate.com/api');
+ assert.equal(axcelerateFields(''),null);assert.equal(axcelerateFields('not json'),null);
+ assert.equal(axcelerateFields(JSON.stringify({fields:{environment:'production',subdomain:'evil.com/x',apiToken:'a',wsToken:'b'}})),null,'a subdomain can never point elsewhere');
+ // Allowed reads (owner's list)
+ for(const p of ['/contacts/search','/contact/123','/contact/enrolments/9','/courses','/courses/','/course/instances','/course/instance/detail','/course/calendar','/trainer/77','/organisation/5/children','/accounting/invoice/42','/venues','/portfolio/types'])assert.ok(axcelerateAllowed(p),p);
+ // Writes and triggers are never on the list
+ for(const p of ['/course/enrol','/course/enrolMultiple','/contact','/contact/','/contact/note','/contact/123/note','/report/run','/report/saved/run','/user/login','/user/logout','/accounting/invoice/abc/approve','/accounting/invoice/1/void','/accounting/invoice/1/paymenturl','/contact/verifyUSI','/webhooks','/portalConfig','/contacts/search?x=1','/../courses','//evil.com/courses','/trainer/abc'])assert.equal(axcelerateAllowed(p),false,p);
+ for(const method of ['POST','PUT','PATCH','DELETE'])assert.throws(()=>axcelerateRequest({method,path:'/courses'}),(e:unknown)=>e instanceof AxcelerateBlocked&&(e as InstanceType<typeof AxcelerateBlocked>).reason==='method_not_allowed');
+ assert.throws(()=>axcelerateRequest({method:'GET',path:'/course/enrol'}),(e:unknown)=>e instanceof AxcelerateBlocked&&(e as InstanceType<typeof AxcelerateBlocked>).reason==='path_not_allowed');
+ assert.throws(()=>axcelerateRequest({method:'GET',path:'/courses',params:{'bad name':'x'}}),AxcelerateBlocked);
+ assert.throws(()=>axcelerateFetchArgs(f!,{method:'POST' as 'GET',path:'/courses',params:{}}),AxcelerateBlocked,'fetch args refuse a forged method too');
+ const g=axcelerateFetchArgs(f!,axcelerateRequest({method:'get',path:'/contacts/search',params:{search:'Patel',displayLength:100,empty:null}}));
+ assert.equal(g.url,'https://skyline.app.axcelerate.com/api/contacts/search?search=Patel&displayLength=100');
+ const h=g.init.headers as Record<string,string>;assert.equal(h.apitoken,'api-1234567890');assert.equal(h.wstoken,'ws-1234567890');assert.equal(g.init.method,'GET');assert.equal(g.init.body,undefined);assert.equal(g.init.redirect,'error');
+ const a=await axcelerateAnswer(new Response('[{"CONTACTID":1}]',{status:200}));assert.deepEqual(a,{status:200,data:[{CONTACTID:1}],truncated:false});
+ const big=await axcelerateAnswer(new Response('x'.repeat(20)),10);assert.equal(big.truncated,true);
+ // The client: GET only (no other method exists), pages through lists, reports each call without tokens
+ const seen:string[]=[];const calls:Array<[string,number|null]>=[];
+ const fake=(async(url:RequestInfo|URL,init?:RequestInit)=>{seen.push(`${init?.method} ${String(url)}`);const off=Number(new URL(String(url)).searchParams.get('offset'));
+  return new Response(JSON.stringify(off===0?[{ID:1},{ID:2}]:[{ID:3}]),{status:200});}) as typeof fetch;
+ const client=axcelerateClient(f!,{fetch:fake,onCall:(p,s)=>{calls.push([p,s]);}});
+ assert.deepEqual(Object.keys(client).sort(),['get','getAll','getFile','getPhoto']);
+ const rows=await client.getAll('/courses',{type:'p'},{pageSize:2});
+ assert.equal(rows.length,3);assert.ok(seen.every(x=>x.startsWith('GET https://skyline.app.axcelerate.com/api/courses?')));
+ assert.deepEqual(calls,[['/courses',200],['/courses',200]]);assert.ok(!JSON.stringify(calls).includes('api-1234567890'));
+ await assert.rejects(client.get('/course/enrol',{}),AxcelerateBlocked);assert.equal(seen.length,2,'a refused path makes no network call');
+});
+test('aXcelerate file reads (AXCELERATE-DOCUMENTS): bytes kept as they are, only the file paths, size cap, JSON answers as data',async()=>{
+ const {axcelerateFields,axcelerateClient,AxcelerateBlocked}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
+ const f=axcelerateFields(JSON.stringify({version:1,fields:{environment:'production',subdomain:'skyline',apiToken:'api-1234567890',wsToken:'ws-1234567890'}}))!;
+ const pdf=new Uint8Array([0x25,0x50,0x44,0x46,0xff,0x00,0x80,0xfe]);const seen:string[]=[];
+ const fake=(async(url:RequestInfo|URL,init?:RequestInit)=>{seen.push(`${init?.method} ${String(url)}`);const u=new URL(String(url));
+  if(u.searchParams.get('portfolioID')==='big')return new Response(pdf,{status:200,headers:{'Content-Type':'application/pdf','Content-Length':'999999999'}});
+  if(u.searchParams.get('portfolioID')==='json')return new Response('{"ERROR":true,"MESSAGES":"no file"}',{status:412,headers:{'Content-Type':'application/json'}});
+  return new Response(pdf,{status:200,headers:{'Content-Type':'application/pdf; charset=binary','Content-Disposition':'attachment; filename="passport scan.pdf"'}});}) as typeof fetch;
+ const client=axcelerateClient(f,{fetch:fake});
+ const ok=await client.getFile('/contact/portfolio/file',{contactID:1,portfolioID:'7'});
+ assert.equal(ok.status,200);assert.equal(ok.contentType,'application/pdf');assert.equal(ok.fileName,'passport scan.pdf');assert.deepEqual([...ok.bytes!],[...pdf],'binary bytes are kept exactly');
+ assert.ok(seen[0].startsWith('GET https://skyline.app.axcelerate.com/api/contact/portfolio/file?'));
+ assert.equal((await client.getFile('/contact/portfolio/file',{portfolioID:'big'})).tooLarge,true);
+ const j=await client.getFile('/contact/portfolio/file',{portfolioID:'json'});assert.equal(j.status,412);assert.equal(j.bytes,undefined);assert.deepEqual(j.data,{ERROR:true,MESSAGES:'no file'});
+ await assert.rejects(client.getFile('/contacts/search',{}),AxcelerateBlocked,'only the file reads download bytes');
+ await assert.rejects(client.getFile('/course/enrol',{}),AxcelerateBlocked);assert.equal(seen.length,3,'a refused path makes no network call');
+});
+test('aXcelerate student documents (AXCELERATE-DOCUMENTS): portfolio files stored once, deleted ones not brought back, unreadable logged',async()=>{
+ const {importStudentDocuments}=await import('../supabase/functions/_shared/integrations/axcelerate-import.ts');
+ const bytes=new Uint8Array([0x25,0x50,0x44,0x46,1,2,3]);const stored:string[]=[];const rpcs:string[]=[];const status:Record<string,string>={};
+ const client={get:async(p:string)=>p==='/contact/portfolio'?{status:200,data:[
+   {PORTFOLIOID:7,PORTFOLIOTYPE:'Passport',NAME:'Passport',FILES:[{FILEID:3,FILENAME:'passport.pdf'},{FILEID:4,FILENAME:'old.pdf'}]},
+   {PORTFOLIOID:8,PORTFOLIOTYPE:'Visa',FILES:[{FILEID:5,FILENAME:'visa.exe'}]},{PORTFOLIOID:9,PORTFOLIOTYPE:'COE',FILES:[{FILEID:6,FILENAME:'coe.pdf'}]}]}:{status:404,data:null},
+  getAll:async()=>[],
+  getFile:async(_p:string,params?:Record<string,unknown>)=>params?.fileID==='6'?{status:412,contentType:'application/json',data:{ERROR:true,MESSAGES:'x'}}
+   :{status:200,contentType:params?.fileID==='5'?'application/octet-stream':'application/pdf',bytes}};
+ status['C1:7:4']='skipped';
+ const rpc=async(n:string,a:Record<string,unknown>)=>{rpcs.push(n);if(n==='axcelerate_document_status')return {data:status[String(a.p_key)]??'new',error:null};
+  if(n==='axcelerate_import_document'){status[String(a.p_key)]='have';return {data:{action:'created'},error:null};}return {data:null,error:null};};
+ const deps={client,rpc,store:async(path:string)=>{stored.push(path);return true;},connection:'k',run:'r',actor:'a',entities:['students'],cursor:{stage:'students',notes:[]},counts:{},deadline:Date.now()+60000,save:async()=>true} as never;
+ const c={stage:'students',notes:[] as string[]} as never;
+ const r=await importStudentDocuments(deps,c,'C1','S1');
+ assert.deepEqual({found:r.found,imported:r.imported,skipped:r.skipped,failed:r.failed},{found:4,imported:1,skipped:1,failed:2});
+ assert.deepEqual(stored,['S1/7-3-passport.pdf'],'only the readable, kept type is stored, under the student');
+ assert.ok((c as {notes:string[]}).notes[0].startsWith('aXcelerate portfolio: 3 item(s)'));
+ assert.equal(rpcs.filter(n=>n==='axcelerate_import_error').length,1,'the first unreadable file is logged once');
+ const again=await importStudentDocuments(deps,c,'C1','S1');assert.equal(again.kept,1);assert.equal(again.imported,0);assert.equal(stored.length,1,'a second Refresh downloads nothing new');
+});
+test('aXcelerate student extras (AXCELERATE-STUDENT-EXTRAS): only student photos from the file server, no tokens there; every field, comment and notes kept',async()=>{
+ const {axcelerateGetPhoto,AxcelerateBlocked}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
+ const {importStudentExtras}=await import('../supabase/functions/_shared/integrations/axcelerate-import.ts');
+ const jpg=new Uint8Array([0xff,0xd8,0xff,0xe0,1,2]);const seen:Array<[string,RequestInit|undefined]>=[];
+ const fake=(async(url:RequestInfo|URL,init?:RequestInit)=>{seen.push([String(url),init]);return new Response(jpg,{status:200,headers:{'Content-Type':'image/jpeg'}});}) as typeof fetch;
+ const ok=await axcelerateGetPhoto('//fs.axcelerate.com.au/images/41346740/students/12233938.jpg',{fetch:fake});
+ assert.deepEqual([...ok.bytes!],[...jpg]);assert.equal(ok.fileName,'photo.jpg');assert.equal(seen[0][0],'https://fs.axcelerate.com.au/images/41346740/students/12233938.jpg');
+ const h=(seen[0][1]?.headers??{}) as Record<string,string>;assert.equal(h.apitoken,undefined);assert.equal(h.wstoken,undefined);assert.equal(seen[0][1]?.redirect,'error');
+ for(const bad of ['https://evil.com/images/1/students/2.jpg','//fs.axcelerate.com.au/images/1/students/2.exe','//fs.axcelerate.com.au/files/1/x.jpg','//fs.axcelerate.com.au.evil.com/images/1/students/2.jpg','http://fs.axcelerate.com.au/images/1/students/2.jpg'])
+  await assert.rejects(axcelerateGetPhoto(bad,{fetch:fake}),AxcelerateBlocked,bad);
+ assert.equal(seen.length,1,'a refused address makes no network call');
+ const rpcs:Array<[string,Record<string,unknown>]>=[];const stored:string[]=[];
+ const client={get:async(p:string)=>p==='/contact/notes/C1'?{status:200,data:[{NOTEID:5,NOTE:'Called about visa',CONTACTNOTETYPE:'Phone',DATEADDED:'2026-01-02 10:00'}]}:{status:404,data:null},getAll:async()=>[],
+  getPhoto:async()=>({status:200,contentType:'image/jpeg',bytes:jpg,fileName:'photo.jpg'})};
+ const deps={client,rpc:async(n:string,a:Record<string,unknown>)=>{rpcs.push([n,a]);return {data:n==='axcelerate_student_extras'?{fields:5,notes:2}:null,error:null};},store:async(path:string)=>{stored.push(path);return true;},
+  connection:'k',run:'r',actor:'a',entities:['students'],cursor:{},counts:{},deadline:Date.now()+60000,save:async()=>true} as never;
+ const c={notes:[] as string[]} as never;
+ const rec={CONTACTID:'C1',GIVENNAME:'B',PHOTO:'//fs.axcelerate.com.au/images/1/students/2.jpg',COMMENT:'PTE OVERALL:71',SOURCE:'Marketing',DIVISION:'CARPENTRY',ENROLMENTS:[1],PROGRAMS:[2]};
+ const r=await importStudentExtras(deps,c,'C1','S1',rec);
+ assert.equal(r.photo,'imported');assert.deepEqual(stored,['S1/photo.jpg']);
+ const call=rpcs.find(([n])=>n==='axcelerate_student_extras')![1];
+ assert.deepEqual(Object.keys(call.p_profile as object).sort(),['COMMENT','CONTACTID','DIVISION','GIVENNAME','PHOTO','SOURCE'],'every contact field kept, the enrolment lists left out');
+ const notes=call.p_notes as Array<{key:string;body:string}>;assert.deepEqual(notes.map(n=>n.body),['PTE OVERALL:71','Called about visa']);assert.equal(notes[1].key,'C1:note:5');
+});
+test('aXcelerate import engine (AXCELERATE-IMPORT): stages in order, page vs everything, resume, cancel, errors recorded',async()=>{
+ const {runImport,stagesFor}=await import('../supabase/functions/_shared/integrations/axcelerate-import.ts');
+ assert.deepEqual(stagesFor(['trainers']),['courses','classes']);
+ assert.deepEqual(stagesFor(['classes']),['locations','courses','classes']);
+ assert.deepEqual(stagesFor(['trainers','classes','breaks']),['locations','courses','classes','breaks']);
+ const aX:Record<string,unknown>={
+  '/course/deliveryLocations':[{ID:'L1',NAME:'Campus'}],
+  '/courses':[{ID:'C1',CODE:'AUR30620',NAME:'Auto'},{ID:'C2',CODE:'BSB80120',NAME:'Biz'}],
+  '/course/instances?C1':[{INSTANCEID:'I1',NAME:'Feb class'}],'/course/instances?C2':[{INSTANCEID:'I2',NAME:'Mar class'}],
+  '/course/instance/detail?I1':{INSTANCEID:'I1',TRAINERCONTACTID:'T1',DELIVERYLOCATIONID:'L1',UNITS:[{UNITCODE:'U1'},{UNITCODE:'U2'}]},
+  '/course/instance/detail?I2':{INSTANCEID:'I2',TRAINERCONTACTID:'T1',UNITS:[]},
+  '/trainer/T1':{CONTACTID:'T1',ACTIVE:true},'/contact/T1':{GIVENNAME:'Zara',SURNAME:'T',EMAILADDRESS:'z@x.au'},
+  '/course/calendar':[{ID:'E1',NAME:'Mid-year',STARTDATE:'2027-04-05',FINISHDATE:'2027-04-16'},{ID:'E2',NAME:'No date'}],
+ };
+ const key=(p:string,q:Record<string,unknown>={})=>p==='/course/instances'?`${p}?${q.ID}`:p==='/course/instance/detail'?`${p}?${q.instanceID}`:p;
+ const gets:string[]=[];
+ const client={get:async(p:string,q?:Record<string,unknown>)=>{gets.push(key(p,q));return{status:200,data:aX[key(p,q)]??[]};},
+  getAll:async(p:string,q?:Record<string,unknown>)=>{gets.push(key(p,q));return (aX[key(p,q)] as Record<string,unknown>[])??[];}};
+ const make=()=>{const calls:Array<[string,Record<string,unknown>]>=[];let n=0;
+  const rpc=async(name:string,args:Record<string,unknown>)=>{calls.push([name,args]);
+   if(name==='axcelerate_import_unit'&&(args.p_rec as {UNITCODE:string}).UNITCODE==='U2')return{data:null,error:{message:'unit refused'}};
+   return{data:{action:'created',id:`id-${++n}`},error:null};};return{calls,rpc};};
+ // Everything
+ let m=make();let saves=0;
+ let r=await runImport({client,rpc:m.rpc,connection:'c',run:'r',actor:'a',entities:['trainers','classes','breaks'],cursor:{},counts:{},deadline:Date.now()+60000,save:async()=>{saves++;return true;}});
+ assert.equal(r.done,true);
+ const names=m.calls.map(c=>c[0]).filter(n=>n!=='axcelerate_import_error');
+ assert.deepEqual(names,['axcelerate_import_location','axcelerate_import_course','axcelerate_import_course','axcelerate_import_trainer','axcelerate_import_unit','axcelerate_import_unit','axcelerate_import_class','axcelerate_course_fees','axcelerate_import_class','axcelerate_course_fees','axcelerate_import_break','axcelerate_import_break']);
+ const cls=m.calls.find(c=>c[0]==='axcelerate_import_class')![1];
+ assert.equal((cls.p_units as unknown[]).length,1,'the refused unit is left out of the class');assert.ok(cls.p_trainer);assert.ok(cls.p_location);
+ assert.equal(m.calls.filter(c=>c[0]==='axcelerate_import_trainer').length,1,'one trainer named on two classes is imported once');
+ assert.equal(r.counts.unit.error,1);assert.equal(r.counts.break.error,1,'a calendar event without a date is an import error');
+ assert.equal(m.calls.filter(c=>c[0]==='axcelerate_import_error').length,2);
+ assert.ok(gets.every(g=>!/enrol|report|login/.test(g)));
+ // Trainers only: no classes, no units, no locations, no breaks
+ m=make();r=await runImport({client,rpc:m.rpc,connection:'c',run:'r',actor:'a',entities:['trainers'],cursor:{},counts:{},deadline:Date.now()+60000,save:async()=>true});
+ assert.deepEqual([...new Set(m.calls.map(c=>c[0]))],['axcelerate_import_course','axcelerate_import_trainer']);
+ // Time budget: stops, then continues from the saved cursor
+ m=make();let t=0;const now=()=>t;
+ r=await runImport({client,rpc:m.rpc,connection:'c',run:'r',actor:'a',entities:['classes'],cursor:{},counts:{},deadline:1,now,save:async()=>{t=5;return true;}});
+ assert.equal(r.done,false);assert.equal(r.cursor.stage,'courses');
+ t=0;r=await runImport({client,rpc:m.rpc,connection:'c',run:'r',actor:'a',entities:['classes'],cursor:r.cursor,counts:r.counts,deadline:100,now,save:async()=>true});
+ assert.equal(r.done,true);assert.equal(m.calls.filter(c=>c[0]==='axcelerate_import_location').length,1,'locations are not imported twice');
+ // Cancel: the next checkpoint stops the run
+ m=make();r=await runImport({client,rpc:m.rpc,connection:'c',run:'r',actor:'a',entities:['classes'],cursor:{},counts:{},deadline:Date.now()+60000,save:async()=>false});
+ assert.equal(r.cancelled,true);assert.equal(m.calls.filter(c=>c[0]==='axcelerate_import_course').length,0);
+});
+
+test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled students once each, changed-since windows, outcomes kept',async()=>{
+ const {runImport,stagesFor,updatedWindows,attendanceRows}=await import('../supabase/functions/_shared/integrations/axcelerate-import.ts');
+ // AXCELERATE-ATTENDANCE: only this student's attendance, from sessions with attendees or from rows per contact.
+ assert.deepEqual(attendanceRows([{DATE:'2026-05-04',ENROLLEES:[{CONTACTID:11,ATTENDED:true},{CONTACTID:12,ATTENDED:false}]},{DATE:'2026-05-05',ENROLLEES:[{CONTACTID:12,ATTENDED:true}]}],'11'),[{DATE:'2026-05-04',CONTACTID:11,ATTENDED:true}]);
+ assert.deepEqual(attendanceRows([{CONTACTID:'11',DATE:'2026-05-06',STATUS:'Absent'},{CONTACTID:'13',DATE:'2026-05-06',STATUS:'Present'}],'11'),[{CONTACTID:'11',DATE:'2026-05-06',STATUS:'Absent'}]);
+ assert.deepEqual(stagesFor(['students']),['student_list','students']);
+ // AXCELERATE-IMPORT-SCREENS: every entity on its own, and everything in dependency order.
+ assert.deepEqual(stagesFor(['locations']),['locations']);assert.deepEqual(stagesFor(['courses']),['courses']);assert.deepEqual(stagesFor(['agents']),['agents']);
+ assert.deepEqual(stagesFor(['locations','courses','trainers','classes','breaks','agents','students']),['locations','courses','classes','breaks','agents','student_list','students']);
+ assert.deepEqual(stagesFor(['trainers','classes','breaks','students']).slice(-2),['student_list','students']);
+ const gets:Array<[string,Record<string,unknown>]>=[];
+ const enrol:Record<string,Record<string,unknown>[]>={C1:[{CONTACTID:'11'},{CONTACTID:'12'}],C2:[{CONTACTID:'12'},{CONTACTID:'13'}]};
+ const client={get:async(p:string,q:Record<string,unknown>={})=>{gets.push([p,q]);
+   if(p==='/contact/13')return{status:404,data:'missing'};
+   // aXcelerate's real shape (Himani, 2026-11-28): /contact/enrolments lists units (s, with outcomes) and e-learning (el), not the qualification.
+   if(p.startsWith('/contact/enrolments/'))return{status:200,data:p.endsWith('/11')?[{ID:624372,CODE:'BSBLDR601',NAME:'Lead and manage organisational change',TYPE:'s',STATUS:'C',OUTCOMECODE:'20',INSTANCEID:624372,ENROLID:13232039},{ID:516800,CODE:'BSBHRM613',NAME:'Moodle',TYPE:'el',INSTANCEID:516800},{ID:'W1',NAME:'Workshop',TYPE:'w'}]:[]};
+   if(p==='/course/detail')return{status:200,data:{ID:'C1',CODE:'BSB80120',NAME:'Graduate Diploma'}};
+   if(p==='/course/instance/detail')return{status:200,data:{INSTANCEID:'I9',ID:'C1',CODE:'BSB80120',NAME:'Apr class',UNITS:[]}};
+   if(p==='/course/instance/attendance')return{status:200,data:[{DATE:'2026-05-04',STARTTIME:'09:00',FINISHTIME:'13:00',ENROLLEES:[{CONTACTID:'11'}]}]};
+   if(p==='/accounting/invoice')return{status:200,data:[{INVOICEID:501,INVOICENR:'INV-501'}]};
+   if(p==='/accounting/invoice/501')return{status:200,data:{INVOICEID:501,PRICEGROSS:15000,BALANCE:4500,ITEMS:[{DESCRIPTION:'BSB80120 tuition',TOTALGROSS:15000}],PAYMENTS:[{PAYMENTID:9,AMOUNT:10500,PAYMENTDATE:'2026-04-15'}]}};
+   if(p==='/course/calendar')return{status:200,data:[{ID:'E1',NAME:'Summer break',STARTDATE:'2026-12-21',FINISHDATE:'2027-01-17'},{INSTANCEID:'I9',NAME:'Apr class',STARTDATE:'2026-04-27'}]};
+   if(p==='/agent/900')return{status:200,data:{CONTACTID:'900',GIVENNAME:'Ann',SURNAME:'Agent',ORGID:'55'}};
+   if(p==='/contact/900')return{status:200,data:[{CONTACTID:'900',EMAILADDRESS:'ann@agency.example'}]};
+   if(p==='/organisation/55')return{status:200,data:{NAME:'Agency X'}};
+   const id=p.split('/')[2];return{status:200,data:[{CONTACTID:id,GIVENNAME:'Zz',SURNAME:`S${id}`,AGENTCONTACTID:'900'}]};},
+  getAll:async(p:string,q:Record<string,unknown>={})=>{gets.push([p,q]);
+   if(p==='/courses')return[{ID:'C1'},{ID:'C2'}];
+   if(p==='/course/enrolments'&&q.contactID)return q.contactID==='11'?[{CONTACTID:'11',INSTANCEID:'I9',NAME:'Graduate Diploma',STATUS:'Active',ENROLID:13232039,TYPE:'p'}]:[];
+   if(p==='/course/enrolments')return enrol[String(q.ID)]??[];return[];}};
+ const outcomes:Record<string,string>={'11':'created','12':'duplicate'};
+ const calls:Array<Record<string,unknown>>=[];
+ const agentCalls:Array<Record<string,unknown>>=[];
+ const qualCalls:Array<[string,Record<string,unknown>]>=[];
+ const rpc=async(name:string,args:Record<string,unknown>)=>{
+  if(name==='axcelerate_import_agent'){agentCalls.push(args);return{data:{action:'created',id:'ag1',name:'Ann Agent',businessName:'Agency X'},error:null};}
+  if(name==='axcelerate_student_agent')return{data:'moved',error:null};
+  if(name==='axcelerate_import_course')return{data:{action:'created',id:'sk1'},error:null};
+  if(name==='axcelerate_import_class'){qualCalls.push(['class',args]);return{data:{action:'created',id:'cl1'},error:null};}
+  if(name==='axcelerate_import_qualification'){qualCalls.push(['qualification',args]);return{data:{action:'created',id:'q1',status:'active',warnings:[]},error:null};}
+  if(name==='axcelerate_import_invoice'){qualCalls.push(['invoice',args]);return{data:{action:'created',totalCents:1500000,paidCents:1050000,balanceCents:450000,payments:1,warnings:[]},error:null};}
+  if(name==='axcelerate_import_break'){qualCalls.push(['break',args]);return{data:{action:'created',id:'b1'},error:null};}
+  if(name==='axcelerate_import_unit_results'){qualCalls.push(['units',args]);return{data:{units:[{code:'BSBLDR601',outcome:'20',action:'created'}]},error:null};}
+  if(name==='axcelerate_import_student'){calls.push(args);
+   const id=String((args.p_rec as {CONTACTID:string}).CONTACTID);return{data:{action:outcomes[id]??'unchanged',id:`s${id}`,name:`Zz S${id}`,warnings:id==='11'?['Sex "Q" is not an AVETMISS code; left empty.']:[]},error:null};}
+  return{data:null,error:null};};
+ // One student: only that contact is read; its outcome is kept for the page.
+ const cricosAsked:string[]=[];
+ let r=await runImport({client,rpc,cricos:async(code:string)=>{cricosAsked.push(code);return null;},connection:'c',run:'r',actor:'a',entities:['students'],cursor:{scope:'one',contactId:'11'},counts:{},deadline:Date.now()+60000,save:async()=>true});
+ // AXCELERATE-CALENDAR-FIT: the class's course is looked up on the CRICOS register; not registered = VoE, noted on the run.
+ assert.deepEqual(cricosAsked,['BSB80120']);assert.ok(r.cursor.notes?.some(n=>n.startsWith('BSB80120 is not on the provider')),'a course not on the CRICOS registration is noted');
+ assert.equal(r.done,true);assert.deepEqual(gets.map(g=>g[0]),['/contact/11','/contact/enrolments/11','/course/enrolments','/agent/900','/contact/900','/organisation/55','/course/instance/detail','/course/detail','/course/deliveryLocations','/course/calendar','/course/instance/detail','/course/instance/attendance','/accounting/invoice','/accounting/invoice/501','/contact/notes/11']);
+ // AXCELERATE-FEES: the student's invoices, each with its detail (items, payments), after the Qualification.
+ assert.deepEqual(r.cursor.results?.[0].fees,{invoices:1,totalCents:1500000,paidCents:1050000,balanceCents:450000,payments:1,warnings:[]});
+ assert.deepEqual((qualCalls.find(q=>q[0]==='invoice')![1].p_rec as {INVOICENR:string;PAYMENTS:unknown[]}).PAYMENTS.length,1);
+ assert.equal(r.cursor.results?.[0].action,'created');assert.equal(r.cursor.results?.[0].warnings?.length,1);
+ // AXCELERATE-AGENTS: the agent and their organisation are imported; the student's courses (not workshops) are kept on the record.
+ assert.deepEqual(r.cursor.results?.[0].agent,{name:'Ann Agent',business:'Agency X',action:'imported',student:'moved',message:undefined});
+ assert.deepEqual(r.cursor.results?.[0].courses,[{name:'Graduate Diploma',status:'Active'},{name:'Unit BSBLDR601 Lead and manage organisational change',status:'outcome 20'}]);
+ assert.equal(((calls[0].p_rec as {ENROLMENTS:unknown[]}).ENROLMENTS).length,1,'unit enrolments travel with the contact (e-learning and workshops left out)');
+ assert.equal(((calls[0].p_rec as {PROGRAMS:unknown[]}).PROGRAMS).length,1,'the qualification enrolment comes from /course/enrolments for the contact');
+ assert.deepEqual(agentCalls[0].p_org,{NAME:'Agency X',ORGID:'55'});
+ // AXCELERATE-QUALIFICATIONS: the course enrolment brings its course, campuses and class first, then the Qualification in that class.
+ // AXCELERATE-TIMETABLE-RESULTS: the Qualification's unit results come from its unit enrolments (TYPE s, same ENROLID).
+ assert.deepEqual(r.cursor.results?.[0].qualifications,[{name:'Graduate Diploma',action:'created',status:'active',warnings:[],units:[{code:'BSBLDR601',outcome:'20',action:'created'}]}]);
+ // AXCELERATE-STUDY-PLAN: aXcelerate's calendar breaks are imported for the class's course before the class (a class in the calendar is not a break).
+ assert.deepEqual(qualCalls.map(q=>q[0]),['break','class','qualification','units','invoice']);
+ assert.deepEqual(qualCalls[0][1].p_rec,{id:'E1',label:'Summer break',start:'2026-12-21',end:'2027-01-17'});
+ assert.equal(qualCalls[3][1].p_enrolment,'q1');assert.deepEqual((qualCalls[3][1].p_units as {CODE:string}[]).map(u=>u.CODE),['BSBLDR601']);
+ assert.deepEqual(r.counts.unit_result,{created:1});
+ assert.equal(qualCalls[2][1].p_intake,'cl1');assert.equal(qualCalls[2][1].p_student,'s11');
+ assert.deepEqual((qualCalls[1][1].p_rec as {SESSIONS:unknown}).SESSIONS,[{DATE:'2026-05-04',STARTTIME:'09:00',FINISHTIME:'13:00'}],'the class keeps its sessions, without the attendees');
+ // All: every course's enrolments, each contact once; a missing contact is an import error; only results needing attention are kept.
+ gets.length=0;calls.length=0;
+ r=await runImport({client,rpc,connection:'c',run:'r',actor:'a',entities:['students'],cursor:{scope:'all'},counts:{},deadline:Date.now()+60000,save:async()=>true});
+ assert.equal(r.done,true);
+ assert.deepEqual(calls.map(c=>(c.p_rec as {CONTACTID:string}).CONTACTID),['11','12']);
+ assert.deepEqual(r.counts.student,{created:1,duplicate:1,error:1});
+ assert.deepEqual(r.cursor.results?.map(x=>`${x.contactId}:${x.action}`),['11:created','12:duplicate','13:error']);
+ assert.equal(agentCalls.length,2,'one agent shared by students is read once per run (once in the first run, once here)');
+ assert.equal(r.counts.agent?.created,1);
+ assert.equal(qualCalls.filter(q=>q[0]==='class').length,2,'a class is read once per run (once in each of the two runs)');
+ assert.equal(r.counts.qualification?.created,1);
+ assert.ok(gets.filter(g=>g[0]==='/course/enrolments'&&g[1].ID).every(g=>g[1].type==='p'&&!('lastUpdated_min' in g[1])));
+ // Changed since: lastUpdated windows of at most 90 days, one day of overlap.
+ const now=Date.parse('2026-11-28T10:00:00Z');
+ const w=updatedWindows('2026-06-01T00:00:00Z',now);
+ assert.equal(w[0][0],'2026-05-31 00:00');assert.equal(w[w.length-1][1],'2026-11-28 10:00');
+ assert.ok(w.every(([a,b])=>Date.parse(b.replace(' ','T')+'Z')-Date.parse(a.replace(' ','T')+'Z')<=89*86400000));
+ gets.length=0;
+ r=await runImport({client,rpc,connection:'c',run:'r',actor:'a',entities:['students'],cursor:{scope:'all',since:'2026-11-01T00:00:00Z'},counts:{},deadline:Date.now()+60000,save:async()=>true});
+ assert.ok(gets.filter(g=>g[0]==='/course/enrolments'&&g[1].ID).every(g=>typeof g[1].lastUpdated_min==='string'&&typeof g[1].lastUpdated_max==='string'));
+ // Only GETs on the read-only list (the engine has no other way to reach aXcelerate).
+ const {axcelerateAllowed}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
+ assert.ok(['/contact/11','/course/enrolments','/courses','/contacts/search'].every(axcelerateAllowed));
+});

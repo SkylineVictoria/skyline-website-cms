@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { Button, Field, Modal, Select, TextArea, TextInput } from "../ui";
 import PdfPages from "@/components/signing/PdfPages";
 import { describePayment, paymentSet, pdfBytes, samePayment, signingAction, signingAdmin, templatePayment, type PaymentInput, type SigningRequest, type SigningSubject, type SigningTemplate } from "@/lib/signingApi";
@@ -13,6 +14,7 @@ import { tokenReport, variableKeys } from "../../../../../supabase/functions/_sh
 import OfferLetterDrawer from "@/components/shared/application-status/OfferLetterDrawer";
 import { getStudent, type ApplicationRow } from "@/pages/admin/lib/businessData";
 import { LETTER_CATEGORY } from "@/lib/offerLetters";
+import { putPdfOnLetterhead } from "@/lib/letterheadDesigner";
 
 export interface SubjectPreset { type: "student" | "employee" | "agent" | "agency"; id: string; name?: string }
 interface Person { role: string; label: string; name: string; email: string; order: number; required: boolean }
@@ -32,24 +34,31 @@ const needsApplication = (t: SigningTemplate) => t.category === LETTER_CATEGORY;
  * Prepare a signing request: a template (its variables filled from the chosen student, employee or agent) or a ready-made PDF, one or more
  * recipients in order, the signing order, expiry, reminders and a message. It is saved as a draft; nothing is emailed until it is sent.
  */
-export default function ComposeRequest({ templates, templatesLoading = false, preset, onClose, onCreated, onOfferSent }: {
+export default function ComposeRequest({ templates, templatesLoading = false, preset, initialSource = "template", onClose, onCreated, onOfferSent }: {
   templates: SigningTemplate[];
   /** The page is still loading its templates: "Loading templates…", never the empty-state message. */
   templatesLoading?: boolean;
-  preset?: SubjectPreset; onClose: () => void;
+  preset?: SubjectPreset;
+  /** Where the form starts: a saved template, or a one-time PDF (the business Documents tab when no agency template exists, 2026-11-24). */
+  initialSource?: "template" | "upload";
+  onClose: () => void;
   /** `warning`: the request exists, but something after it (changing its payment) failed. */
   onCreated: (request: SigningRequest, warning?: string) => void;
   /** An offer letter prepared from an application was sent (the offer flow made the request); without it the dialog just closes. */
   onOfferSent?: (message: string) => void;
 }) {
-  const [source, setSource] = useState<"template" | "upload">("template");
+  const [source, setSource] = useState<"template" | "upload">(initialSource);
   const [templateId, setTemplateId] = useState(""); const [file, setFile] = useState<File | undefined>(); const [title, setTitle] = useState("");
+  /** LETTERHEAD-ON-DOCUMENTS (owner 2026-11-28): a one-time PDF is put on the letterhead (shrunk to fit) unless unticked. */
+  const [onLetterhead, setOnLetterhead] = useState(true);
   const [category, setCategory] = useState("other");
   const [subjectType, setSubjectType] = useState<"" | SubjectPreset["type"]>(preset?.type ?? ""); const [subjectId, setSubjectId] = useState(preset?.id ?? "");
   const [query, setQuery] = useState(""); const [matches, setMatches] = useState<Array<{ id: string; name: string; email: string }>>([]);
   const [subject, setSubject] = useState<SigningSubject | null>(null);
   const [people, setPeople] = useState<Person[]>([person(1)]);
-  const [mode, setMode] = useState<"sequential" | "parallel">("sequential"); const [expiry, setExpiry] = useState(14); const [reminder, setReminder] = useState(3);
+  // Business Rules signing.default_signer_order / signing.request_expiry_default / signing.request_reminder_default (the database defaults read the same).
+  const [mode, setMode] = useState<"sequential" | "parallel">(() => (ruleText("signing.default_signer_order", "Sequential").toLowerCase().startsWith("parallel") ? "parallel" : "sequential"));
+  const [expiry, setExpiry] = useState(() => ruleNumber("signing.request_expiry_default", 14)); const [reminder, setReminder] = useState(() => ruleNumber("signing.request_reminder_default", 3));
   const [message, setMessage] = useState(""); const [typed, setTyped] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [preview, setPreview] = useState<Uint8Array | null>(null);
   /** The text of THIS copy when the administrator edits it (text templates only; the template is untouched); `copyIsHtml` for a rich template. */
@@ -60,7 +69,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
   // Emails are not signed; every other active template whose "Used for" matches the person type is offered (its current version is what
   // "create" uses). 2026-11-21: the student offer letter is offered too (it was left out, so "A student" had an empty list): it needs
   // one of the student's applications and is prepared from it below.
-  const usable = useMemo(() => templates.filter((t) => t.status === "active" && t.kind !== "email" && !ONBOARDING_KEYS.has(t.system_key ?? "")
+  const usable = useMemo(() => templates.filter((t) => t.status === "active" && t.category !== "application_form" && t.kind !== "email" && !ONBOARDING_KEYS.has(t.system_key ?? "")
     && (!subjectType || t.audience === "any" || t.audience === subjectType)), [templates, subjectType]);
   const template = usable.find((t) => t.id === templateId);
   const fromApplication = source === "template" && !!template && needsApplication(template);
@@ -128,7 +137,8 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
   const create = () => run(async () => {
     if (source === "upload" && !file) throw new Error("Choose the PDF to send.");
     if (source === "template" && !template) throw new Error("Choose a template.");
-    const record = source === "upload" ? await signingAction<SigningRequest>({ action: "create", title, category, ...body() }, file) : await signingAction<SigningRequest>({ action: "create", templateId, values, ...body() });
+    const upload = source === "upload" && file && onLetterhead ? new File([await putPdfOnLetterhead(new Uint8Array(await file.arrayBuffer())) as Uint8Array<ArrayBuffer>], file.name, { type: "application/pdf" }) : file;
+    const record = source === "upload" ? await signingAction<SigningRequest>({ action: "create", title, category, ...body() }, upload) : await signingAction<SigningRequest>({ action: "create", templateId, values, ...body() });
     // The function's create does not carry a payment: the database copies the template's; anything else is a second call.
     if (!samePayment(payment, asked)) {
       try {
@@ -195,7 +205,9 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
           <TextInput value={valueOf(key)} maxLength={2000} onChange={(e) => setTyped({ ...typed, [key]: e.target.value })} data-testid={`bracket-value-${key}`} /></Field>)}</div></section>}
         {signerTokens.length > 0 && <p className="rounded-md border border-background-300 bg-background-50 p-3 text-sm" data-testid="compose-signer-fields">The first signer fills in {signerTokens.map((n) => `[${n}]`).join(", ")} on the signing screen before signing; their initials go wherever [Student Initial] is.</p>}
       </> : <div className="grid gap-4 md:grid-cols-2">
-        <Field label="PDF document" required hint="Up to 7 MB. This request will not create or change any saved template."><input type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0])} data-testid="compose-file" /></Field>
+        <Field label="PDF document" required hint={`Up to ${ruleNumber("signing.pdf_upload_max_mib", 7)} MB. This request will not create or change any saved template.`}><input type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0])} data-testid="compose-file" /></Field>
+        <label className="flex items-center gap-2 text-sm" data-testid="compose-letterhead"><input type="checkbox" className="h-4 w-4" checked={onLetterhead} onChange={(e) => setOnLetterhead(e.target.checked)} data-testid="compose-use-letterhead" />
+          <span><span className="font-medium">Put on letterhead</span> <span className="text-xs text-foreground-600">each page is shrunk to fit between the letterhead header and footer (logo, RTO, CRICOS from Website Settings)</span></span></label>
         <Field label="Document title" required><TextInput maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Document type"><Select value={category} onChange={(e) => setCategory(e.target.value)}>{Object.entries(SIGN_CATEGORIES).map(([key, c]) => <option key={key} value={key}>{c.label}</option>)}</Select></Field>
       </div>}
@@ -213,7 +225,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
       </section>
       <div className="grid gap-4 md:grid-cols-3">
         <Field label="Signing order"><Select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)} data-testid="compose-mode"><option value="sequential">One after another</option><option value="parallel">Everyone at once</option></Select></Field>
-        <Field label="Expires after (days)"><TextInput type="number" min={1} max={365} value={expiry} onChange={(e) => setExpiry(Math.min(365, Math.max(1, Number(e.target.value) || 14)))} /></Field>
+        <Field label="Expires after (days)"><TextInput type="number" min={1} max={365} value={expiry} onChange={(e) => setExpiry(Math.min(365, Math.max(1, Number(e.target.value) || ruleNumber("signing.request_expiry_default", 14))))} /></Field>
         <Field label="Remind every (days)" hint="0 = no reminders"><TextInput type="number" min={0} max={60} value={reminder} onChange={(e) => setReminder(Math.min(60, Math.max(0, Number(e.target.value) || 0)))} /></Field>
       </div>
       <Field label="Message to the recipients" hint="Optional. Included in the invitation email."><TextArea rows={2} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} /></Field>

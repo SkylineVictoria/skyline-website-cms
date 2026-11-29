@@ -2,7 +2,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(967);
+select plan(1022);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -28,6 +28,8 @@ begin
   perform public.record_passport_matched_document('enrollment-documents', p_path, p_category,
     (public.current_upload_passport('enrollment-documents', coalesce(p_owner, case when split_part(p_path, '/', 1) ~ '^[0-9a-f-]{36}$' then split_part(p_path, '/', 1)::uuid end))->>'id')::uuid);
 end $$;
+-- 20261123170457: browsers save document reviews through portal_review_draft_v2 (draft lock + expected version)
+create function pg_temp.dv(p_id uuid) returns bigint language sql stable security definer as $$ select draft_version from public.enrollment_applications where id = p_id $$;
 select pg_temp.checked_upload(p, 'Passport') from unnest(array['43000000-0000-0000-0000-000000000001/a.pdf', '43000000-0000-0000-0000-000000000001/b.pdf', 'foreign/b.pdf']) as p;
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000001';
@@ -36,29 +38,30 @@ select lives_ok($$update public.portal_profiles set phone='123',full_name='Updat
 select throws_ok($$update public.portal_profiles set email='forged@example.test' where id='23000000-0000-0000-0000-000000000001'$$,'42501',null,'identity email cannot be changed directly');
 select throws_ok($$update public.portal_profiles set auth_user_id='33000000-0000-0000-0000-000000000003' where id='23000000-0000-0000-0000-000000000001'$$,'42501',null,'auth identity cannot be rebound');
 select lives_ok($$select public.portal_save_draft_v2('43000000-0000-0000-0000-000000000001',0,'{"courses":[{"courseId":"positive","code":"POS","title":"Positive"}]}')$$,'draft course command preserved');
-select lives_ok($$select public.portal_save_document_review('43000000-0000-0000-0000-000000000001','{"first_name":"Ada"}','{}','["first_name"]','[]')$$,'draft manual confirmation preserved');
+select lives_ok($$select public.portal_review_draft_v2('43000000-0000-0000-0000-000000000001',pg_temp.dv('43000000-0000-0000-0000-000000000001'),'{"first_name":"Ada"}','{}','["first_name"]','[]')$$,'draft manual confirmation preserved');
 select lives_ok($$insert into public.enrollment_application_documents(id,application_id,category,storage_path,filename) values('53000000-0000-0000-0000-000000000001','43000000-0000-0000-0000-000000000001','Passport','43000000-0000-0000-0000-000000000001/a.pdf','a.pdf')$$,'draft document registration preserved');
 select throws_ok($$update public.enrollment_application_documents set storage_path='43000000-0000-0000-0000-000000000001/b.pdf' where id='53000000-0000-0000-0000-000000000001'$$,'42501',null,'draft locator is immutable too');
 -- The foreign file's receipt names the application's passport (as a checked upload would), so only the prefix rule can refuse it.
 select pg_temp.checked_upload('foreign/b.pdf', 'Passport', '43000000-0000-0000-0000-000000000001');
 select throws_ok($$insert into public.enrollment_application_documents(application_id,category,storage_path,filename) values('43000000-0000-0000-0000-000000000001','Passport','foreign/b.pdf','b.pdf')$$,'42501',null,'foreign prefix insertion denied');
-select lives_ok($$insert into public.enrollment_application_messages(application_id,author,body) values('43000000-0000-0000-0000-000000000001','33000000-0000-0000-0000-000000000001','Agency message')$$,'agency public message preserved');
+select throws_ok($$insert into public.enrollment_application_messages(application_id,author,body) values('43000000-0000-0000-0000-000000000001','33000000-0000-0000-0000-000000000001','Agency message')$$,'42501',null,'a direct message row on a draft is refused (wizard_only_messages, 20261123165817)');
 select throws_ok($$insert into public.enrollment_application_messages(application_id,author,body,visibility) values('43000000-0000-0000-0000-000000000001','33000000-0000-0000-0000-000000000001','Forged note','internal')$$,'42501',null,'agency internal-note insertion denied');
-select lives_ok($$insert into public.enrollment_application_consents(application_id,method) values('43000000-0000-0000-0000-000000000001','Signed')$$,'draft consent recording preserved');
+select throws_ok($$insert into public.enrollment_application_consents(application_id,method) values('43000000-0000-0000-0000-000000000001','Signed')$$,'42501',null,'a direct consent row on a draft is refused (wizard_only_consents, 20261123165817: consents come from the student signing)');
 select lives_ok($$update public.portal_notifications set read=true where id='63000000-0000-0000-0000-000000000001'$$,'notification acknowledgement preserved');
 select throws_ok($$update public.portal_notifications set title='Forged' where id='63000000-0000-0000-0000-000000000001'$$,'42501',null,'notification contents cannot be forged');
-select throws_ok($$select public.portal_submit_application('43000000-0000-0000-0000-000000000001','{"values":{"first_name":"Ada"},"wizard":{"confirmed":["first_name"]}}')$$,'22023',null,'incomplete legacy submission is now rejected');
+select throws_ok($$select public.portal_submit_application('43000000-0000-0000-0000-000000000001','{"values":{"first_name":"Ada"},"wizard":{"confirmed":["first_name"]}}')$$,'42501',null,'the legacy submit command is closed to browsers (students sign through portal_submit_v2)');
 select is((select count(*)::int from public.enrollment_application_versions),0,'rejected submission writes no snapshot');
 select is((select count(*)::int from public.enrollment_application_status_history),0,'rejected submission writes no history');
 reset role;
-update enrollment_applications set status='submitted' where id='43000000-0000-0000-0000-000000000001';
+-- fixture only: submitted (the submit guards need the full AVETMISS record since 20261126124153; paused for this one row)
+set local session_replication_role = replica; update enrollment_applications set status='submitted' where id='43000000-0000-0000-0000-000000000001'; set local session_replication_role = origin;
 set local role authenticated;
-select throws_ok($$select public.portal_save_document_review('43000000-0000-0000-0000-000000000001','{"first_name":"Tamper"}')$$,'42501',null,'submitted manual changes denied');
+select throws_ok($$select public.portal_review_draft_v2('43000000-0000-0000-0000-000000000001',pg_temp.dv('43000000-0000-0000-0000-000000000001'),'{"first_name":"Tamper"}')$$,'42501',null,'submitted manual changes denied');
 set local request.jwt.claims='{"email":"positive-admin@example.test"}';
 select is(public.portal_is_slit_admin(),false,'matching email cannot grant another UID administrator access');
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select is((select count(*)::int from public.agencies where id in ('13000000-0000-0000-0000-000000000001','13000000-0000-0000-0000-000000000002')),2,'SLIT admin agency visibility preserved');
-select lives_ok($$select public.portal_save_document_review('43000000-0000-0000-0000-000000000001','{"first_name":"Admin correction"}')$$,'SLIT admin review correction preserved');
+select throws_ok($$select public.portal_review_draft_v2('43000000-0000-0000-0000-000000000001',pg_temp.dv('43000000-0000-0000-0000-000000000001'),'{"first_name":"Admin correction"}')$$,'42501',null,'SIGNED-APPLICATION: a SLIT admin cannot change a signed (Submitted) application either');
 select lives_ok($$insert into public.enrollment_application_messages(application_id,author,body,visibility) values('43000000-0000-0000-0000-000000000001','33000000-0000-0000-0000-000000000002','Private','internal')$$,'SLIT admin internal note preserved');
 select is((select count(*)::int from public.enrollment_application_messages where visibility='internal' and application_id='43000000-0000-0000-0000-000000000001'),1,'SLIT admin internal-note visibility preserved');
 -- Migration 86: agency invitations and scoped user administration (actor-parameterised, as the edge function calls them).
@@ -224,23 +227,28 @@ insert into auth.users(id,email) values ('33000000-0000-0000-0000-000000000030',
 insert into public.portal_profiles(id,auth_user_id,full_name,email) values ('23000000-0000-0000-0000-000000000030','33000000-0000-0000-0000-000000000030','Status agent','status-agent@example.test');
 insert into public.agency_memberships(user_id,agency_id,role) values ('23000000-0000-0000-0000-000000000030','13000000-0000-0000-0000-000000000001','agent');
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,data) values
- ('43000000-0000-0000-0000-000000000030','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}'),
- ('43000000-0000-0000-0000-000000000031','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','under_review','{}'),
- ('43000000-0000-0000-0000-000000000032','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','under_review','{}'),
- ('43000000-0000-0000-0000-000000000033','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','offer_issued','{}'),
- ('43000000-0000-0000-0000-000000000034','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','offer_issued','{}'),
- ('43000000-0000-0000-0000-000000000035','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','action_required','{}'),
- ('43000000-0000-0000-0000-000000000036','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}'),
- ('43000000-0000-0000-0000-000000000037','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}'),
- ('43000000-0000-0000-0000-0000000000e6','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','action_required','{}');
+ ('43000000-0000-0000-0000-000000000030','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-000000000031','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-000000000032','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-000000000033','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-000000000034','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-000000000035','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-000000000036','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-000000000037','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-0000000000e6','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}');
+-- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
+set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-000000000030' then 'submitted' when '43000000-0000-0000-0000-000000000031' then 'under_review' when '43000000-0000-0000-0000-000000000032' then 'under_review' when '43000000-0000-0000-0000-000000000033' then 'offer_issued' when '43000000-0000-0000-0000-000000000034' then 'offer_issued' when '43000000-0000-0000-0000-000000000035' then 'action_required' when '43000000-0000-0000-0000-000000000036' then 'submitted' when '43000000-0000-0000-0000-000000000037' then 'submitted' when '43000000-0000-0000-0000-0000000000e6' then 'action_required' end where id::text in ('43000000-0000-0000-0000-000000000030','43000000-0000-0000-0000-000000000031','43000000-0000-0000-0000-000000000032','43000000-0000-0000-0000-000000000033','43000000-0000-0000-0000-000000000034','43000000-0000-0000-0000-000000000035','43000000-0000-0000-0000-000000000036','43000000-0000-0000-0000-000000000037','43000000-0000-0000-0000-0000000000e6'); set local session_replication_role = origin;
 -- Migration 20261113260000: statuses and actions from the catalogue tables; Offer letter issued only through the offer letter
 -- command; the applicant resubmits and accepts; staff marking an offer accepted, rejecting or asking for action add a note.
 update public.enrollment_applications set created_by='23000000-0000-0000-0000-000000000030' where id='43000000-0000-0000-0000-000000000030';
 update public.enrollment_applications set student_email='direct.student@example.test', student_name='Direct Student' where id='43000000-0000-0000-0000-000000000036';
-update public.enrollment_applications set student_email='mismatch@example.test', data='{"values":{"declaration_name":"Asha Patel","digital_signature":"Someone Else"}}' where id='43000000-0000-0000-0000-000000000037';
+-- fixture only: answers on an already signed application (SIGNED-APPLICATION refuses them since 20261128015517)
+set local session_replication_role = replica; update public.enrollment_applications set student_email='mismatch@example.test', data='{"values":{"declaration_name":"Asha Patel","digital_signature":"Someone Else"}}' where id='43000000-0000-0000-0000-000000000037'; set local session_replication_role = origin;
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,data) values
- ('43000000-0000-0000-0000-000000000038','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}'),
- ('43000000-0000-0000-0000-000000000039','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}');
+ ('43000000-0000-0000-0000-000000000038','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-000000000039','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}');
+-- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
+set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-000000000038' then 'submitted' when '43000000-0000-0000-0000-000000000039' then 'submitted' end where id::text in ('43000000-0000-0000-0000-000000000038','43000000-0000-0000-0000-000000000039'); set local session_replication_role = origin;
 -- Reads the offer letters table as its owner (the tests run as the signed-in user, who has no direct access).
 create function pg_temp.letter(p_app uuid, p_expr text) returns text language plpgsql security definer as $$ declare r text; begin execute format('select %s from public.enrollment_offer_letters where application_id = $1 order by issued_at desc limit 1', p_expr) into r using p_app; return r; end $$;
 -- Any read as the owner, for tables the signed-in user cannot read (outbox, deliveries).
@@ -327,10 +335,12 @@ reset role;
 insert into public.cms_courses(id, slug, code, name, status) values ('loo-course', 'loo-course', 'BSB50120', 'Diploma of Business', 'Published');
 insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('53000000-0000-0000-0000-0000000000f1', 'loo-course', '2027-02-03', '2028-02-02', 'February 2027');
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,student_email,student_name,data) values
- ('43000000-0000-0000-0000-0000000000f0','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','loo.student@example.test','Asha Patel',
+ ('43000000-0000-0000-0000-0000000000f0','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','loo.student@example.test','Asha Patel',
   '{"values":{"title":"ms","first_name":"ASHA","middle_name":"rani","last_name":"o''neil-smith","dob":"2001-04-12","nationality":"India","passport_number":"N1234567","au_street":"1 Example St","au_suburb":"Melbourne","au_state":"VIC","au_zip":"3000"}}'),
- ('43000000-0000-0000-0000-0000000000f1','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','loo.two@example.test','Ravi Kumar',
+ ('43000000-0000-0000-0000-0000000000f1','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','loo.two@example.test','Ravi Kumar',
   '{"values":{"first_name":"Ravi","last_name":"Kumar","dob":"2000-01-31","nationality":"India"}}');
+-- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
+set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-0000000000f0' then 'submitted' when '43000000-0000-0000-0000-0000000000f1' then 'submitted' end where id::text in ('43000000-0000-0000-0000-0000000000f0','43000000-0000-0000-0000-0000000000f1'); set local session_replication_role = origin;
 select set_config('portal.draft_command','43000000-0000-0000-0000-0000000000f0',true);
 insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values ('43000000-0000-0000-0000-0000000000f0','loo-course','BSB50120','Diploma of Business','53000000-0000-0000-0000-0000000000f1');
 select set_config('portal.draft_command','43000000-0000-0000-0000-0000000000f1',true);
@@ -404,12 +414,14 @@ reset role;
 -- admins write the configuration (audited), guards keep it consistent.
 reset role;
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,data) values
- ('43000000-0000-0000-0000-0000000000e0','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}'),
- ('43000000-0000-0000-0000-0000000000e1','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}'),
- ('43000000-0000-0000-0000-0000000000e2','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}'),
- ('43000000-0000-0000-0000-0000000000e3','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}'),
- ('43000000-0000-0000-0000-0000000000e4','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','coe_issued','{}'),
- ('43000000-0000-0000-0000-0000000000e5','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}');
+ ('43000000-0000-0000-0000-0000000000e0','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-0000000000e1','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-0000000000e2','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-0000000000e3','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-0000000000e4','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}'),
+ ('43000000-0000-0000-0000-0000000000e5','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}');
+-- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
+set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-0000000000e0' then 'submitted' when '43000000-0000-0000-0000-0000000000e1' then 'submitted' when '43000000-0000-0000-0000-0000000000e2' then 'submitted' when '43000000-0000-0000-0000-0000000000e3' then 'submitted' when '43000000-0000-0000-0000-0000000000e4' then 'coe_issued' when '43000000-0000-0000-0000-0000000000e5' then 'submitted' end where id::text in ('43000000-0000-0000-0000-0000000000e0','43000000-0000-0000-0000-0000000000e1','43000000-0000-0000-0000-0000000000e2','43000000-0000-0000-0000-0000000000e3','43000000-0000-0000-0000-0000000000e4','43000000-0000-0000-0000-0000000000e5'); set local session_replication_role = origin;
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select ok('Admin' = any(public.application_caller_roles()),'a CMS admin''s role is Admin');
@@ -469,7 +481,9 @@ insert into public.course_intakes(id, course_id, start_date, end_date, label) va
  ('53000000-0000-0000-0000-0000000000a2', 'pk-b', '2028-02-07', '2029-02-02', 'February 2028');
 insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee) values ('pk-a', null, 14000, 250), ('pk-b', null, 16000, 250);
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,student_email,data) values
- ('43000000-0000-0000-0000-0000000000c0','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','pk.student@example.test','{"values":{"first_name":"Pack","last_name":"Age"}}');
+ ('43000000-0000-0000-0000-0000000000c0','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','pk.student@example.test','{"values":{"first_name":"Pack","last_name":"Age"}}');
+-- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
+set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-0000000000c0' then 'submitted' end where id::text in ('43000000-0000-0000-0000-0000000000c0'); set local session_replication_role = origin;
 select set_config('portal.draft_command','43000000-0000-0000-0000-0000000000c0',true);
 insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id, created_at) values
  ('43000000-0000-0000-0000-0000000000c0','pk-a','PKA1','PKA1 Certificate III in Packaging','53000000-0000-0000-0000-0000000000a1', now() - interval '1 minute'),
@@ -506,16 +520,18 @@ reset role;
 delete from public.notification_activation where tenant_id is null;
 update public.portal_profiles set email='status-agent@example.test' where id='23000000-0000-0000-0000-000000000030';
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,data,student_email) values
- ('43000000-0000-0000-0000-000000000040','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}',''),
- ('43000000-0000-0000-0000-000000000041','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}',''),
- ('43000000-0000-0000-0000-000000000042','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','offer_accepted','{}','Student@Example.test'),
- ('43000000-0000-0000-0000-000000000043','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}',''),
- ('43000000-0000-0000-0000-000000000044','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}',''),
- ('43000000-0000-0000-0000-000000000045','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}',''),
- ('43000000-0000-0000-0000-000000000046','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}',''),
- ('43000000-0000-0000-0000-000000000047','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','offer_issued','{}',''),
- ('43000000-0000-0000-0000-000000000048','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','offer_accepted','{}',''),
- ('43000000-0000-0000-0000-000000000049','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}','');
+ ('43000000-0000-0000-0000-000000000040','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000041','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000042','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}','Student@Example.test'),
+ ('43000000-0000-0000-0000-000000000043','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000044','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000045','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000046','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000047','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000048','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000049','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}','');
+-- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
+set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-000000000040' then 'submitted' when '43000000-0000-0000-0000-000000000041' then 'submitted' when '43000000-0000-0000-0000-000000000042' then 'offer_accepted' when '43000000-0000-0000-0000-000000000043' then 'submitted' when '43000000-0000-0000-0000-000000000044' then 'submitted' when '43000000-0000-0000-0000-000000000045' then 'submitted' when '43000000-0000-0000-0000-000000000046' then 'submitted' when '43000000-0000-0000-0000-000000000047' then 'offer_issued' when '43000000-0000-0000-0000-000000000048' then 'offer_accepted' when '43000000-0000-0000-0000-000000000049' then 'submitted' end where id::text in ('43000000-0000-0000-0000-000000000040','43000000-0000-0000-0000-000000000041','43000000-0000-0000-0000-000000000042','43000000-0000-0000-0000-000000000043','43000000-0000-0000-0000-000000000044','43000000-0000-0000-0000-000000000045','43000000-0000-0000-0000-000000000046','43000000-0000-0000-0000-000000000047','43000000-0000-0000-0000-000000000048','43000000-0000-0000-0000-000000000049'); set local session_replication_role = origin;
 -- Before activation: the agent's copy is created but suppressed (migration 84 rule, unchanged).
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('43000000-0000-0000-0000-000000000040',null,'offer_accepted','{"from":"submitted","to":"offer_accepted"}');
 select is((select string_agg(recipient_email||':'||state||':'||coalesce(state_reason,''),',') from public.notification_deliveries where application_id='43000000-0000-0000-0000-000000000040'),'status-agent@example.test:suppressed:legacy_scope_not_activated','offer_accepted defaults to the assigned agent only; not activated stays suppressed');
@@ -586,8 +602,10 @@ reset role;
 reset role;
 update public.notification_deliveries set state='suppressed', state_reason='test isolation' where state='pending';
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,data,student_email) values
- ('43000000-0000-0000-0000-000000000050','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}',''),
- ('43000000-0000-0000-0000-000000000051','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','coe_issued','{}','student2@example.test');
+ ('43000000-0000-0000-0000-000000000050','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}',''),
+ ('43000000-0000-0000-0000-000000000051','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}','student2@example.test');
+-- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
+set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-000000000050' then 'submitted' when '43000000-0000-0000-0000-000000000051' then 'coe_issued' end where id::text in ('43000000-0000-0000-0000-000000000050','43000000-0000-0000-0000-000000000051'); set local session_replication_role = origin;
 insert into public.enrollment_application_versions(application_id,version,snapshot,created_by_name) values
  ('43000000-0000-0000-0000-000000000050',1,'{"values":{"first_name":"Ada","passport_copy":"x"},"courses":[{"title":"Cert IV","code":"C4"}],"submission":{"consent":{"method":"electronic","declarationVersion":"1.0"}}}','tester');
 insert into public.admission_event_outbox(application_id,tenant_id,event,payload) values ('43000000-0000-0000-0000-000000000050',null,'application_submitted','{"version":1}');
@@ -637,11 +655,13 @@ insert into auth.users(id,email) values ('33000000-0000-0000-0000-000000000031',
 insert into public.portal_profiles(id,auth_user_id,full_name,email) values ('23000000-0000-0000-0000-000000000031','33000000-0000-0000-0000-000000000031','Blank email agent','');
 insert into public.agency_memberships(user_id,agency_id,role) values ('23000000-0000-0000-0000-000000000031','13000000-0000-0000-0000-000000000001','agent');
 insert into public.enrollment_applications(id,agency_id,assigned_agent_id,status,data,student_email) values
- ('43000000-0000-0000-0000-000000000060','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','offer_accepted','{}','student3@example.test'),
- ('43000000-0000-0000-0000-000000000061','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','offer_accepted','{}','student4@example.test'),
- ('43000000-0000-0000-0000-000000000062','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','submitted','{}','student5@example.test'),
- ('43000000-0000-0000-0000-000000000063','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','coe_issued','{}','not-an-email'),
- ('43000000-0000-0000-0000-000000000064','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000031','offer_accepted','{}','');
+ ('43000000-0000-0000-0000-000000000060','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}','student3@example.test'),
+ ('43000000-0000-0000-0000-000000000061','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}','student4@example.test'),
+ ('43000000-0000-0000-0000-000000000062','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}','student5@example.test'),
+ ('43000000-0000-0000-0000-000000000063','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000030','draft','{}','not-an-email'),
+ ('43000000-0000-0000-0000-000000000064','13000000-0000-0000-0000-000000000001','23000000-0000-0000-0000-000000000031','draft','{}','');
+-- fixture only: inserted as draft, then given the status the test needs (submit / enrolment guards need full AVETMISS, signing and offer records since 20261126124153; paused for these rows)
+set local session_replication_role = replica; update public.enrollment_applications set status = case id::text when '43000000-0000-0000-0000-000000000060' then 'offer_accepted' when '43000000-0000-0000-0000-000000000061' then 'offer_accepted' when '43000000-0000-0000-0000-000000000062' then 'submitted' when '43000000-0000-0000-0000-000000000063' then 'coe_issued' when '43000000-0000-0000-0000-000000000064' then 'offer_accepted' end where id::text in ('43000000-0000-0000-0000-000000000060','43000000-0000-0000-0000-000000000061','43000000-0000-0000-0000-000000000062','43000000-0000-0000-0000-000000000063','43000000-0000-0000-0000-000000000064'); set local session_replication_role = origin;
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select set_config('p0807.r1',public.portal_registration_create('43000000-0000-0000-0000-000000000060')::text,true);
@@ -1238,6 +1258,44 @@ select throws_ok($$select public.admin_view_as_people('agent','','33000000-0000-
 select is(public.admin_view_as_person('agent','33000000-0000-0000-0000-000000000001','33000000-0000-0000-0000-000000000002')->>'email','positive@example.test','an admin can sign in as the agent');
 select is((select count(*)::int from public.admin_view_events where target_auth_user = '33000000-0000-0000-0000-000000000001'),1,'the switch is recorded with the person');
 select throws_ok($$select public.admin_view_as_person('staff','33000000-0000-0000-0000-000000000002','33000000-0000-0000-0000-000000000002')$$,'42501',null,'an admin can never sign in as a CMS user');
+-- Sign in as any agent (migration 20261126210517): every agent grouped by business, with or without a login; admins only; audited.
+set local session_replication_role = replica;
+insert into public.agencies(id,name,code,status) values ('13000000-0000-0000-0000-0000000000b7','Zeta Viewas Co','P2-VIEWAS','Active');
+insert into auth.users(id,email,encrypted_password) values ('33000000-0000-0000-0000-0000000000b7','viewas.haslogin@example.test','x');
+insert into public.portal_profiles(id,auth_user_id,full_name,email) values ('23000000-0000-0000-0000-0000000000b7','33000000-0000-0000-0000-0000000000b7','Viewas Haslogin','viewas.haslogin@example.test');
+insert into public.agency_memberships(user_id,agency_id,role) values ('23000000-0000-0000-0000-0000000000b7','13000000-0000-0000-0000-0000000000b7','agent');
+insert into public.agents(id,business_id,profile_id,full_name,email,role,status) values
+ ('53000000-0000-0000-0000-0000000000b7','13000000-0000-0000-0000-0000000000b7','23000000-0000-0000-0000-0000000000b7','Viewas Haslogin','viewas.haslogin@example.test','agent','Active'),
+ ('53000000-0000-0000-0000-0000000000b8','13000000-0000-0000-0000-0000000000b7',null,'Viewas Nologin','viewas.nologin@example.test','agent','Active');
+set local session_replication_role = origin;
+select is((select jsonb_array_length(g->'agents') from jsonb_array_elements(public.admin_view_as_agents('','33000000-0000-0000-0000-000000000002')) g where g->'business'->>'name' = 'Zeta Viewas Co'),2,'view-as agents: every agent of the business is listed, also one without a login');
+select is((select a->>'hasLogin' from jsonb_array_elements(public.admin_view_as_agents('zeta viewas','33000000-0000-0000-0000-000000000002')) g, jsonb_array_elements(g->'agents') a where a->>'name'='Viewas Nologin'),'false','view-as agents: an agent without a login is listed as No login yet');
+select is((select a->>'hasLogin' from jsonb_array_elements(public.admin_view_as_agents('zeta viewas','33000000-0000-0000-0000-000000000002')) g, jsonb_array_elements(g->'agents') a where a->>'name'='Viewas Haslogin'),'true','view-as agents: an agent with a password is listed as Has login');
+select is((select string_agg(a->>'name', ',') from jsonb_array_elements(public.admin_view_as_agents('ZETA VIEWAS','33000000-0000-0000-0000-000000000002')) g, jsonb_array_elements(g->'agents') a),'Viewas Haslogin,Viewas Nologin','view-as agents: search by business name (any case), agents A-Z');
+select is((select string_agg(a->>'name', ',') from jsonb_array_elements(public.admin_view_as_agents('viewas nolog','33000000-0000-0000-0000-000000000002')) g, jsonb_array_elements(g->'agents') a),'Viewas Nologin','view-as agents: search by agent name');
+select is((select string_agg(a->>'name', ',') from jsonb_array_elements(public.admin_view_as_agents('VIEWAS.HASLOGIN@','33000000-0000-0000-0000-000000000002')) g, jsonb_array_elements(g->'agents') a),'Viewas Haslogin','view-as agents: search by agent email');
+select is((select count(*)::int from jsonb_array_elements(public.admin_view_as_agents('zeta viewas','33000000-0000-0000-0000-000000000002')) g, jsonb_array_elements(g->'agents') a, jsonb_object_keys(a) k where k not in ('id','name','email','status','hasLogin')),0,'view-as agents: only id, name, email, status and hasLogin are returned');
+select throws_ok($$select public.admin_view_as_agents('','33000000-0000-0000-0000-000000000001')$$,'42501',null,'view-as agents: a non-admin cannot list agents');
+select throws_ok($$select public.admin_view_as_agent_start('53000000-0000-0000-0000-0000000000b7','33000000-0000-0000-0000-000000000001')$$,'42501',null,'view-as agents: a non-admin cannot sign in as an agent');
+set local role authenticated;
+set local request.jwt.claims='{"sub":"33000000-0000-0000-0000-000000000002"}';
+select throws_ok($$select public.admin_view_as_agents('','33000000-0000-0000-0000-000000000002')$$,'42501',null,'view-as agents: the list is service role only (admin-view-as), never called from a browser');
+reset role;
+select is(public.admin_view_as_agent_target('53000000-0000-0000-0000-0000000000b8','33000000-0000-0000-0000-000000000002')->>'authUserId',null,'view-as agents: an agent without a login needs one made');
+-- admin-view-as makes the Auth account (no password, nothing emailed); a plain row stands for it here.
+insert into auth.users(id,email) values ('33000000-0000-0000-0000-0000000000b8','viewas.nologin@example.test');
+select lives_ok($$select public.admin_view_as_agent_link('53000000-0000-0000-0000-0000000000b8','33000000-0000-0000-0000-0000000000b8','33000000-0000-0000-0000-000000000002')$$,'view-as agents: the password-less login is linked to the agent');
+select is(public.admin_view_as_agent_start('53000000-0000-0000-0000-0000000000b8','33000000-0000-0000-0000-000000000002')->>'email','viewas.nologin@example.test','view-as agents: an admin can sign in as an agent without a login');
+select is((select m.status from public.agency_memberships m join public.agents a on a.profile_id = m.user_id where a.id = '53000000-0000-0000-0000-0000000000b8'),'Active','view-as agents: the agent''s workspace opens while the admin is signed in as them');
+select is((select count(*)::int from public.admin_view_events where agent_id = '53000000-0000-0000-0000-0000000000b8' and business_id = '13000000-0000-0000-0000-0000000000b7' and target_type = 'agent' and ended_at is null),1,'view-as agents: the start is recorded with admin, agent and business');
+select is((select a->>'hasLogin' from jsonb_array_elements(public.admin_view_as_agents('viewas nolog','33000000-0000-0000-0000-000000000002')) g, jsonb_array_elements(g->'agents') a),'false','view-as agents: the made login is still No login yet (no password)');
+select throws_ok($$select public.admin_view_as_agent_start('53000000-0000-0000-0000-0000000000b7','33000000-0000-0000-0000-0000000000b8')$$,'42501',null,'view-as agents: a signed-in-as session cannot start another switch (nested refused)');
+select is(public.admin_view_as_end('33000000-0000-0000-0000-000000000002') >= 1,true,'view-as agents: Back to admin ends the switch');
+select is((select count(*)::int from public.admin_view_events where agent_id = '53000000-0000-0000-0000-0000000000b8' and ended_at is not null),1,'view-as agents: the end is recorded');
+select is((select m.status from public.agency_memberships m join public.agents a on a.profile_id = m.user_id where a.id = '53000000-0000-0000-0000-0000000000b8'),'Inactive','view-as agents: the password-less login opens nothing after the admin goes back');
+select ok(pg_get_functiondef('public.portal_invitation_create(uuid,uuid,text,text,text,uuid)'::regprocedure) like '%admin_view_agent_logins%','view-as agents: the normal invitation is not refused for an agent signed in as before being invited');
+select is(public.admin_view_as_agent_start('53000000-0000-0000-0000-0000000000b8','33000000-0000-0000-0000-000000000002')->>'name','Viewas Nologin','view-as agents: signing in again switches the made login on again');
+select is((select count(*)::int from public.admin_view_events where admin_auth_user = '33000000-0000-0000-0000-000000000002' and ended_at is null),1,'view-as agents: one open switch per admin');
 -- Messages popup (migration 20261117024731): finding a contact and sharing into a team are admin only.
 set local role authenticated;
 set local request.jwt.claims='{"sub":"33000000-0000-0000-0000-000000000001"}';
@@ -1851,5 +1909,88 @@ select is(public.acn_from_abn('86 603 584 676','Australian Private Company'),'60
 select is(public.acn_from_abn('86603584676','Individual/Sole Trader'),null,'ACN: none for an entity that is not a company');
 select is(public.agency_onboarding_office_fix('{"office_province":"3029","office_state":"VIC"}'),'{"office_state":"VIC","office_postcode":"3029"}'::jsonb,'stored values: a Province postcode leaves the Province');
 select is(public.agency_onboarding_office_fix('{"office_province":"3029","office_suburb":"Altona North"}'),'{"office_suburb":"Altona North 3029"}'::jsonb,'stored values: the postcode joins a named suburb');
+-- STUDENT-DELETE-FILES (20261127080517): the Delete preview and delete-all are admin-only (anon cannot run them; a caller who
+-- is not a SLIT admin is refused by admin_business_require).
+select ok(not has_function_privilege('anon', 'public.admin_student_delete_preview(uuid)', 'execute'), 'anon cannot read a student delete preview');
+select ok(not has_function_privilege('anon', 'public.admin_student_delete_all(uuid, text)', 'execute'), 'anon cannot delete a student');
+select throws_ok($$select public.admin_student_delete_preview(gen_random_uuid())$$, null, null, 'a non-admin caller is refused the preview');
+select throws_ok($$select public.admin_student_delete_all(gen_random_uuid(), 'DELETE')$$, null, null, 'a non-admin caller is refused the delete');
+-- SMS-DELIVERY-REPORTS (20261127090517): reports are applied only by the service role with the right key; the key is admin-only.
+select ok(not has_function_privilege('authenticated', 'public.sms_receipt_apply(text, text, text, text, text)', 'execute'), 'a signed-in user cannot apply a delivery report');
+select ok(not has_function_privilege('anon', 'public.sms_receipt_apply(text, text, text, text, text)', 'execute'), 'anon cannot apply a delivery report');
+select ok(not has_function_privilege('authenticated', 'public.sms_message_sent(text, uuid, text, text)', 'execute'), 'a signed-in user cannot record a sent text');
+select is(public.sms_receipt_apply(repeat('0', 48), 'NO-SUCH-MESSAGE', 'Delivered', '201', ''), 'refused', 'a report with a wrong key is refused');
+select throws_ok($$select public.sms_receipt_key_rotate()$$, null, null, 'a non-admin caller cannot make a delivery report key');
+select ok(not has_function_privilege('anon', 'public.admin_student_login_plan(uuid)', 'execute'), 'anon cannot read a student login plan');
+select throws_ok($$select public.admin_student_login_plan(gen_random_uuid())$$, null, null, 'a non-admin caller is refused the login plan');
+-- DOCUMENT-CARRY (20261127130517) is replaced by STUDENT-DOCUMENTS (20261127150517): no copies are made any more.
+reset role;
+insert into public.enrollment_students(id, agency_id, full_name, email, status) values
+ ('c7000000-0000-0000-0000-000000000001', '13000000-0000-0000-0000-000000000001', 'Carry Student', 'carry@example.test', 'Active');
+select ok(not exists (select 1 from pg_trigger where tgname = 'application_document_carry_dispatch'), 'no document copies are made for a new application');
+-- STUDENT-OWNS-ANSWERS (20261127140517): the student's answers are stored once on the student; an application keeps only its own.
+insert into public.enrollment_applications(id, agency_id, student_id, status, data) values
+ ('c7100000-0000-0000-0000-000000000003', '13000000-0000-0000-0000-000000000001', 'c7000000-0000-0000-0000-000000000001', 'draft',
+  '{"values":{"passport_number":"N1234567","prior_ed":"Yes","prior_education":"[{\"code\":\"008\",\"recognition\":\"I\",\"name\":\"\"}]","courses_of_interest":["AUR30620"],"consent":"Yes"}}'),
+ ('c7100000-0000-0000-0000-000000000004', '13000000-0000-0000-0000-000000000001', 'c7000000-0000-0000-0000-000000000001', 'draft', '{"values":{"courses_of_interest":["BSB80120"]}}');
+select is((select string_agg(k, ',' order by k) from jsonb_object_keys((select data->'values' from public.enrollment_applications where id = 'c7100000-0000-0000-0000-000000000003')) k)
+  ~ 'passport_number|prior_ed', false, 'the student''s answers are not kept on the application');
+select is(public.application_data('c7100000-0000-0000-0000-000000000004') -> 'values' ->> 'passport_number', 'N1234567', 'another application of the student reads them from the student');
+select is((select count(*)::int from public.student_prior_education where student_id = 'c7000000-0000-0000-0000-000000000001' and prior_education_code = '008'), 1,
+  'the prior qualification reaches the AVETMISS table from the student''s answers');
+-- STUDENT-DOCUMENTS (20261127150517): personal documents belong to the student and are shared by their applications.
+insert into public.enrollment_students(id, agency_id, full_name, email, status) values
+ ('c8000000-0000-0000-0000-000000000001', '13000000-0000-0000-0000-000000000001', 'Shared Docs', 'shared-docs@example.test', 'Active');
+insert into public.enrollment_applications(id, agency_id, student_id, status, data) values
+ ('c8100000-0000-0000-0000-000000000001', '13000000-0000-0000-0000-000000000001', 'c8000000-0000-0000-0000-000000000001', 'draft', '{}');
+select pg_temp.checked_upload('c8100000-0000-0000-0000-000000000001/validated-p.pdf', 'Passport');
+insert into public.enrollment_application_documents(id, application_id, category, storage_path, filename) values
+ ('c8200000-0000-0000-0000-000000000001', 'c8100000-0000-0000-0000-000000000001', 'Passport', 'c8100000-0000-0000-0000-000000000001/validated-p.pdf', 'p.pdf');
+select pg_temp.checked_upload('c8100000-0000-0000-0000-000000000001/validated-v.pdf', 'Visa');
+insert into storage.objects(bucket_id, name) values ('enrollment-documents', 'c8100000-0000-0000-0000-000000000001/consent.pdf');
+insert into public.enrollment_application_documents(id, application_id, category, storage_path, filename) values
+ ('c8200000-0000-0000-0000-000000000002', 'c8100000-0000-0000-0000-000000000001', 'Visa', 'c8100000-0000-0000-0000-000000000001/validated-v.pdf', 'v.pdf'),
+ ('c8200000-0000-0000-0000-000000000003', 'c8100000-0000-0000-0000-000000000001', 'Consent', 'c8100000-0000-0000-0000-000000000001/consent.pdf', 'c.pdf');
+select is((select string_agg(category || ':' || (student_id is not null), ',' order by category) from public.enrollment_application_documents where application_id = 'c8100000-0000-0000-0000-000000000001'),
+  'Consent:false,Passport:true,Visa:true', 'personal documents belong to the student, application documents to the application');
+insert into public.enrollment_applications(id, agency_id, student_id, status, data) values
+ ('c8100000-0000-0000-0000-000000000002', '13000000-0000-0000-0000-000000000001', 'c8000000-0000-0000-0000-000000000001', 'draft', '{}');
+select is((select string_agg(d.category, ',' order by d.category) from public.enrollment_application_documents d where d.id in (select public.application_document_ids('c8100000-0000-0000-0000-000000000002'))),
+  'Passport,Visa', 'a second application uses the student''s documents, without copies');
+select is(public.current_upload_passport('enrollment-documents', 'c8100000-0000-0000-0000-000000000002') ->> 'id', 'c8200000-0000-0000-0000-000000000001', 'and the student''s passport');
+select pg_temp.checked_upload('c8100000-0000-0000-0000-000000000002/validated-v2.pdf', 'Visa');
+select lives_ok($$insert into public.enrollment_application_documents(id, application_id, category, storage_path, filename) values
+ ('c8200000-0000-0000-0000-000000000004', 'c8100000-0000-0000-0000-000000000002', 'Visa', 'c8100000-0000-0000-0000-000000000002/validated-v2.pdf', 'v2.pdf')$$, 'a new visa can be uploaded in the second application');
+select is((select is_current from public.enrollment_application_documents where id = 'c8200000-0000-0000-0000-000000000002'), false, 'it retires the student''s earlier visa');
+select is((select string_agg(d.category, ',') from public.enrollment_application_documents d where d.id in (select public.application_delete_document_ids('c8100000-0000-0000-0000-000000000001'))),
+  'Consent', 'deleting the first draft would remove only its application documents');
+insert into public.enrollment_application_versions(application_id, version, snapshot) values ('c8100000-0000-0000-0000-000000000002', 1, '{}');
+select is((select string_agg(x->>'category', ',' order by x->>'category') from public.enrollment_application_versions v, jsonb_array_elements(v.snapshot->'documentVersions') x where v.application_id = 'c8100000-0000-0000-0000-000000000002'),
+  'Passport,Visa', 'the submitted record names the document versions it used');
+delete from public.enrollment_applications where id = 'c8100000-0000-0000-0000-000000000001';
+select is((select application_id from public.enrollment_application_documents where id = 'c8200000-0000-0000-0000-000000000001'), 'c8100000-0000-0000-0000-000000000002'::uuid,
+  'deleting a draft moves the student''s documents to their other application');
+select is((select count(*)::int from public.enrollment_application_documents where id = 'c8200000-0000-0000-0000-000000000003'), 0, 'and removes its own application documents');
+select ok(not has_function_privilege('anon', 'public.portal_application_document_ids(uuid)', 'execute') and not has_function_privilege('authenticated', 'public.application_document_ids(uuid)', 'execute'),
+  'only the checked function lists an application''s documents for signed-in users');
+select throws_ok($$select public.portal_student_document_removal('c8200000-0000-0000-0000-000000000001')$$, '42501', null, 'removing a student document needs a signed-in editor');
+-- STUDENT-PICKER (20261127160517): the New application student search; agency users find their own agency's students only.
+reset role;
+insert into public.enrollment_students(id, agency_id, agent_id, full_name, email, phone, passport_number, status) values
+ ('c9000000-0000-0000-0000-000000000001', '13000000-0000-0000-0000-000000000001',
+  (select id from public.agents where profile_id = '23000000-0000-0000-0000-000000000001'), 'Pickme Mine', 'pickme.mine@example.test', '+61412000111', 'PK1234567', 'Active'),
+ ('c9000000-0000-0000-0000-000000000002', '13000000-0000-0000-0000-000000000001', null, 'Pickme Colleague', 'pickme.colleague@example.test', '+61412000222', '', 'Active'),
+ ('c9000000-0000-0000-0000-000000000003', '13000000-0000-0000-0000-000000000002', null, 'Pickme Elsewhere', 'pickme.elsewhere@example.test', '+61412000333', '', 'Active');
+select ok(not has_function_privilege('anon', 'public.portal_student_search(text, integer)', 'execute'), 'anon cannot search students');
+set local role authenticated;
+set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000001';
+select is((select string_agg((x->>'name') || ':' || (x->>'canStart'), ',' order by x->>'name') from jsonb_array_elements(public.portal_student_search('pickme')) x),
+  'Pickme Colleague:false,Pickme Mine:true', 'an agent finds their agency''s students and may start only for their own');
+select is(jsonb_array_length(public.portal_student_search('pickme.elsewhere@example.test')), 0, 'an agent cannot find another agency''s student');
+select is((select string_agg(x->>'name', ',') from jsonb_array_elements(public.portal_student_search('0412 000 111')) x), 'Pickme Mine', 'search by mobile in local format');
+select is(jsonb_array_length(public.portal_student_search('p')), 0, 'one character searches nothing');
+set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
+select is((select count(*)::int from jsonb_array_elements(public.portal_student_search('pickme')) x), 3, 'a SLIT admin finds students of every agency');
+reset role;
 select * from finish();
 rollback;

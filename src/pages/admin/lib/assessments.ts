@@ -1,6 +1,6 @@
 /** Assessment Management in the CMS: shapes the `asm_admin` RPC returns (camelCase) and small helpers. */
 import { asmAdmin } from "@/lib/assessment/api";
-import type { Definition, QuestionKey, UnitMapping } from "@/lib/assessment/types";
+import type { UnitMapping } from "@/lib/assessment/types";
 import { ruleObject } from "@/lib/businessRules";
 
 export { asmAdmin };
@@ -14,14 +14,15 @@ export interface VersionSummary { id: string; versionNo: number; status: "draft"
 export interface AssignmentRow {
   id: string; assessmentId: string; versionId: string; batchId: string; batchName: string; intakeId: string; intake: string; courseId: string; courseName: string; assessmentTitle: string; assessmentCode: string | null;
   unitId: string | null; unitCode: string | null; unitName: string | null; versionNo: number; availableFrom: string; dueAt: string; lateUntil: string | null; status: "open" | "closed" | "cancelled";
-  reassignRule: "follow_batch" | "keep"; notes: string; trainers: { staffId: string; name: string; source: "batch" | "assignment" }[];
+  reassignRule: "follow_master" | "keep"; notes: string; trainers: { staffId: string; name: string; source: "batch" | "assignment" }[];
   events: { id: string; kind: string; title: string; startsAt: string; endsAt: string | null; roomId: string | null; trainerStaffId: string | null; notes: string }[]; eligibleCount: number;
   toMark?: number; submitted?: number; final?: number;
 }
 export interface AssessmentDetail {
   id: string; courseId: string; unitId: string | null; code: string | null; title: string; description: string; isTemplate: boolean; settingsOverride: Record<string, unknown>; archivedAt: string | null;
   currentVersionId: string | null; updatedAt: string; effectiveSettings: Record<string, unknown>;
-  editing: { versionId: string; versionNo: number; status: string; definition: Definition; updatedAt: string; keys: QuestionKey[]; mappings: UnitMapping[] } | null;
+  /** The draft (else the published version): whether its workbook PDF template is saved and how many questions it has, and its unit mapping. */
+  editing: { versionId: string; versionNo: number; status: string; updatedAt: string; hasTemplate: boolean; questions: number; mappings: UnitMapping[] } | null;
   versions: VersionSummary[]; elements: UnitElement[]; assignments: AssignmentRow[];
 }
 export interface AttemptChip { id: string; attemptNo: number; state: string; outcome: string | null; submittedAt: string | null; dueAt: string | null; receiptNo?: string | null }

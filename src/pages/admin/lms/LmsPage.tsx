@@ -3,8 +3,12 @@ import IntakesPage from "../IntakesPage";
 import { LMS_MENU, type LmsArea } from "./lmsConfig";
 import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
+import LmsResultsPage from "./LmsResultsPage";
+import LmsBatchesPage from "./LmsBatchesPage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
 import LmsCoursesPage from "./LmsCoursesPage";
+import LmsUnitsPage from "./LmsUnitsPage";
+import LmsCourseCalendarsPage from "./LmsCourseCalendarsPage";
 import LmsTimetableHub from "./timetable/LmsTimetableHub";
 import LmsTermBreaksPage from "./LmsTermBreaksPage";
 import LmsLocationsPage from "./LmsLocationsPage";
@@ -25,15 +29,17 @@ export default function LmsPage() {
   const selected = LMS_MENU.find(x => x.id === area);
   if (!area || area === "dashboard") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "courses") return <LmsCoursesPage />;
-  // Units are managed inside each course (Courses > Units tab).
-  if (area === "units") return <Navigate to="/admin/lms/courses" replace />;
+  if (area === "units") return <LmsUnitsPage />;
+  if (area === "master-calendar") return <LmsCourseCalendarsPage key="master" kind="master" />;
+  if (area === "weekly-calendar") return <LmsCourseCalendarsPage key="weekly" kind="weekly" />;
   // The intake list is the same screen as Courses › Intakes; old ?intake= links open that intake in its sheet.
   if (area === "intakes") return query.get("intake") ? <Navigate to={`/admin/lms/intakes#${query.get("intake")}`} replace /> : <IntakesPage />;
   if (area === "assessments") return <LmsAssessmentsPage />;
   if (area === "assessment-allocation") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "submissions") return <Navigate to="/admin/lms/courses" replace />;
   // An intake is the class group; the old batch screens redirect to Intakes.
-  if (area === "batches" || area === "batch-allocation" || area === "unit-delivery") return <Navigate to="/admin/lms/intakes" replace />;
+  if (area === "batches") return <LmsBatchesPage />;
+  if (area === "batch-allocation" || area === "unit-delivery") return <Navigate to="/admin/lms/intakes" replace />;
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;
   if (area === "timetable-settings") return <TimetableSettingsPage />;
@@ -44,6 +50,7 @@ export default function LmsPage() {
   if (area === "room-grid") return <Navigate to="/admin/lms/timetable" replace />;
   if (area === "attendance") return <LmsAttendancePage />;
   if (area === "completion") return <LmsCompletionPage />;
+  if (area === "results") return <LmsResultsPage />;
   const actions: Record<string, { label: string; to: string; note: string }[]> = {
     attendance: [{ label: "Open an intake and its students", to: "/admin/intakes", note: "Student attendance requires a dedicated dated-session register before marking can be enabled." }],
   };

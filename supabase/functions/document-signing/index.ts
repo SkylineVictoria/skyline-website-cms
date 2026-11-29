@@ -1,8 +1,10 @@
 // Documents & Signatures (SIGN-01, SIGN-02). verify_jwt stays on: an administrator calls with their session, a link holder with the public
 // anon key plus the token of their emailed link, and the scheduled job with the service-role key. All logic is in core.ts.
+import { findAuthUserByEmail } from "../_shared/invite-delivery.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { loadLetterhead } from "../_shared/letterhead.ts";
 import { readHrMailConfig, selectHrMailProvider } from "../_shared/hr-mail.ts";
+import { loadEmailBranding } from "../_shared/email-html.ts";
 import { HR_MAIL_ENV } from "../_shared/hr-mail-drain.ts";
 import { handleSigning, readSigningRequest, SigningError, type SigningPorts } from "./core.ts";
 import { GEOSCAPE_URL, searchAddresses } from "../_shared/validation/address.ts";
@@ -30,6 +32,8 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   const service = createClient(env.SUPABASE_URL, serviceKey, { auth: { persistSession: false } });
+  // The branded email layout (logo, colour, footer from Website settings; cached for five minutes per isolate).
+  await loadEmailBranding(service);
   const authorization = req.headers.get("authorization") ?? "";
   const caller = createClient(env.SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY") ?? "", { global: { headers: { Authorization: authorization } }, auth: { persistSession: false } });
   const bucket = service.storage.from("signing-documents");
@@ -51,8 +55,33 @@ Deno.serve(async (req) => {
       signedUrl: async (path, seconds, name) => { const { data, error } = await bucket.createSignedUrl(path, seconds, name ? { download: name } : undefined); return error || !data ? null : data.signedUrl; },
     },
     letterhead: () => loadLetterhead(service),
+    portalAccount: {
+      create: async (email, name, password) => {
+        const found = await findAuthUserByEmail(service, email);
+        if (found.error) throw new Error(found.error);
+        if (found.user) return "exists";
+        const { error } = await service.auth.admin.createUser({ email, password, email_confirm: true,
+          user_metadata: { name, portal_password_set_at_signing: new Date().toISOString() } });
+        if (error) { if (/already|exists|registered/i.test(error.message)) return "exists"; throw new Error(error.message); }
+        return "created";
+      },
+      setAtSigning: async (email) => {
+        const found = await findAuthUserByEmail(service, email.toLowerCase());
+        if (!found.user) return false;
+        const { data } = await service.auth.admin.getUserById(found.user.id);
+        return !!(data?.user?.user_metadata as Record<string, unknown> | undefined)?.portal_password_set_at_signing;
+      },
+      changeEmail: async (authUserId, email) => {
+        const { error } = await service.auth.admin.updateUserById(authUserId, { email, email_confirm: true });
+        if (error) throw new Error(/already|registered|exists/i.test(error.message)
+          ? "This email already signs in to another account, so the agency admin's login could not be moved to it."
+          : `The sign-in email could not be changed: ${error.message}`);
+      },
+    },
     mail,
     abr: { guid: Deno.env.get("EF_ABR_GUID") || Deno.env.get("ABR_GUID") || "" },
+    // Fallback only: the Google Maps key saved in Integrations > Connections (Vault) wins (core.ts placesKey).
+    places: { key: Deno.env.get("EF_GOOGLE_MAPS_KEY") || "" },
     address: (query) => searchAddresses(query, ADDRESS_KEY, addressFetch),
     isServiceCaller: isServiceCaller(authorization, serviceKey, env.SUPABASE_URL),
     uuid: () => crypto.randomUUID(),

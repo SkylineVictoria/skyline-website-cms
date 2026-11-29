@@ -1,5 +1,6 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import { STAGE_LABEL, type OnboardingStage } from "../../../../supabase/functions/_shared/agent-onboarding";
+import { institutionToday } from "@/lib/timeZone";
 
 /*
  * Agent onboarding documents (2026-11-17), in stages: the Agent Application Form (F04) to the business's agent; when signed, an Agent
@@ -101,6 +102,8 @@ export const EVENT_LABEL: Record<string, string> = {
   resubmitted: "Corrected and signed again", referee_corrected: "Referee details corrected: new referee check", approved: "Approved: business active",
   draft_created: "Application prepared (draft, not sent)", draft_saved: "Draft saved by SLIT staff", signed_once: "Signed once: application form and agreement", witness_recorded: "Witness added by the agency admin",
   agreement_issued: "Agreement countersigned and issued",
+  document_uploaded: "Document uploaded by SLIT staff", application_resent: "Application form emailed again", signed_copy_sent: "Signed copies emailed to the agency admin",
+  email_changed: "Agency admin's email changed",
 };
 /** Stages that are still in progress (one at a time per business). */
 export const ACTIVE_STAGES: OnboardingStage[] = ["draft", "application_sent", "application_signed", "references_pending", "references_received", "references_approved", "agreement_sent", "correction_requested", "resubmitted"];
@@ -129,6 +132,29 @@ export async function openApplicationAttachment(onboardingId: string, kind: stri
   link.href = url; link.download = file.name; link.rel = "noopener";
   document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+/**
+ * View in the browser (2026-11-24): the signed application form / agreement in a new tab, inline. agency_onboarding_file checks the caller
+ * and never returns a certificate. The tab opens inside the tap so phones allow it.
+ */
+/** The signed file as a blob URL, for the in-page viewer (DocumentViewer); the viewer frees it. */
+export async function onboardingFileUrl(id: string, kind: OnboardingFileKind): Promise<{ url: string; name: string }> {
+  const file = await onboardingFile(id, kind);
+  const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+  const name = /\.pdf$/i.test(file.name) ? file.name : `${file.name}.pdf`;
+  return { url: URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })), name };
+}
+
+export async function viewOnboardingFile(id: string, kind: OnboardingFileKind): Promise<void> {
+  const tab = window.open("", "_blank");
+  try {
+    const file = await onboardingFile(id, kind);
+    const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    if (tab) { tab.opener = null; tab.location.href = url; } else window.location.assign(url);
+    setTimeout(() => URL.revokeObjectURL(url), 10 * 60000);
+  } catch (e) { tab?.close(); throw e; }
 }
 
 /** Opens a signed PDF kept in the database in a new tab (a blob of this page; nothing is stored in the browser). */
@@ -164,7 +190,7 @@ export const PROFILE_LABELS: Array<[string, string]> = [
 export const REFEREE_LABELS: Array<[string, string]> = [
   ["referee_organisation", "Organisation"], ["referee_address", "Address"], ["referee_contact_person_1", "Contact person"], ["referee_contact_person_2", "Second contact"], ["referee_phone", "Phone"], ["referee_fax", "Fax"],
 ];
-export const todayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+export const todayIso = () => institutionToday();
 export const formatAuDate = (iso: string | null | undefined) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? "")); return m ? `${m[3]}/${m[2]}/${m[1]}` : iso ?? ""; };
 /** The stage in plain words, with the referee count while waiting for them. */
 export function stageWords(stage: OnboardingStage, received: number, total: number, kind: "business" | "agent" = "business"): string {

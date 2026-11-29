@@ -57,12 +57,14 @@ export interface AdminDeps {
   sendTemplate?(mail: { to: string; message: { subject: string; text: string; html?: string }; deliveryId: string }): Promise<{ state: "sent" | "failed" | "skipped"; messageId?: string; error?: string }>;
   /** The one-time set-password page for a token. */
   accountUrl?(token: string): string;
+  /** CONTACT-VERIFY: the same link by text, as its own alias of the emailed link (never fails the email; no mobile or ClickSend = no text). */
+  textLink?(input: { profileId: string; baseHash: string; url: (token: string) => string; expiresAt: string | null; what: string }): Promise<void>;
   /** Auth (service role): a new, unconfirmed login for this email with no password anyone knows (it cannot sign in until the person sets one). */
   createLogin?(email: string, name: string): Promise<{ userId: string | null; error: string | null }>;
   /** Auth (service role): removes a login this request created. */
   deleteLogin?(userId: string): Promise<void>;
   /** The filled-in letter as a PDF (pdf-lib). */
-  letterPdf?(input: { title: string; html: string; footer: string }): Promise<{ bytes: Uint8Array; pages: number }>;
+  letterPdf?(input: { title: string; html: string; footer: string; signatory?: string | null }): Promise<{ bytes: Uint8Array; pages: number }>;
   /** The first text the PDF font cannot set as typed (folded or printed as "?"), or null: the letter is refused instead of altered. */
   unsupportedText?(texts: string[]): Promise<string | null>;
   linkUrl(purpose: LinkPurpose, token: string): string;
@@ -72,10 +74,14 @@ export interface AdminDeps {
   inviteLogin(email: string, name: string, redirectTo: string): Promise<{ userId: string | null; error: string | null }>;
   /** Retention (purge): true only for a verified service_role token of this project (the scheduled job), never a person. */
   isWorker?: boolean;
-  /** EF_HR_RETENTION_MONTHS (1-120) when set, else Business Rules hrms.onboarding_file_retention_fallback (default 6). */
+  /** Business Rules hrms.onboarding_file_retention_fallback; EF_HR_RETENTION_MONTHS only when the rule is missing (default 6). */
   retentionMonths?: number;
-  /** Business Rules hrms.job_attachment_limit_mib in bytes (never above MAX_RESUME_BYTES). */
+  /** Business Rules hrms.retention_purge_batch: rejected applications whose files one purge run deletes (default 50). */
+  purgeBatch?: number;
+  /** Business Rules hrms.job_attachment_limit_mib in bytes (the rule's own maximum is the limit). */
   jobFileBytes?: number;
+  /** Business Rules hrms.staff_account_link_days / hrms.staff_offer_link_days: the email's fallback expiry when the database gives none. */
+  linkDays?: { account?: number; offer?: number };
   /** Deletes storage objects; resolves with an error text when the storage call failed (then nothing is marked). */
   purgeFiles?(paths: string[]): Promise<{ error: string | null }>;
   /** The uploaded file (multipart offer_upload / candidate_file), or null. */
@@ -119,6 +125,10 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
   // Makes a link (only its hash reaches the database through `rpc`), emails it inline, logs the outcome without the token, and
   // cancels that link at once when the email failed. Shared by document, re-upload, offer and hire links. The person is `pid`, or,
   // when the caller does not know them yet (hire: a candidate application id), the profileId the database answers with.
+  const textToo = async (pid: string | null, baseHash: string | null | undefined, url: (token: string) => string, expiresAt: string | null | undefined, what: string) => {
+    if (!pid || !baseHash || !deps.textLink) return;
+    await deps.textLink({ profileId: pid, baseHash, url, expiresAt: expiresAt ?? null, what }).catch(() => undefined);
+  };
   const sendLinkFlow = async (purpose: LinkPurpose, rpc: string, args: Record<string, unknown>, pid: string | null = profileId): Promise<AdminResult> => {
     if (!deps.config.siteUrl) return { status: 503, body: { error: "Links cannot be sent: EF_HR_PUBLIC_SITE_URL is not set.", code: "configuration_unavailable" } };
     const link = await deps.newLink();
@@ -155,6 +165,8 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       // Sending is off: hand the link to the admin ONCE to pass on themselves. It is not stored anywhere.
       return { status: 200, body: { emailSent: false, link: url, expiresAt: invite.invite.expiresAt, note: "Email sending is switched off. Copy this link now; it is not shown again.", profileId: owner } };
     }
+    await textToo(owner, link.hash, (t) => deps.linkUrl(purpose, t), invite.invite.expiresAt,
+      purpose === "offer" ? "sent you your offer" : purpose === "reupload" ? "asked you to upload a document again" : "asked you to add your documents");
     return { status: 200, body: { emailSent: true, expiresAt: invite.invite.expiresAt, profileId: owner } };
   };
 
@@ -261,7 +273,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       const prepared = await prepareLetter(typeof body.templateId === "string" && UUID.test(body.templateId) ? body.templateId : null, body.html);
       if (!prepared.ok) return prepared.result;
       let pdf: { bytes: Uint8Array; pages: number };
-      try { pdf = await deps.letterPdf({ title: prepared.title, html: prepared.html, footer: prepared.values.company_name }); }
+      try { pdf = await deps.letterPdf({ title: prepared.title, html: prepared.html, footer: prepared.values.company_name, signatory: prepared.values.signatory_name }); }
       catch (e) { return { status: 400, body: { error: e instanceof Error && /^The letter/.test(e.message) ? e.message : "The letter could not be made into a PDF. Simplify the text and try again." } }; }
       return { status: 200, body: { pdfBase64: toBase64(pdf.bytes), pages: pdf.pages, title: prepared.title, html: prepared.html, edited: prepared.edited, templateName: prepared.template.name } };
     }
@@ -295,7 +307,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       const made = linked.data as { needsPassword: boolean; expiresAt: string | null; invite: { id: string } | null };
       const url = link ? deps.accountUrl(link.token) : `${deps.config.siteUrl}/login?next=%2Fstaff`;
       const composed = await loginEmail("login_link", null, { signing_link: url, login_url: `${deps.config.siteUrl}/login`,
-        link_expiry: longDate(made.expiresAt ?? new Date(Date.now() + 7 * 86400_000).toISOString()) });
+        link_expiry: longDate(made.expiresAt ?? new Date(Date.now() + (deps.linkDays?.account ?? 7) * 86400_000).toISOString()) });
       const sent = composed.ok ? await deps.sendTemplate({ to: email, message: composed.message, deliveryId: `hr-login-${made.invite?.id ?? deps.newId()}` })
         : { state: "failed" as const, error: String(composed.result.body.error ?? "the email template could not be filled"), messageId: undefined };
       await deps.serviceRpc("hr_svc_email_log", { p_profile: profileId, p_kind: "login_link", p_state: sent.state, p_message_id: sent.messageId ?? null, p_error: sent.error ?? null,
@@ -305,6 +317,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
         return { status: 502, body: { emailSent: false, error: `The email could not be sent (${sent.error ?? "error"}). The link was cancelled; the login stays linked. Use Send sign-in link again.` } };
       }
       if (sent.state === "skipped") return { status: 200, body: { emailSent: false, link: url, expiresAt: made.expiresAt, needsPassword, note: "Email sending is switched off. Copy this link now; it is not shown again." } };
+      if (link) await textToo(profileId, link.hash, (t) => deps.accountUrl!(t), made.expiresAt, "sent you a link to create your password");
       return { status: 200, body: { emailSent: true, needsPassword, expiresAt: made.expiresAt } };
     }
     case "send_documents":
@@ -318,7 +331,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       const { template, values } = prepared;
       const letter = { subject: prepared.title, html: prepared.html };
       let pdf: { bytes: Uint8Array; pages: number };
-      try { pdf = await deps.letterPdf({ title: letter.subject, html: letter.html, footer: values.company_name }); }
+      try { pdf = await deps.letterPdf({ title: letter.subject, html: letter.html, footer: values.company_name, signatory: values.signatory_name }); }
       catch (e) { return { status: 400, body: { error: e instanceof Error && /^The letter/.test(e.message) ? e.message : "The letter could not be made into a PDF. Simplify the template and try again." } }; }
       // The same checks as an uploaded offer, so signing it later cannot fail on the file.
       const checked = await deps.inspectOffer(pdf.bytes);
@@ -342,7 +355,8 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       const before = await deps.adminRpc("hr_admin_staff_detail", { p_id: profileId });
       if (before.error) return fromDb(before.error);
       const person = (before.data as { profile?: { status?: string; email?: string; first_name?: string; last_name?: string } }).profile ?? {};
-      if (person.status !== "documents_submitted" && person.status !== "offer_sent") return { status: 400, body: { error: "An offer can be sent after the documents are submitted." } };
+      // STAFF-OFFER-FULL-PART-TIME: the offer may go first (Applied / Invited); documents follow in the wizard once it is signed.
+      if (!["applied", "invited", "documents_submitted", "offer_sent"].includes(String(person.status))) return { status: 400, body: { error: "An offer can be sent while the person is being onboarded." } };
       const email = String(person.email ?? "");
       const name = [person.first_name, person.last_name].filter(Boolean).join(" ");
       // The email is checked before anything is created: a template that cannot be filled stops here.
@@ -365,7 +379,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       const made = sentOffer.data as { firstSend: boolean; needsPassword: boolean; expiresAt: string | null; invite: { id: string } | null; offer: { id: string } };
       const signingLink = link ? deps.accountUrl(link.token) : `${deps.config.siteUrl}/login?next=%2Fstaff`;
       const composed = await loginEmail("offer", templateId, { signing_link: signingLink, login_url: `${deps.config.siteUrl}/login`,
-        link_expiry: longDate(made.expiresAt ?? new Date(Date.now() + 30 * 86400_000).toISOString()) });
+        link_expiry: longDate(made.expiresAt ?? new Date(Date.now() + (deps.linkDays?.offer ?? 30) * 86400_000).toISOString()) });
       const sent = composed.ok ? await deps.sendTemplate({ to: email, message: composed.message, deliveryId: `hr-offer-${made.offer.id}-${deps.newId().slice(0, 8)}` })
         : { state: "failed" as const, error: String(composed.result.body.error ?? "the email template could not be filled"), messageId: undefined };
       // The log never holds the token or the link.
@@ -386,6 +400,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       if (sent.state === "skipped") {
         return { status: 200, body: { emailSent: false, link: signingLink, expiresAt: made.expiresAt, needsPassword, note: "Email sending is switched off. Copy this link now; it is not shown again." } };
       }
+      if (link) await textToo(profileId, link.hash, (t) => deps.accountUrl!(t), made.expiresAt, "sent you your offer");
       return { status: 200, body: { emailSent: true, needsPassword, expiresAt: made.expiresAt, firstSend: made.firstSend } };
     }
     case "resend_login": {
@@ -406,6 +421,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
         return { status: 502, body: { emailSent: false, error: `The email could not be sent (${sent.error ?? "error"}). The link was cancelled; use Resend login again.` } };
       }
       if (sent.state === "skipped") return { status: 200, body: { emailSent: false, link: url, expiresAt: invite.expiresAt, note: "Email sending is switched off. Copy this link now; it is not shown again." } };
+      await textToo(profileId, link.hash, (t) => deps.accountUrl!(t), invite.expiresAt, "sent you a link to create your password");
       return { status: 200, body: { emailSent: true, expiresAt: invite.expiresAt } };
     }
     case "send_invite": {
@@ -448,8 +464,9 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       // Admin and state first, with the caller's JWT: a non-admin or a wrong state never gets a file stored.
       const before = await deps.adminRpc("hr_admin_staff_detail", { p_id: profileId });
       if (before.error) return fromDb(before.error);
-      if ((before.data as { profile?: { status?: string } } | null)?.profile?.status !== "documents_submitted") {
-        return { status: 400, body: { error: "Upload an offer once the documents are submitted (withdraw a sent offer first)." } };
+      // OFFER-BEFORE-DOCUMENTS-FIX: an offer may be uploaded before the documents too (Applied / Invited).
+      if (!["applied", "invited", "documents_submitted"].includes(String((before.data as { profile?: { status?: string } } | null)?.profile?.status))) {
+        return { status: 400, body: { error: "Upload an offer while the person is being onboarded (withdraw a sent offer first)." } };
       }
       const checked = await deps.inspectOffer(file.bytes);
       if (!checked.ok) return { status: 400, body: { error: checked.error, field: "file" } };
@@ -486,9 +503,15 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
     case "add": {
       // HR-02i "Add staff member": an application on the person's behalf (no resume), then the document link at once. A failed email
       // leaves the record (Applied) with the cancelled link visible on its page, where the admin sends it again.
-      const made = await deps.adminRpc("hr_admin_staff_add", { p_first_name: String(body.firstName ?? ""), p_last_name: String(body.lastName ?? ""), p_email: String(body.email ?? ""), p_phone: String(body.phone ?? "") });
+      // Mobile and role are optional: the person gives their mobile in the document wizard; the role comes from HRMS roles.
+      // rule-policy: technical rpc-arguments Passes the optional role and mobile to hr_admin_staff_add, which checks them.
+      const made = await deps.adminRpc("hr_admin_staff_add", { p_first_name: String(body.firstName ?? ""), p_last_name: String(body.lastName ?? ""), p_email: String(body.email ?? ""),
+        p_phone: String(body.phone ?? ""), p_role_type: typeof body.roleType === "string" && body.roleType ? body.roleType : null });
       if (made.error) return fromDb(made.error);
       const newId = (made.data as { profileId: string }).profileId;
+      // STAFF-OFFER-FULL-PART-TIME: "offer first" adds the person without the document email; the offer letter (with their
+      // set-password link) is the first email they get, and the document wizard opens from My HR after they sign.
+      if (body.offerFirst === true) return { status: 200, body: { ok: true, profileId: newId, emailSent: false, offerFirst: true } };
       const sent = await sendLinkFlow("documents", "hr_admin_staff_invite", { p_id: newId, p_purpose: "documents" }, newId);
       return { status: sent.status, body: { ...sent.body, profileId: newId } };
     }
@@ -510,7 +533,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       if (!candidate?.profileId || !UUID.test(candidate.profileId) || candidate.source !== "manual" || candidate.status !== "applied") {
         return { status: 400, body: { error: "Files can be added to an open manual candidate only; a Careers applicant's files stay as submitted." } };
       }
-      const maxBytes = Math.min(MAX_RESUME_BYTES, Math.max(1, deps.jobFileBytes ?? MAX_RESUME_BYTES));
+      const maxBytes = Math.max(1, deps.jobFileBytes ?? MAX_RESUME_BYTES);
       if (file.bytes.length > maxBytes) return { status: 400, body: { error: `The file must be ${Math.round((maxBytes / (1024 * 1024)) * 10) / 10} MB or smaller.`, field: "file" } };
       const kind = detectResume(file.name, file.bytes);
       if (!kind) return { status: 400, body: { error: "Attach a PDF or Word (.docx) file.", field: "file" } };
@@ -530,7 +553,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       // failure leaves that application unmarked, so the next run tries again; a file already gone counts as deleted.
       if (!deps.isWorker || !deps.purgeFiles) return { status: 403, body: { error: "Only the scheduled retention job can do this." } };
       const months = deps.retentionMonths ?? 6;
-      const due = await deps.serviceRpc("hr_svc_retention_due", { p_months: months, p_limit: 50 });
+      const due = await deps.serviceRpc("hr_svc_retention_due", { p_months: months, p_limit: deps.purgeBatch ?? 50 });
       if (due.error) return { status: 500, body: { error: "The retention list could not be read." } };
       const totals = { months, applications: 0, files: 0, failed: 0 };
       for (const item of (due.data as Array<{ profileId: string; paths: string[] }>) ?? []) {

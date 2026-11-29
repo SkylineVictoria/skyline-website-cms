@@ -1,15 +1,19 @@
+import type { ReactNode } from "react";
 import EmergencyContactFields from "@/components/shared/wizard/EmergencyContactFields";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
 import IntakeSelect from "@/pages/agency/components/IntakeSelect";
+import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import { intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
-import { ENGLISH_ONLY, OTHER_LANGUAGE, type WizardQuestion } from "@/pages/agency/lib/wizardConfig";
+import { ENGLISH_LANGUAGE_CODE, ENGLISH_ONLY, OTHER_LANGUAGE, type WizardQuestion } from "@/pages/agency/lib/wizardConfig";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 
 /**
  * One answer screen. Inputs are plain form controls named after the application fields; the wizard reads them from the
  * surrounding form when Next is pressed, so the phone control keeps its own formatting and validation. The label, input,
  * error line and the emergency contact fields are the shared wizard components (also used by staff onboarding).
  */
-export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0 }: {
+export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, defaultLoad, onlyLoad, lockedNote }: {
   question: WizardQuestion;
   answers: Record<string, string>;
   errors: Record<string, string>;
@@ -25,7 +29,20 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
   canAddIntake?: boolean;
   onAddIntake?: () => void;
   intakeReload?: number;
+  /** CoE for an international student (picked to start with on the intake). */
+  defaultLoad?: "coe" | "voe";
+  /** Domestic (AU / NZ citizen, permanent resident) = VoE only, the other greyed out; student visa holders choose CoE or VoE. */
+  onlyLoad?: "coe" | "voe";
+  /** APPLICATION-STUDENT-SIGNS: the student sees the course and intake their agent set, view-only, with this (Request a change). */
+  lockedNote?: ReactNode;
+  /** The application (USI screen: Verify / find / create the USI with usi-service). */
+  applicationId?: string;
 }) {
+  // AVETMISS-LANGUAGES (owner 2026-11-25): the home language is chosen from the ASCL list (avetmiss_codes 'language'); the code is
+  // saved as language_code and the name as language_other. Until that list is in the database the old text box stays.
+  const { codes } = useAvetmissCodes();
+  const languages = avetmissOptions(codes, "language", answers.language_code).filter((o) => o.code !== ENGLISH_LANGUAGE_CODE)
+    .sort((a, b) => a.label.localeCompare(b.label));
   const text = (name: string, label: string, props: { placeholder?: string; maxLength?: number; upper?: boolean } = {}) => (
     <WizardTextField id={`wizard-${name}`} name={name} label={label} value={answers[name] ?? ""} error={errors[name]} maxLength={props.maxLength ?? 200}
       placeholder={props.placeholder} upper={props.upper} onChange={(value) => onChange(name, value)} />
@@ -51,11 +68,26 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
             </div>
             <FieldError text={errors.language_home} />
           </fieldset>
-          {answers.language_home === OTHER_LANGUAGE ? text("language_other", "Which language does the student speak?", { placeholder: "e.g. Hindi", maxLength: 100 }) : null}
+          {answers.language_home !== OTHER_LANGUAGE ? null : languages.length ? (
+            <div>
+              <Label htmlFor="wizard-language_code" required>Which language does the student speak?</Label>
+              <SearchableSelect id="wizard-language_code" name="language_code" value={answers.language_code ?? ""} aria-invalid={Boolean(errors.language_other)} className={INPUT}
+                onChange={(e) => { const hit = languages.find((o) => o.code === e.target.value); onChange("language_code", e.target.value); onChange("language_other", hit?.label ?? ""); }}>
+                <option value="">Search for a language</option>
+                {languages.map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
+              </SearchableSelect>
+              <FieldError text={errors.language_other} />
+            </div>
+          ) : text("language_other", "Which language does the student speak?", { placeholder: "e.g. Hindi", maxLength: 100 })}
         </div>
       ) : null}
 
-      {question.id === "usi" ? text("usi_number", "USI number", { placeholder: "10 characters, e.g. ABC234DEF5", maxLength: 10, upper: true }) : null}
+      {question.id === "usi" ? (
+        <div className="space-y-3">
+          {text("usi_number", "USI number", { placeholder: "10 characters, e.g. BNGH7C75FN", maxLength: 10, upper: true })}
+          {applicationId ? <UsiPanel applicationId={applicationId} usi={answers.usi_number ?? ""} onUsi={(found) => onChange("usi_number", found)} /> : null}
+        </div>
+      ) : null}
 
       {question.id === "emergency" ? (
         <EmergencyContactFields idPrefix="wizard-" names={{ name: "ec_name", phone: "ec_phone", relationship: "ec_relationship" }} who="the student"
@@ -64,22 +96,30 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
           onChange={(field, value) => onChange(field === "name" ? "ec_name" : "ec_relationship", value)} />
       ) : null}
 
-      {question.id === "course" ? (
+      {question.id === "course" && lockedNote ? (
+        <div className="space-y-3" data-testid="wizard-course-locked">
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
+            <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{answers.course || "—"}</dd>
+            <dt className="text-foreground-500">Intake</dt><dd className="font-medium text-foreground-900">{answers.preferred_intake || "—"}</dd>
+          </dl>
+          <p className="text-xs text-foreground-600"><i className="ri-lock-line" aria-hidden="true" /> Your agent set the agency, course, intake and fees. {lockedNote}</p>
+        </div>
+      ) : question.id === "course" ? (
         <div className="grid grid-cols-1 gap-4">
           <div>
             <Label htmlFor="wizard-course">Course</Label>
-            <select id="wizard-course" name="course" value={answers.course ?? ""} aria-invalid={Boolean(errors.course) || courseOptions?.length === 0} disabled={!courseOptions || courseOptions.length === 0}
+            <SearchableSelect id="wizard-course" name="course" value={answers.course ?? ""} aria-invalid={Boolean(errors.course) || courseOptions?.length === 0} disabled={!courseOptions || courseOptions.length === 0}
               className={INPUT} onChange={(e) => onChange("course", e.target.value)} data-testid="wizard-course">
               <option value="">{courseOptions === null ? "Loading courses…" : courseOptions.length === 0 ? "No courses open" : "Select a course"}</option>
               {(answers.course && courseOptions && !courseOptions.includes(answers.course) ? [answers.course, ...courseOptions] : courseOptions ?? []).map((label) => <option key={label} value={label}>{label}</option>)}
-            </select>
+            </SearchableSelect>
             {courseOptions?.length === 0 ? <p className="mt-1 text-xs text-primary-700" role="alert" data-testid="wizard-no-courses">No courses are open for applications yet. Contact admissions.</p> : null}
             <FieldError text={errors.course} />
           </div>
           <div>
             <Label htmlFor="wizard-preferred_intake">Intake</Label>
             <IntakeSelect id="wizard-preferred_intake" courseId={answers.course ? courseIdOf(answers.course) : null} value={intakeKey(answers.intake_id, answers.preferred_intake, answers.intake_join_date)} error={errors.preferred_intake}
-              className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} />
+              className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad} />
             <FieldError text={errors.preferred_intake} />
           </div>
         </div>

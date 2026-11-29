@@ -1,0 +1,55 @@
+import { FieldError, WIZARD_LABEL as LABEL } from "@/components/shared/wizard/fields";
+import { PR_ANSWER, isDomesticPassport } from "@/pages/agency/lib/residency";
+
+function YesNo({ name, label, value, error, onChange }: { name: string; label: string; value: string; error?: string; onChange: (value: string) => void }) {
+  return (
+    <fieldset data-testid={`wizard-${name}`}>
+      <legend className={LABEL}>{label} <span className="text-primary-600">*</span></legend>
+      <div className="flex gap-5 text-sm">
+        {(["Yes", "No"] as const).map((option) => (
+          <label key={option} className="flex items-start gap-2">
+            <input type="radio" name={name} value={option} checked={value === option} onChange={() => onChange(option)} className="mt-0.5" /> {option}
+          </label>
+        ))}
+      </div>
+      <FieldError text={error} />
+    </fieldset>
+  );
+}
+
+/**
+ * Shown under the passport once it is uploaded (owner, 2026-11-25): an Australian / New Zealand passport needs no residency
+ * question (Domestic); any other passport is asked about permanent residency (Yes: PR evidence next; No: the visa next).
+ */
+export function ResidencyQuestions({ issuingCountry, answers, errors, onChange }: {
+  issuingCountry: string;
+  answers: Record<string, string>;
+  errors: Record<string, string>;
+  onChange: (name: string, value: string) => void;
+}) {
+  if (isDomesticPassport(issuingCountry)) {
+    return (
+      <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-domestic">
+        <i className="ri-checkbox-circle-line" aria-hidden="true" /> {issuingCountry.trim()} passport: a domestic student. No visa is needed.
+      </p>
+    );
+  }
+  const pr = answers[PR_ANSWER] ?? "";
+  return (
+    <div className="mt-5 space-y-4 rounded-lg border border-background-200 bg-background-100/60 px-4 py-4" data-testid="wizard-residency">
+      <YesNo name={PR_ANSWER} label="Are you an Australian permanent resident?" value={pr} error={errors[PR_ANSWER]} onChange={(value) => onChange(PR_ANSWER, value)} />
+      {pr === "Yes" ? (
+        <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="wizard-residency-domestic">
+          <i className="ri-checkbox-circle-line" aria-hidden="true" /> Permanent resident: a <strong>domestic</strong> student. Next, upload the PR visa grant notice;
+          it is read and checked, and SLIT verifies it before approval.
+        </p>
+      ) : null}
+      {pr === "No" ? (
+        <p className="rounded-md bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid="wizard-residency-international">
+          <i className="ri-earth-line" aria-hidden="true" /> An <strong>international</strong> student. Next, upload the current Australian visa grant notice
+          or VEVO record so SLIT can see the visa status. The course is offered as <strong>CoE</strong>.
+        </p>
+      ) : null}
+    </div>
+  );
+}

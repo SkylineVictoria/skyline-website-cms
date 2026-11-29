@@ -1,10 +1,14 @@
+import type { SignedParts } from "../_shared/notification/signed-page.ts";
+import type { ApplicationFormTemplate } from "../_shared/notification/application-form.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
-import { authorizeWorker, dispatchBatch, selectEmailProvider, type ClaimedDelivery, type DeliveryPort } from "../_shared/notification/delivery.ts";
+import { authorizeWorker, dispatchBatch, selectEmailProvider, setDeliveryRules, type ClaimedDelivery, type DeliveryPort } from "../_shared/notification/delivery.ts";
 import { MAX_SMS_BODY_CHARS, SMS_MAX_AGE_MS, dispatchSmsBatch, selectSmsProvider, type SmsDeliveryPort } from "../_shared/notification/sms.ts";
 import { loadRules, ruleNumber } from "../_shared/business-rules.ts";
+import { setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
 import { setDocumentExpiryRules } from "../_shared/validation/document-expiry.ts";
+import { loadEmailBranding } from "../_shared/email-html.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -29,7 +33,12 @@ async function worker() {
   const smsMaxAgeMs = Math.max(1, ruleNumber(smsRules, "comms.sms_unsent_expiry_hours", SMS_MAX_AGE_MS / 3_600_000)) * 3_600_000;
   const smsProvider = smsSelection.provider ? selectSmsProvider(providerConfig, { maxChars: smsMaxChars }).provider : null;
   // Business Rules for the expiry notes in the submitted-application PDF (6 months / 2 years when they cannot be read).
-  const expiryRules = selection.provider ? await loadRules(admin, ["admissions.document_expiry_warning_months", "admissions.english_result_valid_years"]) : {};
+  const expiryRules = selection.provider ? await loadRules(admin, ["admissions.document_expiry_warning_months", "admissions.english_result_valid_years",
+    "comms.document_link_days", "comms.submission_pdf_attach_mib", TIME_ZONE_RULE]) : {};
+  // comms.document_link_days (7) and comms.submission_pdf_attach_mib (2): the submitted-application PDF's document links and attachment size.
+  setInstitutionTimeZoneFrom(expiryRules);
+  if (selection.provider) await loadEmailBranding(admin); // the branded email layout (logo, colour, footer; cached per isolate)
+  setDeliveryRules({ linkDays: ruleNumber(expiryRules, "comms.document_link_days", 7), attachMib: ruleNumber(expiryRules, "comms.submission_pdf_attach_mib", 2) });
   setDocumentExpiryRules({ warningMonths: ruleNumber(expiryRules, "admissions.document_expiry_warning_months", 6), englishValidYears: ruleNumber(expiryRules, "admissions.english_result_valid_years", 2) });
   const smsPort: SmsDeliveryPort = {
     claim: async () => {
@@ -62,7 +71,17 @@ async function worker() {
         host: typeof info.host === "string" ? info.host : null,
         recipientKind: info.recipientKind === "student" || info.recipientKind === "internal" ? info.recipientKind : "portal",
         branding: info.branding && typeof info.branding === "object" ? { logo: String((info.branding as Record<string, unknown>).logo ?? ""), primaryColor: typeof (info.branding as Record<string, unknown>).primaryColor === "string" ? String((info.branding as Record<string, unknown>).primaryColor) : null, timezone: typeof (info.branding as Record<string, unknown>).timezone === "string" ? String((info.branding as Record<string, unknown>).timezone) : null } : undefined,
-        documents: Array.isArray(info.documents) ? (info.documents as Record<string, unknown>[]).map((x) => ({ category: String(x.category ?? ""), filename: String(x.filename ?? ""), bucket: String(x.bucket ?? ""), path: String(x.path ?? "") })).filter((x) => x.filename) : [] };
+        documents: Array.isArray(info.documents) ? (info.documents as Record<string, unknown>[]).map((x) => ({ category: String(x.category ?? ""), filename: String(x.filename ?? ""), bucket: String(x.bucket ?? ""), path: String(x.path ?? "") })).filter((x) => x.filename) : [] ,
+        // SIGNED-APPLICATION: what was signed (no signing certificate details are returned) and whether the portal copy is still to be stored.
+        signed: info.signed && typeof info.signed === "object" ? info.signed as SignedParts : null,
+        studentName: typeof info.studentName === "string" ? info.studentName : "",
+        storeCopy: info.storeCopy === true,
+        formTemplate: info.formTemplate && typeof info.formTemplate === "object" ? info.formTemplate as ApplicationFormTemplate : null,
+        institute: info.institute && typeof info.institute === "object" ? info.institute as Record<string, string> : null };
+    },
+    storeSignedCopy: async (d, contentBase64) => {
+      const { error } = await admin.rpc("notification_store_signed_copy", { p_id: d.id, p_lease: d.leaseToken, p_content: contentBase64 });
+      if (error) throw new Error("signed copy not stored");
     },
     signDocument: async (bucket, path, seconds) => {
       if (bucket !== "enrollment-documents") return null; // only the private application-document bucket is ever linked

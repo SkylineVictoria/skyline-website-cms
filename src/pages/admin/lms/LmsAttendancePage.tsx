@@ -4,11 +4,13 @@ import { useListPane } from "@/pages/admin/lib/listPane";
 import { supabase } from "@/pages/admin/lib/supabase";
 import AttendanceSummary from "./AttendanceSummary";
 import { bestIntake, rto, rtoFlow, type RtoCourse, type RtoIntake, type BatchPageData } from "@/pages/admin/lib/rto";
+import { institutionToday } from "@/lib/timeZone";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Mark = "present" | "absent" | "late" | "excused";
 type History = { date: string; unitId: string; state: string };
 const statuses: Mark[] = ["present", "absent", "late", "excused"];
-const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+const today = () => institutionToday();
 const itemClass = (active: boolean) => `block w-full truncate rounded-lg px-3 py-2 text-left text-sm transition-colors ${active ? "bg-primary-50 font-semibold text-foreground-950 ring-1 ring-primary-300" : "text-foreground-700 hover:bg-background-100"}`;
 const heading = "text-xs font-semibold uppercase tracking-wide text-foreground-500";
 const searchClass = "w-full rounded-lg border border-background-300 bg-background-50 py-2 pl-9 pr-2 text-sm";
@@ -44,8 +46,8 @@ export default function LmsAttendancePage() {
   // The intake is the class group: its id is what the attendance RPCs call batchId.
   const batchId=filteredIntakes.find(i=>i.id===intakeId)?.batchList?.[0]?.id??"";
   useEffect(()=>{setBatch(null);if(!batchId)return;let live=true;rtoFlow<BatchPageData>("batch_get",{batchId}).then(d=>{if(live)setBatch(d);}).catch(e=>{if(live)setError(e.message);});return()=>{live=false;};},[batchId]);
-  const units=batch?.batch.schedule??[];
-  useEffect(()=>{setUnitId(old=>units.some(u=>u.intakeUnitId===old)?old:units[0]?.intakeUnitId??"");},[batch]);
+  const units=useMemo(()=>batch?.batch.schedule??[],[batch]);
+  useEffect(()=>{setUnitId(old=>units.some(u=>u.intakeUnitId===old)?old:units[0]?.intakeUnitId??"");},[units]);
   // A student who joined late or is carried over from an earlier intake is on the roll only for the units they take in this intake.
   const students=useMemo(()=>batch?.batch.students.filter(s=>(s.status==="active"||s.status==="deferred")&&(!s.path||!unitId||s.path.unitIds.includes(unitId)))??[],[batch,unitId]);
   useEffect(()=>{setMarks({});setState("new");setMessage("");if(!batchId||!unitId||!date)return;let live=true;
@@ -90,7 +92,7 @@ export default function LmsAttendancePage() {
         {!batchId?<p className="py-10 text-center text-sm text-foreground-500">No intake of this course has its classes set up yet. Set up an intake's room, trainer and class times first.</p>:!batch||batch.batch.id!==batchId?<p className="py-10 text-center text-sm text-foreground-500">Loading intake…</p>:<>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <label className="block text-xs font-semibold text-foreground-500">Class date<input type="date" className={input+" mt-1"} value={date} onChange={e=>setDate(e.target.value)}/></label>
-            <label className="block text-xs font-semibold text-foreground-500">Unit<select className={input+" mt-1"} value={unitId} onChange={e=>setUnitId(e.target.value)}>{units.map(u=><option key={u.intakeUnitId} value={u.intakeUnitId}>{u.code} — {u.name}</option>)}</select></label>
+            <label className="block text-xs font-semibold text-foreground-500">Unit<SearchableSelect className={input+" mt-1"} value={unitId} onChange={e=>setUnitId(e.target.value)}>{units.map(u=><option key={u.intakeUnitId} value={u.intakeUnitId}>{u.code} — {u.name}</option>)}</SearchableSelect></label>
             <div className="text-xs font-semibold text-foreground-500">Trainer<p className="mt-1 truncate py-2 text-sm font-semibold text-foreground-950">{batch.batch.trainers.map(t=>t.name).join(", ")||"Not assigned"}</p></div>
           </div>
           <div className="mt-5 flex gap-5 border-b border-background-200">{(["mark","history","summary"] as const).map(t=><button type="button" key={t} aria-pressed={mode===t} className={"-mb-px border-b-2 px-1 py-2 text-sm font-semibold "+(mode===t?"border-primary-600 text-primary-700":"border-transparent text-foreground-500 hover:text-foreground-800")} onClick={()=>setMode(t)}>{t==="mark"?"Mark attendance":t==="history"?"History":"Attendance rates"}</button>)}</div>

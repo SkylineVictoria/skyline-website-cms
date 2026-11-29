@@ -12,7 +12,9 @@ import {
   type SelectHTMLAttributes,
 } from "react";
 import { createPortal } from "react-dom";
+import SearchableSelect, { type SearchableSelectProps } from "@/components/ui/SearchableSelect";
 import { uploadCmsImage } from "@/pages/admin/lib/storage";
+import { ruleNumber } from "@/lib/businessRules";
 
 /* ------------------------------------------------------------------ Button */
 
@@ -158,11 +160,12 @@ export function TextArea({ className = "", rows = 4, ...rest }: TextareaHTMLAttr
   return <textarea rows={rows} className={`${inputBase} ${className}`} {...rest} />;
 }
 
-export function Select({ className = "", children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+/** UI-SELECT: the shared searchable dropdown (a drop-in for <select>: same props, <option> / <optgroup> children). */
+export function Select({ className = "", children, ...rest }: SearchableSelectProps) {
   return (
-    <select className={`${inputBase} cursor-pointer ${className}`} {...rest}>
+    <SearchableSelect className={`${inputBase} cursor-pointer ${className}`} {...rest}>
       {children}
-    </select>
+    </SearchableSelect>
   );
 }
 
@@ -193,8 +196,8 @@ export function MediaUrlInput({
       setError("Please choose an image file.");
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      setError("Images must be 5 MB or smaller.");
+    if (file.size > ruleNumber("cms.image_upload_limit_mib", 5) * 1024 * 1024) {
+      setError(`Images must be ${ruleNumber("cms.image_upload_limit_mib", 5)} MB or smaller.`);
       return;
     }
     setUploading(true);
@@ -369,6 +372,7 @@ export function Modal({
   width = "max-w-lg",
   fill = false,
   keepOpen = false,
+  sheet = false,
 }: {
   open: boolean;
   title: string;
@@ -380,14 +384,17 @@ export function Modal({
   width?: string;
   /** A tall dialog whose content manages its own scrolling (the PDF field editor): the body never scrolls, header and footer stay put. */
   fill?: boolean;
+  /** On a phone the dialog fills the screen (a full-screen sheet); from the sm breakpoint up it is the usual centred dialog. */
+  sheet?: boolean;
 }) {
   if (!open) return null;
   // Rendered on <body>: inside a table frame (CSS containment) or a transformed parent, a fixed dialog would be placed
   // relative to that box instead of the screen and could open out of sight on a long page.
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+    <div className={`fixed inset-0 z-[80] flex items-center justify-center ${sheet ? "p-0 sm:p-4" : "p-4"}`}>
       <div className="absolute inset-0 bg-foreground-950/40" onClick={keepOpen ? undefined : onClose} aria-hidden="true" />
-      <div className={`modal-in relative w-full ${width} rounded-card border border-background-200 bg-background-50 shadow-xl${fill ? " flex h-[92vh] flex-col" : ""}`}>
+      <div
+        className={`modal-in relative w-full ${width} border border-background-200 bg-background-50 shadow-xl${fill ? " flex h-[92vh] flex-col" : ""}${sheet ? " flex h-full flex-col rounded-none sm:h-auto sm:max-h-[92vh] sm:rounded-card" : " rounded-card"}`}>
         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
           <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
           <button
@@ -399,7 +406,7 @@ export function Modal({
             <i className="ri-close-line text-lg" aria-hidden="true" />
           </button>
         </div>
-        <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "max-h-[70vh] overflow-y-auto px-5 py-4"}>{children}</div>
+        <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : sheet ? "min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:max-h-[70vh]" : "max-h-[70vh] overflow-y-auto px-5 py-4"}>{children}</div>
         {footer ? (
           <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div>
         ) : null}
@@ -464,7 +471,7 @@ export function DangerDialog({ open, title, intro, items, confirmLabel = "Delete
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-foreground-950/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="danger-title">
-      <div className="w-full max-w-md overflow-hidden rounded-2xl bg-background-50 shadow-2xl">
+      <div className="max-h-[95vh] w-full max-w-md overflow-y-auto rounded-2xl bg-background-50 shadow-2xl">
         <div className="flex items-start gap-3 p-5">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600"><i className="ri-error-warning-line text-2xl" aria-hidden="true" /></span>
           <div className="min-w-0">
@@ -472,7 +479,7 @@ export function DangerDialog({ open, title, intro, items, confirmLabel = "Delete
             {intro ? <p className="mt-1 text-sm text-foreground-600">{intro}</p> : null}
           </div>
         </div>
-        <ul className="mx-5 space-y-1.5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+        <ul className="mx-5 max-h-[40vh] space-y-1.5 overflow-y-auto rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
           {items.map((line) => <li key={line} className="flex gap-2"><i className="ri-close-circle-line mt-0.5 text-red-500" aria-hidden="true" /><span>{line}</span></li>)}
         </ul>
         <p className="mx-5 mt-3 text-xs font-semibold text-red-700">This cannot be undone.</p>

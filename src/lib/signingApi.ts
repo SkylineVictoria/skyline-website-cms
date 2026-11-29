@@ -1,5 +1,7 @@
 import { supabase } from "@/pages/admin/lib/supabase";
+import { ruleNumber } from "@/lib/businessRules";
 import type { AbrConfirmed, AbrDetails } from "../../supabase/functions/_shared/validation/abr";
+import type { PlaceDetails } from "../../supabase/functions/_shared/google-places";
 import { docxXmlToText } from "../../supabase/functions/_shared/signing";
 
 export type SignFieldType = "signature" | "initials" | "date" | "name" | "text" | "checkbox";
@@ -10,10 +12,12 @@ export interface TemplateField { type: SignFieldType; role: string; page: number
 export interface SigningTemplate {
   id: string; name: string; title: string; body: string | null; body_html?: string | null; subject?: string | null;
   /** TPL-02: header and footer repeated on every page; [Variable] tokens active (templates saved in the sectioned editor). */
-  header_html?: string | null; footer_html?: string | null; bracket_variables?: boolean;
+  header_html?: string | null; footer_html?: string | null; bracket_variables?: boolean; use_letterhead?: boolean;
   kind: "text" | "pdf" | "email"; audience: "any" | "student" | "employee" | "agent" | "agency"; category: string; status: "active" | "archived";
   /** The agent onboarding blanks (agent_application_form, agent_agreement, agent_referee_check_form): never offered in New signing request. */
   system_key?: string | null;
+  /** Application form templates: the one that prints every newly signed application (application_form_template_set_default). */
+  is_default?: boolean;
   version: number; roles: SigningRole[]; fields: TemplateField[]; signing_mode: "sequential" | "parallel"; expiry_days: number; reminder_days: number; source_pages: number | null; updated_at: string; created_at?: string;
   /** Stripe: requests made from the template ask the signer for this payment (hr.sign_templates payment_* columns). */
   payment_enabled?: boolean; payment_amount_cents?: number | null; payment_currency?: string | null; payment_description?: string | null; payment_timing?: PaymentTiming | null;
@@ -304,13 +308,27 @@ export const discardPresend = (onboardingId: string) => signingAction<{ discarde
 export const warmPresend = () => onboardingAction<{ ready: boolean }>({ action: "agent_onboarding_presend_warm" });
 /** What staff confirmed from ABN Lookup on Add business (kept on the business for the F04 prefill). */
 export type BusinessAbrInput = AbrConfirmed & { givenName: string; familyName: string };
-export const createBusinessWithOnboarding = (input: { agency: Record<string, string>; contactEmail: string; contactName: string; message?: string; abr?: BusinessAbrInput }) =>
+export const createBusinessWithOnboarding = (input: { agency: Record<string, string>; contactEmail: string; contactName: string; message?: string; abr?: BusinessAbrInput; places?: BusinessPlacesInput }) =>
   onboardingAction<BusinessCreateResult>({ action: "agent_onboarding_business_create", ...input });
 /**
  * ABN Lookup on Add business (ABR JSON service, administrators): configured false = no GUID set up yet (the earlier lookup is used);
  * ok false with reason invalid / not_found / unavailable; the answer is cached for the business about to be saved.
  */
-export type AbnLookupResult = { configured: boolean; ok: true; details: AbrDetails; fetchedAt: string; cached: boolean } | { configured: boolean; ok: false; reason: "not_configured" | "invalid" | "not_found" | "unavailable"; message: string };
+export type AbnLookupResult = ({ configured: boolean; ok: true; details: AbrDetails; fetchedAt: string; cached: boolean } | { configured: boolean; ok: false; reason: "not_configured" | "invalid" | "not_found" | "unavailable"; message: string })
+  & { places?: PlacesLookup };
+/**
+ * Google Maps (2026-11-24) beside the ABN lookup: configured false = no Google Maps key set on the server yet (nothing shown); ok false = no matching place
+ * (or Google not answering); ok true = the office address, website and phone found (staff confirm and may edit them).
+ */
+export type PlacesLookup = { configured: boolean; ok: boolean; place?: PlaceDetails; reason?: string; message?: string; cached?: boolean };
+/** The office details staff confirmed on Add business (kept on the business profile, blank keys only, for the F04). */
+export interface BusinessPlacesInput { street: string; suburb: string; state: string; postcode: string; country: string; website: string; phone: string; placeId?: string; mapsUri?: string; name?: string; source: "google" | "staff" }
+/** Add business > Search Google Maps (2026-11-24): any text, up to five places to pick from; nothing saved until the business is saved. */
+export type PlacesSearchResult = { configured: boolean; ok: boolean; places?: PlaceDetails[]; reason?: string; message?: string };
+export const searchGooglePlaces = (query: string, state?: string) => signingAction<PlacesSearchResult>({ action: "agent_onboarding_places_search", query, ...(state ? { state } : {}) });
+/** Integrations > Connections > Google Maps > Check connection (administrators): one Text Search with the key in use; never returns the key. */
+export type GoogleMapsCheck = { ok: boolean; reason?: string; status?: number; code?: string; message?: string; source: "connection" | "fallback_secret" | "none" };
+export const checkGoogleMapsConnection = () => signingAction<GoogleMapsCheck>({ action: "integration_google_maps_check" });
 export const lookupAbnDetails = (abn: string) => signingAction<AbnLookupResult>({ action: "agent_onboarding_abn_lookup", abn });
 /** Activate (administrator): the business, its point of contact and every agent added meanwhile become active; one set-password email each. */
 export interface BusinessActivateResult { businessId: string; name: string; contact: { id: string; name: string; email: string }; heldReleased: number; emailed: string[]; failed: string[]; skipped: Array<{ email: string; reason: string }> }
@@ -348,7 +366,8 @@ export const deleteTemplatePart = (id: string) => signingAdmin<{ id: string }>("
 export const pdfBytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 /** The text of a .docx file, for a text template (formatting is not kept). */
 export async function docxText(file: File): Promise<string> {
-  if (file.size > 5 * 1024 * 1024) throw new Error("Choose a Word document of 5 MB or smaller.");
+  const maxMib = ruleNumber("signing.word_template_max_mib", 5); // Business Rules signing.word_template_max_mib
+  if (file.size > maxMib * 1024 * 1024) throw new Error(`Choose a Word document of ${maxMib} MB or smaller.`);
   const { unzipSync, strFromU8 } = await import("fflate");
   let xml: Uint8Array | undefined;
   try { xml = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (entry) => entry.name === "word/document.xml" && entry.originalSize <= 8 * 1024 * 1024 })["word/document.xml"]; }

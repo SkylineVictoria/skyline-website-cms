@@ -4,10 +4,13 @@
 
 // The PDF builder (pdf-lib and the embedded fonts) is loaded only when an application_submitted email actually attaches a PDF, so the
 // workers that share this module (HR mail, staff functions) boot without it.
+import { hasSignedParts, type SignedParts } from "./signed-page.ts";
+import type { ApplicationFormInstitute, ApplicationFormTemplate } from "./application-form.ts";
 import { MAX_ATTACHMENT_BYTES, attachmentFileName, toBase64 } from "./attachment.ts";
 import { loadLogo } from "./pdf-logo.ts";
 import type { PdfDocumentLink } from "./submission-pdf.ts";
 import type { ImageData } from "./pdf-layout.ts";
+import { textEmailHtml } from "../email-html.ts";
 
 export const POSTMARK_API = "https://api.postmarkapp.com";
 export const MAX_DELIVERY_ATTEMPTS = 3;
@@ -43,12 +46,20 @@ export function formatFrom(name: string, email: string): string {
   return `"${clean}" <${email}>`;
 }
 
-export function createPostmarkProvider(options: { serverToken: string; fetch?: typeof fetch; timeoutMs?: number }): EmailProvider {
+/**
+ * brandedHtml (2026-11-24): a message sent with only a plain-text body also gets the branded HTML version of that text
+ * (_shared/email-html.ts textEmailHtml; same words, the text stays the plain-text part). selectEmailProvider turns it on.
+ */
+export function createPostmarkProvider(options: { serverToken: string; fetch?: typeof fetch; timeoutMs?: number; brandedHtml?: boolean }): EmailProvider {
   const call = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
   return {
     id: "postmark",
-    async send(message) {
+    async send(original) {
+      let message = original;
+      if (options.brandedHtml && !message.htmlBody && message.textBody) {
+        try { message = { ...message, htmlBody: textEmailHtml(message.subject, message.textBody) }; } catch { message = original; }
+      }
       let response: Response;
       try {
         response = await call(`${POSTMARK_API}/email`, {
@@ -99,7 +110,7 @@ export function selectEmailProvider(config: Record<string, string | undefined>, 
   if ((config.EF_NOTIFICATION_EMAIL_ENABLED ?? "").trim() !== "true") variables.push("EF_NOTIFICATION_EMAIL_ENABLED");
   if (!(config.EF_POSTMARK_SERVER_TOKEN ?? "").trim()) variables.push("EF_POSTMARK_SERVER_TOKEN");
   if (variables.length) return { provider: null, unavailable: { code: "configuration_unavailable", variables } };
-  return { provider: createPostmarkProvider({ serverToken: config.EF_POSTMARK_SERVER_TOKEN!.trim(), fetch: options.fetch }), unavailable: null };
+  return { provider: createPostmarkProvider({ serverToken: config.EF_POSTMARK_SERVER_TOKEN!.trim(), fetch: options.fetch, brandedHtml: true }), unavailable: null };
 }
 
 // ---- worker authentication ----------------------------------------------------------------------
@@ -202,8 +213,26 @@ export interface SubmissionInfo {
   recipientKind?: "portal" | "internal" | "student";
   branding?: { logo?: string; primaryColor?: string | null; timezone?: string | null };
   documents?: { category: string; filename: string; bucket: string; path: string }[];
+  /** SIGNED-APPLICATION: what the student (and a parent / guardian) signed; never any signing certificate detail. */
+  signed?: SignedParts | null;
+  studentName?: string;
+  /** True while the portal has no stored signed copy of this submission yet: this send makes and stores it. */
+  storeCopy?: boolean;
+  /** APPLICATION-FORM-TEMPLATES: the Application form template recorded for this submission, and the institute's details it prints. */
+  formTemplate?: ApplicationFormTemplate | null;
+  institute?: (Omit<ApplicationFormInstitute, "logo"> & { logoUrl?: string | null }) | null;
 }
 export const PDF_LINK_SECONDS = 7 * 24 * 60 * 60;
+/**
+ * Business Rules the worker sets once per run (notification-delivery): comms.document_link_days (how long the document links in the
+ * submitted-application PDF work) and comms.submission_pdf_attach_mib (the largest PDF attached; larger ones are sent as a link).
+ */
+let linkSeconds = PDF_LINK_SECONDS;
+let attachMaxBytes = MAX_ATTACHMENT_BYTES;
+export function setDeliveryRules(rules: { linkDays?: number; attachMib?: number }) {
+  linkSeconds = rules.linkDays && rules.linkDays >= 1 ? Math.round(rules.linkDays) * 24 * 60 * 60 : PDF_LINK_SECONDS;
+  attachMaxBytes = rules.attachMib && rules.attachMib > 0 ? rules.attachMib * 1024 * 1024 : MAX_ATTACHMENT_BYTES;
+}
 export interface DeliveryPort {
   claim(): Promise<ClaimedDelivery | null>;
   /** Optional: submission details for application_submitted deliveries (lease-checked in the database). */
@@ -218,6 +247,8 @@ export interface DeliveryPort {
   coeDocument?(delivery: ClaimedDelivery): Promise<CoeDocumentInfo | null>;
   /** Optional: the offer letter PDF for offer_letter_issued deliveries. Throws when it cannot be read; null when there is none. */
   offerLetter?(delivery: ClaimedDelivery): Promise<{ fileName: string; sizeBytes: number; contentBase64: string } | null>;
+  /** Optional: stores the signed application PDF in the portal (once per submission, lease-checked in the database). */
+  storeSignedCopy?(delivery: ClaimedDelivery, contentBase64: string): Promise<void>;
   record(delivery: ClaimedDelivery, outcome: "accepted" | "failed" | "unknown", messageId: string | null, errorCode: string | null, retry: boolean, delaySeconds: number): Promise<boolean>;
 }
 export interface DispatchSummary { accepted: number; retried: number; failed: number; unknown: number; stale: number }
@@ -249,7 +280,8 @@ export async function composeBody(port: DeliveryPort, delivery: ClaimedDelivery)
   try { info = await port.submission(delivery); } catch { return { textBody: delivery.body }; }
   if (!info) return { textBody: delivery.body };
   const withLink = () => ({ textBody: info!.link ? `${delivery.body}\n\nOpen the application (sign-in required): ${info!.link}` : delivery.body });
-  if (info.mode !== "attach" || info.snapshot === null || info.snapshot === undefined) return withLink();
+  if (info.snapshot === null || info.snapshot === undefined) return withLink();
+  const signed = hasSignedParts(info.signed) ? info.signed : null;
   try {
     const { buildSubmissionPdf, formatDateTime } = await import("./submission-pdf.ts");
     const now = port.now?.() ?? new Date();
@@ -258,22 +290,47 @@ export async function composeBody(port: DeliveryPort, delivery: ClaimedDelivery)
     let logo: ImageData | null = null;
     if (!info.branding) console.warn("[pdf-logo] logo not embedded: the submission read returned no branding (migration 102 not applied?)");
     try { logo = info.branding?.logo ? await (port.fetchLogo ? port.fetchLogo(info.branding.logo, base) : loadLogo(info.branding.logo, base)) : null; } catch { logo = null; }
+    // The form, then (when signed) the signature page: the same document for the email and the portal copy.
+    const build = async (documents: PdfDocumentLink[], portalLink: string | undefined) => {
+      // The Application form template recorded at submission prints the whole document (form, declarations, signatures).
+      if (info!.formTemplate) {
+        const { buildApplicationFormPdf } = await import("./application-form.ts");
+        const logoData = logo ? `data:image/${logo.type === "jpg" ? "jpeg" : "png"};base64,${toBase64(logo.bytes)}` : null;
+        const { logoUrl: _logoUrl, ...details } = info!.institute ?? {};
+        return await buildApplicationFormPdf(info!.formTemplate, {
+          reference: info!.reference, submittedAt: info!.submittedAt, institution: info!.institution, timezone: timezone ?? null, snapshot: info!.snapshot,
+          signed, studentName: info!.studentName || "", institute: { ...details, name: details.name || info!.institution, logo: logoData },
+        });
+      }
+      const form = await buildSubmissionPdf({
+        reference: info!.reference, institution: info!.institution, version: info!.version, submittedAt: info!.submittedAt, snapshot: info!.snapshot,
+        branding: { primary: info!.branding?.primaryColor, timezone, logo },
+        documents, portalLink,
+        linksExpireOn: documents.some((d) => d.url) ? formatDateTime(new Date(now.getTime() + linkSeconds * 1000), timezone).slice(0, 10) : undefined,
+        now,
+      });
+      if (!signed) return form;
+      const { appendSignedPage } = await import("./signed-page.ts");
+      return await appendSignedPage(form, signed, { reference: info!.reference, studentName: info!.studentName || "", timezone: timezone ?? null });
+    };
+    // SIGNED-APPLICATION: the portal keeps one signed copy of each submission (file names only, no links), stored by the first send.
+    if (signed && info.storeCopy && port.storeSignedCopy) {
+      try {
+        const copy = await build((info.documents ?? []).map((d) => ({ category: d.category, fileName: d.filename, url: null })), undefined);
+        await port.storeSignedCopy(delivery, toBase64(copy));
+      } catch (error) { console.warn("[signed-copy] not stored:", error instanceof Error ? error.message : "error"); }
+    }
+    if (info.mode !== "attach") return withLink();
     const documents: PdfDocumentLink[] = [];
     for (const d of info.documents ?? []) {
       let url: string | null = null;
-      try { url = port.signDocument && info.recipientKind !== "student" && d.bucket && d.path ? await port.signDocument(d.bucket, d.path, PDF_LINK_SECONDS) : null; } catch { url = null; }
+      try { url = port.signDocument && info.recipientKind !== "student" && d.bucket && d.path ? await port.signDocument(d.bucket, d.path, linkSeconds) : null; } catch { url = null; }
       documents.push({ category: d.category, fileName: d.filename, url });
     }
-    const pdf = await buildSubmissionPdf({
-      reference: info.reference, institution: info.institution, version: info.version, submittedAt: info.submittedAt, snapshot: info.snapshot,
-      branding: { primary: info.branding?.primaryColor, timezone, logo },
-      documents,
-      portalLink: info.link || undefined,
-      linksExpireOn: documents.some((d) => d.url) ? formatDateTime(new Date(now.getTime() + PDF_LINK_SECONDS * 1000), timezone).slice(0, 10) : undefined,
-      now,
-    });
-    if (pdf.length > MAX_ATTACHMENT_BYTES) return withLink();
-    return { textBody: `${delivery.body}\n\nThe submitted application is attached as a PDF.`, attachments: [{ name: attachmentFileName(info.reference), contentType: "application/pdf", contentBase64: toBase64(pdf) }] };
+    const pdf = await build(documents, info.link || undefined);
+    if (pdf.length > attachMaxBytes) return withLink();
+    return { textBody: `${delivery.body}\n\nThe ${signed ? "signed application" : "submitted application"} is attached as a PDF.`,
+      attachments: [{ name: signed ? attachmentFileName(info.reference).replace(/^application-/, "signed-application-") : attachmentFileName(info.reference), contentType: "application/pdf", contentBase64: toBase64(pdf) }] };
   } catch {
     return withLink();
   }

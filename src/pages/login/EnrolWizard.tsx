@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { MIN_PASSWORD_LENGTH } from "@/lib/passwords";
-import { ApplyQuestion } from "@/pages/login/CompleteSignUp";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import QuickSignIn from "@/pages/login/QuickSignIn";
@@ -16,6 +15,8 @@ import {
 } from "@/lib/enrolForm";
 import { claimStudentAccount, enrolAgent, enrolStudent, lookupAbn, type AbnDetails, type EnrolResult } from "@/lib/selfEnrol";
 import { applyAsStaff } from "@/lib/staffApi";
+import { JOB_FILE_MAX_BYTES } from "@/lib/jobs";
+import { megabytes } from "@/lib/hrRules";
 import { applicantAgeRange } from "@/pages/agency/lib/admissionsRules";
 import StaffCaptcha, { captchaConfigured } from "@/components/feature/StaffCaptcha";
 import { toE164 } from "@/lib/staffPhone";
@@ -184,7 +185,7 @@ function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDon
     event.preventDefault();
     if (busy) return;
     // The phone field keeps its value (E.164, with the country code) in a hidden input named "mobile".
-    const current = { ...form, mobile: String(new FormData(event.currentTarget).get("mobile") ?? "") };
+    const current = { ...form, mobile: String(new FormData(event.currentTarget).get("mobile") ?? form.mobile ?? "") };
     setForm(current);
     const checked = validateStudentEnrol(current, undefined, applicantAgeRange());
     setErrors(checked);
@@ -236,9 +237,9 @@ function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDon
     finally { setBusy(false); }
   };
 
-  if (readyUser) {
-    return <ApplyQuestion onAnswer={(apply) => { if (apply) navigate("/agency/applications/new", { replace: true }); else onSignedIn(readyUser); }} />;
-  }
+  // The account is ready: straight into the application (owner 2026-11-27: no "Do you want to apply at SLIT?" question).
+  useEffect(() => { if (readyUser) navigate("/agency/applications/new", { replace: true }); }, [readyUser, navigate]);
+  if (readyUser) return <p role="status" className="text-center text-sm text-foreground-600">Opening your application…</p>;
 
   if (claim) {
     return (
@@ -266,16 +267,17 @@ function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDon
       <StepHeader step={2} kind="Student" title="Your details" onBack={onBack} />
       <QuickStart onSignedIn={onSignedIn} intent="student" />
       <div className="mt-6 space-y-4">
-        <Field label="Email" required><EmailField value={form.email} onChange={(email) => patch({ email })} kind="student" context="public" serverError={emailError} placeholder="you@example.com" autoComplete="email" /><Problem text={errors.email} /></Field>
-        <div>
-          <label htmlFor="enrol-mobile" className="mb-1.5 block text-label font-medium text-foreground-800">Mobile <span className="text-primary-600">*</span></label>
-          <PhoneInput id="enrol-mobile" name="mobile" value={form.mobile} required placeholder="041 234 5678" />
-          <Problem text={errors.mobile} />
+        {/* DOCUMENT-FINDER (owner 2026-11-28): the name, as on the passport, with the email (used to find the student's own documents). */}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="First name" required hint="As on your passport"><TextInput value={form.firstName} onChange={(e) => patch({ firstName: e.target.value })} autoComplete="given-name" maxLength={100} data-testid="enrol-first-name" /><Problem text={errors.firstName} /></Field>
+          <Field label="Last name" required><TextInput value={form.lastName} onChange={(e) => patch({ lastName: e.target.value })} autoComplete="family-name" maxLength={100} data-testid="enrol-last-name" /><Problem text={errors.lastName} /></Field>
         </div>
+        <Field label="Email" required><EmailField value={form.email} onChange={(email) => patch({ email })} kind="student" context="public" serverError={emailError} placeholder="you@example.com" autoComplete="email" /><Problem text={errors.email} /></Field>
+        {/* SIGNUP-PHONE-OPTIONAL (owner 2026-11-27): the mobile field is hidden for now (optional; added back later). */}
         <Field label="Password" required hint={`At least ${MIN_PASSWORD_LENGTH} characters. You sign in with your email and this password.`}>
           <TextInput type="password" value={form.password} onChange={(e) => patch({ password: e.target.value })} autoComplete="new-password" /><Problem text={errors.password} />
         </Field>
-        <p className="text-xs text-foreground-500">Your name and other details come from your passport when you apply.</p>
+        <p className="text-xs text-foreground-500">Your other details come from your passport when you apply.</p>
         {/* Honeypot: hidden from people, filled by bots. */}
         <div className="hidden" aria-hidden="true"><label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label></div>
         <Agree checked={form.agreed} onChange={(agreed) => patch({ agreed })} error={errors.agreed} />
@@ -430,10 +432,9 @@ function DoneStep({ result, onSignIn }: { result: EnrolResult; onSignIn: () => v
 /* ----------------------------------------------------------------- step 2: staff */
 
 const RESUME_ACCEPT = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const MAX_RESUME_MB = 5;
 
 /**
- * Staff apply with name, email, mobile and a resume (PDF or Word .docx, up to 5 MB) behind a CAPTCHA. No login is created:
+ * Staff apply with name, email, mobile and a resume (PDF or Word .docx, up to hrms.job_attachment_limit_mib) behind a CAPTCHA. No login is created:
  * staff-register stores the application ("Applied") and an administrator either rejects it or emails a link for the personal
  * details and documents. The thank-you answer is the same whether or not an application already exists for these details.
  */
@@ -464,7 +465,7 @@ function StaffStep({ onBack }: { onBack: () => void }) {
     if (!toE164(mobile)) next.phone = "Enter your mobile number with its country code.";
     if (!resume) next.resume = "Attach your resume (PDF or Word .docx).";
     else if (!/\.(pdf|docx)$/i.test(resume.name)) next.resume = "Attach your resume as a PDF or Word (.docx) file.";
-    else if (resume.size > MAX_RESUME_MB * 1024 * 1024) next.resume = `The resume must be ${MAX_RESUME_MB} MB or smaller.`;
+    else if (resume.size > JOB_FILE_MAX_BYTES) next.resume = `The resume must be ${megabytes(JOB_FILE_MAX_BYTES)} or smaller.`;
     if (!agreed) next.agreed = "Please agree to the terms and privacy policy.";
     if (!captchaToken) next.captcha = "Complete the security check.";
     setErrors(next);
@@ -516,7 +517,7 @@ function StaffStep({ onBack }: { onBack: () => void }) {
           <input id="staff-resume" type="file" accept={RESUME_ACCEPT} data-testid="staff-apply-resume"
             onChange={(e) => setResume(e.target.files?.[0] ?? null)}
             className="block w-full text-sm text-foreground-700 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-background-200 file:px-3 file:py-2 file:text-sm file:font-semibold" />
-          <p className="mt-1 text-xs text-foreground-500">PDF or Word (.docx), up to {MAX_RESUME_MB} MB. Kept private; only administrators can open it.</p>
+          <p className="mt-1 text-xs text-foreground-500">PDF or Word (.docx), up to {megabytes(JOB_FILE_MAX_BYTES)}. Kept private; only administrators can open it.</p>
           <Problem text={errors.resume} />
         </div>
         <div className="hidden" aria-hidden="true"><label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label></div>

@@ -1,5 +1,6 @@
 import { escapeHtml } from "./hr-template.ts";
 import { simpleEmailHtml } from "./email-html.ts";
+import { institutionTimeZone } from "./time-zone.ts";
 
 
 /** The agreement a signer accepts. The database compares the exact text (public.signing_service), so the two change together. */
@@ -37,6 +38,8 @@ export const SIGN_CATEGORIES: Record<string, { label: string; audience: "student
   individual_agent_agreement: { label: "Individual agent agreement", audience: "agent" },
   other: { label: "Other document", audience: "any" },
   student_offer_letter: { label: "Letter of Offer (student)", audience: "student" },
+  // APPLICATION-FORM-TEMPLATES (2026-11-27): how a signed application is printed (one default, chosen in Templates); never sent for signing.
+  application_form: { label: "Application form (student)", audience: "student" },
 };
 /** The variables each kind of record fills by itself (hr.sign_subject); anything else is typed by the administrator. */
 export const SUBJECT_VARIABLES: Record<"student" | "employee" | "agent" | "agency", string[]> = {
@@ -49,8 +52,8 @@ export const SUBJECT_VARIABLES: Record<"student" | "employee" | "agent" | "agenc
     "employee.employment_type", "employee.start_date", "employee.work_location", "current_date"],
   agent: ["agent.name", "agent.email", "agent.phone", "agent.marn", "agency.name", "agency.abn", "agency.email", "agency.phone", "current_date"],
 };
-/** "12 November 2026" in Melbourne, the value of {{current_date}} when no record supplies it. */
-export const signingToday = (now = new Date()) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", day: "numeric", month: "long", year: "numeric" }).format(now);
+/** "12 November 2026" in the institution time zone (general.time_zone), the value of {{current_date}} when no record supplies it. */
+export const signingToday = (now = new Date()) => new Intl.DateTimeFormat("en-AU", { timeZone: institutionTimeZone(), day: "numeric", month: "long", year: "numeric" }).format(now);
 /** Every variable of a template: its title, its text and the values its sender-filled fields print. */
 export function templateVariables(template: { title?: string | null; body?: string | null; fields?: Array<{ role?: string; value?: string }> | null }): string[] {
   const parts = [template.title ?? "", template.body ?? "", ...(template.fields ?? []).filter((f) => f.role === "sender").map((f) => f.value ?? "")];

@@ -1,5 +1,6 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import { resolveTenantSite } from "@/lib/tenantSite";
+import { ruleNumber } from "@/lib/businessRules";
 import { isTemplateAsset } from "../../supabase/functions/_shared/rich-html";
 import { expandLetterBlocks, letterKeys, letterResolver, withChargeValues, withCourseValues, type LetterValue, type LetterVariable, type ManualFill } from "../../supabase/functions/_shared/letter-variables";
 
@@ -10,7 +11,6 @@ import { expandLetterBlocks, letterKeys, letterResolver, withChargeValues, withC
 
 export const LETTER_CATEGORY = "student_offer_letter";
 export const TEMPLATE_ASSETS_BUCKET = "template-assets";
-const MAX_ASSET_BYTES = 2 * 1024 * 1024;
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);
@@ -69,6 +69,7 @@ export const saveLetterValueToSource = (applicationId: string, key: string, valu
 export interface LetterTemplate {
   id: string; name: string; title: string; version: number; updatedAt: string; active: boolean;
   headerHtml: string | null; bodyHtml: string | null; footerHtml: string | null; unmapped: string[];
+  /** LETTERHEAD-DESIGNER: the smaller header of pages 2 and on (null: the header repeats). */ headerLaterHtml?: string | null;
 }
 export const loadLetterTemplates = () => rpc<LetterTemplate[]>("letter_templates");
 export const setLetterTemplateActive = (id: string, active: boolean) => rpc<{ id: string; active: boolean }>("letter_template_set_active", { p_id: id, p_active: active });
@@ -114,7 +115,8 @@ async function asPngOrJpeg(blob: Blob): Promise<Blob> {
 /** Uploads a picture to template-assets (default/ or the tenant's folder) and returns its public URL. Pictures are never replaced. */
 export async function uploadTemplateAsset(blob: Blob): Promise<string> {
   const picture = await asPngOrJpeg(blob);
-  if (picture.size > MAX_ASSET_BYTES) throw new Error("The picture is larger than 2 MB. Use a smaller one (a logo about 600 pixels wide is plenty).");
+  const maxMb = ruleNumber("cms.letter_picture_limit_mib", 2);
+  if (picture.size > maxMb * 1024 * 1024) throw new Error(`The picture is larger than ${maxMb} MB. Use a smaller one (a logo about 600 pixels wide is plenty).`);
   const tenant = await resolveTenantSite().catch(() => null);
   const path = `${tenant?.tenantId ?? "default"}/${crypto.randomUUID()}.${picture.type === "image/png" ? "png" : "jpg"}`;
   const { error } = await supabase.storage.from(TEMPLATE_ASSETS_BUCKET).upload(path, picture, { upsert: false, contentType: picture.type, cacheControl: "31536000" });
@@ -162,7 +164,7 @@ const loadImage = (url: string) => {
 };
 
 export interface LetterPdfInput {
-  template: Pick<LetterTemplate, "title" | "headerHtml" | "bodyHtml" | "footerHtml">;
+  template: Pick<LetterTemplate, "title" | "headerHtml" | "bodyHtml" | "footerHtml"> & { headerLaterHtml?: string | null };
   registry: readonly LetterVariable[];
   values: Record<string, LetterValue>;
   manual?: readonly ManualFill[];
@@ -180,14 +182,15 @@ export async function buildLetterPdf(input: LetterPdfInput) {
   const { buildDocumentPdf, linkedImages } = await import("../../supabase/functions/_shared/document-pdf");
   const expand = (html: string | null | undefined) => expandFor(html, input.courses, input.charges, Boolean(input.gst));
   const headerHtml = expand(input.template.headerHtml), bodyHtml = expand(input.template.bodyHtml), footerHtml = expand(input.template.footerHtml);
+  const headerLaterHtml = input.template.headerLaterHtml ? expand(input.template.headerLaterHtml) : null;
   const values = withChargeValues(withCourseValues(input.values, input.courses), input.charges);
   const images: Record<string, Uint8Array> = {};
   // Pictures in the HTML (template-assets) and picture variables ({{institute.logo}}: the URL from Settings).
-  const used = new Set(letterKeys(`${headerHtml ?? ""}\n${bodyHtml ?? ""}\n${footerHtml ?? ""}`));
+  const used = new Set(letterKeys(`${headerHtml ?? ""}\n${headerLaterHtml ?? ""}\n${bodyHtml ?? ""}\n${footerHtml ?? ""}`));
   const pictureValues = input.registry.filter((v) => v.format === "image" && used.has(v.key)).map((v) => values[v.key]?.value).filter((url): url is string => Boolean(url && /^https?:\/\//.test(url)));
-  await Promise.all([...new Set([...linkedImages(headerHtml, bodyHtml, footerHtml), ...pictureValues])].map(async (url) => { const bytes = await loadImage(url); if (bytes) images[url] = bytes; }));
+  await Promise.all([...new Set([...linkedImages(headerHtml, headerLaterHtml, bodyHtml, footerHtml), ...pictureValues])].map(async (url) => { const bytes = await loadImage(url); if (bytes) images[url] = bytes; }));
   return buildDocumentPdf({
-    title: input.template.title || "Offer letter", header: headerHtml, body: bodyHtml || "<p></p>", footer: footerHtml, values: {}, brackets: false, images,
+    title: input.template.title || "Offer letter", header: headerHtml, headerLater: headerLaterHtml, body: bodyHtml || "<p></p>", footer: footerHtml, values: {}, brackets: false, images,
     curly: letterResolver(input.registry, values, input.manual ?? [], input.conditions ?? "", Boolean(input.sample)),
   });
 }

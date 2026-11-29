@@ -78,6 +78,8 @@ const LAB_SECRETS = {
   OPENAI_BASE_URL: `http://host.docker.internal:${MOCK_OPENAI_PORT}/v1`,
   PUBLIC_ASSISTANT_WORKER_SECRET: "lab-public-assistant-worker-secret",
   OPENAI_DOCUMENT_MODEL: "lab-reader",
+  // ASM-AI-IMPORT: the assessment import worker uses its deterministic stand-in model in the lab; nothing reaches OpenAI.
+  EF_ASM_IMPORT_PROVIDER: "mock",
   EF_OPENAI_API_URL: `http://host.docker.internal:${MOCK_OPENAI_PORT}`,
   // Address search (Geoscape): the lab key and a mock on port 57392; nothing reaches Geoscape.
   EF_ADDRESS_SEARCH_GEOSCAPE_KEY: "lab-geoscape-key",
@@ -94,6 +96,21 @@ const EXCLUDE = "studio,imgproxy,logflare,vector,supavisor,realtime,postgres-met
 
 // LAB ONLY stand-ins for hosted state the repo cannot replay (file name = position in the migration order). Never shipped.
 const LAB_SHIMS = {
+  // intake_group_name / intake_has_group exist on hosted (made while batches became intakes, 2026-11-19) but no repo migration
+  // defines them, and 20261119223000 uses them in SQL functions (checked at creation). LAB STAND-INS, not the hosted bodies:
+  // the group's name is the intake's label, else its start date; an active intake is a group.
+  // public.hr_staff_document_add exists on hosted only (no repo migration, nothing in the app calls it); 20261121000517 patches
+  // its "Academic" test. LAB STAND-IN with the same signature and that text, so the patch applies; it refuses every call.
+  "20261121000516_lab_shim_hr_staff_document_add.sql": `create or replace function public.hr_staff_document_add(p_profile text, p_category text, p_title text, p_path text, p_bytes integer, p_expires date, p_replaces uuid) returns void
+language plpgsql as $$ begin if p_category = 'Academic' then null; end if; raise exception 'lab stand-in: hr_staff_document_add is not in the repo'; end $$;
+`,
+  "20261119222959_lab_shim_intake_group_functions.sql": `create or replace function public.intake_group_name(p uuid) returns text
+language sql stable security definer set search_path = public as $$
+ select coalesce(nullif(btrim(i.label), ''), to_char(i.start_date, 'DD Mon YYYY')) from public.course_intakes i where i.id = p $$;
+create or replace function public.intake_has_group(p uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+ select coalesce((select i.is_active from public.course_intakes i where i.id = p), false) $$;
+`,
   // 20261102094611 references public.student_profiles(id), a hosted table that no repo migration creates;
   // 20261112035802 (one email = one person) reads and guards its email column.
   "00000000000000_lab_shim_student_profiles.sql":
@@ -158,8 +175,26 @@ function setKey(toml, section, key, value) {
   throw new Error(`config.toml has no ${section}.${key}`);
 }
 
+/** Supabase CLI 3.x `init` writes config.jsonc; the lab keeps editing TOML, so the JSONC is turned into the same settings in TOML. */
+function jsoncToToml(file) {
+  const json = JSON.parse(fs.readFileSync(file, "utf8").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n").replace(/,(\s*[}\]])/g, "$1"));
+  const scalar = (v) => (typeof v === "string" ? JSON.stringify(v) : Array.isArray(v) ? `[${v.map(scalar).join(", ")}]` : String(v));
+  const out = [];
+  const table = (obj, name) => {
+    const plain = Object.entries(obj).filter(([k, v]) => k !== "$schema" && (v === null || typeof v !== "object" || Array.isArray(v)) && v !== null);
+    const nested = Object.entries(obj).filter(([, v]) => v && typeof v === "object" && !Array.isArray(v));
+    if (name && (plain.length || !nested.length)) out.push(`\n[${name}]`);
+    for (const [k, v] of plain) out.push(`${/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k)} = ${scalar(v)}`);
+    for (const [k, v] of nested) table(v, name ? `${name}.${k}` : k);
+  };
+  table(json, "");
+  return out.join("\n").trim() + "\n";
+}
+
 function writeConfig() {
-  let toml = fs.readFileSync(path.join(WORK, "supabase", "config.toml"), "utf8");
+  const tomlFile = path.join(WORK, "supabase", "config.toml"), jsoncFile = path.join(WORK, "supabase", "config.jsonc");
+  if (!fs.existsSync(tomlFile) && fs.existsSync(jsoncFile)) { fs.writeFileSync(tomlFile, jsoncToToml(jsoncFile)); fs.rmSync(jsoncFile); }
+  let toml = fs.readFileSync(tomlFile, "utf8");
   toml = toml.replace(/^project_id = .*$/m, `project_id = "${PROJECT}"`);
   toml = setKey(toml, "api", "port", PORTS.api);
   toml = setKey(toml, "db", "port", PORTS.db);
@@ -211,13 +246,46 @@ async function up() {
     // (20261113140000) adds; hosted applied them after it.
     "20261113025808_business_onboarding.sql": "20261113140001_business_onboarding.sql",
     "20261113031341_staff_signed_documents.sql": "20261113140002_staff_signed_documents.sql",
+    // Hosted-only AVETMISS files (pulled into the repo 2026-11-25) that read the LMS-BATCHES tables (batch_students, 20261125030517+).
+    "20261125024946_avetmiss_rto_hours_and_batch_location.sql": "20261125050518_avetmiss_rto_hours_and_batch_location.sql",
+    "20261125025533_avetmiss_results_withdrawals_enrolment_rules.sql": "20261125050519_avetmiss_results_withdrawals_enrolment_rules.sql",
+    // MIGRATION-SYNC (2026-11-27): these files carry the version hosted recorded (an MCP apply, stamped with the real UTC time); the
+    // repo kept them under a later version until then, and the lab replays them where it always did.
+    "20261117143512_batch_hours_check.sql": "20261118170000_batch_hours_check.sql",  // rule-policy: technical lab-replay-order Maps a migration file name to the version the lab replays it under.
+    "20261120021703_support_attachment_count.sql": "20261121001517_support_attachment_count.sql",
+    "20261123030147_lms_bulk_resources.sql": "20261123081000_lms_bulk_resources.sql",
+    "20261123093839_student_practice.sql": "20261123173000_student_practice.sql",
   };
   // Lab copy only: the CLI replays every migration in ONE session, where a pg_temp function made by an earlier file still exists.
   // Hosted applied these files one by one, so the repo files stay as they are.
-  const LAB_TWEAKS = { "20261118023417_agent_agreement_required.sql": [["create function pg_temp.patch(", "create or replace function pg_temp.patch("]] };
+  const LAB_TWEAKS = {
+    "20261118023417_agent_agreement_required.sql": [["create function pg_temp.patch(", "create or replace function pg_temp.patch("]],
+    // The staff offer letter template was inserted on hosted by hand (2026-11-23); the lab has none, so the letters derived from it are skipped.
+    // The repo copy reads agents.name; hosted's function (fixed there) reads agents.full_name, the only name column agents has.
+    "20261125080517_email_one_role.sql": [["select 'agent', 'agents', g.id::text, g.name, 'an agent of '", "select 'agent', 'agents', g.id::text, g.full_name, 'an agent of '"]],
+    "20261124235517_staff_offer_full_part_time.sql": [["  raise exception 'Run 20261124001517_staff_offer_variables first (the staff offer letter must use placeholders).' using errcode = '55000';", "  return; -- (lab) the hand-inserted hosted template is not in the lab"]],
+  };
+  // MIGRATION-SYNC (2026-11-27): hosted ran these first drafts through MCP (versions = the real UTC time) and then the finished file
+  // under the repo version, which carries all of their SQL (20261118234157 has rto_direct_application, the rto_batch_pick change and the
+  // prerequisites-first logic; 20261119003517 ... 20261119050311 are the same SQL with comments). The repo keeps both versions so its
+  // list matches hosted's; the lab replays only the finished file (a draft run at its own version would find functions not made yet).
+  const LAB_SKIP = new Set([
+    "20261118004743_prereq_first_then_running_intake.sql", "20261118004823_direct_application_offered_intake.sql",
+    "20261118004948_prereq_first_return_same_intake.sql", "20261118010015_portal_course_options_offered.sql",
+    "20261118011634_intake_delete_application_unlock.sql", "20261118012832_prereq_started_counts_as_missed.sql",
+    "20261118013558_allocations_permanent_except_test.sql", "20261118013921_course_without_intake_gets_next_month.sql",
+  ]);
   for (const file of fs.readdirSync(path.join(REPO, "supabase", "migrations")).filter((f) => f.endsWith(".sql")).sort()) {
-    let text = fs.readFileSync(path.join(REPO, "supabase", "migrations", file), "utf8");
+    if (LAB_SKIP.has(file)) continue;
+    // Line ends, lab copy only: hosted function bodies are CRLF (Windows `db push`) or LF (SQL editor / MCP), and each in-place
+    // patch anchors on what hosted had (20261118234157 spells E'...\r\n...', 20261120063419 E'\n...', 20261119003517 a literal
+    // multi-line string). The lab makes every file LF, and in files that patch function definitions turns the escape \r\n into
+    // \n, so every body and every anchor is LF and they agree.
+    let text = fs.readFileSync(path.join(REPO, "supabase", "migrations", file), "utf8").replace(/\r\n/g, "\n");
+    if (/pg_get_functiondef|prosrc/.test(text)) text = text.replaceAll("\\r\\n", "\\n");
     for (const [from, to] of LAB_TWEAKS[file] ?? []) text = text.replace(from, to);
+    // Files applied by hand in the SQL editor record their own version (20261119211500 and later); the CLI records it too.
+    text = text.replace(/insert into supabase_migrations\.schema_migrations\s*\([^)]*\)\s*values\s*\([\s\S]*?\)\s*on conflict do nothing;/gi, "-- (lab) the file's own schema_migrations row is left to the CLI");
     // Every later file that makes a pg_temp helper too (20261118041529, ...): the same one-session clash, the same lab-only answer.
     text = text.replaceAll("create function pg_temp.", "create or replace function pg_temp.");    fs.writeFileSync(path.join(migrations, HOSTED_LATER[file] ?? file), text);
   }
@@ -451,6 +519,13 @@ function startMockReader() {
             const passportHolder = holderOf(passportText) ?? (passportText ? MOCK_PASSPORT.first_name + " " + MOCK_PASSPORT.last_name : null);
             const holder = holderOf(content) ?? passportHolder;
             extra = { holders: [holder], passport_first_name: passportHolder ? passportHolder.split(/\s+/)[0] : null };
+          }
+          // DOCUMENT-FINDER: name_match asked: the file's %lab-holder against the two quoted names in the instructions (no holder: null).
+          if (Array.isArray(body.text?.format?.schema?.required) && body.text.format.schema.required.includes("name_match")) {
+            const asked = [...String(body.instructions ?? "").matchAll(/person named ("[^"]*") ("[^"]*")/g)][0];
+            const want = asked ? `${JSON.parse(asked[1])} ${JSON.parse(asked[2])}`.toLowerCase().split(/\s+/).sort().join(" ") : "";
+            const holder = holderOf(content);
+            extra = { ...extra, name_match: holder ? holder.toLowerCase().split(/\s+/).sort().join(" ") === want : null };
           }
           res.writeHead(200, { "content-type": "application/json" });
           return res.end(JSON.stringify({ id: `resp_lab_${reader.calls}`, status: "completed", output_text: JSON.stringify({ category, ...extra }), usage: {} }));
@@ -1086,6 +1161,7 @@ async function activate() {
 /* ------------------------------------------------------------------ retention (HR-02h) */
 
 /** Public holiday sync (20261113150000 + holiday-sync): the real function against the mock sources, refusals, re-runs, failure, the cron dispatcher. */
+
 async function holidays() {
   const lab = readLab();
   await ensureLabAdmin();
@@ -1249,7 +1325,8 @@ async function flow() {
   const docMail = mailsTo(person.email).at(-1);
   const docToken = tokenIn(docMail?.text);
   check("send document link: the email uses the built-in text with the private link; stage Documents requested",
-    sentDocs.status === 200 && sentDocs.body.emailSent === true && docMail?.subject === "Next step: your details and documents" && docToken.length > 20
+    // rule-policy: technical lab-assertion Checks the subject of the welcome email in the lab run.
+    sentDocs.status === 200 && sentDocs.body.emailSent === true && docMail?.subject === "Welcome to Skyline Institute of Technology: your documents" && docToken.length > 20
     && stage(person.id) === "documents_requested", `${sentDocs.status} ${JSON.stringify(sentDocs.body)} ${docMail?.subject}`);
 
   // 2. Upload and submit; nothing further is possible before review.
@@ -2437,7 +2514,9 @@ insert into public.cms_documents(id,name,url,status,assistant_publication_approv
 function sqlSuites() {
   const dir = path.join(REPO, "supabase", "tests");
   psql("create extension if not exists pgtap with schema extensions;");
-  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".sql")).sort()) {
+  // LAB_SQL_ONLY (a regular expression) runs only the matching suites, e.g. ^avetmiss_ in the AVETMISS compliance workflow.
+  const only = process.env.LAB_SQL_ONLY ? new RegExp(process.env.LAB_SQL_ONLY) : null;
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".sql") && (!only || only.test(f))).sort()) {
     const res = spawnSync("docker", ["exec", "-i", DB_CONTAINER, "psql", "-U", "postgres", "-q", "-At"], { input: fs.readFileSync(path.join(dir, file), "utf8"), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     const out = `${res.stdout}${res.stderr}`;
     const plan = out.match(/^1\.\.(\d+)/m)?.[1] ?? "?";

@@ -1,8 +1,12 @@
+import { ruleBool } from "@/lib/businessRules";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, useLayoutEffect } from "react";
+import { FormCountrySearch } from "@/components/shared/CountrySearch";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, useLayoutEffect } from "react";
+import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import AddressSearch from "@/components/shared/wizard/AddressSearch";
 import { useLocation, useNavigate } from "react-router-dom";
 import { openDeclarationKey } from "@/pages/agency/lib/wizardConfig";
+import { avetmissYear } from "@/pages/agency/lib/wizardFinish";
 import CourseSearchField from "@/pages/agency/components/CourseSearchField";
 import { formatStoredValue } from "../../../../supabase/functions/_shared/validation/identifiers";
 import type { AppField, AppSection } from "@/data/applicationForms";
@@ -30,10 +34,12 @@ import {
   listApplicationDocuments,
   queueDocumentExtraction,
   uploadApplicationDocument,
-  uploadConsentDocument,
+  sendApplicationInvitation,
   type ApplicationDetail,
   type DocumentRow,
 } from "@/pages/agency/lib/portalApplications";
+import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
+import { declarationConsent, saveSignPassword } from "@/pages/agency/lib/handoff";
 import { documentCategoryForField, extractionStatus } from "@/pages/agency/lib/documentAttachments";
 import { EXPIRY_FIELDS, expiryLabel, expiryTone, expiryTooltip, getDocumentExpiryStatus, type ExpiryDocument } from "@/pages/agency/lib/documentExpiry";
 import { logAdminAccess } from "@/pages/agency/lib/applicationPdf";
@@ -58,8 +64,13 @@ import { useToast } from "@/components/shared/application-form/useToast";
 import { stepTitle } from "@/components/shared/application-form/stepTitle";
 import { usiRequired } from "@/pages/agency/lib/admissionsRules";
 
+/** "AUR40226 - Certificate IV ... (36 weeks)" -> "AUR40226". */
+const courseCodeOf = (label: string) => label.split(" - ")[0].trim().toUpperCase();
+
 const FORM_ID = "portal-application-form";
 const STUDENT_CONTACT_FIELDS = new Set(["mobile", "email", "confirm_email", "email_note"]);
+/** STUDENT-PHONE-OPTIONAL (owner 2026-11-28): the student's mobile is not shown unless SLIT publishes the rule requiring it (kept if saved). */
+const mobileHidden = (name: string) => name === "mobile" && !ruleBool("admissions.application_mobile_required", false);
 const AUSTRALIAN_ADDRESS: Record<string, string> = { address_type: "Australian Address", au_country: "Australia" };
 // Answers the portal fixes (greyed out, not editable): an Australian address, and a USI while Business Rules
 // admissions.usi_required says Required (today); when SLIT makes the USI optional the "Do you already have a USI?" answer is asked.
@@ -179,7 +190,6 @@ function sentenceCase(text: string): string {
   return lower.replace(/(^|[.!?]\s+)([a-z])/g, (_, start: string, letter: string) => start + letter.toUpperCase());
 }
 const DEBOUNCE_MS = 1200;
-const DECLARATION_VERSION = "1.0";
 
 interface WorkspaceProps {
   application: ApplicationDetail;
@@ -193,12 +203,31 @@ interface WorkspaceProps {
   onSaved?: () => void;
   /** Called once the application is submitted (e.g. to go back to the list). */
   onSubmitted?: (reference: string, studentName: string) => void;
+  /** APPLICATION-STUDENT-SIGNS: sent to the student to review and sign (agent), or signed and waiting for the parent / guardian. */
+  onSentToStudent?: () => void;
   /** Staff: the status, what is needed next and Take action, at the bottom of Review. */
   reviewBar?: ReactNode | ((reviewIssues: number) => ReactNode);
+  /** ONE-PAGE (owner 2026-11-26): every step on one page (open where something is missing, else a one-line summary), the check and
+   *  signature at the bottom; no stages to walk through. A read-only application keeps the one-page review. */
+  onePage?: boolean;
+  /** The student has it already: the agent / staff edit, but there is nothing to send (Resend is on the handoff panel). */
+  sentToStudent?: boolean;
+  /** Opens the step holding this field once the form is ready (a returning student's new application starts on the course). */
+  initialEdit?: string;
+  /** PREVIOUS-DATA-REVIEW (owner 2026-11-27): the cards are shown in the "We have your details" popup: no sign step there; the
+   *  grid's button finishes the check (onReviewDone) and the page then opens on the signature. */
+  onReviewDone?: () => void;
+  /** Open on the declarations and signature once the form is ready (after the popup check). */
+  startOnSign?: boolean;
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
+
+/** The applicant's full name from the form (first, middle, last), the declarant of a one-page application. */
+function applicantName(value: (field: string) => string): string {
+  return [value("first_name"), value("middle_name"), value("last_name")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+}
 
 export default function ApplicationWorkspace({
   application,
@@ -210,9 +239,17 @@ export default function ApplicationWorkspace({
   auditAccess = false,
   onSaved,
   onSubmitted,
+  onSentToStudent,
   reviewBar,
+  onePage = false,
+  sentToStudent = false,
+  initialEdit,
+  onReviewDone,
+  startOnSign = false,
 }: WorkspaceProps) {
   const workflow = useApplicationStatuses();
+  // The same cards for staff, agents and students; read-only (submitted, or the other side has it) = the cards without Edit.
+  const one = onePage;
   // The courses on offer, by their CMS id: rto_admin course_list for staff (every status), portal_course_options for agents and students
   // (Published, or with an open intake). null while loading. No static catalogue.
   const [courseChoices, setCourseChoices] = useState<{ label: string; row: ApplicationCourseRow }[] | null>(null);
@@ -228,14 +265,17 @@ export default function ApplicationWorkspace({
   // A course saved on the draft that is not on offer any more still shows as selected (read-only, with a hint), so the draft stays readable.
   const legacyCourses = useMemo(() => {
     const saved = ((application.data as { values?: DraftValues } | null)?.values?.[COURSE_FIELD] as string[] | undefined) ?? [];
-    return courseChoices ? saved.filter(label => !courseChoices.some(c => c.label === label)) : [];
+    return courseChoices ? saved.filter(label => !courseChoices.some(c => c.label === label || c.row.code.toUpperCase() === courseCodeOf(label))) : [];
   }, [application.data, courseChoices]);
   const courseLabels = useMemo(() => courseChoices ? [...courseChoices.map(c => c.label), ...legacyCourses] : [], [courseChoices, legacyCourses]);
   const sections = useMemo(() => portalSections.map(section => ({ ...section, fields: section.fields.map(field => field.name === COURSE_FIELD ? { ...field, options: courseLabels } : field) })), [courseLabels]);
   const resolveCourse = useCallback((label: string): ApplicationCourseRow => {
+    // The staff form saves "CODE - Name (duration)", this page lists "CODE - Name": match on the course code when the text differs.
+    const code = courseCodeOf(label);
     const course = courseChoices?.find(item => item.label === label)?.row
+      ?? courseChoices?.find(item => item.row.code.toUpperCase() === code)?.row
       // An old draft's course keeps the row (and id) the application already holds.
-      ?? application.courses?.find(item => `${item.code} - ${item.title}` === label);
+      ?? application.courses?.find(item => `${item.code} - ${item.title}` === label || item.code.toUpperCase() === code);
     if (!course) throw new Error("This course is no longer offered. Choose a current course.");
     return course;
   }, [courseChoices, application.courses]);
@@ -324,7 +364,8 @@ export default function ApplicationWorkspace({
   const [stage, setStage] = useState(() => {
     if (openedOnDeclaration) return stageOf(declarationIndex);
     // The review page opened from the URL shows the saved answers until the form is read again.
-    return stageInUrl(location.search) ?? 0;
+    // Owner 2026-11-25 (clean view): a submitted (read-only) application opens on the one-page review of every section.
+    return stageInUrl(location.search) ?? (readOnly ? reviewStage : 0);
   });
   // Steps opened on the page (the rest are one-line summaries), the stages left with Next, the soft notice, and where to put the
   // cursor once a stage has opened.
@@ -347,13 +388,29 @@ export default function ApplicationWorkspace({
   });
   const [showErrors, setShowErrors] = useState(false);
   const [reviewValues, setReviewValues] = useState<DraftValues | null>(null);
-  const [consent, setConsent] = useState<ConsentState>({
-    method: "electronic",
-    confirmed: false,
-    authorised: false,
-    fileName: "",
-    file: null,
-  });
+  // ONE-PAGE: the cards of every step (grid), one step being edited, or the declarations and signature (sign).
+  const [onePageView, setOnePageView] = useState<{ kind: "grid" } | { kind: "edit"; index: number } | { kind: "sign" }>({ kind: "grid" });
+  // The sign page also opens every step that still had something missing when it was opened (e.g. Course and Intake on a second
+  // application), with its own fields, so the student fixes it there and signs (owner 2026-11-27). Latched on entering the page so
+  // a step does not disappear while it is being filled.
+  const issuesRef = useRef<Array<Array<unknown>>>([]);
+  const [signFix, setSignFix] = useState<Set<number>>(() => new Set());
+  useEffect(() => {
+    if (onePageView.kind !== "sign") return;
+    // Only a step that still misses something (owner 2026-11-27: a course and start date already chosen are not asked again).
+    setSignFix(new Set(issuesRef.current.flatMap((list, index) => (list.length && !isDeclarationSection(index) ? [index] : []))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- computed once each time the sign page opens
+  }, [onePageView.kind]);
+  /** Back to the cards (or on to the signature), with the answers as they are on the form now. */
+  const showOnePage = (kind: "grid" | "sign") => {
+    if (formRef.current) setReviewValues(collectFormValues(formRef.current));
+    void flushSave().catch(() => undefined);
+    setOnePageView({ kind });
+    window.requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const [consent, setConsent] = useState<ConsentState>({ declarations: {}, complete: false, password: { needed: false, password: "", valid: true } });
+  // APPLICATION-STUDENT-SIGNS: only the student signs; an agent or staff member sends it to the student instead.
+  const studentSigns = usePortalAuth().role === "student";
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
@@ -386,10 +443,17 @@ export default function ApplicationWorkspace({
   const progressRef = useRef(progress);
   const initialCoursesRef = useRef(storedValues[COURSE_FIELD] ?? []);
 
+  // Once, when the course list arrives: a later save refreshes the application (courseLabels changes) and must not put the course
+  // the page opened with back over the one just chosen (owner 2026-11-27: the chosen course and start date vanished).
+  const coursesRestoredRef = useRef(false);
   useEffect(() => {
-    if (!courseLabels.length || !formRef.current) return;
-    applyFormValues(formRef.current, { [COURSE_FIELD]: initialCoursesRef.current });
-  }, [courseLabels]);
+    if (!courseLabels.length || !formRef.current || coursesRestoredRef.current) return;
+    coursesRestoredRef.current = true;
+    // A saved label in another format ("CODE - Name (36 weeks)") shows as the course's current label.
+    const saved = initialCoursesRef.current;
+    const current = (Array.isArray(saved) ? saved : [saved].filter(Boolean)).map(label => courseChoices?.find(c => c.label === label || c.row.code.toUpperCase() === courseCodeOf(label))?.label ?? label);
+    applyFormValues(formRef.current, { [COURSE_FIELD]: current });
+  }, [courseLabels, courseChoices]);
 
   useEffect(() => {
     progressRef.current = progress;
@@ -504,7 +568,7 @@ export default function ApplicationWorkspace({
     // it is answered from the contact's phone number (an Australian +61 number means Yes).
     const ecPhone = String(collected.ec_phone ?? "").replace(/\s/g, "");
     if (ecPhone) collected.ec_in_au = ecPhone.startsWith("+61") || /^0[1-9]\d{8}$/.test(ecPhone) ? "Yes" : "No";
-    if (String(collected.academic_year ?? "").trim()) collected.year_completed = String(collected.academic_year);
+    collected.year_completed = avetmissYear(collected.year_completed, collected.academic_year);
     const coursesRaw = (collected[COURSE_FIELD] as string[] | undefined) ?? [];
     return { values: collected, courses: coursesRaw };
   }, []);
@@ -586,6 +650,21 @@ export default function ApplicationWorkspace({
     await flushApplicationEdits(application.id);
   }, [enqueueSave, application.id]);
 
+  /** A form control's current text (uncontrolled form). */
+  const fieldValue = (name: string) => String((formRef.current?.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "");
+  /** Puts a USI found or created by the USI Registry into the USI field as if typed (the draft saves it; has_usi becomes Yes). */
+  const fillUsi = useCallback((found: string) => {
+    const form = formRef.current;
+    const yes = form?.querySelector<HTMLInputElement>('input[name="has_usi"][value="Yes"]');
+    if (yes && !yes.checked) yes.click();
+    const input = form?.elements.namedItem("usi_number") as HTMLInputElement | null;
+    if (input) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, found);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    setValues((prev) => ({ ...prev, usi_number: found, has_usi: "Yes" }));
+  }, []);
+
   useEffect(() => {
     const flush = (event: Event) => (event as CustomEvent<{ waits: Promise<unknown>[] }>).detail.waits.push(flushSave());
     window.addEventListener("portal-before-scope-switch", flush);
@@ -620,8 +699,25 @@ export default function ApplicationWorkspace({
 
   /* --------------------------------------------------------- events */
 
+  /** ONE-PAGE: the student signs once, by drawing; the typed "digital signature" is the declarant's name, kept in step out of sight. */
+  // STUDENT-SIGN-ONLY (owner, 2026-11-26): the student is not asked to type their name either: the declarant is the applicant's
+  // own name from the form and the date is today, both kept in step out of sight; the drawn signature is the only thing to do.
+  const syncTypedSignature = () => {
+    if (!one || !formRef.current) return;
+    const form = formRef.current;
+    const value = (field: string) => (form.querySelector<HTMLInputElement>(`[name="${field}"]`)?.value ?? "").trim();
+    const name = form.querySelector<HTMLInputElement>('[name="declaration_name"]');
+    const typed = form.querySelector<HTMLInputElement>('[name="digital_signature"]');
+    const date = form.querySelector<HTMLInputElement>('[name="declaration_date"]');
+    const applicant = applicantName(value);
+    if (name && name.type === "hidden" && applicant && name.value !== applicant) name.value = applicant;
+    if (date && date.type === "hidden" && !date.value) date.value = new Date().toISOString().slice(0, 10);
+    if (name && typed && typed.value !== name.value) typed.value = name.value;
+  };
+
   const handleChange = (event: FormEvent<HTMLFormElement>) => {
     const target = event.target as HTMLInputElement | HTMLSelectElement;
+    syncTypedSignature();
     // Persisted portal attachments are managed by ApplicationAttachmentField;
     // never let the native file event create a second upload request.
     if (target?.type === "file") return;
@@ -636,7 +732,7 @@ export default function ApplicationWorkspace({
       && (documentFields.has(editedName) || derivedFields.has(editedName) || prefilledFields.has(editedName))) {
       setUnlockedFields((prev) => (prev.has(editedName) ? prev : new Set(prev).add(editedName)));
     }
-    if (target?.name && (target.type === "radio" || target.type === "select-one")) {
+    if (target?.name && (target.type === "radio" || target.type === "select-one" || target.name === "usi_number")) {
       setValues((prev) => ({ ...prev, [target.name]: target.value }));
     }
     window.requestAnimationFrame(() => computeProgress());
@@ -933,14 +1029,14 @@ export default function ApplicationWorkspace({
 
   /* ------------------------------------------ passport-derived answers */
 
-  // Title follows the passport gender (Male: Mr, Female: Miss) and country of birth follows citizenship. Each is only
-  // filled when empty or still holding the value worked out earlier, and is shown green with Edit.
+  // Title follows the passport gender (Male: Mr, Female: Miss). It is only filled when empty or still holding the value worked out
+  // earlier, and is shown green with Edit. Country of birth is no longer copied from citizenship (owner, 2026-11-25): it is chosen
+  // in the country search, as in the wizard.
   useEffect(() => {
     const form = formRef.current;
     if (!form || readOnly) return;
     const wanted: Record<string, string> = {
       title: values.gender === "Male" ? "Mr" : values.gender === "Female" ? "Miss" : "",
-      birth_country: String(values.citizenship ?? "").trim(),
     };
     const updates: Record<string, string> = {};
     for (const [name, value] of Object.entries(wanted)) {
@@ -958,7 +1054,7 @@ export default function ApplicationWorkspace({
     setDerivedFields((prev) => new Set([...prev, ...names]));
     window.requestAnimationFrame(() => computeProgress());
     scheduleSave(true);
-  }, [values.gender, values.citizenship, readOnly, computeProgress, scheduleSave]);
+  }, [values.gender, readOnly, computeProgress, scheduleSave]);
 
   /* -------------------------------------------------- academic choice */
 
@@ -1187,10 +1283,30 @@ export default function ApplicationWorkspace({
   /** Opens one step (and its stage) and puts the cursor in a field: the given one, else the step's first empty answer. */
   const openSection = (index: number, field?: string) => {
     const target = stageOf(index);
+    if (one) {
+      // The student's declaration is filled on the sign page, open, with the ticks and the signature.
+      // On the sign page a step shown there is filled in place (the warning links jump to its field).
+      if (studentSigns && onePageView.kind === "sign" && signFix.has(index)) {
+        window.setTimeout(() => focusSection(index, field), 60);
+        return;
+      }
+      if (studentSigns && isDeclarationSection(index)) {
+        setOnePageView({ kind: "sign" });
+        window.setTimeout(() => focusSection(index, field), 120);
+        return;
+      }
+      setOnePageView({ kind: "edit", index });
+      setExpanded((prev) => new Set(prev).add(index));
+      window.setTimeout(() => focusSection(index, field), 120);
+      return;
+    }
     if (target !== stage) { pendingFocusRef.current = { section: index, field }; showStage(target); return; }
     setExpanded((prev) => new Set(prev).add(index));
     window.setTimeout(() => focusSection(index, field), 240);
   };
+
+  const openSectionRef = useRef(openSection);
+  openSectionRef.current = openSection;
 
   /** Scrolls to a step (or one of its fields), puts the cursor there and names the step in the URL (#address). */
   const focusSection = (index: number, field?: string) => {
@@ -1208,6 +1324,11 @@ export default function ApplicationWorkspace({
   // A stage has opened (or the page is ready): the first incomplete step opens, the rest are one line, and the cursor goes to the first
   // incomplete step (or the step asked for). Through a ref, so only the stage change runs it.
   const stageOpened = () => {
+    if (one) {
+      // One page: the steps that still need something are open, the rest are one line (opened on click); nothing scrolls.
+      setExpanded(new Set(sections.map((_, index) => index).filter((index) => sectionShown(index) && sectionIssues(index).length > 0)));
+      return;
+    }
     if (stage >= reviewStage) return;
     const pending = pendingFocusRef.current;
     pendingFocusRef.current = null;
@@ -1223,7 +1344,20 @@ export default function ApplicationWorkspace({
   const stageOpenedRef = useRef(stageOpened);
   stageOpenedRef.current = stageOpened;
   const ready = hydrated && (attachmentsLoaded || Boolean(documentMessage));
+  const initialEditDone = useRef(false);
+  useEffect(() => {
+    if (!ready || !one || !initialEdit || initialEditDone.current || readOnly) return;
+    initialEditDone.current = true;
+    const index = sections.findIndex((section) => section.fields.some((field) => field.name === initialEdit));
+    if (index >= 0) openSectionRef.current(index, initialEdit);
+  }, [ready, one, initialEdit, readOnly, sections]);
   useEffect(() => { if (ready) stageOpenedRef.current(); }, [stage, ready]);
+  const startOnSignDone = useRef(false);
+  useEffect(() => {
+    if (!ready || !one || !startOnSign || startOnSignDone.current || readOnly) return;
+    startOnSignDone.current = true;
+    setOnePageView({ kind: "sign" });
+  }, [ready, one, startOnSign, readOnly]);
 
   // After a read or a pick: if its step is now complete, it closes, and the next incomplete step on the stage opens.
   const advance = (name: string) => {
@@ -1295,7 +1429,7 @@ export default function ApplicationWorkspace({
     sections.forEach((section, index) => {
       if (!isConditionMet(section.showIf, values)) return;
       for (const field of section.fields) {
-        if (field.type === "static" || field.type === "table" || field.type === "terms") continue;
+        if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
         if (!field.required && !field.format) continue;
         if (!isConditionMet(field.showIf, values)) continue;
         if (field.required ? fieldMissing(field) : fieldInvalid(field)) {
@@ -1313,6 +1447,7 @@ export default function ApplicationWorkspace({
     const section = sections[index];
     if (!section?.fields.some((field) => field.name === "declaration_name") || !section.fields.some((field) => field.name === "digital_signature")) return [];
     const read = (name: string) => (formRef.current?.querySelector<HTMLInputElement>(`[name="${name}"]`)?.value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+    syncTypedSignature();
     const name = read("declaration_name"), signature = read("digital_signature");
     return (name || signature) && name !== signature ? [{ field: "digital_signature", text: "The declarant name and digital signature do not match" }] : [];
   };
@@ -1342,6 +1477,7 @@ export default function ApplicationWorkspace({
   const handleSubmit = async () => {
     if (readOnly || submitting) return;
     setSubmitError("");
+    syncTypedSignature();
     const { missing, firstIndex } = collectMissing();
     setShowErrors(true);
     if (missing.length > 0) {
@@ -1353,9 +1489,17 @@ export default function ApplicationWorkspace({
       openSection(wrongDocumentPage);
       return;
     }
-    // The declaration is confirmed again on a resubmission, as on the first submission.
-    if (!consent.method || !consent.confirmed || !consent.authorised) {
-      setSubmitError("Please record the student consent method and both confirmations before submitting.");
+    // The declaration is signed again on a resubmission, as on the first submission (by the student only).
+    if (studentSigns && !consent.complete) {
+      setSubmitError("Read and tick each declaration to sign.");
+      return;
+    }
+    if (studentSigns && !consent.signature) {
+      setSubmitError("Draw your signature in the box to sign.");
+      return;
+    }
+    if (studentSigns && !consent.password.valid) {
+      setSubmitError("Create your password (both boxes the same) to sign.");
       return;
     }
     setSubmitting(true);
@@ -1363,12 +1507,19 @@ export default function ApplicationWorkspace({
       // Always save once more: the server checks the saved draft, which must carry the derived answers (e.g. ec_in_au).
       dirtyRef.current = true;
       await flushSave();
+      if (!studentSigns) {
+        // Agents and staff never sign: the application goes to the student to review and sign.
+        await sendApplicationInvitation(application.id);
+        setSubmitError("");
+        onSaved?.();
+        onSentToStudent?.();
+        return;
+      }
+      await saveSignPassword(consent.password);
       if (resubmitHere) {
-        // Action required, corrected: the form is saved (above), the declaration recorded again, then back to Submitted through the resubmit
+        // Action required, corrected: the form is saved (above), the student signs again, then back to Submitted through the resubmit
         // command (history, audit, email).
-        const signedRef = consent.file ? await uploadConsentDocument(application.id, consent.file) : "";
-        await resubmitApplication(application.id, "Resubmitted after corrections",
-          { method: consent.method, confirmed: consent.confirmed, authorised: consent.authorised, declarationVersion: DECLARATION_VERSION, signedDocumentRef: signedRef });
+        await resubmitApplication(application.id, "Resubmitted after corrections", declarationConsent(consent.declarations, consent.signature));
         const snapshot = collectSnapshot();
         setSubmittedRef(application.reference);
         const done = () => onSubmitted?.(application.reference, `${String(snapshot?.values.first_name ?? "")} ${String(snapshot?.values.last_name ?? "")}`.trim());
@@ -1377,19 +1528,10 @@ export default function ApplicationWorkspace({
         onSaved?.();
         return;
       }
-      const signedDocumentRef = consent.file ? await uploadConsentDocument(application.id, consent.file) : "";
       const snapshot = collectSnapshot();
-      const reference = await submitApplication(application.id, {
-        consent: { method: consent.method, confirmed: consent.confirmed, authorised: consent.authorised, declarationVersion: DECLARATION_VERSION, signedDocumentRef },
-        values: snapshot?.values ?? {},
-        courses: snapshot?.courses ?? [],
-        meta: {
-          preparedBy: agentName,
-          agency: agencyName,
-          consentMethod: consent.method,
-          submittedThrough: "agency_portal",
-        },
-      });
+      const receipt = await submitApplication(application.id, declarationConsent(consent.declarations, consent.signature));
+      if (receipt.waitingGuardian) { onSaved?.(); onSentToStudent?.(); return; }
+      const reference = receipt.reference;
       setSubmittedRef(reference || application.reference);
       // The success screen (its check animation) shows for a moment before the caller moves on; Continue skips the wait.
       const done = () => onSubmitted?.(reference || application.reference, `${String(snapshot?.values.first_name ?? "")} ${String(snapshot?.values.last_name ?? "")}`.trim());
@@ -1435,7 +1577,11 @@ export default function ApplicationWorkspace({
     );
   }
 
-  const isReview = stage === reviewStage;
+  const isReview = one || stage === reviewStage;
+  /** The Student Declaration step (terms, declarant, typed signature): the student's, shown open on the sign page. */
+  function isDeclarationSection(index: number): boolean {
+    return Boolean(sections[index]?.fields.some((field) => field.type === "terms" || field.name === "digital_signature"));
+  }
   /** Missing answers on a step are marked once its stage was left with Next, or after a submit attempt. */
   const marksShown = (index: number) => showErrors || touchedStages.has(stageOf(index));
 
@@ -1492,17 +1638,32 @@ export default function ApplicationWorkspace({
 
   /** Shown as a field on its page (not a value the form keeps out of sight, and not a note or reference table). */
   const visibleField = (field: AppField) =>
-    !(contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) && !LOCKED_AGENT_FIELDS.has(field.name)
+    !(contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) && !LOCKED_AGENT_FIELDS.has(field.name) && !mobileHidden(field.name)
     && !["address_type", "holds_visa", "visa_copy", "english_upload", "checklist"].includes(field.name)
     && !["static", "table", "terms"].includes(field.type) && isConditionMet(field.showIf, values) && !hiddenField(field.name);
 
   const renderField = (field: AppField, marks: boolean) => {
     // The student's email and mobile are set once, uniquely, when the application is started; they are kept with the
     // form (saved, counted as filled) but not shown or editable here.
-    if (contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) {
+    if ((contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) || mobileHidden(field.name)) {
       if (field.type === "static") return null;
       const saved = String(mergedInitial[field.name] ?? (field.name === "confirm_email" ? mergedInitial.email ?? "" : ""));
       return <input key={field.name} type="hidden" name={field.name} defaultValue={saved} />;
+    }
+    if (one && field.name === "digital_signature") {
+      return <input key={field.name} type="hidden" name={field.name} defaultValue={String(mergedInitial.declaration_name ?? mergedInitial.digital_signature ?? "")} />;
+    }
+    if (one && field.name === "declaration_name") {
+      const signer = applicantName((key) => String(mergedInitial[key] ?? "").trim()) || String(mergedInitial.declaration_name ?? "");
+      return (
+        <div key={field.name} className="sm:col-span-2" data-testid="one-page-signer">
+          <input type="hidden" name={field.name} defaultValue={signer} />
+          <p className="text-sm text-foreground-700">Signing as <strong className="font-medium text-foreground-950">{signer || "the applicant"}</strong> on {new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })}. Draw your signature below.</p>
+        </div>
+      );
+    }
+    if (one && field.name === "declaration_date") {
+      return <input key={field.name} type="hidden" name={field.name} defaultValue={String(mergedInitial.declaration_date || new Date().toISOString().slice(0, 10))} />;
     }
     const fixedAustralia = field.name in fixedValues();
     const locked = readOnly || LOCKED_AGENT_FIELDS.has(field.name) || fixedAustralia;
@@ -1529,6 +1690,16 @@ export default function ApplicationWorkspace({
       return <input key={field.name} type="hidden" name={field.name} defaultValue={Array.isArray(kept) ? kept.join(", ") : String(kept ?? "")} />;
     }
     const autoFilled = !readOnly && !fixedAustralia && field.type !== "file" && isAutoFilled(field.name);
+    // USI-SERVICE: Verify / find / create the USI right under the field (the server reads the saved name and date of birth).
+    if (field.name === "usi_number" && !hiddenField(field.name)) {
+      return (
+        <Fragment key={field.name}>
+          {renderFieldBody(field, locked, autoFilled, fixedAustralia, marks, false)}
+          <UsiPanel applicationId={application.id} usi={values.usi_number ?? ""} onUsi={fillUsi} readOnly={readOnly} beforeCall={readOnly ? undefined : flushSave}
+            documentPrefill={() => ({ visa: { PassportNumber: fieldValue("passport_number") } })} />
+        </Fragment>
+      );
+    }
     return renderFieldBody(field, locked, autoFilled, fixedAustralia, marks, hiddenField(field.name));
   };
 
@@ -1551,7 +1722,7 @@ export default function ApplicationWorkspace({
     if (field.type === "terms") {
       return (
         <div key={field.name} className="md:col-span-2">
-          <TermsDeclaration heading={field.label} terms={field.options ?? []} plain />
+          <TermsDeclaration heading={field.label} terms={field.options ?? []} plain defaultOpen={one} />
         </div>
       );
     }
@@ -1595,7 +1766,12 @@ export default function ApplicationWorkspace({
         ) : field.name === "preferred_intake" ? (
           <WorkspaceIntakeField formId={FORM_ID} courseField={COURSE_FIELD} disabled={locked} className={baseFieldClass}
             courseIdOf={(label) => { try { return resolveCourse(label).courseId || null; } catch { return null; } }}
-            initialIntakeId={application.courses?.[0]?.intakeId ?? ""} initialLabel={String(mergedInitial.preferred_intake ?? "")} initialJoinDate={String(mergedInitial.intake_join_date ?? "")} />
+            initialIntakeId={application.courses?.[0]?.intakeId ?? ""} initialLabel={String(mergedInitial.preferred_intake ?? "")} initialJoinDate={String(mergedInitial.intake_join_date ?? "")}
+            onPicked={() => { window.requestAnimationFrame(() => computeProgress()); scheduleSave(true); }} />
+        ) : field.name === "birth_country" ? (
+          <FormCountrySearch id={`${FORM_ID}-${field.name}`} name={field.name} defaultValue={String(mergedInitial.birth_country ?? "")} required={field.required} locked={locked}
+            className={`${baseFieldClass}${locked ? " bg-background-100 text-foreground-600" : ""}`}
+            onPicked={() => setUnlockedFields((prev) => (prev.has("birth_country") ? prev : new Set(prev).add("birth_country")))} />
         ) : field.name === "school_level" ? (
           <SchoolLevelField field={field} id={`${FORM_ID}-${field.name}`} locked={locked}
             choice={String(mergedInitial.highest_education ?? "")} schoolLevel={String(mergedInitial.school_level ?? "")} />
@@ -1811,6 +1987,9 @@ export default function ApplicationWorkspace({
 
   // Per step: applies, complete (by the Submit rules), and its one-line summary; per stage: done, needs details, current.
   const issuesBySection = sections.map((_, index) => (sectionShown(index) ? sectionIssues(index) : []));
+  issuesRef.current = issuesBySection;
+  const courseStepIndex = sections.findIndex((section) => section.fields.some((field) => field.name === COURSE_FIELD));
+  const courseStepOpen = courseStepIndex >= 0 && (issuesBySection[courseStepIndex]?.length ?? 0) > 0;
   const snapshot: DraftValues = formRef.current ? collectFormValues(formRef.current) : {};
   const shownValue = (name: string) => {
     const raw = snapshot[name];
@@ -1848,7 +2027,18 @@ export default function ApplicationWorkspace({
   const missingNow = isReview ? collectMissing().missing : [];
   const documentProblems = isReview ? sections.map((_, index) => documentProblem(index)) : [];
   const crossFieldProblems = isReview ? sections.map((_, index) => fieldProblems(index)) : [];
-  const footerMessage = stageOpen ? `${stageOpen === 1 ? "1 section still needs" : `${stageOpen} sections still need`} details` : "";
+  // A submitted (read-only) application is not being filled in: no "still needs details" line under it.
+  // The sign page says what still holds Sign and submit back (owner 2026-11-27: it was greyed out with no reason).
+  const signBlocker = one && onePageView.kind === "sign" && studentSigns && !readOnly
+    ? missingNow[0] ? `Still to fill in: ${missingNow[0]}${missingNow.length > 1 ? ` (and ${missingNow.length - 1} more)` : ""}`
+      : documentProblems.find(Boolean) ? String(documentProblems.find(Boolean))
+      : crossFieldProblems.flat()[0] ? crossFieldProblems.flat()[0].text
+      : !consent.complete ? "Tick each declaration to agree to it."
+      : !consent.signature ? "Draw your signature."
+      : !consent.password.valid ? "Create your password to sign."
+      : ""
+    : "";
+  const footerMessage = signBlocker || (stageOpen && !readOnly ? `${stageOpen === 1 ? "1 section still needs" : `${stageOpen} sections still need`} details` : "");
   const firstSubmit = canSubmitFrom(workflow, application.status);
   // Action required: whoever the backend allows (the student, the agent, staff) corrects the form and resubmits it from here.
   const resubmitHere = actionsFor(workflow, application.status, "applicant")
@@ -1863,7 +2053,7 @@ export default function ApplicationWorkspace({
       noValidate
       onChange={handleChange}
       onKeyDown={onFormKeyDown}
-      className="form-compact mx-auto w-full max-w-[960px] scroll-mt-20"
+      className={`form-compact w-full scroll-mt-20 ${one ? "" : "mx-auto max-w-[960px]"}`}
     >
       <StepShell
         stages={navStages}
@@ -1880,21 +2070,28 @@ export default function ApplicationWorkspace({
         ) : null}
         onSelectStage={(index) => (index === reviewStage ? openReview() : showStage(index))}
         onSelectSection={(index) => openSection(index)}
-        onPrevious={() => showStage(stage - 1)}
-        previousDisabled={stage === 0}
+        hideNav={one}
+        onPrevious={one ? (onePageView.kind === "grid" ? undefined : () => showOnePage("grid")) : () => showStage(stage - 1)}
+        previousDisabled={one ? false : stage === 0}
         onSaveDraft={readOnly ? undefined : () => void flushSave().catch(() => undefined)}
         message={isReview && reviewBar ? (typeof reviewBar === "function" ? reviewBar(missingNow.length + documentProblems.filter(Boolean).length + crossFieldProblems.reduce((n, list) => n + list.length, 0)) : reviewBar) : footerMessage ? <FooterMessage>{footerMessage}</FooterMessage> : null}
         primary={
-          isReview
+          one && onePageView.kind === "edit" ? { label: "Done", icon: "ri-check-line", testId: "section-done", onClick: () => showOnePage("grid") }
+          : one && onePageView.kind === "grid" && onReviewDone ? { label: "Everything is correct, continue", icon: "ri-arrow-right-line", testId: "previous-data-continue",
+            // Not until the course and start date are chosen (owner 2026-11-27): Edit on Course Information first.
+            disabled: courseStepOpen,
+            onClick: () => { void flushSave().catch(() => undefined).then(() => onReviewDone()); } }
+          : one && onePageView.kind === "grid" ? (canSubmitHere && !readOnly && (studentSigns || !sentToStudent) ? { label: studentSigns ? "Next: sign" : "Next: send to the student", icon: "ri-arrow-right-line", testId: "one-page-next", onClick: () => showOnePage("sign") } : null)
+          : isReview
             ? !readOnly && canSubmitHere
               ? {
-                label: resubmitHere ? "Resubmit application" : "Submit application",
+                label: !studentSigns ? "Send to student to review & sign" : resubmitHere ? "Sign and resubmit" : "Sign and submit",
                 icon: "ri-send-plane-line",
                 onClick: () => void handleSubmit(),
                 // The rule the submit always had (nothing missing, both confirmations), plus no wrong or unread document; the same for a resubmission.
-                disabled: missingNow.length > 0 || consent.method === "" || !consent.confirmed || !consent.authorised || documentProblems.some(Boolean) || crossFieldProblems.some((list) => list.length > 0),
+                disabled: missingNow.length > 0 || (studentSigns && (!consent.complete || !consent.signature || !consent.password.valid)) || documentProblems.some(Boolean) || crossFieldProblems.some((list) => list.length > 0),
                 busy: submitting,
-                busyLabel: resubmitHere ? "Resubmitting…" : "Submitting…",
+                busyLabel: !studentSigns ? "Sending…" : resubmitHere ? "Resubmitting…" : "Submitting…",
                 testId: "submit-application",
               }
               : null
@@ -1909,7 +2106,9 @@ export default function ApplicationWorkspace({
         {readOnly ? (
           <p className="mb-3 flex items-center gap-1.5 text-xs text-foreground-600">
             <i className="ri-lock-line text-base leading-none" aria-hidden="true" />
-            Submitted and read-only. Contact SLIT admissions if a correction is required.
+            {auditAccess
+              ? "Submitted, so the answers are locked. To change them, use Take action at the top and send it back for correction."
+              : "Submitted and read-only. Contact SLIT admissions if a correction is required."}
           </p>
         ) : null}
         {documentMessage ? <p className="mb-3 text-xs text-foreground-500" role="status">{documentMessage}</p> : null}
@@ -1919,7 +2118,7 @@ export default function ApplicationWorkspace({
           </div>
         ) : null}
 
-        {isReview ? (
+        {isReview && !one ? (
           <div className={direction === "back" ? "step-in-back" : "step-in-forward"}>
             <ApplicationReview
               values={reviewValues ?? storedValues}
@@ -1943,6 +2142,7 @@ export default function ApplicationWorkspace({
               readOnly={readOnly}
               canSubmit={canSubmitHere}
               resubmit={resubmitHere}
+              studentSigns={studentSigns}
             />
           </div>
         ) : null}
@@ -1954,9 +2154,9 @@ export default function ApplicationWorkspace({
           {stages.flatMap((item) => item.sections).map((index) => {
             const section = sections[index];
             const { subtitle, tip } = stepHelp(section);
-            const shown = !isReview && stageOf(index) === stage && sectionShown(index);
+            const shown = one ? sectionShown(index) && ((onePageView.kind === "edit" && onePageView.index === index) || (onePageView.kind === "sign" && studentSigns && (isDeclarationSection(index) || signFix.has(index)))) : !isReview && stageOf(index) === stage && sectionShown(index);
             const complete = issuesBySection[index].length === 0;
-            const open = expanded.has(index) || !ready;
+            const open = one || expanded.has(index) || !ready;
             return (
               <SectionCard
                 key={index}
@@ -1983,6 +2183,34 @@ export default function ApplicationWorkspace({
             );
           })}
         </div>
+        {one && onePageView.kind !== "edit" ? (
+          <div data-testid={onePageView.kind === "grid" ? "one-page-cards" : "one-page-sign"}>
+            <ApplicationReview
+              tiles={onePageView.kind === "grid"}
+              values={reviewValues ?? storedValues}
+              courses={(((reviewValues ?? storedValues)[COURSE_FIELD] as string[] | undefined) ?? [])}
+              sections={sections}
+              application={application}
+              qualifications={qualifications}
+              agentName={agentName}
+              agencyName={agencyName}
+              consent={consent}
+              onConsentChange={(patch) => setConsent((prev) => ({ ...prev, ...patch }))}
+              onEditSection={(index) => openSection(index)}
+              onJumpToField={(index, field) => openSection(index, field)}
+              stages={stages}
+              missing={missingNow}
+              documentProblems={documentProblems}
+              fieldProblems={crossFieldProblems}
+              submitError={submitError}
+              readOnly={readOnly}
+              canSubmit={canSubmitHere}
+              resubmit={resubmitHere}
+              studentSigns={studentSigns}
+              onePage
+            />
+          </div>
+        ) : null}
       </StepShell>
 
       <Toast message={toast.message} onDismiss={toast.dismiss} />

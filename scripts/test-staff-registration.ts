@@ -281,7 +281,11 @@ test("Mark as enrolled (2026-11-21): only from CoE / VoE issued in the menu and 
   assert.ok(menu.includes('const BEFORE_COE = ["draft", "submitted", "under_review", "action_required", "offer_issued", "offer_accepted"]') && menu.includes('aria-disabled="true" title="Issue the CoE/VoE first"'));
   assert.ok(menu.includes("onDone={(result) => { changed(result); setMailbox(true); }}") && menu.includes("<EnrolMailboxDialog applicationId={application.id} studentId={application.studentId}"));
   // The same Create Email form, Student and the linked profile locked, the outcome logged on the application; Skip logs and closes.
-  assert.ok(dialog.includes('<CreateEmailForm initialKind="student" personId={studentId}') && dialog.includes("locked applicationId={applicationId}") && dialog.includes('logApplicationMailbox(applicationId, "skipped"'));
+  assert.ok(dialog.includes('<CreateEmailForm initialKind="student" personId={student}') && dialog.includes("locked applicationId={applicationId}") && dialog.includes('logApplicationMailbox(applicationId, "skipped"'));
+  // 2026-11-23: a caller without the student (the Applications list row) still gets the form: the dialog reads the application's own
+  // student profile (student_id is NOT NULL), and only if none is found lets staff choose the student there (never Email Management).
+  assert.ok(dialog.includes('supabase.from("enrollment_applications").select("student_id").eq("id", applicationId)') && dialog.includes('<CreateEmailForm initialKind="student" personQuery=')
+    && !dialog.includes("then use Email Management"));
   assert.ok(form.includes("export default function CreateEmailSection() {") && form.includes("return <CreateEmailForm />;") && form.includes("disabled={locked || !status?.connected"));
   assert.ok(fn.includes("caller.rpc('application_mailbox_log'") && fn.includes("body.dryRun!==true") && list.includes("<EnrolMailboxDialog"));
   // The database: Enrolled only from CoE / VoE issued (or Undo back to it), never inserted as Enrolled, no "-> Enrolled" transition from elsewhere.
@@ -1182,6 +1186,211 @@ test("onboarding per business (2026-11-19): Add business checks the blanks befor
   assert.ok(!decline.textBody.includes("Referee 2") && /unable to proceed/.test(decline.textBody), "the decline email is polite and never shows the reason");
 });
 
+test("Google Maps manual search (2026-11-24): any text, up to five places, closed left out, no key / short text / error answered plainly", async () => {
+  const places = await load.import<typeof import("../supabase/functions/_shared/google-places.ts")>("../supabase/functions/_shared/google-places.ts");
+  const sent: string[] = [];
+  const answer = (body: unknown, status = 200) => (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body)).textQuery); return Response.json(body, { status }); }) as unknown as typeof fetch;
+  const raw = (id: string, name: string, status = "OPERATIONAL") => ({ id, displayName: { text: name }, businessStatus: status, addressComponents: [{ longText: "Perth", types: ["locality"] }, { longText: "WA", shortText: "WA", types: ["administrative_area_level_1"] }] });
+  const many = Array.from({ length: 7 }, (_, i) => raw(`p${i}`, `Aussizz ${i}`));
+  many[1] = raw("p1", "Aussizz closed", "CLOSED_PERMANENTLY");
+  const found = await places.searchPlaces("Aussizz Melbourne", "k", answer({ places: many }), { state: "VIC" });
+  assert.ok(found.ok && found.places.length === 5 && !found.places.some((p) => p.placeId === "p1"), "five places, closed one left out");
+  assert.equal(sent[0], "Aussizz Melbourne VIC Australia");
+  await places.searchPlaces("12 Smith St, Perth, Australia", "k", answer({ places: [] }));
+  assert.equal(sent[1], "12 Smith St, Perth, Australia", "text naming Australia is sent as typed");
+  const none = await places.searchPlaces("Nothing here", "k", answer({}));
+  assert.deepEqual([none.ok, (none as { reason: string }).reason], [false, "not_found"]);
+  const bad = await places.searchPlaces("Aussizz", "k", answer({}, 403));
+  assert.deepEqual([bad.ok, (bad as { reason: string }).reason], [false, "unavailable"]);
+  const calls = sent.length;
+  assert.equal((await places.searchPlaces("Aussizz", "", answer({}))).ok, false);
+  assert.equal((await places.searchPlaces("ab", "k", answer({}))).ok, false);
+  assert.equal(sent.length, calls, "no key / under 3 letters: no call");
+});
+
+test("Google Maps autofill (2026-11-24): Places (New) Text Search with the field mask, address parts, best match by name and state, cache, missing key skipped, rule off, Add business returns the office and the F04 takes it", async () => {
+  const places = await load.import<typeof import("../supabase/functions/_shared/google-places.ts")>("../supabase/functions/_shared/google-places.ts");
+  const components = [
+    { longText: "5", shortText: "5", types: ["subpremise"] }, { longText: "123", shortText: "123", types: ["street_number"] },
+    { longText: "Church Street", shortText: "Church St", types: ["route"] }, { longText: "Parramatta", shortText: "Parramatta", types: ["locality", "political"] },
+    { longText: "New South Wales", shortText: "NSW", types: ["administrative_area_level_1", "political"] }, { longText: "Australia", shortText: "AU", types: ["country", "political"] },
+    { longText: "2150", shortText: "2150", types: ["postal_code"] }];
+  assert.deepEqual(places.parseAddressComponents(components), { street: "5/123 Church Street", suburb: "Parramatta", state: "NSW", postcode: "2150", country: "Australia" });
+  assert.deepEqual(places.parseAddressComponents([{ longText: "Level 2", types: ["subpremise"] }, { longText: "Collins Street", types: ["route"] }, { longText: "Melbourne", types: ["locality"] }, { longText: "Victoria", shortText: "VIC", types: ["administrative_area_level_1"] }]),
+    { street: "Level 2 Collins Street", suburb: "Melbourne", state: "VIC", postcode: "", country: "" });
+  assert.deepEqual(places.parseAddressComponents(null), { street: "", suburb: "", state: "", postcode: "", country: "" });
+  assert.equal(places.placesQuery("ABC Education Pty Ltd", "new south wales"), "ABC Education Pty Ltd NSW Australia");
+  assert.ok(places.nameSimilarity("ABC EDUCATION PTY LTD", "ABC Education") === 1 && places.nameSimilarity("Global Education", "Global Education Consultants Sydney") >= 0.85);
+  assert.ok(places.nameSimilarity("Global", "Global Plumbing Services") < 0.6, "one shared word is not a match");
+  const raw = (id: string, name: string, comps = components, extra: Record<string, unknown> = {}) => ({ id, displayName: { text: name }, formattedAddress: "x", addressComponents: comps,
+    websiteUri: "https://abc.example", nationalPhoneNumber: "(02) 9999 0000", internationalPhoneNumber: "+61 2 9999 0000", googleMapsUri: "https://maps.google.com/?cid=1", businessStatus: "OPERATIONAL", ...extra });
+  const vic = components.map((c) => c.types.includes("administrative_area_level_1") ? { longText: "Victoria", shortText: "VIC", types: c.types } : c);
+  const candidates = [raw("p-other-state", "ABC Education", vic), raw("p-closed", "ABC Education", components, { businessStatus: "CLOSED_PERMANENTLY" }), raw("p-near", "ABC Migration"), raw("p-best", "ABC Education Group Parramatta")];
+  const best = places.pickBestPlace(candidates, { names: ["ABC Education Pty Ltd"], state: "NSW", postcode: "2150" });
+  assert.equal(best?.placeId, "p-best", "same state, open, closest name");
+  assert.ok(best!.matchPercent >= 85 && best!.website === "https://abc.example" && best!.phone === "(02) 9999 0000");
+  assert.equal(places.pickBestPlace([raw("p-near", "ABC Migration")], { names: ["ABC Education"], state: "NSW" }), null, "below the match needed");
+  assert.equal(places.pickBestPlace(candidates.slice(0, 2), { names: ["ABC Education"], state: "NSW" }), null, "another state / closed for good never match");
+  assert.equal(places.pickBestPlace([raw("p-near", "ABC Migration")], { names: ["ABC Education"], state: "NSW", postcode: "2150" }, 30)?.placeId, "p-near", "the rule's lower match accepts it");
+  assert.deepEqual(places.placeF04Values(best), { office_street_address: "5/123 Church Street", office_suburb: "Parramatta 2150", office_state: "NSW", office_country: "Australia", agent_website: "https://abc.example" });
+  assert.equal(places.placeAddressLine(best), "5/123 Church Street, Parramatta NSW 2150");
+
+  // The call: POST, key and field mask in headers, AU region; no key: nothing called; an error: unavailable; a miss on the first name tries the legal name.
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetchPlaces = (answer: (body: { textQuery: string }) => Response) => (async (url: string, init: RequestInit) => { calls.push({ url: String(url), init }); return answer(JSON.parse(String(init.body))); }) as unknown as typeof fetch;
+  const noKey = await places.searchPlace({ names: ["ABC Education"], state: "NSW" }, "", fetchPlaces(() => new Response("{}")));
+  assert.deepEqual([noKey.ok, (noKey as { reason: string }).reason, calls.length], [false, "not_configured", 0], "missing key: skipped, no call");
+  const ok = await places.searchPlace({ names: ["ABC Education", "ABC EDUCATION PTY LTD"], state: "NSW", postcode: "2150" }, "key-1", fetchPlaces(() => Response.json({ places: candidates })));
+  assert.ok(ok.ok && ok.place.placeId === "p-best");
+  const h = calls[0].init.headers as Record<string, string>;
+  assert.equal(calls[0].url, "https://places.googleapis.com/v1/places:searchText"); assert.equal(calls[0].init.method, "POST");
+  assert.equal(h["X-Goog-Api-Key"], "key-1");
+  assert.equal(h["X-Goog-FieldMask"], "places.id,places.displayName,places.formattedAddress,places.addressComponents,places.websiteUri,places.nationalPhoneNumber,places.internationalPhoneNumber,places.googleMapsUri,places.businessStatus");
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), { textQuery: "ABC Education NSW Australia", regionCode: "AU", languageCode: "en", pageSize: 5 });
+  assert.equal(calls.length, 1, "the same name twice is searched once");
+  calls.length = 0;
+  const second = await places.searchPlace({ names: ["Sunrise Study", "ABC Education Pty Ltd"], state: "NSW" }, "key-1", fetchPlaces((b) => Response.json({ places: b.textQuery.startsWith("ABC") ? candidates : [] })));
+  assert.ok(second.ok && calls.length === 2, "the legal name when the trading name finds nothing");
+  const down = await places.searchPlace({ names: ["ABC Education"], state: "NSW" }, "key-1", fetchPlaces(() => new Response("denied", { status: 403 })));
+  assert.deepEqual([down.ok, (down as { reason: string }).reason], [false, "unavailable"]);
+  const thrown = await places.searchPlace({ names: ["ABC Education"], state: "NSW" }, "key-1", (async () => { throw new Error("timeout"); }) as unknown as typeof fetch);
+  assert.deepEqual([thrown.ok, (thrown as { reason: string }).reason], [false, "unavailable"], "a timeout never throws");
+  // The cache by ABN: a hit makes no call; "not found" is kept too; "unavailable" is not.
+  const store = new Map<string, { found: boolean; place: unknown }>();
+  const cache = { get: async (abn: string) => (store.get(abn) as never) ?? null, put: async (abn: string, _q: string, place: unknown) => { store.set(abn, { found: place !== null, place }); } };
+  calls.length = 0;
+  const first = await places.searchPlaceCached("12 345 678 901", { names: ["ABC Education"], state: "NSW" }, "key-1", cache, fetchPlaces(() => Response.json({ places: candidates })));
+  const again = await places.searchPlaceCached("12345678901", { names: ["ABC Education"], state: "NSW" }, "key-1", cache, fetchPlaces(() => Response.json({ places: [] })));
+  assert.ok(first.ok && !first.cached && again.ok && again.cached && calls.length === 1, "reused from the cache");
+  await places.searchPlaceCached("49004028077", { names: ["Nobody Here"], state: "VIC" }, "key-1", cache, fetchPlaces(() => Response.json({ places: [] })));
+  assert.deepEqual(store.get("49004028077"), { found: false, place: null });
+  await places.searchPlaceCached("53004085616", { names: ["ABC"], state: "VIC" }, "key-1", cache, fetchPlaces(() => new Response("", { status: 500 })));
+  assert.ok(!store.has("53004085616"));
+  const unset = await places.searchPlaceCached("12345678901", { names: ["ABC"] }, "", cache);
+  assert.equal((unset as { reason: string }).reason, "not_configured");
+
+  // The function: Add business's ABN lookup returns the office (cached by ABN, service role); the rule switches it off; no key: configured false.
+  const BHP = "49004028077";
+  const abrAnswer = `c(${JSON.stringify({ Abn: BHP, AbnStatus: "Active", AbnStatusEffectiveFrom: "2000-11-01", Acn: "004028077", AddressPostcode: "3000", AddressState: "VIC", BusinessName: ["BHP"], EntityName: "BHP GROUP LIMITED", EntityTypeName: "Australian Public Company", Gst: "2000-07-01", Message: "" })}`;
+  const bhpPlace = raw("p-bhp", "BHP", vic.map((c) => c.types.includes("locality") ? { ...c, longText: "Melbourne" } : c.types.includes("postal_code") ? { ...c, longText: "3000" } : c));
+  const service: Array<[string, Record<string, unknown>]> = [];
+  const mkPorts = (key: string, rules: Record<string, unknown> = {}) => ({ isServiceCaller: false, later: (w: Promise<unknown>) => w.then(() => undefined), letterhead: async () => null, uuid: () => "00000000-0000-4000-8000-00000000eeee",
+    abr: { guid: "guid-1", fetch: (async () => new Response(abrAnswer)) as unknown as typeof fetch },
+    places: { key, fetch: fetchPlaces(() => Response.json({ places: [bhpPlace] })) },
+    admin: async (action: string) => { if (action === "subject_search") return []; throw new Error(`unexpected ${action}`); },
+    callerRpc: async (name: string) => { if (name === "abr_lookup_save") return "2026-11-24T00:00:00Z"; throw new Error(`unexpected rpc ${name}`); },
+    serviceRpc: async (name: string, args: Record<string, unknown>) => {
+      service.push([name, args]);
+      if (name === "business_rule_values") return rules;
+      if (name === "google_place_cache_get") return null;
+      if (name === "google_place_cache_put") return null;
+      throw new Error(`unexpected service rpc ${name}`);
+    }, service: async () => false,
+    storage: { download: async () => null, upload: async () => true, remove: async () => undefined, signedUrl: async () => null },
+    mail: { provider: null, config: { from: null, siteUrl: "", adminTo: [] } } }) as unknown as Parameters<typeof signingCore.handleSigning>[1];
+  type Looked = { ok: boolean; places?: { configured: boolean; ok: boolean; place?: { street: string; suburb: string; state: string; postcode: string; website: string; phone: string; mapsUri: string } } };
+  const call = (ports: Parameters<typeof signingCore.handleSigning>[1]) => signingCore.handleSigning({ body: { action: "agent_onboarding_abn_lookup", abn: BHP }, upload: null, ip: null, userAgent: null }, ports) as Promise<Looked>;
+  calls.length = 0;
+  const looked = await call(mkPorts("key-1"));
+  assert.ok(looked.ok && looked.places?.ok, "the office comes back with the ABN lookup");
+  assert.deepEqual([looked.places!.place!.street, looked.places!.place!.suburb, looked.places!.place!.state, looked.places!.place!.postcode, looked.places!.place!.website], ["5/123 Church Street", "Melbourne", "VIC", "3000", "https://abc.example"]);
+  assert.equal(JSON.parse(String(calls[0].init.body)).textQuery, "BHP VIC Australia");
+  assert.ok(service.some(([n, a]) => n === "google_place_cache_put" && a.p_abn === BHP), "kept by ABN");
+  calls.length = 0;
+  const off = await call(mkPorts("key-1", { "agents.google_maps_autofill": false }));
+  assert.ok(off.ok && off.places === undefined && calls.length === 0, "rule off: no Google call");
+  const noKeyLookup = await call(mkPorts(""));
+  assert.ok(noKeyLookup.ok && noKeyLookup.places?.configured === false && calls.length === 0, "no key: nothing called, the lookup works as before");
+
+  // The F04: the office postcode kept on the business joins the suburb; the business record's office row and website are used.
+  const f04 = signingCore.f04Prefill({ details: null, confirmed: { legalEntity: "ABC", tradingName: "ABC", gstRegistered: true, state: "NSW", postcode: "2000" },
+    record: { office_street_address: "5/123 Church Street", office_suburb: "Parramatta", office_postcode: "2150", office_state: "NSW", agent_website: "https://abc.example" } });
+  assert.deepEqual([f04.office_street_address, f04.office_suburb, f04.office_state, f04.agent_website], ["5/123 Church Street", "Parramatta 2150", "NSW", "https://abc.example"]);
+
+  // The source: the key only from the function's environment, never in the browser code; staff confirm on Add business; Add business keeps it.
+  assert.match(read("supabase/functions/document-signing/index.ts"), /Deno\.env\.get\("EF_GOOGLE_MAPS_KEY"\)/);
+  assert.ok(!/EF_GOOGLE_MAPS_KEY|X-Goog-Api-Key|places\.googleapis/.test(read("src/pages/admin/components/AddBusinessForm.tsx") + read("src/lib/signingApi.ts")), "the key never reaches the browser");
+  assert.ok(read("src/pages/admin/components/AddBusinessForm.tsx").includes("Head office") && read("supabase/functions/document-signing/onboarding.ts").includes(`ctx.rpc("agency_places_attach"`));
+  assert.ok(read("supabase/functions/.env.example").includes("EF_GOOGLE_MAPS_KEY="));
+});
+
+test("Google Maps connection (2026-11-24): the key saved in Integrations > Connections (Vault, service RPC) is used before EF_GOOGLE_MAPS_KEY, read once per request; Check connection makes one places.id search, admins only, reports Google's error; the key never reaches the browser or the summary", async () => {
+  const places = await load.import<typeof import("../supabase/functions/_shared/google-places.ts")>("../supabase/functions/_shared/google-places.ts");
+  const VAULT_KEY = "AIzaVaultKey_0123456789abcdefghijklmnopq", ENV_KEY = "AIzaEnvKey-0123456789abcdefghijklmnopqrs";
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const fetchPlaces = (answer: () => Response) => (async (url: string, init: RequestInit) => { calls.push({ url: String(url), init }); return answer(); }) as unknown as typeof fetch;
+  const keyOf = (i: number) => (calls[i].init.headers as Record<string, string>)["X-Goog-Api-Key"];
+  const service: Array<[string, Record<string, unknown>]> = [];
+  const BHP = "49004028077";
+  const abrAnswer = `c(${JSON.stringify({ Abn: BHP, AbnStatus: "Active", AbnStatusEffectiveFrom: "2000-11-01", Acn: "004028077", AddressPostcode: "3000", AddressState: "VIC", BusinessName: ["BHP"], EntityName: "BHP GROUP LIMITED", EntityTypeName: "Australian Public Company", Gst: "2000-07-01", Message: "" })}`;
+  const mkPorts = (opts: { env: string; vault: unknown; admin?: boolean; answer?: () => Response }) => ({ isServiceCaller: false, later: (w: Promise<unknown>) => w.then(() => undefined), letterhead: async () => null, uuid: () => "00000000-0000-4000-8000-00000000eeef",
+    abr: { guid: "guid-1", fetch: (async () => new Response(abrAnswer)) as unknown as typeof fetch },
+    places: { key: opts.env, fetch: fetchPlaces(opts.answer ?? (() => Response.json({ places: [] }))) },
+    admin: async (action: string) => { if (action === "subject_search") return []; throw new Error(`unexpected ${action}`); },
+    callerRpc: async (name: string) => { if (name === "abr_lookup_save") return "2026-11-24T00:00:00Z"; if (name === "cms_is_admin") return opts.admin ?? true; throw new Error(`unexpected rpc ${name}`); },
+    serviceRpc: async (name: string, args: Record<string, unknown>) => {
+      service.push([name, args]);
+      if (name === "integration_google_maps_key") { if (opts.vault instanceof Error) throw opts.vault; return opts.vault; }
+      if (name === "business_rule_values") return {};
+      if (["google_place_cache_get", "google_place_cache_put", "integration_google_maps_check_record"].includes(name)) return null;
+      throw new Error(`unexpected service rpc ${name}`);
+    }, service: async () => false,
+    storage: { download: async () => null, upload: async () => true, remove: async () => undefined, signedUrl: async () => null },
+    mail: { provider: null, config: { from: null, siteUrl: "", adminTo: [] } } }) as unknown as Parameters<typeof signingCore.handleSigning>[1];
+  const lookup = (ports: Parameters<typeof signingCore.handleSigning>[1]) => signingCore.handleSigning({ body: { action: "agent_onboarding_abn_lookup", abn: BHP }, upload: null, ip: null, userAgent: null }, ports) as Promise<{ places?: { configured: boolean } }>;
+
+  // Key source: the connection first, the secret as fallback, nothing when neither; the service RPC is read once per request.
+  calls.length = 0; service.length = 0;
+  const both = mkPorts({ env: ENV_KEY, vault: `  ${VAULT_KEY} ` });
+  assert.equal(await signingCore.placesKey(both), VAULT_KEY);
+  await lookup(both);
+  assert.ok(calls.length >= 1 && calls.every((_, i) => keyOf(i) === VAULT_KEY), "the saved connection's key is sent, not the secret");
+  assert.equal(service.filter(([n]) => n === "integration_google_maps_key").length, 1, "read once per request (ports)");
+  calls.length = 0;
+  await lookup(mkPorts({ env: ENV_KEY, vault: null }));
+  assert.ok(calls.length >= 1 && keyOf(0) === ENV_KEY, "no saved connection: EF_GOOGLE_MAPS_KEY");
+  assert.equal(await signingCore.placesKey(mkPorts({ env: ENV_KEY, vault: new Error("rpc down") })), ENV_KEY, "the RPC failing falls back too");
+  assert.equal(await signingCore.placesKey(mkPorts({ env: ENV_KEY, vault: { apiKey: VAULT_KEY } })), ENV_KEY, "only a text answer counts");
+  calls.length = 0;
+  const none = await lookup(mkPorts({ env: "", vault: null }));
+  assert.ok(none.places?.configured === false && calls.length === 0, "neither: not set up, no call");
+
+  // Check connection: one search, field mask places.id, the key in the header only; Google's error text reported; logged; admins only.
+  const check = (ports: Parameters<typeof signingCore.handleSigning>[1]) => signingCore.handleSigning({ body: { action: "integration_google_maps_check" }, upload: null, ip: null, userAgent: null }, ports) as Promise<Record<string, unknown>>;
+  calls.length = 0; service.length = 0;
+  const good = await check(mkPorts({ env: ENV_KEY, vault: VAULT_KEY, answer: () => Response.json({ places: [{ id: "p1" }] }) }));
+  assert.deepEqual(good, { ok: true, source: "connection" });
+  assert.equal(calls.length, 1); assert.equal(calls[0].url, places.PLACES_SEARCH_URL);
+  assert.equal((calls[0].init.headers as Record<string, string>)["X-Goog-FieldMask"], "places.id");
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), { textQuery: "Melbourne VIC Australia", regionCode: "AU", languageCode: "en", pageSize: 1 });
+  assert.ok(service.some(([n, a]) => n === "integration_google_maps_check_record" && a.p_ok === true));
+  const googleError = { error: { code: 403, message: "Places API (New) has not been used in project 123 before or it is disabled.", status: "PERMISSION_DENIED", details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "SERVICE_DISABLED" }] } };
+  const bad = await check(mkPorts({ env: "", vault: VAULT_KEY, answer: () => Response.json(googleError, { status: 403 }) }));
+  assert.deepEqual([bad.ok, bad.reason, bad.status, bad.code, bad.source], [false, "rejected", 403, "SERVICE_DISABLED", "connection"]);
+  assert.match(String(bad.message), /has not been used in project 123/);
+  assert.ok(!JSON.stringify(bad).includes(VAULT_KEY) && !JSON.stringify(good).includes(VAULT_KEY), "the answer never holds the key");
+  const echoed = await places.checkPlacesKey(VAULT_KEY, (async () => Response.json({ error: { message: `bad key ${VAULT_KEY}` } }, { status: 400 })) as unknown as typeof fetch);
+  assert.ok(!echoed.ok && !JSON.stringify(echoed).includes(VAULT_KEY), "an echoed key is stripped");
+  const fallback = await check(mkPorts({ env: ENV_KEY, vault: null, answer: () => Response.json({}) }));
+  assert.deepEqual([fallback.ok, fallback.source], [true, "fallback_secret"]);
+  calls.length = 0;
+  const unset = await check(mkPorts({ env: "", vault: null }));
+  assert.deepEqual([unset.ok, unset.reason, unset.source, calls.length], [false, "not_configured", "none", 0]);
+  const down = await places.checkPlacesKey(VAULT_KEY, (async () => { throw new Error("timeout"); }) as unknown as typeof fetch);
+  assert.deepEqual([down.ok, (down as { reason: string }).reason], [false, "unavailable"]);
+  calls.length = 0;
+  await assert.rejects(check(mkPorts({ env: ENV_KEY, vault: VAULT_KEY, admin: false })), (e: Error & { status?: number }) => e.status === 403);
+  assert.equal(calls.length, 0, "not an admin: no Google call");
+
+  // The screen: Google Maps uses the Vault form (password input, Check connection through document-signing, never a key in the browser);
+  // the summary shown is the key's last four characters (keyEnd), never apiKey.
+  const form = read("src/pages/admin/integrations/CommConnectionForm.tsx");
+  assert.ok(form.includes("'google_maps'") && form.includes("integration_comm_credentials_save") && form.includes("checkGoogleMapsConnection") && form.includes("summary?.keyEnd"));
+  assert.ok(form.includes("https://console.cloud.google.com/apis/credentials") && form.includes("Enable Places API (New) and restrict the key to it"));
+  assert.ok(!/summary\??\.apiKey|X-Goog-Api-Key|places\.googleapis/.test(form + read("src/lib/signingApi.ts")), "no key read back or sent from the browser");
+  assert.ok(read("src/pages/admin/integrations/ConnectionsPage.tsx").includes("VAULT_FORM_CONNECTORS"));
+});
+
 test("ABN prefill (2026-11-19): the ABR lookup checks the checksum first, needs the GUID, reads a found / cancelled / missing ABN and survives the register being down; the F04 prefill maps the brief's fields, stays editable and is recorded; the title and the referees are checked", async () => {
   const abrLib = await load.import<typeof import("../supabase/functions/_shared/validation/abr.ts")>("../supabase/functions/_shared/validation/abr.ts");
   const BHP = "49004028077"; // BHP Group Limited, a large listed company (public ABN)
@@ -1701,7 +1910,7 @@ test("Microsoft 365 status (2026-11-20): one app-only check behind Email Managem
   // The screens: no hard-coded status; one shared check; Microsoft 365 first on Connections; named "connection verified" messages.
   const page = read("src/pages/admin/EmailManagementPage.tsx"), connections = read("src/pages/admin/integrations/ConnectionsPage.tsx"), fn = read("supabase/functions/student-office365/index.ts"), adminFn = read("supabase/functions/integrations-admin/index.ts");
   assert.ok(!page.includes("Not configured") && !page.includes("Microsoft 365 connection required.") && page.includes("<Microsoft365Badge />") && read("src/pages/admin/components/CreateEmailSection.tsx").includes("fetchEmailPeople(kind, personQuery)"), "Email Management reads the live status and loads people");
-  assert.ok(connections.includes("Number(b.connector_id === M365) - Number(a.connector_id === M365)") && connections.includes("<Microsoft365Panel />") && !connections.includes("announce('Connection verified.')") && !connections.includes("setNotice('Connection verified.')"), "Microsoft 365 first, its own panel, named messages");
+  assert.ok(connections.includes("Number(b.id === M365) - Number(a.id === M365)") && connections.includes("<Microsoft365Panel />") && !connections.includes("announce('Connection verified.')") && !connections.includes("setNotice('Connection verified.')"), "Microsoft 365 first, its own panel, named messages");
   assert.ok(fn.includes("action==='m365_status'||action==='people'") && fn.includes("caller.rpc('admin_business_require')") && adminFn.includes("c.connector_id==='microsoft365'") && adminFn.includes("microsoft365Status("), "both functions use the one check");
   const sql = read("supabase/migrations/20261120163517_email_management_people.sql").replace(/\r\n/g, "\n");
   assert.ok(sql.includes("perform public.admin_business_require();") && sql.includes("revoke all on function public.email_mgmt_people(text, text) from public, anon;"), "people list: SLIT administrators only");
@@ -2097,9 +2306,11 @@ test("the TypeScript transition table matches the database function and the stat
 test("Employees actions follow the status and what exists; each one is a legal move with a confirmation", () => {
   const base = { liveDocumentLink: false, rejectedDocuments: 0, allApproved: false, offer: null, activationInvited: false };
   const acts = (status: string, extra: Record<string, unknown> = {}) => status && staffStatusLib.employeeActions({ ...base, ...extra, status } as never);
-  assert.deepEqual(acts("applied"), ["send_documents_link", "reject"]);
-  assert.deepEqual(acts("invited"), ["resend_documents_link", "reject"], "no live link: nothing to revoke");
-  assert.deepEqual(acts("invited", { liveDocumentLink: true }), ["resend_documents_link", "revoke_link", "reject"]);
+  // STAFF-OFFER-FULL-PART-TIME: offer details first, then Send offer, before any document.
+  assert.deepEqual(acts("applied"), ["add_pay_details", "send_documents_link", "reject"]);
+  assert.deepEqual(acts("applied", { payComplete: true }), ["send_offer", "edit_pay_details", "send_documents_link", "reject"]);
+  assert.deepEqual(acts("invited"), ["add_pay_details", "resend_documents_link", "reject"], "no live link: nothing to revoke");
+  assert.deepEqual(acts("invited", { liveDocumentLink: true }), ["add_pay_details", "resend_documents_link", "revoke_link", "reject"]);
   assert.deepEqual(acts("documents_submitted"), ["reject"], "nothing to offer before every document is approved");
   assert.deepEqual(acts("documents_submitted", { rejectedDocuments: 1 }), ["send_reupload_link", "reject"]);
   assert.deepEqual(acts("documents_submitted", { allApproved: true }), ["add_pay_details", "reject"], "pay details come before the offer");
@@ -2125,7 +2336,7 @@ test("Employees actions follow the status and what exists; each one is a legal m
     }
   }
   for (const action of ["reject", "withdraw_offer", "reopen"] as const) assert.equal(staffStatusLib.EMPLOYEE_ACTION[action].note, "required", `${action} needs a note`);
-  for (const kind of ["application_received", "already_applied", "admin_new_application", "document_invite", "reupload_invite", "admin_documents_submitted", "offer", "signed_offer", "admin_offer_signed", "rejected", "access_ready"]) {
+  for (const kind of ["application_received", "already_applied", "admin_new_application", "document_invite", "reupload_invite", "admin_documents_submitted", "offer", "signed_offer", "admin_offer_signed", "admin_offer_declined", "rejected", "access_ready"]) {
     assert.ok(staffStatusLib.EMAIL_KIND_LABEL[kind], `email kind ${kind} has a label for the admin`);
   }
   // Staff > Employees is the simple Active / Inactive page since 20261110170000 (see "simple employees" below).
@@ -2402,7 +2613,7 @@ test("onboarding: a file is checked by content, the database approves the type B
   let run = linkDeps();
   const r = await onboard.handleOnboarding(linkRequest("upload", { category: "Passport", expiryDate: "2031-01-01", replaces: "" }, new File([PDF_BYTES], "C:\\docs\\passport.pdf", { type: "application/pdf" })), run.deps);
   assert.equal(r.status, 200);
-  assert.deepEqual(run.names().filter((n) => n !== "limit"), ["hr_svc_upload_target", "upload", "hr_svc_document_add", "remove"]);
+  assert.deepEqual(run.names().filter((n) => n !== "limit" && n !== "link_opened"), ["hr_svc_upload_target", "upload", "hr_svc_document_add", "remove"]);
   assert.deepEqual(run.calls.find(([n]) => n === "upload")![1], { p: "p-1/passport/validated-rnd.pdf", type: "application/pdf", size: PDF_BYTES.length });
   const added = run.calls.find(([n]) => n === "hr_svc_document_add")![1] as Record<string, unknown>;
   assert.deepEqual([added.p_path, added.p_filename, added.p_mime, added.p_expiry], ["p-1/passport/validated-rnd.pdf", "passport.pdf", "application/pdf", "2031-01-01"]);
@@ -2441,7 +2652,7 @@ test("onboarding: a rejected category leaves the current file and checklist unto
     ...run.deps, checkOwnership: async () => ({ ok: false, status: 422, error: "Upload an academic record." }),
   });
   assert.deepEqual(result, { status: 422, body: { error: "Upload an academic record.", field: "file" } });
-  assert.deepEqual(run.names().filter((name) => name !== "limit"), ["hr_svc_upload_target"]);
+  assert.deepEqual(run.names().filter((name) => name !== "limit" && name !== "link_opened"), ["hr_svc_upload_target"]);
   assert.deepEqual(run.scheduled, []);
 });
 
@@ -2505,6 +2716,30 @@ test("HR mail: the local Postmark mock is only reachable against a local Supabas
   await hrMail.selectHrMailProvider({ ...on, SUPABASE_URL: "https://xcpydisstlvtvcsqnjob.supabase.co" }, { fetch: fakeFetch })!.send(message);
   assert.deepEqual(seen, ["http://host.docker.internal:57390/email", "https://api.postmarkapp.com/email"], "hosted always talks to Postmark itself");
   assert.equal(hrMail.selectHrMailProvider({ SUPABASE_URL: "http://kong:8000" }), null, "sending off without the switches");
+});
+
+test("branded email layout (2026-11-24): same words, escaped, https buttons, sign-off becomes the signature, Postmark adds HTML to text-only mail", async () => {
+  const eh = await load.import<typeof import("../supabase/functions/_shared/email-html.ts")>("../supabase/functions/_shared/email-html.ts");
+  eh.resetEmailBranding();
+  eh.setEmailBranding({ logoUrl: "https://cdn.example/logo.png", logoWidth: 350, logoHeight: 88, legalName: "Example Pty Ltd T/A Skyline", rto: "45989", cricos: "04114B", email: "info@example.test" });
+  const text = "Hello Ann <b>,\n\nSet your password to open the agent portal:\nhttps://x.example/agency/accept-invite#t=abc\n\n- one\n- two\n\nName: Ann\nEmail: ann@example.test\n\nMessage from the sender:\nBring ID.\n\nPay your initial deposit: https://x.example/sign#t=def\n\nhttp://evil.example/x\n\nSkyline Institute of Technology\nThis is an automated message.";
+  const parts = eh.textEmailBlocks(text);
+  assert.deepEqual(parts.blocks.map((b) => b.type), ["p", "p", "button", "list", "details", "note", "button", "p"]);
+  assert.ok(parts.signedOff && parts.greeting, "the plain-text sign-off is taken off and the email greets the person");
+  const html = eh.textEmailHtml("Set your password", text);
+  assert.ok(html.startsWith("<!doctype html>") && html.includes("Hello Ann &lt;b&gt;,") && !html.includes("<b>,"), "data is escaped");
+  assert.ok(html.includes('href="https://x.example/agency/accept-invite#t=abc"') && html.includes(">Set your password</a>") && html.includes(">Pay your initial deposit</a>"), "labelled links are buttons");
+  assert.ok(!html.includes('href="http://evil.example/x"'), "plain http links are not made clickable on a hosted address");
+  assert.ok(html.includes('src="https://cdn.example/logo.png"') && html.includes('width="175"') && html.includes("RTO 45989") && html.includes("Kind regards,") && html.includes("<!--email-note-->"));
+  assert.equal(eh.readableOnWhite("#ea6619"), "#b64f13", "the button colour is darkened until white text reads on it");
+  assert.equal(eh.safeEmailUrl("javascript:alert(1)"), null);
+  const sent: Array<Record<string, unknown>> = [];
+  const fakeFetch = (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ ErrorCode: 0, MessageID: "abcdef12-3456" }), { status: 200 }); }) as unknown as typeof fetch;
+  const provider = hrMail.selectHrMailProvider({ EF_NOTIFICATION_EMAIL_ENABLED: "true", EF_POSTMARK_SERVER_TOKEN: "t", SUPABASE_URL: "https://xcpydisstlvtvcsqnjob.supabase.co" }, { fetch: fakeFetch })!;
+  await provider.send({ deliveryId: "d", from: { name: "n", email: "f@example.test" }, to: "x@example.test", subject: "Ready for review: ZZ", textBody: "ZZ signed." });
+  assert.equal(sent[0].TextBody, "ZZ signed.", "the text part is unchanged");
+  assert.ok(String(sent[0].HtmlBody).includes("Ready for review: ZZ") && String(sent[0].HtmlBody).includes("ZZ signed."), "text-only mail gets the branded HTML");
+  eh.resetEmailBranding();
 });
 
 test("HR mail templates: applicant mail without a link has no URL; links and names are one line; no token in admin mail", () => {
@@ -2673,8 +2908,8 @@ test("staff-register creates no login and keeps no password code", () => {
 /* ------------------------------------------------------------------ documents and submit rules */
 
 const docs = (today: string) => [
-  { category: "Passport", expiryDate: "2031-01-01" }, { category: "Visa", expiryDate: "2030-01-01" }, { category: "English", expiryDate: null },
-  { category: "Academic", expiryDate: null }, { category: "Academic", expiryDate: null }, { category: "Health Insurance", expiryDate: today },
+  { category: "Passport", expiryDate: today }, { category: "Visa", expiryDate: "2030-01-01" }, { category: "Void Cheque", expiryDate: null },
+  { category: "Academic", expiryDate: null }, { category: "Academic", expiryDate: null },
 ].map((d, i) => ({ ...d, id: `d${i}`, extractionStatus: "pending" as const, extracted: {} }));
 const completeDetails = {
   is_australian_citizen: false as boolean | null, first_name: "Tara", middle_name: "", last_name: "Trainer", date_of_birth: "1990-05-06", phone: "+61400000111",
@@ -2683,7 +2918,7 @@ const completeDetails = {
   tax_residency: "resident", tax_free_threshold: "yes", study_loan: "no", super_choice: "default", super_fund_name: "", super_fund_abn: "", super_usi: "", super_member_number: "",
 };
 
-test("submit needs the details, citizenship, every required document with a current expiry date, and the bank details", () => {
+test("submit needs the details, citizenship and every required document with a current expiry date (documents only: no bank, tax or super)", () => {
   const now = new Date("2026-11-09T02:00:00Z");
   const today = "2026-11-09";
   const all = docs(today);
@@ -2691,34 +2926,31 @@ test("submit needs the details, citizenship, every required document with a curr
   const texts = (details = completeDetails, documents = all, bank = true) => wizardLib.wizardProblems(details, documents, bank, now).map((p) => p.text);
   assert.deepEqual(texts(), []);
   assert.deepEqual(texts(completeDetails, without("Passport")), ["A passport is required before you can submit."]);
-  assert.deepEqual(texts(completeDetails, without("Visa")), ["Upload your visa."]);
-  assert.deepEqual(texts(completeDetails, without("English")), ["Upload your English test result."]);
-  assert.deepEqual(texts({ ...completeDetails, is_australian_citizen: true, visa_subclass: "" }, without("Visa").filter((d) => d.category !== "English")), [], "a citizen needs no visa, no English result and no visa subclass");
-  assert.deepEqual(texts(completeDetails, without("Academic")), ["Upload your academic results."]);
-  assert.deepEqual(texts(completeDetails, without("Health Insurance")), ["Upload your health insurance."]);
-  assert.deepEqual(texts(completeDetails, docs("2026-11-08")), ["Enter a current expiry date for your health insurance."]);
-  assert.deepEqual(texts(completeDetails, [...without("English"), { ...all[2], expiryDate: "2026-01-01" }]), ["Enter a current expiry date for your English test result."]);
+  assert.deepEqual(texts(completeDetails, without("Visa")), [], "the visa is optional");
+  assert.deepEqual(texts(completeDetails, without("Void Cheque")), [], "the void cheque is optional");
+  assert.deepEqual(texts({ ...completeDetails, is_australian_citizen: true, visa_subclass: "" }, without("Visa")), [], "a citizen needs no visa and no visa subclass");
+  assert.deepEqual(texts(completeDetails, without("Academic")), [], "academic results are optional");
+  assert.deepEqual(texts(completeDetails, docs("2026-11-08")), ["Enter a current expiry date for your passport."]);
+  assert.deepEqual(texts(completeDetails, [...all, { ...all[0], id: "en", category: "English", expiryDate: "2020-01-01" }, { ...all[0], id: "hi", category: "Health Insurance", expiryDate: "2020-01-01" }]), [], "English and health insurance are no longer asked: an old upload never blocks Submit");
   assert.deepEqual(texts(completeDetails, [...without("Passport"), { ...all[0], expiryDate: null }]), ["Enter a current expiry date for your passport."], "a passport uploaded without its date still needs one before Submit");
   assert.deepEqual(texts(completeDetails, [...all, { ...all[0], id: "lic", category: "Driving Licence", expiryDate: "2020-01-01" }]), [], "the optional licence never blocks Submit");
   assert.deepEqual(texts({ ...completeDetails, is_australian_citizen: null }), ["Tell us whether you are an Australian citizen."]);
-  assert.deepEqual(texts(completeDetails, all, false), ["Enter your bank details."]);
+  assert.deepEqual(texts(completeDetails, all, false), [], "bank details are not asked on the link");
   assert.ok(!texts().some((p) => /role/i.test(p)), "no role is asked of an applicant");
   const blank = wizardLib.wizardProblems({ ...staffRules.EMPTY_STAFF_DETAILS }, [], false, now);
   assert.deepEqual(blank.map((p) => p.text), [
     "Tell us whether you are an Australian citizen.", "Enter your first name.", "Enter your last name.", "Enter your date of birth.", "Enter your mobile number.",
     "Enter the street address.", "Enter the suburb or city.", "Enter the country.", "Enter the emergency contact's name.", "Enter the emergency contact's phone number.",
     "Enter how they are related to you.", "Enter your nationality.", "Enter your passport number.",
-    "Tell us your residency status for tax purposes.", "Tell us whether you have a study or training support loan.", "Choose how your super is paid.",
-    "A passport is required before you can submit.", "Upload your visa.", "Upload your English test result.", "Upload your academic results.", "Upload your health insurance.",
-    "Enter your bank details.",
+    "A passport is required before you can submit.",
   ], "everything missing, in the order the database checks it");
   // Each problem belongs to the step that fixes it; a step is complete (ticked) once it has none.
-  assert.deepEqual([...new Set(blank.map((p) => p.step))], ["documents", "prefill", "personal", "tax", "bank"]);
-  assert.deepEqual(wizardLib.STAFF_WIZARD.map((s) => s.id), ["documents", "prefill", "personal", "bank", "tax", "review"], "Tax and super sits between Bank details and Review");
+  assert.deepEqual([...new Set(blank.map((p) => p.step))], ["documents", "prefill", "personal"]);
+  assert.deepEqual(wizardLib.STAFF_WIZARD.map((s) => s.id), ["documents", "prefill", "personal", "review"], "documents only: no Bank details or Tax and super steps");
   assert.ok(!texts().some((p) => /tax file|tfn/i.test(p)) && !Object.keys(staffRules.EMPTY_STAFF_DETAILS).some((k) => /tfn|tax_file/.test(k)), "no tax file number is asked for anywhere");
   assert.equal(wizardLib.stepComplete("documents", blank), false);
   assert.equal(wizardLib.stepComplete("review", []), true);
-  assert.equal(wizardLib.stepComplete("review", wizardLib.wizardProblems(completeDetails, all, false, now)), false);
+  assert.equal(wizardLib.stepComplete("review", wizardLib.wizardProblems(completeDetails, without("Passport"), false, now)), false);
   // The address belongs to Personal details, or to Check details when an Australian licence gave it.
   const licence = { id: "lic", category: "Driving Licence", expiryDate: "2030-01-01", extractionStatus: "done" as const, extracted: { au_street: "9 Licence Rd" } };
   assert.equal(wizardLib.wizardProblems({ ...completeDetails, address_suburb: "" }, all, true, now)[0].step, "personal");
@@ -2729,18 +2961,20 @@ test("submit needs the details, citizenship, every required document with a curr
 
 test("the document rules match the database", () => {
   const sql = read("supabase/migrations/20261110090000_hr_staff_enrolment_v2.sql");
-  assert.deepEqual(status.requiredStaffCategories(true), ["Passport", "Academic", "Health Insurance"], "x/3 for citizens");
-  assert.deepEqual(status.requiredStaffCategories(false), ["Passport", "Visa", "English", "Academic", "Health Insurance"], "x/5 for non-citizens");
+  const voidCheque = read("supabase/migrations/20261122033517_staff_void_cheque_documents.sql");
+  const passportOnly = read("supabase/migrations/20261122053517_staff_docs_passport_only.sql");
+  assert.deepEqual(status.requiredStaffCategories(true), ["Passport"], "only the passport for citizens");
+  assert.deepEqual(status.requiredStaffCategories(false), ["Passport"], "only the passport for non-citizens");
+  assert.ok(passportOnly.includes("'citizen', jsonb_build_array('Passport'), 'other', jsonb_build_array('Passport')"), "the published rule lists only the passport");
   assert.deepEqual(status.requiredStaffCategories(null), status.requiredStaffCategories(false), "unanswered counts as a non-citizen");
-  assert.ok(sql.includes("array['Passport','Academic','Health Insurance'] else array['Passport','Visa','English','Academic','Health Insurance']"), "the SQL lists the same required types");
   assert.ok(!status.requiredStaffCategories(false).includes("Driving Licence" as never), "the licence is never required");
-  assert.ok(sql.includes("check (category in ('Passport','Visa','English','Academic','Driving Licence','Health Insurance'))"), "the allowed list has the six types and no legacy PTE / English Certificate");
-  assert.deepEqual([...status.STAFF_DOC_CATEGORIES].sort(), ["Academic", "Driving Licence", "English", "Health Insurance", "Passport", "Visa"]);
+  assert.ok(voidCheque.includes("check (category = any (array['Passport','Visa','English','Academic','Driving Licence','Health Insurance','Void Cheque']))"), "the allowed list has the seven types");
+  assert.deepEqual([...status.STAFF_DOC_CATEGORIES].sort(), ["Academic", "Driving Licence", "English", "Health Insurance", "Passport", "Visa", "Void Cheque"]);
   assert.ok(sql.includes("p_category in ('Passport','Visa','Driving Licence','Health Insurance'); $fn$;"), "the SQL requires the same expiry dates");
   assert.ok(sql.includes("p_category in ('Passport','Visa','English','Driving Licence','Health Insurance'); $fn$;"), "the SQL accepts the same expiry dates");
   for (const c of status.STAFF_DOC_CATEGORIES) {
     assert.equal(status.staffDocNeedsExpiry(c), ["Passport", "Visa", "Driving Licence", "Health Insurance"].includes(c), `needs expiry: ${c}`);
-    assert.equal(status.staffDocTakesExpiry(c), c !== "Academic", `takes expiry: ${c}`);
+    assert.equal(status.staffDocTakesExpiry(c), c !== "Academic" && c !== "Void Cheque", `takes expiry: ${c}`);
   }
   assert.equal(status.staffDocSlug("Health Insurance"), "health-insurance");
   assert.equal(status.staffDocSlug("Driving Licence"), "driving-licence");
@@ -2760,22 +2994,23 @@ test("expiry states, the shown document kinds and the checklist", () => {
   assert.equal(status.expiryState("2026-11-09", today), "soon");
   assert.equal(status.expiryState("2026-12-09", today), "soon");
   assert.equal(status.expiryState("2026-12-10", today), "ok");
-  // Citizens see passport, academic, the optional licence and health insurance; a visa they uploaded anyway is shown as optional.
-  assert.deepEqual(status.staffDocKinds(true).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Academic:true", "Driving Licence:false", "Health Insurance:true"]);
-  assert.deepEqual(status.staffDocKinds(true, [{ category: "Visa" }]).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Visa:false", "Academic:true", "Driving Licence:false", "Health Insurance:true"]);
+  // One screen each, in this order: passport, visa (non-citizens), the optional licence, void cheque, academic results; a visa a citizen
+  // uploaded anyway is shown as optional.
+  assert.deepEqual(status.staffDocKinds(true).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Driving Licence:false", "Void Cheque:false", "Academic:false"]);
+  assert.deepEqual(status.staffDocKinds(true, [{ category: "Visa" }]).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Visa:false", "Driving Licence:false", "Void Cheque:false", "Academic:false"]);
   assert.deepEqual(status.staffDocKinds(false).map((k) => `${k.category}:${k.required}:${k.expiry}`),
-    ["Passport:true:required", "Visa:true:required", "English:true:optional", "Academic:true:none", "Driving Licence:false:required", "Health Insurance:true:required"]);
+    ["Passport:true:required", "Visa:false:required", "Driving Licence:false:required", "Void Cheque:false:none", "Academic:false:none"]);
   const list = status.staffChecklist([
     { category: "Passport", status: "approved", expiryDate: "2026-11-20" },
     { category: "Academic", status: "approved", expiryDate: null }, { category: "Academic", status: "rejected", expiryDate: null, reviewNote: "Unreadable" },
     { category: "Driving Licence", status: "pending", expiryDate: "2027-01-01" },
-    { category: "Health Insurance", status: "pending", expiryDate: "2027-06-01" },
+    { category: "Void Cheque", status: "pending", expiryDate: null },
   ], true, today);
-  assert.deepEqual(list.map((i) => [i.kind.category, i.state, i.files, i.expiry]), [["Passport", "approved", 1, "soon"], ["Academic", "rejected", 2, "none"], ["Driving Licence", "pending", 1, "ok"], ["Health Insurance", "pending", 1, "ok"]]);
-  assert.deepEqual(list[1].notes, ["Unreadable"]);
-  assert.deepEqual(checklistLib.approvedCount(list), { approved: 1, required: 3 }, "x/N counts required types only (the licence is not counted)");
-  assert.deepEqual(status.staffChecklist([], false, today).map((i) => i.state).join(","), "missing,missing,missing,missing,missing,missing");
-  assert.deepEqual(checklistLib.approvedCount(status.staffChecklist([], false, today)), { approved: 0, required: 5 });
+  assert.deepEqual(list.map((i) => [i.kind.category, i.state, i.files, i.expiry]), [["Passport", "approved", 1, "soon"], ["Driving Licence", "pending", 1, "ok"], ["Void Cheque", "pending", 1, "none"], ["Academic", "rejected", 2, "none"]]);
+  assert.deepEqual(list[3].notes, ["Unreadable"]);
+  assert.deepEqual(checklistLib.approvedCount(list), { approved: 1, required: 1 }, "x/N counts required types only (only the passport)");
+  assert.deepEqual(status.staffChecklist([], false, today).map((i) => i.state).join(","), "missing,missing,missing,missing,missing");
+  assert.deepEqual(checklistLib.approvedCount(status.staffChecklist([], false, today)), { approved: 0, required: 1 });
 });
 
 test("an applicant can never write review fields or grant themselves access", () => {
@@ -2941,7 +3176,7 @@ async function pdfFonts(bytes: Uint8Array): Promise<string[][]> {
   });
 }
 
-test("businesses (2026-11-20): an Active business offers only Active / Inactive and never goes back to Onboarding; Delete business only for SLIT admins at Application sent, removes everything silently, the link says no longer available", async () => {
+test("businesses (2026-11-20): an Active business offers only Active / Inactive and never goes back to Onboarding; Delete business only for SLIT admins once Inactive or at Application sent, removes everything silently, the link says no longer available", async () => {
   const del = await load.import<typeof import("../src/pages/admin/lib/businessDelete.ts")>("../src/pages/admin/lib/businessDelete.ts");
   // 1. The dropdown: Active and Inactive only (the status catalog also has Onboarding).
   const catalog = [{ value: "Active", label: "Active" }, { value: "Inactive", label: "Inactive" }, { value: "Onboarding", label: "Onboarding" }];
@@ -2956,18 +3191,24 @@ test("businesses (2026-11-20): an Active business offers only Active / Inactive 
   const row = (over: Record<string, unknown> = {}) => ({ status: "Onboarding", onboardingLabel: "Application sent", agencyCode: "ZZ-1", ...over });
   assert.equal(del.canOfferBusinessDelete(row(), true), true);
   assert.equal(del.canOfferBusinessDelete(row(), false), false, "other staff: hidden");
-  for (const label of ["Not sent yet", "Awaiting referees", "Ready for review", "Correction requested", "Resubmitted", null]) assert.equal(del.canOfferBusinessDelete(row({ onboardingLabel: label }), true), false, `${label}: hidden`);
-  for (const status of ["Active", "Inactive"]) assert.equal(del.canOfferBusinessDelete(row({ status }), true), false, `${status}: hidden`);
+  for (const label of ["Not sent yet", "Awaiting referees", "Ready for review", "Correction requested", "Resubmitted", null]) assert.equal(del.canOfferBusinessDelete(row({ onboardingLabel: label }), true), true, `${label}: offered (owner 2026-11-24, any status)`);
+  assert.equal(del.canOfferBusinessDelete(row({ status: "Active" }), true), true, "Active: offered (owner 2026-11-24)");
+  assert.equal(del.canOfferBusinessDelete(row({ status: "Inactive", onboardingLabel: "Ready for review" }), true), true, "Inactive: offered (owner 2026-11-24)");
   for (const code of ["SLIT-DIRECT", "TEST-VIEW", "slit-direct"]) assert.equal(del.canOfferBusinessDelete(row({ agencyCode: code }), true), false, `${code}: never`);
   // 2026-11-20 follow-up: the admin role is read whatever its case; every other row gets a reason (the greyed-out icon's tooltip).
   assert.deepEqual(["Admin", "admin", " ADMIN ", "Editor", "", null].map((r) => del.isSlitAdmin(r as string)), [true, true, true, false, false, false]);
   assert.equal(del.deleteBlockReason(row(), true), null);
   assert.match(del.deleteBlockReason(row(), false)!, /Only a SLIT administrator/);
   assert.match(del.deleteBlockReason(row({ agencyCode: "SLIT-DIRECT", status: "Active" }), true)!, /never be deleted/);
-  assert.match(del.deleteBlockReason(row({ status: "Active", onboardingLabel: null }), true)!, /Already onboarded: make it Inactive/);
-  assert.match(del.deleteBlockReason(row({ status: "Inactive", onboardingLabel: null }), true)!, /stays Inactive/);
-  assert.match(del.deleteBlockReason(row({ onboardingLabel: "Not sent yet" }), true)!, /Not sent yet/);
-  assert.match(del.deleteBlockReason(row({ onboardingLabel: "Awaiting referees" }), true)!, /^Awaiting referees: the application is signed/);
+  assert.equal(del.deleteBlockReason(row({ status: "Active", onboardingLabel: null }), true), null);
+  assert.equal(del.deleteBlockReason(row({ status: "Inactive", onboardingLabel: null }), true), null);
+  assert.equal(del.deleteBlockReason(row({ status: "Inactive", onboardingLabel: "Awaiting referees" }), true), null);
+  assert.match(del.deleteBlockReason(row({ status: "Inactive", students: 1 }), true)!, /cannot be deleted/);
+  assert.equal(del.deleteBlockReason(row({ onboardingLabel: "Not sent yet" }), true), null);
+  assert.equal(del.deleteBlockReason(row({ onboardingLabel: "Awaiting referees" }), true), null);
+  // The database matches (owner 2026-11-24: any status).
+  const anySql = read("supabase/migrations/20261124091517_business_delete_any_status.sql");
+  assert.ok(!/a\.status = 'Active'/.test(anySql) && !/Inactive first/.test(anySql), "no status check left in admin_business_delete_block");
   assert.match(del.deleteBlockReason(row({ students: 2 }), true)!, /students or applications/);
   const listPage = read("src/pages/admin/BusinessesPage.tsx");
   assert.ok(listPage.includes("const isAdmin = isSlitAdmin(user?.role);") && listPage.includes("title={reason}") && listPage.includes("border-red-300"), "red Delete where possible, a tooltip elsewhere");
@@ -3107,7 +3348,8 @@ test("staff-admin offer upload: admin and state first, PDF checked before storag
   assert.deepEqual([r.status, r.body.error, r.body.field], [400, offerPdf.OFFER_ENCRYPTED, "file"], "the admin is told why");
   assert.ok(!run.names().includes("upload"), "nothing is stored");
 
-  run = adminDeps({ file, db: { hr_admin_staff_detail: { data: { profile: { status: "invited" } } } } });
+  // OFFER-BEFORE-DOCUMENTS-FIX: Invited may get an offer now; a sent offer still cannot be replaced by an upload.
+  run = adminDeps({ file, db: { hr_admin_staff_detail: { data: { profile: { status: "offer_sent" } } } } });
   assert.equal((await staffAdmin.handleAdmin({ action: "offer_upload", profileId: PROFILE }, run.deps)).status, 400);
   assert.ok(!run.names().includes("upload"), "wrong state: nothing stored");
   run = adminDeps({ file, db: { hr_admin_staff_detail: { error: { code: "42501", message: "Only an administrator can do this." } } } });
@@ -3148,7 +3390,7 @@ test("onboarding offer sign: link-checked, the stored offer must match its uploa
   const req = { action: "offer_sign", token: LINK, ip: "203.0.113.5", userAgent: "UA-1", fields: { name: "  Ann   Applicant ", consent: true } };
   let r = await onboard.handleOnboarding(req, run.deps);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(run.names().filter((n) => n !== "limit"), ["hr_svc_offer_file", "download", "stamp", "upload", "hr_svc_offer_sign"]);
+  assert.deepEqual(run.names().filter((n) => n !== "limit" && n !== "link_opened"), ["hr_svc_offer_file", "download", "stamp", "upload", "hr_svc_offer_sign"]);
   const stamp = run.calls.find(([n]) => n === "stamp")![1] as Record<string, unknown>;
   assert.deepEqual([stamp.signerName, stamp.ip, stamp.userAgent, stamp.consent, stamp.offerSha256, stamp.signedAt], ["Ann Applicant", "203.0.113.5", "UA-1", offerPdf.OFFER_CONSENT, "sha(3)", "2026-11-09T10:00:00.000Z"]);
   assert.deepEqual(run.calls.find(([n]) => n === "hr_svc_offer_sign")![1], { p_token_hash: `h(${LINK})`, p_offer: "o-1", p_signer_name: "Ann Applicant", p_consent_text: offerPdf.OFFER_CONSENT,
@@ -3473,7 +3715,8 @@ test("simple employees: validation, file checks, upload path, two statuses", asy
   assert.equal(emp.employeeDocPath("abc", "../My Passport (1).pdf", "r1"), "employees/abc/r1-My_Passport_1_.pdf", "the file name cannot leave the employee's folder");
   assert.deepEqual(Object.keys(emp.EMPLOYEE_STATUS_LABEL), ["active", "inactive"], "two statuses only");
   const sql = read("supabase/migrations/20261110170000_hr_employees_simple.sql");
-  for (const c of emp.EMPLOYEE_DOC_CATEGORIES) assert.ok(sql.includes(`'${c}'`), `the database accepts ${c}`);
+  const voidChequeSql = read("supabase/migrations/20261122033517_staff_void_cheque_documents.sql");
+  for (const c of emp.EMPLOYEE_DOC_CATEGORIES) assert.ok(sql.includes(`'${c}'`) || voidChequeSql.includes(`'${c}'`), `the database accepts ${c}`);
   assert.ok(sql.includes("'Enter a valid email address.'") && sql.includes("drop trigger if exists employment_activation_guard"), "the database validates too and activation needs no login");
   // Several documents at once: the type is guessed from the file name; each type once per batch.
   assert.equal(emp.guessDocCategory("John_Passport.pdf"), "Passport");
@@ -3501,7 +3744,7 @@ const submissionLib = await load.import<typeof import("../supabase/functions/_sh
 test("onboarding: only the step that is next is offered, and every stage has its label and banner", () => {
   const base = { liveDocumentLink: false, rejectedDocuments: 0, allApproved: false, offer: null, activationInvited: false };
   const acts = (st: string, extra: Record<string, unknown> = {}) => staffStatusLib.employeeActions({ ...base, ...extra, status: st } as never);
-  assert.deepEqual(acts("applied", { openJobApplication: true }), ["send_documents_link", "reject"], "a Careers applicant gets the document link from the employee page too");
+  assert.deepEqual(acts("applied", { openJobApplication: true }), ["add_pay_details", "send_documents_link", "reject"], "a Careers applicant gets the document link from the employee page too");
   assert.deepEqual(acts("documents_submitted", { allApproved: true }), ["add_pay_details", "reject"], "documents approved: pay details are next, not the offer");
   assert.deepEqual(acts("documents_submitted", { allApproved: true, payComplete: true }), ["send_offer", "edit_pay_details", "reject"]);
   assert.deepEqual(acts("documents_submitted", { rejectedDocuments: 1, payComplete: true }), ["send_reupload_link", "reject"], "no offer while a document is rejected");
@@ -3596,7 +3839,8 @@ test("templates: placeholders fill from the person, values are escaped, missing 
   for (const key of ["first_name", "full_name", "position", "employment_type", "start_date", "pay_rate", "pay_basis", "pay_schedule", "hours_per_week", "manager_name", "company_name", "today", "signing_link", "login_url"]) {
     assert.ok(tpl.PLACEHOLDERS.some((p) => p.key === key), `{{${key}}} is in the list an Admin inserts from`);
   }
-  const sql = read("supabase/migrations/20261111100000_hr_templates.sql") + read("supabase/migrations/20261113090000_hr_locations_job_type_login.sql");
+  const sql = read("supabase/migrations/20261111100000_hr_templates.sql") + read("supabase/migrations/20261113090000_hr_locations_job_type_login.sql")
+    + read("supabase/migrations/20261124001517_staff_offer_variables.sql");
   for (const t of tpl.TEMPLATE_TYPES) assert.ok(sql.includes(`'${t.type}'`), `the database knows the ${t.type} template`);
   for (const p of tpl.PLACEHOLDERS) assert.ok(sql.includes(`'${p.key}'`), `the database allows {{${p.key}}}`);
 });
@@ -3892,7 +4136,7 @@ test("staff-admin offer_send_login: a failed email undoes everything; a refusal 
   assert.ok(!resend.names().includes("admin:hr_admin_onboarding_offer_unsend"), "an offer that is out is never silently unsent");
   assert.deepEqual(resend.calls.find(([n]) => n === "admin:hr_admin_staff_invite_cancel")![1], { p_id: PROFILE, p_invite: "inv-acct" });
 
-  const wrongStage = flowDeps({ db: { hr_admin_staff_detail: { data: { profile: { ...DETAIL_READY.profile, status: "invited" } } } } });
+  const wrongStage = flowDeps({ db: { hr_admin_staff_detail: { data: { profile: { ...DETAIL_READY.profile, status: "active" } } } } });
   assert.equal((await staffAdmin.handleAdmin({ action: "offer_send_login", profileId: PROFILE }, wrongStage.deps as never)).status, 400);
   const notAdmin = flowDeps({ db: { hr_admin_staff_detail: { error: { code: "42501", message: "Only an administrator can do this." } } } });
   assert.equal((await staffAdmin.handleAdmin({ action: "offer_send_login", profileId: PROFILE }, notAdmin.deps as never)).status, 403);
@@ -4082,11 +4326,15 @@ test("shared rules: the student forms and the staff wizard call the same functio
     "src/pages/staff/StaffOnboardingPage.tsx", "supabase/functions/staff-onboarding/core.ts"]) {
     assert.match(read(file), /_shared\/validation\/(person|staff-onboarding)/, `${file} uses the shared rules`);
   }
-  // Both wizards are built from the same components.
+  // Both wizards are built from the same components: the shared shell and one of the shared steppers (the application wizard shows
+  // its steps as grouped stages, WizardStages; the staff wizard one pill per step, WizardStepper), never a stepper of their own.
   for (const file of ["src/pages/agency/components/ApplicationWizard.tsx", "src/pages/staff/StaffOnboardingPage.tsx"]) {
     const text = read(file);
-    for (const part of ["WizardShell", "WizardStepper"]) assert.ok(text.includes(`@/components/shared/wizard/${part}`), `${file} uses the shared ${part}`);
+    assert.ok(text.includes("@/components/shared/wizard/WizardShell"), `${file} uses the shared WizardShell`);
+    assert.ok(["WizardStepper", "WizardStages"].some((part) => text.includes(`@/components/shared/wizard/${part}`)), `${file} uses a shared stepper`);
+    assert.ok(!/function\s+\w*(Stepper|Stages)\s*\(/.test(text), `${file} defines no stepper of its own`);
   }
+  assert.ok(read("src/pages/agency/components/ApplicationWizard.tsx").includes("@/components/shared/wizard/WizardStages"), "the application wizard shows grouped stages");
   assert.ok(read("src/pages/agency/components/ApplicationWizard.tsx").includes("@/components/shared/wizard/WizardDocumentStep"));
   assert.ok(read("src/components/shared/wizard/DocumentWizard.tsx").includes("@/components/shared/wizard/WizardDocumentStep"), "staff uploads use the student upload screen");
   for (const file of ["src/pages/agency/components/WizardQuestionStep.tsx", "src/pages/staff/StaffOnboardingPage.tsx"]) {
@@ -4328,7 +4576,7 @@ test("wizard: where each pre-filled value came from, what could not be read, and
   assert.equal(wizardLib.readerDate("03/02/1991"), "1991-02-03");
   assert.equal(wizardLib.isBeingRead({ ...passport, extractionStatus: "pending" as const }), true);
   assert.equal(wizardLib.isBeingRead({ ...passport, category: "Academic", extractionStatus: "pending" as const }), false, "academic results are never read");
-  assert.deepEqual(wizardLib.STAFF_WIZARD.map((s) => s.id), ["documents", "prefill", "personal", "bank", "tax", "review"]);
+  assert.deepEqual(wizardLib.STAFF_WIZARD.map((s) => s.id), ["documents", "prefill", "personal", "review"]);
   // What the server sends becomes the wizard's fields.
   const details = wizardLib.detailsOf({ first_name: "Jo", phone_e164: "+61400000111", emergency_phone_e164: null, is_australian_citizen: true, date_of_birth: null, passport_number: "N1234567" });
   assert.deepEqual([details.first_name, details.phone, details.emergency_phone, details.is_australian_citizen, details.date_of_birth, details.passport_number], ["Jo", "+61400000111", "", true, "", "N1234567"]);
@@ -4507,4 +4755,582 @@ test("letter {{#if discount}} rows print only for the courses that have a discou
   assert.ok(letterBlocks.isBlockMarker("#if discount"));
   // Other blocks still resolve on their own after a discount block.
   assert.equal(letterBlocks.expandLetterBlocks("<p>{{#if discount}}</p><p>D</p><p>{{/if}}</p><p>{{#if gst}}</p><p>G</p><p>{{/if}}</p>", 1, { discounts: [true], gst: false }), "<p>D</p>");
+});
+
+// OMARA migration agent discovery (2026-11-24). FIXTURE: a trimmed SAVED COPY (fetched 2026-11-24, plain GET) of one public OMARA register
+// detail page (ContactID 82da41e4-a252-e311-9402-005056ab0eca), kept only to test the parser offline; it is not a live check.
+const OMARA_FIXTURE = `<html><head><title>Registered migration agent details · OMARA Self-Service Portal</title><script>var x = "<label class=\\"resgister-fullname\\">Not this</label>";</script></head><body>
+<h1>Registered migration agent details</h1>
+<div class="container register-details"><div class="row"><div class="col-sm-8">
+ <label class="resgister-fullname">Dharmendrakumar Dilipbhai Patel</label><br/>
+ <label class="resgister-label">Migration agent registration number: &nbsp;</label><label class="resgister-value">0956090</label><br/>
+ <label class="resgister-label">Current status: &nbsp;</label><label class="resgister-value">Registered</label><br/>
+ <label class="resgister-label">Agent most recent registration commenced on </label>
+ <label class="resgister-value" id="regDate">
+ 2025-03-14 01:00 PM
+ </label><br/>
+ <h3>Contact details</h3><br/>
+ <table>
+ <tr><td class="label-contact-details"> Business name </td><td> Aussizz Migration and Education Consultants (Melbourne) </td></tr>
+ <tr><td> Business address </td><td> Level 1/ 7-9 Elizabeth Street
+Melbourne VIC 3000
+Australia
+ </td></tr>
+ <tr><td> Phone </td><td> 61396023435 </td></tr>
+ <tr><td> Email address </td><td> <a href="mailto:director@aussizzgroup.com">director@aussizzgroup.com<a> </td></tr>
+ <tr><td> Website </td><td> <a id="weburl" href="www.aussizz.com" target="_blank">www.aussizz.com<a> </td></tr>
+ </table></div></div>
+ <div class="row"><div class="col-sm-12"><h4>Other business associated with this agent</h4></div>
+ <div class="col-sm-12"><span>There are no records to display.</span><span>You don't have permissions to view these records.</span></div></div></div>
+<label class="label-last-upd">The register of agents was last updated on</label>&nbsp;<label id="lastUpdated">2026-09-16 05:50 AM</label>
+</body></html>`;
+const omara = await load.import<typeof import("../supabase/functions/_shared/omara.ts")>("../supabase/functions/_shared/omara.ts");
+const omaraCore = await load.import<typeof import("../supabase/functions/omara-discovery/core.ts")>("../supabase/functions/omara-discovery/core.ts");
+const OMARA_ID = "82da41e4-a252-e311-9402-005056ab0eca";
+const omaraUrl = (id: string) => `https://portal.mara.gov.au/search-the-register-of-migration-agents/register-of-migration-agent-details/?ContactID=${id}`;
+const AUSSIZZ = { names: ["Aussizz", "Aussizz Group", "Aussizz Migration", "Aussizz Migration and Education Consultants"], website: "aussizz.com" };
+
+test("OMARA (2026-11-24): the saved detail page parses into the official record (MARN, status, commenced, business, branch address, contacts, register date); other businesses withheld", () => {
+  const a = omara.parseOmaraDetail(OMARA_FIXTURE, omaraUrl(OMARA_ID.toUpperCase()), "2026-11-24T00:00:00.000Z");
+  assert.ok(a);
+  assert.deepEqual([a.marn, a.fullName, a.status, a.registrationCommencedAt], ["0956090", "Dharmendrakumar Dilipbhai Patel", "Registered", "2025-03-14T13:00:00.000Z"]);
+  assert.deepEqual([a.businessName, a.addressLine, a.suburb, a.state, a.postcode, a.country], ["Aussizz Migration and Education Consultants (Melbourne)", "Level 1/ 7-9 Elizabeth Street", "Melbourne", "VIC", "3000", "Australia"]);
+  assert.deepEqual([a.phone, a.email, a.website, a.contactId, a.registerUpdatedAt, a.otherBusinesses, a.disciplinary],
+    ["61396023435", "director@aussizzgroup.com", "www.aussizz.com", OMARA_ID, "2026-09-16T05:50:00.000Z", "unavailable", null]);
+  assert.equal(a.sourceUrl, omaraUrl(OMARA_ID), "canonical link (lower-case ContactID)");
+  assert.equal(omara.parseOmaraDetail("<html><h1>Search for registered migration agents</h1></html>", omaraUrl(OMARA_ID), "x"), null, "not a detail page");
+  assert.equal(omara.parseOmaraDetail(OMARA_FIXTURE.replace("0956090", "95609"), omaraUrl(OMARA_ID), "x"), null, "a MARN has 7 digits");
+  assert.deepEqual(omara.splitAddress(["227, Findon Road, Findon SOUTH AUSTRALIA 5023", "Australia"]), { addressLine: "227, Findon Road", suburb: "Findon", state: "SA", postcode: "5023", country: "Australia" });
+});
+
+test("OMARA: only detail pages on allowed .gov.au hosts are read; ContactIDs deduped; queries capped; matching scores name, website / email domain and location", async () => {
+  assert.deepEqual(omara.parseDetailUrl(`${omaraUrl(OMARA_ID)}&x=1`), { contactId: OMARA_ID, url: omaraUrl(OMARA_ID) });
+  for (const bad of [omaraUrl(OMARA_ID).replace("https", "http"), omaraUrl(OMARA_ID).replace("portal.mara.gov.au", "portal.mara.gov.au.evil.com"),
+    "https://portal.mara.gov.au/search-the-register-of-migration-agents/?ContactID=" + OMARA_ID, omaraUrl("not-a-guid"), "https://evil.example/x", "javascript:alert(1)"]) {
+    assert.equal(omara.parseDetailUrl(bad), null, bad);
+  }
+  assert.deepEqual(omara.allowedHosts(["portal.mara.gov.au", "evil.com", "https://www.mara.gov.au/x"]), ["portal.mara.gov.au", "www.mara.gov.au"]);
+  assert.deepEqual(omara.allowedHosts(["evil.com"]), ["portal.mara.gov.au"], "a rule edit cannot point the reader elsewhere");
+  const q = omara.buildQueries({ names: ["Aussizz Migration and Education Consultants Pty Ltd"], website: "https://www.aussizz.com/" }, 4);
+  assert.equal(q.length, 4);
+  assert.ok(q[0].startsWith('site:portal.mara.gov.au "Aussizz Migration and Education Consultants Pty Ltd" "Registered migration agent details"'));
+  assert.equal(q[1], 'site:portal.mara.gov.au "aussizz.com"');
+  assert.ok(omara.nameVariants(["Aussizz Group Pty Ltd"]).includes("Aussizz"), "legal ending stripped");
+  const melb = omara.parseOmaraDetail(OMARA_FIXTURE, omaraUrl(OMARA_ID), "t")!;
+  const m = omara.scoreMatch(melb, AUSSIZZ);
+  assert.equal(m.confidence, 88);
+  assert.deepEqual(m.evidence, ['Business name contains "Aussizz Migration and Education Consultants"', "Same website (aussizz.com)", "Email domain aussizzgroup.com matches the business name"]);
+  assert.equal(omara.scoreMatch({ businessName: "OZEE Migration Services", website: "https://OZEEMIGRATION.COM.AU", email: "sumit@ozeemigration.com.au", postcode: "5023", state: "SA", suburb: "" }, AUSSIZZ).confidence, 0,
+    "trade words alone (Migration) are not a match");
+  assert.equal(omara.scoreMatch(melb, { ...AUSSIZZ, postcode: "3000" }).confidence, 98);
+});
+
+test("OMARA: Brave / Tavily request shapes, hits filtered to the register, one GET per page in order with the pause, MARN dedupe, search-only beyond the cap, no key = manual", async () => {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const slept: number[] = [];
+  const other = "5767a795-f53d-eb11-9450-000d3ad152db";
+  const page = (id: string, marn: string) => OMARA_FIXTURE.replace("0956090", marn).replace(OMARA_ID, id);
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    calls.push({ url: String(url), init });
+    if (String(url).startsWith(omara.BRAVE_URL)) return Response.json({ web: { results: [
+      { url: omaraUrl(OMARA_ID), title: "Registered migration agent details", description: "Aussizz" },
+      { url: omaraUrl(OMARA_ID.toUpperCase()) + "&a=1", title: "dup", description: "" },
+      { url: omaraUrl(other), title: "Registered migration agent details", description: "Aussizz Chermside" },
+      { url: "https://example.com/aussizz", title: "not the register", description: "" }] } });
+    if (String(url) === omara.TAVILY_URL) return Response.json({ results: [{ url: omaraUrl(OMARA_ID), title: "t", content: "c" }] });
+    if (String(url) === omaraUrl(OMARA_ID)) return new Response(page(OMARA_ID, "0956090"));
+    if (String(url) === omaraUrl(other)) return new Response(page(other, "0956090")); // same MARN on a second ContactID: deduped
+    return new Response("nope", { status: 404 });
+  }) as unknown as typeof fetch;
+  const opts = { provider: "brave" as const, key: "BSA-test-key-0123456789", fetch: fakeFetch, sleep: async (ms: number) => { slept.push(ms); }, now: () => new Date("2026-11-24T00:00:00Z"),
+    maxQueries: 2, maxPages: 20, gapMs: 1000, threshold: 60, allowed: ["portal.mara.gov.au"] };
+  const out = await omara.discover(AUSSIZZ, opts);
+  const brave = calls.filter((c) => c.url.startsWith(omara.BRAVE_URL));
+  assert.equal(brave.length, 2, "capped at maxQueries");
+  assert.equal((brave[0].init.headers as Record<string, string>)["X-Subscription-Token"], "BSA-test-key-0123456789");
+  assert.match(brave[0].url, /[?&]q=site%3Aportal\.mara\.gov\.au%20%22Aussizz%22/);
+  assert.match(brave[0].url, /&count=20$/);
+  const pages = calls.filter((c) => c.url.startsWith("https://portal.mara.gov.au"));
+  assert.deepEqual(pages.map((c) => c.url), [omaraUrl(OMARA_ID), omaraUrl(other)], "one GET per ContactID, in order");
+  assert.equal((pages[0].init.headers as Record<string, string>)["User-Agent"], "Mozilla/5.0 (compatible; SLIT-CMS)");
+  assert.ok(slept.every((ms) => ms === 1000) && slept.length === 2, "a pause between searches and between pages");
+  assert.equal(out.agents.length, 1, "deduped by MARN");
+  assert.equal(out.agents[0].verification, "verified");
+  assert.equal(out.pagesFetched, 2);
+  // Tavily: POST with include_domains.
+  calls.length = 0;
+  await omara.discover(AUSSIZZ, { ...opts, provider: "tavily", key: "tvly-abcdefgh12345", maxQueries: 1 });
+  const tav = JSON.parse(String(calls[0].init.body));
+  assert.deepEqual([calls[0].init.method, tav.api_key, tav.include_domains, tav.max_results], ["POST", "tvly-abcdefgh12345", ["portal.mara.gov.au"], 20]);
+  // Page cap: the rest is "found in search, not verified".
+  calls.length = 0;
+  const capped = await omara.discover(AUSSIZZ, { ...opts, maxQueries: 1, maxPages: 1 });
+  assert.deepEqual(capped.agents.map((a) => a.verification).sort(), ["search_only", "verified"]);
+  // A refused key stops the searches and is reported.
+  const refused = await omara.discover(AUSSIZZ, { ...opts, fetch: (async () => Response.json({ error: { detail: "bad token" } }, { status: 401 })) as unknown as typeof fetch });
+  assert.equal(refused.searches, 1);
+  assert.match(refused.errors[0], /HTTP 401: bad token/);
+  // No key: nothing is searched or fetched.
+  calls.length = 0;
+  const none = await omara.discover(AUSSIZZ, { ...opts, key: null });
+  assert.deepEqual([none.configured, calls.length], [false, 0]);
+
+  // The Edge Function core: admins only, no key -> configured false (manual), discovered records saved, run recorded with the cost.
+  const service: [string, Record<string, unknown>][] = [];
+  const ports = (o: { admin?: boolean; key?: string | null } = {}) => ({
+    isAdmin: async () => o.admin ?? true, callerId: async () => "00000000-0000-0000-0000-000000000001",
+    rpc: async (fn: string) => fn === "business_rule_values" ? { data: { "omara.max_search_queries": 1, "omara.request_gap_ms": 10 }, error: null } : { data: { linked: 1 }, error: null },
+    service: async (fn: string, args: Record<string, unknown>) => { service.push([fn, args]); return fn === "integration_search_api_key" ? (o.key === undefined ? "BSA-test-key-0123456789" : o.key) : "run-1"; },
+    agentsByContact: async () => [], agentByMarn: async () => null, agencyFacts: async () => null,
+    fetch: fakeFetch, sleep: async () => {}, now: () => new Date("2026-11-24T00:00:00Z"),
+  });
+  await assert.rejects(omaraCore.handle({ action: "discover", names: ["Aussizz"] }, ports({ admin: false })), /Only administrators/);
+  const manual = await omaraCore.handle({ action: "discover", names: ["Aussizz"] }, ports({ key: null }));
+  assert.deepEqual([manual.configured, (manual.agents as unknown[]).length], [false, 0]);
+  service.length = 0;
+  const found = await omaraCore.handle({ action: "discover", names: ["Aussizz"], website: "aussizz.com" }, ports());
+  assert.equal((found.agents as unknown[]).length, 1);
+  assert.ok(service.some(([fn, a]) => fn === "omara_agent_upsert" && (a.p as { marn: string }).marn === "0956090"));
+  const run = service.find(([fn]) => fn === "omara_discovery_run_record")![1].p as Record<string, unknown>;
+  assert.deepEqual([run.provider, run.estCostUsd, run.pagesFetched], ["brave", 0.005, 2]);
+  assert.equal(omaraCore.settingsFrom({ "omara.request_gap_ms": 10 }).gapMs, 500, "never faster than 500 ms");
+  // Pasted links: only OMARA detail pages; no search is made.
+  calls.length = 0;
+  const imported = await omaraCore.handle({ action: "import_urls", urls: [omaraUrl(OMARA_ID), "https://example.com/x"], names: ["Aussizz"] }, ports());
+  assert.deepEqual([(imported.agents as unknown[]).length, (imported.rejected as string[]).length], [1, 1]);
+  assert.ok(calls.every((c) => !c.url.startsWith(omara.BRAVE_URL)));
+  // These agents are never SLIT education agents: nothing here writes public.agents.
+  assert.ok(!/from\("agents"\)|\.from\('agents'\)|insert into public\.agents/.test(read("supabase/functions/omara-discovery/index.ts") + read("supabase/functions/omara-discovery/core.ts") + read("supabase/functions/_shared/omara.ts")));
+  assert.ok(read("src/pages/admin/components/OmaraAgentsPanel.tsx").includes("not for marketing"));
+  assert.ok(read("supabase/config.toml").replace(/\r\n/g, "\n").includes("[functions.omara-discovery]\n# OMARA-DISCOVERY") && /\[functions\.omara-discovery\][\s\S]*?verify_jwt = true/.test(read("supabase/config.toml")));
+});
+
+test("Business Documents tab (2026-11-24): upload / view / resend / change email checked and logged in the database, never a certificate", () => {
+  const sql = read("supabase/migrations/20261124203517_business_document_actions.sql").replace(/\r\n/g, "\n");
+  // Every new staff function starts with the SLIT administrator check (server-side, not hidden buttons).
+  for (const fn of ["admin_business_document_add", "admin_business_document_status", "admin_business_resend_prepare", "admin_business_signed_copy_logged", "admin_business_contact_email_change"]) {
+    const body = sql.slice(sql.indexOf(`function public.${fn}(`));
+    assert.match(body.slice(0, 1500), /perform public\.admin_business_require\(\);/, `${fn} checks the administrator`);
+  }
+  assert.match(sql, /check \(kind in \('agent_agreement', 'id', 'insurance', 'other'\)\)/);
+  for (const event of ["document_uploaded", "application_resent", "signed_copy_sent", "email_changed"]) assert.ok(sql.includes(`'${event}'`), `event ${event} logged`);
+  // Resend: same request (no new one), expired link rotated, cooldown from a Business Rule; the signed copy never includes a certificate.
+  assert.ok(!/insert into hr\.sign_requests/.test(sql) && sql.includes("delete from hr.sign_tokens where recipient_id = c.id"));
+  assert.ok(sql.includes("'agents.document_resend_cooldown_minutes'") && sql.includes("Sent a moment ago."));
+  const edge = read("supabase/functions/document-signing/onboarding.ts");
+  const resend = edge.slice(edge.indexOf("export async function resendBusinessApplication"), edge.indexOf("export async function changeBusinessContactEmail"));
+  assert.ok(resend.includes('"form"') && resend.includes('"agreement"') && !/certificate"|certificate_content/.test(resend));
+  // Change email: unique among agents only; the login moves first and back again if the database refuses.
+  assert.match(sql, /'This email is already in use'/);
+  assert.ok(!/from public\.(students|enrollment_students|cms_users) [a-z]+ where lower/.test(sql.slice(sql.indexOf("admin_business_contact_email_change"))));
+  const change = edge.slice(edge.indexOf("export async function changeBusinessContactEmail"));
+  assert.ok(change.indexOf("p_apply: false") < change.indexOf("changeEmail(check.authUserId, check.new)") && change.includes("changeEmail(check.authUserId!, check.old)"));
+  assert.ok(read("supabase/functions/document-signing/index.ts").includes("updateUserById(authUserId, { email, email_confirm: true })"));
+  // Screens: 60-second links, View only for PDF / pictures, the bucket's types and size checked first, every certificate kind still refused by the RPC.
+  const data = read("src/pages/admin/lib/businessData.ts");
+  assert.ok(data.includes("createSignedUrl(path, 60,") && data.includes('["pdf", "png", "jpg", "jpeg"].includes(extensionOf(name))'));
+  for (const ext of ["pdf", "png", "jpg", "jpeg", "doc", "docx"]) assert.ok(data.includes(`${ext}: "`), ext);
+  const ui = read("src/pages/admin/components/BusinessDocumentActions.tsx");
+  assert.ok(ui.includes("Resend application") && ui.includes("Email signed copy") && ui.includes("Last sent") && ui.includes("Other documents") && ui.includes('aria-label="Change email"'));
+  assert.ok(read("src/pages/admin/lib/agentOnboarding.ts").includes("export async function viewOnboardingFile"));
+});
+
+test("Business Documents tab: Send for signature to the business (agency admin filled in as the signer; one-time PDF when no agency template)", () => {
+  const tab = read("src/pages/admin/components/BusinessOnboarding.tsx");
+  assert.ok(tab.includes('<SubjectSigningPanel type="agency" id={business.id}') && tab.includes("alsoAgentId={contact?.agentId}") && tab.includes('buttonLabel="Send for signature"'));
+  const panel = read("src/pages/admin/components/signing/SubjectSigningPanel.tsx");
+  assert.ok(panel.includes('setSource(list.some((t) => t.status === "active" && t.kind !== "email" && (t.audience === "any" || t.audience === type)) ? "template" : "upload")'));
+  assert.ok(panel.includes('initialSource={source}') && read("src/pages/admin/components/signing/ComposeRequest.tsx").includes('useState<"template" | "upload">(initialSource)'));
+  // The signer fills in from the record (subject_values), so nobody types the agency admin's email.
+  assert.ok(read("src/pages/admin/components/signing/ComposeRequest.tsx").includes("i === 0 && !r.name && !r.email ? { ...r, name: s.name, email: s.email } : r"));
+});
+
+test("Portal: the business admin agent invites their own agents (Users › Your agents); Onboarding agents of an active business can be invited, Inactive cannot", () => {
+  const sql = read("supabase/migrations/20261124213517_portal_agent_invites.sql").replace(/\r\n/g, "\n");
+  assert.match(sql, /elsif c->>'role' = 'agency_admin' then v_agency := \(c->>'agencyId'\)::uuid;\n else raise exception 'Only the business admin agent can invite agents\.'/);
+  assert.ok(sql.includes("g.status in ('Inactive', 'Declined')") && sql.includes("where business_id = v_agency and email = v_email and status = 'Onboarding'"));
+  // The business must still be operational (signed agreement) before anyone is invited.
+  assert.ok(sql.includes("public.agency_effective_status(a) = 'Active'") && sql.includes("hint = 'business_not_operational'"));
+  assert.ok(sql.includes("and (inv.invited_by = p_actor or inv.role in ('agent', 'agency_admin'))"));
+  const data = read("src/pages/agency/lib/portalData.ts");
+  assert.ok(data.includes('if (a.hasLogin) return { label: "Active"') && data.includes('return { label: "Not invited", tone: "warn", action: "invite" }'));
+  assert.ok(read("src/pages/agency/users/page.tsx").includes("{!isSlit ? <BusinessAgentInvites"));
+});
+
+test("Agent status (2026-11-24): Active only once the agent has created a password; Invited while the invitation waits; Not invited otherwise", async () => {
+  const src = read("src/pages/admin/lib/businessData.ts");
+  const fn = src.slice(src.indexOf("export function agentSignInStatus"), src.indexOf("export function awaitingPassword"));
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  const agentSignInStatus = new Function("agent", fn.replace(/^export function agentSignInStatus\([^)]*\)[^{]*\{/, "").replace(/\}\s*$/, "").replace(/ as AgentStatus/g, "")) as (a: Record<string, unknown>) => string;
+  assert.equal(agentSignInStatus({ status: "Active", profileId: "p1", invitationId: null }), "Active");
+  assert.equal(agentSignInStatus({ status: "Active", profileId: null, invitationId: "i1" }), "Invited");
+  assert.equal(agentSignInStatus({ status: "Invited", profileId: null, invitationId: "i1" }), "Invited");
+  assert.equal(agentSignInStatus({ status: "Active", profileId: null, invitationId: null }), "Not invited");
+  for (const s of ["Inactive", "Onboarding", "Declined"]) assert.equal(agentSignInStatus({ status: s, profileId: null, invitationId: "i1" }), s);
+  for (const f of ["src/pages/admin/BusinessDetailPage.tsx", "src/pages/admin/AgentsPage.tsx", "src/pages/admin/AgentDetailPage.tsx"]) assert.ok(read(f).includes("agentSignInStatus("), f);
+  assert.ok(!read("src/pages/admin/BusinessDetailPage.tsx").includes('r.status === "Invited" && business.status === "Active" ? "Active"'), "Invited is no longer shown as Active");
+});
+
+test("Portal: the business admin agent deactivates / reactivates their agents; SLIT too; the agent record follows a portal sign-in switched off", () => {
+  const sql = read("supabase/migrations/20261124223517_portal_agent_deactivate.sql").replace(/\r\n/g, "\n");
+  assert.ok(sql.includes("raise exception 'You can only manage agents of your own business.'") && sql.includes("raise exception 'You cannot change your own access.'")
+    && sql.includes("raise exception 'Only SLIT can change another business admin agent.'"));
+  // Inactive switches off the record, the sign-in and the waiting invitation (as the CMS Deactivate does).
+  assert.ok(sql.includes("update public.agency_invitations set status = 'revoked'") && sql.includes("update public.agency_memberships set status = p_status"));
+  assert.ok(sql.includes("where profile_id = p_profile and business_id = m.agency_id and status in ('Active', 'Inactive') and status <> v_status"));
+  const ui = read("src/pages/agency/components/BusinessAgentInvites.tsx");
+  assert.ok(ui.includes('a.role === "agent" && a.email.toLowerCase() !== myEmail') && ui.includes('"Deactivate" : "Reactivate"'));
+  // The invitation link opens the workspace's own page, where the agent creates their password.
+  assert.ok(read("supabase/functions/portal-admin-users/index.ts").includes("/agency/accept-invite#t=${token}"));
+});
+
+test("Students (2026-11-24): the finish-application link asks for a password; agents, business admin agents and SLIT invite a student to the portal", () => {
+  const sql = read("supabase/migrations/20261124233517_student_portal_invite.sql").replace(/\r\n/g, "\n");
+  assert.ok(sql.includes("create or replace function public.portal_my_password_set()") && sql.includes("u.encrypted_password"));
+  // An agent may invite only their own student (role student); the helper is internal.
+  assert.ok(sql.includes("c->>'role' = 'agent' and p_role = 'student' and public.portal_student_is_mine(p_actor, p_student)"));
+  assert.ok(sql.includes("revoke all on function public.portal_student_is_mine(uuid, uuid) from public, anon, authenticated;"));
+  assert.ok(sql.includes("c->>'role' = 'agent' and inv.role = 'student'"));
+  // Active only once the student has created a password.
+  assert.ok(sql.includes("case when coalesce(v_pw, false) then 'active' else 'no_password' end"));
+  const fn = read("supabase/functions/portal-admin-users/index.ts");
+  assert.ok(fn.includes('ctx?.role === "agent" && ((action === "invite" && parsed.role === "student") || action === "resend")'));
+  // Since 2026-11-26 the password is created at the signature (SignPasswordFields, portal_my_password_set via hasPortalLogin).
+  const signPw = read("src/pages/agency/components/ApplicationHandoff.tsx") + read("src/pages/agency/lib/handoff.ts");
+  assert.ok(signPw.includes('supabase.rpc("portal_my_password_created")') && signPw.includes("supabase.auth.updateUser({ password: value.password })") && signPw.includes("passwordProblem(pw, again)"));
+  const detail = read("src/pages/agency/applications/detail/page.tsx");
+  assert.equal((detail.match(/<StudentPortalInvite /g) ?? []).length, 2, "both the incomplete and the full application views");
+  const ui = read("src/pages/agency/components/StudentPortalInvite.tsx");
+  assert.ok(ui.includes('action: "invite", role: "student", studentId') && ui.includes("portalPasswordResetUrl()"));
+});
+
+test("Employees list (2026-11-24): a Sign-in column; Can sign in only once a password is chosen; active staff without one get Send / Resend sign-in link", () => {
+  const page = read("src/pages/admin/StaffPage.tsx");
+  assert.ok(page.includes('"Status", "Sign-in", "Actions"]') && page.includes("<EmployeeSignIn row={r}"));
+  assert.ok(page.includes('if (r.hasLogin && r.passwordSet) return { label: "Can sign in"') && page.includes('return { label: "Not invited", tone: "muted" }'));
+  assert.ok(page.includes('row.status === "active" && !(row.hasLogin && row.passwordSet)') && page.includes("staffAdminActions.inviteLogin(row.id)"));
+});
+
+test("Staff offer first (2026-11-24): Full time / Part time letters, offer before documents, accept or decline, documents after signing", () => {
+  const sql = read("supabase/migrations/20261124235517_staff_offer_full_part_time.sql").replace(/\r\n/g, "\n");
+  assert.ok(sql.includes("('Staff Offer Letter - Full time', 'Full time'") && sql.includes("('Staff Offer Letter - Part time', 'Part time'"));
+  assert.ok(sql.includes("Run 20261124001517_staff_offer_variables first"));
+  assert.ok(sql.includes("or (p_from in ('applied', 'invited') and p_to = 'offer_sent') or (p_from = 'offer_sent' and p_to = 'invited')"));
+  assert.ok(sql.includes("if p.status not in ('applied', 'invited', 'documents_submitted') then raise exception 'Offer details are added"));
+  assert.ok(sql.includes("create or replace function public.hr_svc_offer_decline") && sql.includes("update hr.staff_profiles set status = 'rejected' where id = p.id;"));
+  assert.ok(sql.includes("else v_status in ('invited', 'offer_signed') end") && sql.includes("if p.status = 'invited' then update hr.staff_profiles set status = 'documents_submitted'"));
+  assert.ok(sql.includes("create or replace function public.hr_svc_staff_documents_link") && sql.includes("grant execute on function public.hr_svc_staff_documents_link(uuid, text) to service_role;"));
+  const onboarding = read("supabase/functions/staff-onboarding/core.ts");
+  assert.ok(onboarding.includes('case "offer_decline"') && onboarding.includes('if (action === "documents_link") return documentsLink(req, deps);'));
+  const admin = read("supabase/functions/staff-admin/core.ts");
+  assert.ok(admin.includes('if (body.offerFirst === true) return') && admin.includes('["applied", "invited", "documents_submitted", "offer_sent"].includes'));
+  assert.ok(read("src/pages/staff/components/OfferPanel.tsx").includes("api.decline(reason.trim())"));
+  assert.ok(read("src/pages/staff/StaffHomePage.tsx").includes("{me.status === \"offer_signed\" ? <DocumentsWizardButton /> : null}"));
+  assert.ok(read("src/pages/admin/components/EmployeeFormDialog.tsx").includes("offerFirst: true"));
+});
+
+test("Offer declined (2026-11-24): HR is emailed with the person's reason", () => {
+  const sql = read("supabase/migrations/20261124235917_offer_declined_email.sql").replace(/\r\n/g, "\n");
+  assert.ok(sql.includes("'admin_offer_declined']::text[]") && sql.includes("perform hr.queue_email(p.id, 'admin_offer_declined', 'admin'"));
+  assert.ok(hrMail.DRAINABLE_KINDS.includes("admin_offer_declined"));
+  const mail = hrMail.renderHrEmail("admin_offer_declined", { name: "Ann Lee", email: "ann@example.test", reason: "Took another role" }, { siteUrl: "https://site.example", profileId: "p-1" } as never)!;
+  assert.equal(mail.subject, "Ann Lee declined the offer");
+  assert.ok(mail.text.includes("Reason: Took another role") && mail.text.includes("https://site.example/admin/staff/employees/p-1"));
+  assert.ok(hrMail.renderHrEmail("admin_offer_declined", { name: "Ann", email: "a@x.test" }, {} as never)!.text.includes("Reason: none given"));
+  assert.ok(read("supabase/functions/staff-onboarding/index.ts").includes('action === "offer_decline") && result.status === 200'));
+});
+
+test("Offer before documents fix (2026-11-24): the letter is made from Applied / Invited without approved documents", () => {
+  const sql = read("supabase/migrations/20261125000517_offer_before_documents_fix.sql").replace(/\r\n/g, "\n");
+  assert.ok(sql.includes("v_problem := case when v_status in ('applied', 'invited') then hr.onboarding_pay_problem(p_id)"));
+  assert.ok(sql.includes("if p.status not in ('applied', 'invited', 'documents_submitted') then raise exception 'Prepare an offer"));
+  assert.ok(read("supabase/functions/staff-admin/core.ts").includes('if (!["applied", "invited", "documents_submitted"].includes(String((before.data'));
+});
+
+test("Offer signatures (2026-11-24): CEO signature and date under the closing line, the employee's drawn signature on the signed copy", () => {
+  const letter = read("supabase/functions/_shared/offer-letter-pdf.ts");
+  assert.ok(letter.includes("CLOSING.test(") && letter.includes("image: signature }, { spans: [{ text: `Date: ${date}` }]"));
+  assert.ok(read("supabase/functions/staff-admin/index.ts").includes("signature: await signatorySignature(service, signatory)"));
+  assert.ok(read("supabase/functions/_shared/letterhead.ts").includes("export async function signatorySignature("));
+  const onboarding = read("supabase/functions/staff-onboarding/core.ts");
+  assert.ok(onboarding.includes("const image = drawnSignature(req.fields.signature);") && onboarding.includes("offerSha256: file.sha256, image });"));
+  assert.ok(read("supabase/functions/_shared/offer-pdf.ts").includes('label: "Employee signature"'));
+  assert.ok(read("src/pages/staff/StaffOnboardingPage.tsx").includes("<SignaturePad onChange={setSignImage} />"));
+  assert.ok(read("src/pages/staff/components/OfferPanel.tsx").includes("api.sign(name.trim(), signature)"));
+  assert.ok(read("supabase/migrations/20261125003517_offer_signatory_ceo.sql").includes("('hrms.offer_signatory_name', 'Hardik Amin')"));
+  // The signed copy also goes to the admin who sent the offer and to the signatory (owner: "Admin and hardik all").
+  assert.ok(read("supabase/functions/_shared/hr-mail-drain.ts").includes('service.rpc("hr_svc_offer_mail_people", { p_offer: offerId })'));
+  assert.ok(read("supabase/functions/_shared/hr-mail.ts").includes("...extra.map((a) => a.trim().toLowerCase()).filter((a) => EMAIL.test(a))"));
+  assert.ok(read("supabase/migrations/20261125004517_offer_signed_copy_people.sql").includes("join public.cms_users u on u.auth_user_id = o.sent_by"));
+});
+
+test("Offer signed last (2026-11-24): Accept and continue opens the wizard; its last screen signs the offer and submits", () => {
+  const sql = read("supabase/migrations/20261125001517_offer_sign_after_documents.sql").replace(/\r\n/g, "\n");
+  assert.ok(sql.includes("else v_status in ('invited', 'offer_sent', 'offer_signed') end"));
+  assert.ok(sql.includes("raise exception 'Add your details and documents first; you sign the offer on the last screen.'"));
+  assert.ok(sql.includes("elsif p.status = 'offer_sent' then return jsonb_build_object('purpose', 'sign');"));
+  assert.ok(read("supabase/functions/staff-onboarding/core.ts").includes('?.purpose === "sign") return { status: 200, body: { purpose: "sign" } };'));
+  const panel = read("src/pages/staff/components/OfferPanel.tsx");
+  assert.ok(panel.includes('data-testid="offer-accept-continue"') && panel.includes("window.location.assign(`/staff/onboard#t=${link.token}`)"));
+  const wizard = read("src/pages/staff/StaffOnboardingPage.tsx");
+  assert.ok(wizard.includes('const signsOffer = view.status === "offer_sent";') && wizard.includes("await myOfferApi.sign(signName.trim(), signImage)") && wizard.includes('"Sign the offer and submit"'));
+  assert.ok(read("src/pages/staff/StaffHomePage.tsx").includes("acceptViaWizard"));
+});
+
+test("Employees Active / Inactive (2026-11-24): Delete with the same confirmation as the other tabs", () => {
+  const page = read("src/pages/admin/StaffPage.tsx");
+  assert.ok(page.includes('"Status", "Sign-in", "Actions"]') && page.includes("data-testid={`employee-delete-${r.id}`}"));
+  assert.ok(page.includes("setDeleting({ id: r.id, name: [r.firstName, r.lastName].filter(Boolean).join(\" \"), email: r.email })"));
+});
+
+test("Birth country from the passport (2026-11-25): Were you born in {issuing country}? Yes = that AVETMISS label, No = a searched country, not the passport's", async () => {
+  const lib = await load.import<typeof import("../src/pages/agency/lib/birthCountry.ts")>("../src/pages/agency/lib/birthCountry.ts");
+  // avetmiss_code_search('country', 'India', 5) and an alias hit, as Postgres returned them for the migration's codes.
+  assert.equal(lib.pickPassportCountry("India", [{ code: "7103", label: "India" }]), "India");
+  assert.equal(lib.pickPassportCountry("india", [{ code: "7103", label: "India" }, { code: "9999", label: "British Indian Ocean Territory" }]), "India");
+  assert.equal(lib.pickPassportCountry("Turkey", [{ code: "4215", label: "Türkiye" }]), "Türkiye", "the only hit (alias)");
+  assert.equal(lib.pickPassportCountry("Korea", [{ code: "6202", label: "Korea, Democratic People's Republic of (North)" }, { code: "6203", label: "Korea, Republic of (South)" }]), "", "unsure: the search field only");
+  assert.equal(lib.pickPassportCountry("", [{ code: "7103", label: "India" }]), "");
+  const field = read("src/pages/agency/components/BirthCountryField.tsx"), wizard = read("src/pages/agency/components/ApplicationWizard.tsx"), steps = read("src/pages/agency/components/WizardFinishSteps.tsx");
+  assert.ok(read("src/lib/countrySearch.ts").includes('supabase.rpc("avetmiss_code_search", { p_set: "country", p_query: query, p_limit: limit })'));
+  assert.ok(field.includes('if (answer === "Yes") onChange("birth_country", label);') && field.includes('else if (value === label) onChange("birth_country", "");'), "Yes sets the label, No starts empty");
+  assert.ok(field.includes("{!label || born === \"No\" ? ("), "the search shows on No, or without a passport country");
+  assert.ok(!wizard.includes('fill("birth_country", next.citizenship'), "no longer copied from the citizenship");
+  assert.ok(wizard.includes('errors[BORN_IN_PASSPORT_COUNTRY] = "Choose Yes or No."') && wizard.includes('filled("birth_country") === passportLabel'));
+  assert.ok(steps.includes("<BirthCountryField passportCountry={passportCountry}") && !steps.includes('select("birth_country"'));
+});
+
+test("Residency after the passport (2026-11-25): AU / NZ Domestic (no question, no visa), PR Yes -> PR evidence, PR No -> the visa screen (in / out of Australia not asked)", async () => {
+  const r = await load.import<typeof import("../src/pages/agency/lib/residency.ts")>("../src/pages/agency/lib/residency.ts");
+  assert.ok(r.isDomesticPassport("Australia") && r.isDomesticPassport("new zealand") && !r.isDomesticPassport("India"));
+  assert.equal(r.visaNeed("Australia", ""), "none");
+  assert.equal(r.visaNeed("New Zealand", "Yes"), "none", "domestic ignores a stale answer");
+  assert.equal(r.visaNeed("India", "Yes"), "pr");
+  assert.equal(r.visaNeed("India", "No"), "visa", "not PR: the visa screen to get the status");
+  assert.equal(r.visaNeed("India", ""), "none", "unanswered: held on the passport screen");
+  assert.equal(r.visaNeed("", ""), "none");
+  assert.ok(r.residencyAnswered("Australia", "") && r.residencyAnswered("India", "Yes") && r.residencyAnswered("India", "No"));
+  assert.ok(!r.residencyAnswered("India", "") && !r.residencyAnswered("", ""), "an unread passport country is asked too");
+  assert.equal(r.PR_ANSWER, "au_permanent_resident");
+  assert.equal(r.studentKind("India", "Yes"), "domestic", "PR = domestic");
+  assert.equal(r.studentKind("India", "No"), "international");
+  assert.equal(r.studentKind("Australia", ""), "domestic");
+  assert.equal(r.studentKind("India", ""), "");
+  assert.ok(!r.notPermanentSubclass("189") && !r.notPermanentSubclass("") && r.notPermanentSubclass("500") && r.notPermanentSubclass("Subclass 485"), "PR evidence: 500 / 485 flagged");
+  const wizard = read("src/pages/agency/components/ApplicationWizard.tsx"), ui = read("src/pages/agency/components/WizardResidency.tsx");
+  assert.ok(ui.includes("Are you an Australian permanent resident?") && !ui.includes("Are you currently in Australia?"), "the in-Australia question is gone");
+  assert.ok(wizard.includes('need === "pr" || (need === "visa" && Boolean(item.required))'), "PR evidence required; the visa as the Business Rule says");
+  assert.ok(wizard.includes("if (skipStep(ALL_STEPS[next]) && next !== step)"), "the visa step is passed over when not needed");
+  assert.ok(wizard.includes("values[PR_ANSWER] = pr;") && !wizard.includes("au_currently_in_australia") && !wizard.includes("VisaDetails"));
+  assert.ok(!wizard.includes("issuing_country:"), "issuing_country is saved as before (not written by the wizard)");
+  assert.ok(wizard.includes('defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}') && read("src/pages/agency/components/IntakeSelect.tsx").includes("(defaultLoad && loadsOffered.includes(defaultLoad) ? defaultLoad : null)"), "international: CoE chosen to start with");
+  const steps = read("src/pages/agency/lib/wizardConfig.ts").split("export const WIZARD_STEPS")[1].split("];")[0];
+  assert.deepEqual([...steps.matchAll(/\n    id: "(\w+)"/g)].map((m) => m[1]).slice(0, 2), ["passport", "visa"], "the visa screen follows the passport");
+  assert.ok(ui.includes("a <strong>domestic</strong> student") && ui.includes("The course is offered as <strong>CoE</strong>") && ui.includes("upload the current Australian visa grant notice"));
+});
+
+test("Full form country of birth (2026-11-25): the same AVETMISS country search as the wizard, in a hidden form input; no copy from citizenship", () => {
+  const form = read("src/pages/agency/components/ApplicationWorkspace.tsx"), search = read("src/components/shared/CountrySearch.tsx"), field = read("src/pages/agency/components/BirthCountryField.tsx");
+  assert.ok(form.includes('field.name === "birth_country" ? (') && form.includes("<FormCountrySearch id={`${FORM_ID}-${field.name}`} name={field.name}"));
+  assert.ok(!form.includes("birth_country: String(values.citizenship"), "no longer copied from citizenship");
+  assert.ok(search.includes('<input ref={hidden} type="text" hidden tabIndex={-1}') && !search.includes("hidden readOnly"), "required check stays on (readOnly would bar it)");
+  assert.ok(search.includes('input.addEventListener("change", sync)'), "values restored into the form show in the box");
+  assert.ok(field.includes('import CountrySearch from "@/components/shared/CountrySearch";'), "the wizard uses the same search");
+  assert.ok(read("src/lib/countrySearch.ts").includes('supabase.rpc("avetmiss_code_search", { p_set: "country"'));
+});
+
+test("Funding onshore only (2026-11-25): AVETMISS funding source 32 (offshore) switched off and refused; visa holders default to 31", () => {
+  const sql = read("supabase/migrations/20261125160517_funding_onshore_only.sql").replace(/\r\n/g, "\n");
+  assert.ok(sql.includes("set is_active = false\n where code_set = 'funding_source' and code = '32'"));
+  assert.ok(sql.includes("intake_enrolments_funding_onshore_only check (funding_source_code is distinct from '32')"));
+  assert.ok(sql.includes("lms_unit_students_funding_onshore_only check (funding_source_code is distinct from '32')"));
+  assert.ok(read("src/lib/avetmissCodes.ts").includes("all.filter((c) => c.is_active || c.code === current)"), "inactive codes are not offered");
+});
+
+test("AVETMISS unit location from the timetable (2026-11-25, 20261125153850): most face-to-face scheduled hours, theory first on a tie, then batch room, then intake classroom; manual locations kept; Results shows the source", () => {
+  const sql = read("supabase/migrations/20261125153850_avetmiss_location_from_class_sessions.sql").replace(/\r\n/g, "\n");
+  // a) the timetable: the student's batch sessions for that intake + unit, scheduled, face to face, in a room with a location
+  assert.ok(sql.includes("where s.intake_id = p_intake and s.unit_id = p_unit\n       and s.status = 'scheduled' and s.delivery = 'face_to_face'"), "cancelled and online sessions are ignored");
+  assert.ok(sql.includes("join classrooms c on c.id = s.room_id and c.location_id is not null"));
+  assert.ok(sql.includes("order by sum(secs) desc, bool_or(session_type = 'theory') desc, location_id"), "most hours, then theory, then location_id");
+  // b) then the batch's room, c) then the intake's classroom, in that order inside one coalesce
+  const order = ["from sessions", "join intake_batches b on b.id = mb.batch_id", "join classrooms c on c.id = ci.classroom_id"].map((s) => sql.indexOf(s));
+  assert.ok(order.every((i) => i > 0) && order[0] < order[1] && order[1] < order[2], "timetable, then batch room, then intake classroom");
+  // statement-level triggers with transition tables; manual locations never overwritten
+  for (const op of ["ins", "upd", "del"]) assert.ok(sql.includes(`CREATE TRIGGER class_sessions_avetmiss_location_${op} AFTER `) && sql.includes(`FOR EACH STATEMENT EXECUTE FUNCTION class_sessions_avetmiss_location_${op}()`), `${op} trigger per statement`);
+  assert.ok(sql.includes("REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows"), "the update trigger sees old and new rooms");
+  assert.equal(sql.split("(u.location_id is null or u.location_is_auto)").length - 1, 3, "each trigger touches automatic or empty locations only");
+  assert.ok(sql.trimEnd().endsWith("where u.location_id is null or u.location_is_auto;"), "the backfill at the end skips manual locations");
+  // Behaviour is proven by the SQL suite on the installed code (U1 60 h / 40 h, equal hours, fallbacks, cancelled / online, moves).
+  const suite = read("supabase/tests/avetmiss_unit_location.sql");
+  assert.ok(suite.includes("select plan(17);") && suite.includes("pg_get_functiondef(r.oid)") && suite.includes("'a manual location is not overwritten on update'"));
+  // Results page: the source of a saved location, the empty choice goes back to automatic, manual override unchanged.
+  const page = read("src/pages/admin/lms/LmsResultsPage.tsx");
+  assert.ok(page.includes("From timetable</>") && page.includes("Set by hand</>") && page.includes('const AUTO_LOCATION = "Automatic (from timetable)";'));
+  assert.ok(page.includes('edit(r, { locationId: e.target.value })'), "a picked location is still saved (and made manual by the database)");
+  const rpc = read("supabase/migrations/20261125180517_avetmiss_unit_results_location_auto.sql");
+  assert.ok(rpc.includes("'locationIsAuto', coalesce(l.location_is_auto, false),") && !/alter table/i.test(rpc), "the flag is returned, no column added");
+});
+
+test("Agent fills, student signs (2026-11-25, 20261125190517): only the student (or a guardian for under 18) consents and submits; agents send it to the student", () => {
+  const sql = read("supabase/migrations/20261125190517_application_student_signs.sql").replace(/\r\n/g, "\n");
+  // Server: submit and resubmit refuse anyone but the student's own portal account; each declaration recorded with its text hash.
+  assert.ok(sql.includes("if not skyline_private.is_application_student(a.id) then\n  raise exception 'Only the student can sign and submit this application."));
+  assert.ok(sql.includes("raise exception 'Only the student can sign and resubmit this application."));
+  assert.ok(sql.includes("signer_role, signer_user_id, declaration_key, text_version, text_hash, ip, user_agent, guardian_name, guardian_relationship, guardian_email"));
+  assert.ok(sql.includes("new.hash := encode(sha256(convert_to(new.body, 'UTF8')), 'hex')"), "the hash is made from the stored text, never supplied");
+  // Locks: the agent is view-only while the student has it; every save path goes through portal_lock_draft / portal_can_edit_application.
+  assert.ok(sql.includes("and not skyline_private.handoff_blocks_edit(app_id);") && sql.includes("if skyline_private.handoff_blocks_edit(a.id) then"));
+  assert.ok(sql.includes("'Your agent set the agency, course, intake and fees. Use Request a change to ask for a change'"));
+  // Invites need a portal account (password or Google), and the daily limit is now exact.
+  assert.ok(sql.includes("if coalesce(u.encrypted_password, '') = '' and not exists(select 1 from auth.identities d where d.user_id = u.id and d.provider = 'google'"));
+  assert.ok(sql.includes("and created_at >= statement_timestamp() - interval '1 day') >= send_limit then"));
+  // Under 18: the guardian verifies a code (5 tries, 10 minutes) and signs; then the application is submitted.
+  assert.ok(sql.includes("then 'waiting_guardian' else state end") && sql.includes("clock_timestamp() + interval '10 minutes'") && sql.includes("if c.attempts >= 5 then"));
+  // Frontend: no agent consent ticks or consent uploads left in the submit path; agents send to the student.
+  const review = read("src/pages/agency/components/ApplicationReview.tsx");
+  assert.ok(!review.includes("authorised to submit it on the student") && review.includes("<DeclarationTicks who=\"student\""));
+  const workspace = read("src/pages/agency/components/ApplicationWorkspace.tsx");
+  assert.ok(!workspace.includes("uploadConsentDocument(") && workspace.includes("await sendApplicationInvitation(application.id);"));
+  const wizard = read("src/pages/agency/components/ApplicationWizard.tsx");
+  assert.ok(!wizard.includes('method: "electronic", confirmed: true, authorised: true') && wizard.includes("declarationConsent(declarationsRef.current.ticked, signatureRef.current)"));
+  assert.ok(read("src/router/config.tsx").includes('{ path: "/guardian-sign", element: <GuardianSignPage /> }'));
+  // The lab suite proves the behaviour (agent / admin / staff refused, locks, take back, change request, diff, guardian, expired links).
+  assert.ok(Number(/select plan\((\d+)\);/.exec(read("supabase/tests/application_student_signs.sql"))?.[1] ?? 0) >= 96, "the suite keeps at least its 96 checks (it grows with later features)");
+});
+
+test("Invite link (2026-11-26, 20261126090517): an existing account signs in (Forgot password); a first-time email starts as a guest and creates the password at the signature", () => {
+  const sql = read("supabase/migrations/20261126090517_application_invite_guest_start.sql");
+  assert.ok(read("supabase/migrations/20261126110517_invite_returning_student.sql").includes("'account', case when u.id is not null and skyline_private.student_account_established(u.id, s.id) then 'login' else 'new' end"), "sign-in only for a student who made their own password or submitted before");
+  assert.ok(!sql.includes("raise exception 'Create your password (or sign in with Google) before opening the application'"), "accept no longer needs a password");
+  assert.ok(sql.includes("raise exception 'Create your password before signing, so you can sign in to your SLIT account later'"));
+  const fn = read("supabase/functions/student-application-invite/index.ts");
+  assert.ok(fn.includes('if (found.account !== "new") return json({ error: "This email already has a SLIT account. Sign in to continue." }, 409);'), "never a link-only sign-in to an existing account");
+  const page = read("src/pages/agency/application-invite/page.tsx");
+  assert.ok(page.includes('check.account === "login"') && page.includes("Forgot password?") && page.includes("Start my application"));
+  assert.ok(read("src/pages/agency/components/ApplicationWizard.tsx").includes("await saveSignPassword(signPasswordRef.current);"));
+  assert.ok(Number(/select plan\((\d+)\);/.exec(read("supabase/tests/application_student_signs.sql"))?.[1] ?? 0) >= 96, "the suite keeps at least its 96 checks (it grows with later features)");
+});
+
+test("Student confirms every screen (2026-11-26): an application sent by the agent opens at the passport and moves one screen at a time to the signature", () => {
+  const wizard = read("src/pages/agency/components/ApplicationWizard.tsx");
+  assert.ok(wizard.includes('const confirmMode = signsHere && handoff?.state === "with_student";'));
+  assert.ok(wizard.includes("Math.min(index, LAST_STEP, confirmMode ? Math.max(confirmedUpTo.current, step + 1) : LAST_STEP)"), "no jump past the furthest confirmed screen");
+  assert.ok(!wizard.includes("setStep(LAST_STEP)"), "never opens on the signature screen");
+});
+
+test("Invite by text (2026-11-26, 20261126130517): the application and guardian links also go by ClickSend text; email never blocked; only the last 3 digits recorded", () => {
+  const fn = read("supabase/functions/student-application-invite/index.ts");
+  assert.ok(fn.includes('admin.rpc("invite_sms_settings")') && fn.includes('createClickSendProvider({ username: settings.username, apiKey: settings.apiKey'));
+  assert.ok(fn.includes('const wantsText = !Array.isArray(body?.channels) || body.channels.includes("sms");'), "text by default, email-only on request");
+  assert.ok(fn.includes('await textLink(admin, "guardian", req.id, guardianLink'), "guardian link texted too");
+  const sql = read("supabase/migrations/20261126130517_invite_sms.sql");
+  assert.ok(sql.includes("'endsWith', nullif(right(regexp_replace(coalesce(p_last_digits, ''), '[^0-9]', '', 'g'), 3), '')"));
+  assert.ok(sql.includes("grant execute on function public.invite_sms_settings() to service_role;") && sql.includes("revoke all on function public.invite_sms_settings() from public, anon, authenticated;"));
+  assert.ok(read("src/pages/agency/components/FinishApplicationPanel.tsx").includes("Also send the link by text message to the student's mobile"));
+});
+
+test("Contact verify (2026-11-26, 20261126150517): the email and the text carry different links; the other channel is confirmed with a code before signing", () => {
+  const sql = read("supabase/migrations/20261126150517_contact_verify_students.sql");
+  assert.ok(sql.includes("where fingerprint in (token_hash, sms_token_hash) for update;") && sql.includes("raise exception 'Confirm your email with the code we send you before signing'"));
+  assert.ok(sql.includes("encode(sha256(convert_to(p_user::text || ':' || p_code, 'UTF8')), 'hex'), clock_timestamp() + interval '10 minutes'"), "codes stored hashed, 10 minutes");
+  const fn = read("supabase/functions/student-application-invite/index.ts");
+  assert.ok(fn.includes('await admin.rpc("invite_set_sms_token"') && fn.includes('body?.action === "contact_code_send"'));
+  assert.ok(read("src/pages/agency/components/ApplicationHandoff.tsx").includes('data-testid="sign-contact-code"'));
+});
+
+test("Contact verify everyone (2026-11-26, 20261126170517): employee links, signing links and CMS invitations: separate text link, the email confirmed with a code first", async () => {
+  // Employee link opened from the text: the emailed link's record is used, and the password / documents / signature wait for the email code.
+  const pending = { data: { scope: "staff", subject: "p-1", base: "h(emailed)", via: "sms", emailPending: true, emailTo: "a•••@x.test" } };
+  let run = linkDeps({ db: { link_opened: pending, link_code_issue: { data: { to: "a@x.test" } }, link_person: { data: { name: "Ana" } }, link_code_verify: { data: { ok: true } } } });
+  const mails: string[] = [];
+  const deps = { ...run.deps, newCode: () => "123456", sendCodeEmail: async (to: string, _name: string, code: string) => { mails.push(`${to}:${code}`); return true; } };
+  const opened = await onboard.handleOnboarding(linkRequest("open"), deps);
+  assert.equal(opened.status, 200);
+  assert.deepEqual((opened.body as { contact?: unknown }).contact, { emailPending: true, emailTo: "a•••@x.test" }, "the page is told to ask for the code");
+  assert.ok(run.calls.some(([n, a]) => n === "hr_svc_onboarding_open" && (a as { p_token_hash: string }).p_token_hash === "h(emailed)"), "the text link opens the emailed link's record");
+  for (const action of ["submit", "account_setup", "offer_sign"]) {
+    const refused = await onboard.handleOnboarding(linkRequest(action, { password: "Password123456" }), deps);
+    assert.equal(refused.status, 403, action); assert.equal((refused.body as { code?: string }).code, "email_unconfirmed");
+  }
+  const sent = await onboard.handleOnboarding(linkRequest("contact_code_send"), deps);
+  assert.equal(sent.status, 200); assert.deepEqual(mails, ["a@x.test:123456"], "the code goes to the email");
+  const checked = await onboard.handleOnboarding(linkRequest("contact_code_verify", { code: "123456" }), deps);
+  assert.deepEqual(checked.body, { ok: true });
+  // Opened from the email: nothing to confirm.
+  run = linkDeps();
+  const plain = await onboard.handleOnboarding(linkRequest("open"), run.deps);
+  assert.equal((plain.body as { contact?: unknown }).contact, undefined);
+  // Signing links (business, offer letters, employee documents): text link, the email code before signing, the code step shown.
+  const signing = read("supabase/functions/document-signing/core.ts");
+  assert.ok(signing.includes('ports.serviceRpc("sign_link_opened", { p_hash: hash })') && signing.includes('if (emailPending) throw new SigningError("Confirm your email with the code we send you before signing.", 403);'));
+  assert.ok(signing.includes("requireCode: record.require_code === true || emailPending") && signing.includes("await textSigningLink(ports, job, config.siteUrl)"));
+  // Employee emails also go by text; CMS invitations take an optional mobile and have their own text page.
+  const admin = read("supabase/functions/staff-admin/core.ts");
+  assert.equal((admin.match(/await textToo\(/g) ?? []).length, 4, "document / offer / sign-in links all go by text too");
+  const cms = read("supabase/functions/cms-admin-users/index.ts");
+  assert.ok(cms.includes('"text_open", "text_code_send", "text_code_verify"') && cms.includes('admin.rpc("link_alias_use"'));
+  const sql = read("supabase/migrations/20261126170517_contact_verify_everyone.sql");
+  assert.ok(sql.includes("encode(sha256(convert_to(p_scope || ':' || p_subject::text || ':' || p_code, 'UTF8')), 'hex'), clock_timestamp() + interval '10 minutes'"), "codes stored hashed, 10 minutes");
+});
+
+test("new applications track their draft version on creation, so the first save needs no getApplication (STUDENT-NEW-APPLICATION-SAVE)", () => {
+  const lib = read("src/pages/agency/lib/portalApplications.ts");
+  const body = (name: string) => lib.slice(lib.indexOf(`export async function ${name}(`), lib.indexOf("\n}\n", lib.indexOf(`export async function ${name}(`)));
+  assert.match(lib, /async function trackNewDraft\(id: string\)[\s\S]*?rpc\("portal_wizard_application", \{ p_application: id \}\)[\s\S]*?if \(error \|\| !data\) return;[\s\S]*?draftVersions\.set\(id, Number\(r\.draft_version \?\? 0\)\);[\s\S]*?wizardSaveStamps\.set\(id, str\(merged\.savedAt\) \|\| null\);/);
+  assert.ok(body("createStudentDraft").includes("await trackNewDraft(data);"), "createStudentDraft tracks the new draft");
+  assert.ok(body("createApplicationForStudent").includes("await trackNewDraft(String(row.application_id));"), "createApplicationForStudent tracks the new draft");
+  // The two-session conflict check is unchanged: an untracked draft is still refused, and saves still send the expected version.
+  assert.ok(lib.includes('if (!draftVersions.has(id)) throw new Error("Reload the application before editing.");'));
+  assert.ok(lib.includes("p_expected_version: draftVersions.get(id)"));
+});
+
+test("Student-only add (owner 2026-11-27): CMS Add student saves only the student, then asks whether to add an application; applications start in Applications", () => {
+  const dialog = read("src/pages/admin/components/AddStudentDialog.tsx");
+  assert.ok(dialog.includes("await saveStudent({ agentId: agent.id"), "the student is saved on their own (portal_student_save)");
+  assert.ok(!dialog.includes("createStudentDraft(") && !dialog.includes("sendApplicationInvitation("), "no draft or invitation when the student is added");
+  assert.ok(dialog.includes('title="Add an application too?"'), "asks whether to add an application");
+  assert.ok(dialog.includes("navigate(`/admin/applications/${id}?wizard=1`)"), "Yes continues in the wizard");
+  assert.ok(dialog.includes("navigate(`/admin/students/${saved.id}`)"), "No keeps the student only");
+  const table = read("src/pages/admin/components/StudentsTable.tsx");
+  assert.ok(!table.includes("startApplication") && table.includes('to="/admin/applications/new"'), "the student list sends new applications to Applications");
+  const page = read("src/pages/admin/StudentDetailPage.tsx");
+  assert.ok(!page.includes("FinishApplicationPanel") && page.includes("Open in Applications"), "unfinished applications are finished in Applications");
+  assert.ok(read("src/pages/admin/BusinessDetailPage.tsx").includes('navigate("/admin/applications/new")'), "business page New application opens Applications");
+  // Agents and students keep their own flows.
+  assert.ok(read("src/pages/agency/applications/new/page.tsx").includes("StudentDetailsStep"), "New application starts with the student step");
+});
+
+test("Previous-data review (owner 2026-11-27): a student applying again checks the one-page cards in a popup first, then signs", () => {
+  const page = read("src/pages/agency/applications/detail/page.tsx");
+  assert.ok(page.includes('title="We have your details from your previous application"'), "popup title");
+  assert.ok(page.includes("(!!row.submittedAt || (row.status ?? \"draft\") !== \"draft\")"), "only when the student has an earlier application past draft");
+  assert.ok(page.includes("onReviewDone={reviewOpen ? finishReview : undefined}") && page.includes("startOnSign={!reviewOpen && signAfterReview}"), "popup cards, then the page opens on the signature");
+  const ws = read("src/pages/agency/components/ApplicationWorkspace.tsx");
+  assert.ok(ws.includes('label: "Everything is correct, continue"') && ws.includes("onePageView.kind === \"grid\" && onReviewDone"), "no sign step inside the popup");
+  assert.ok(ws.includes("setOnePageView({ kind: \"sign\" });"), "the page opens on the signature after the check");
+});
+
+test("Student picker (owner 2026-11-27): New student application picks the student; agency users search their agency only (enforced in SQL)", async () => {
+  const sql = read("supabase/migrations/20261127160517_student_picker_search.sql");
+  assert.ok(sql.includes("if length(q) < 2 or length(q) > 200 or public.portal_student_id() is not null then return '[]'::jsonb; end if;"), "2+ characters; students get nothing");
+  assert.ok(sql.includes("and (v_all or x.agency_id = v_agency)") && sql.includes("if not v_all and v_agency is null then return '[]'::jsonb; end if;"), "agency users: their agency only");
+  assert.ok(sql.includes("'canStart', coalesce(") && sql.includes("revoke all on function public.portal_student_search(text, integer) from public, anon;"), "canStart never null; no anonymous access");
+  for (const field of ["full_name", "email", "student_number", "passport_number", "phone"]) assert.ok(sql.includes(`x.${field}`), `searches ${field}`);
+  const picker = read("src/pages/agency/components/StudentPicker.tsx");
+  assert.ok(picker.includes('data-testid="student-add-new"') && picker.includes("const count = rows.length + 1;"), "+ Add new student is always the last row");
+  assert.ok(picker.includes("if (!row.canStart) return;"), "a student the caller may not start for cannot be picked");
+  assert.ok(picker.includes("sheet width=\"max-w-lg\"") && picker.includes("await saveStudent({") && !picker.includes("new-student-dob"), "popup sheet saves the student without a date of birth (owner 2026-11-27: it comes from the passport)");
+  assert.ok(picker.includes("Email already in use.") && picker.includes('data-testid="new-student-use-existing"'), "duplicate email offers the existing student");
+  const step = read("src/pages/agency/components/StudentDetailsStep.tsx");
+  assert.ok(step.includes("disabled={busy || !student}") && step.includes("setMobile(next && textableMobile(next.phone) ? next.phone : \"\")"), "Continue needs a student; mobile from the student");
+  assert.ok(step.includes("Do you want the student to fill out the application?"), "who fills it out is still asked");
+  const page = read("src/pages/agency/applications/new/page.tsx");
+  assert.ok(page.includes("createApplicationForStudent(key, draftValue.student.id)") && !page.includes('"pick"'), "the application is created for the picked student; no separate agent step");
+  const ui = read("src/pages/admin/components/ui.tsx");
+  assert.ok(ui.includes('sheet ? " flex h-full flex-col rounded-none sm:h-auto'), "full-screen sheet on a phone");
+  const { prefillFromSearch } = await import("../src/pages/agency/lib/studentPicker.ts");
+  assert.deepEqual(prefillFromSearch("Jane.Doe@Example.com"), { firstName: "", lastName: "", email: "jane.doe@example.com" });
+  assert.deepEqual(prefillFromSearch("Jane Mary Doe"), { firstName: "Jane", lastName: "Mary Doe", email: "" });
+  assert.deepEqual(prefillFromSearch("0412 000 111"), { firstName: "", lastName: "", email: "" });
 });

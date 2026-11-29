@@ -11,13 +11,16 @@ import { checkDocumentOwnership } from "../_shared/document-ownership.ts";
 import { recordDocumentCategory } from "../_shared/validated-document-storage.ts";
 import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
 import { STAFF_READER_CATEGORY, readerFetch, runStaffExtraction } from "./reader.ts";
-import { MAX_REQUEST_BYTES, handleOnboarding, setPasswordMin, type DocumentToRead } from "./core.ts";
+import { MAX_REQUEST_BYTES, handleOnboarding, setDocumentMaxBytes, setPasswordMin, type DocumentToRead } from "./core.ts";
 import { setStaffMinimumAge } from "../_shared/validation/staff-onboarding.ts";
 import { loadRules, ruleNumber } from "../_shared/business-rules.ts";
+import { setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
 import { DOCUMENT_SIZE_MESSAGE } from "../_shared/validation/person.ts";
 import { GEOSCAPE_URL, searchAddresses } from "../_shared/validation/address.ts";
 import { isLocalSupabaseUrl } from "../_shared/captcha.ts";
 import { HR_MAIL_ENV, drainHrOutbox } from "../_shared/hr-mail-drain.ts";
+import { readHrMailConfig, selectHrMailProvider } from "../_shared/hr-mail.ts";
+import { contactCodeEmail, newCode } from "../_shared/contact-links.ts";
 import { loadLetterhead } from "../_shared/letterhead.ts";
 // The PDF code (pdf-lib, the embedded fonts) is loaded only when an offer is signed, so the worker boots light.
 const offerPdfModule = () => import("../_shared/offer-pdf.ts");
@@ -83,9 +86,11 @@ Deno.serve(async (req) => {
 
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   // Business Rules: the staff minimum age (date of birth checks) and the shortest staff password; the fixed values when unreadable.
-  const rules = await loadRules(admin, ["hrms.staff_minimum_age", "auth.password_min_staff"]);
+  const rules = await loadRules(admin, ["hrms.staff_minimum_age", "auth.password_min_staff", "hrms.employee_document_max_bytes", TIME_ZONE_RULE]);
+  setInstitutionTimeZoneFrom(rules);
   setStaffMinimumAge(ruleNumber(rules, "hrms.staff_minimum_age", 14));
   setPasswordMin(ruleNumber(rules, "auth.password_min_staff", 12));
+  setDocumentMaxBytes(ruleNumber(rules, "hrms.employee_document_max_bytes", 10 * 1024 * 1024));
   // A signed-in person (no link token): the session is verified with Auth; the anon key and expired or forged tokens give no session.
   let session: { userId: string } | null = null;
   const bearer = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -137,6 +142,14 @@ Deno.serve(async (req) => {
     stampOffer: async (original, signature) => (await offerPdfModule()).stampSignedOffer(original, signature, await loadLetterhead(admin)),
     now: () => new Date(),
     searchAddress: (query) => searchAddresses(query, ADDRESS_KEY, addressFetch),
+    newCode,
+    sendCodeEmail: async (to, name, code) => {
+      const provider = selectHrMailProvider(mailEnv); const config = readHrMailConfig(mailEnv);
+      if (!provider || !config.from) return false;
+      const message = contactCodeEmail({ name, code, purpose: "continue" });
+      const outcome = await provider.send({ deliveryId: `staff-contact-${crypto.randomUUID()}`, from: config.from, to, subject: message.subject, textBody: message.text, htmlBody: message.html });
+      return outcome.kind === "accepted";
+    },
     setPassword: async (userId, password) => {
       const { error } = await admin.auth.admin.updateUserById(userId, { password, email_confirm: true });
       return { error: error ? error.message : null };
@@ -144,6 +157,6 @@ Deno.serve(async (req) => {
   });
   // Submit queues "X has uploaded documents" for the admins: send it after the response.
   // Signing queues the signed copy for the applicant and HR (with the PDF attached).
-  if ((action === "submit" || action === "offer_sign") && result.status === 200) EdgeRuntime.waitUntil(drainHrOutbox(admin, mailEnv).catch(() => undefined));
+  if ((action === "submit" || action === "offer_sign" || action === "offer_decline") && result.status === 200) EdgeRuntime.waitUntil(drainHrOutbox(admin, mailEnv).catch(() => undefined));
   return json(result.body, result.status, result.headers ?? {});
 });

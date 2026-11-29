@@ -2,14 +2,20 @@
 // that queued the mail (run after the response with EdgeRuntime.waitUntil), and by staff-admin. Best effort: anything not sent
 // stays queued (sending off) or is retried / marked failed by the outbox rules, and the admin sees failures.
 import { toBase64 } from "./notification/attachment.ts";
-import { drainHrEmails, readHrMailConfig, selectHrMailProvider, type HrEmailRow } from "./hr-mail.ts";
+import { drainHrEmails, readHrMailConfig, selectHrMailProvider, setMailInstitution, type HrEmailRow } from "./hr-mail.ts";
+import { loadRules, ruleText } from "./business-rules.ts";
+import { loadEmailBranding } from "./email-html.ts";
 import { renderMessage, templateValues, type TemplatePerson, type TemplateSource } from "./hr-template.ts";
 
 export const HR_MAIL_ENV = ["EF_NOTIFICATION_EMAIL_ENABLED", "EF_POSTMARK_SERVER_TOKEN", "EF_POSTMARK_API_URL", "EF_HR_EMAIL_FROM", "EF_HR_ADMIN_NOTIFY_TO", "EF_HR_PUBLIC_SITE_URL"] as const;
 
 // deno-lint-ignore no-explicit-any
-export function drainHrOutbox(service: any, env: Record<string, string | undefined>, limit = 20) {
+export async function drainHrOutbox(service: any, env: Record<string, string | undefined>, limit = 20) {
   const config = readHrMailConfig(env);
+  // Business Rule comms.email_institution_name: the institution named in the sign-off.
+  setMailInstitution(ruleText(await loadRules(service, ["comms.email_institution_name"]), "comms.email_institution_name", "Skyline Institute of Technology"));
+  // The branded email layout: logo, colour and footer from Website settings (cached per isolate).
+  await loadEmailBranding(service);
   return drainHrEmails({
     claim: async (kinds, n) => {
       const { data, error } = await service.rpc("hr_svc_email_claim", { p_limit: n, p_lease_seconds: 120, p_kinds: kinds });
@@ -38,6 +44,15 @@ export function drainHrOutbox(service: any, env: Record<string, string | undefin
       if (error || !mail?.template) return null;
       const rendered = renderMessage(mail.template, templateValues(mail.values ?? {}, { login_url: config.siteUrl ? `${config.siteUrl}/login` : "" }));
       return rendered.missing.length || rendered.unknown.length ? null : rendered;
+    },
+    // OFFER-SIGNATURES (owner 2026-11-24): the signed offer also goes to the admin who sent it and to the signatory (Business Rule
+    // hrms.offer_signatory_name, matched by name to an active CMS user; hr_svc_offer_mail_people), as well as EF_HR_ADMIN_NOTIFY_TO.
+    extraAdmins: async (row) => {
+      if (row.kind !== "admin_offer_signed") return [];
+      const offerId = String(row.payload?.offerId ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(offerId)) return [];
+      const { data, error } = await service.rpc("hr_svc_offer_mail_people", { p_offer: offerId });
+      return !error && Array.isArray(data) ? (data as unknown[]).map(String) : [];
     },
     result: async (id, state, messageId, error) => {
       await service.rpc("hr_svc_email_result", { p_id: id, p_state: state, p_message_id: messageId ?? null, p_error: error ?? null });

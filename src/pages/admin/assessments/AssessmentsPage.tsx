@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Badge, Button, Field, Modal, PageHeader, SectionTabs, Select, StatCard, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -7,19 +7,20 @@ import { ErrorNote } from "@/pages/admin/components/rto/shared";
 import CalendarView from "@/components/assessment/CalendarView";
 import ProgressList, { type Progress } from "@/components/assessment/ProgressList";
 import { fmtDateTime, OUTCOME_LABEL, STATE_LABEL } from "@/lib/assessment/api";
-import { questionType } from "@/lib/assessment/registry";
 import { asmAdmin, downloadCsv, type AssessmentRow, type AuditRow, type BankRow, type BatchOption, type OutcomeRow, type Overview, type Settings, attemptsRange } from "@/pages/admin/lib/assessments";
 import { rto, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
 import AttemptDrawer from "./panels/AttemptDrawer";
+import NewAssessmentDialog from "./NewAssessmentDialog";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const TABS = [
   { id: "library", label: "Library", icon: "ri-book-2-line" }, { id: "submissions", label: "Submissions", icon: "ri-inbox-line" }, { id: "outcomes", label: "Outcomes", icon: "ri-award-line" },
-  { id: "bank", label: "Question bank", icon: "ri-archive-line" }, { id: "calendar", label: "Calendar", icon: "ri-calendar-2-line" }, { id: "reports", label: "Reports", icon: "ri-bar-chart-2-line" },
+  { id: "calendar", label: "Calendar", icon: "ri-calendar-2-line" }, { id: "reports", label: "Reports", icon: "ri-bar-chart-2-line" },
   { id: "settings", label: "Settings", icon: "ri-settings-3-line" }, { id: "audit", label: "Audit", icon: "ri-history-line" },
 ];
 const fail = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
-/** Master Data › Assessments: the library, the submissions overview, outcomes, the question bank, the calendar, reports, settings and the audit log. */
+/** Master Data › Assessments: the library, the submissions overview, outcomes, the calendar, reports, settings and the audit log. */
 export default function AssessmentsPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") ?? "library";
@@ -27,13 +28,12 @@ export default function AssessmentsPage() {
   useEffect(() => { void asmAdmin<{ assessmentAdmin: boolean }>("me").then(setMe).catch(() => setMe({ assessmentAdmin: false })); }, []);
   return (
     <div>
-      <PageHeader breadcrumb="Master Data" title="Assessments" description="Form-built assessments mapped to course and unit, assigned to intakes, marked by trainers, with reassessment and competency outcomes." />
+      <PageHeader breadcrumb="Master Data" title="Assessments" description="Each assessment is its unit's workbook PDF: students answer on it, trainers mark on it, and the stamped workbook is the record." />
       {me && !me.assessmentAdmin ? <ErrorNote text="Only an Admin or an RTO Manager can manage assessments." /> : null}
       <SectionTabs tabs={TABS} active={tab} onChange={(t) => setParams({ tab: t })} />
       {tab === "library" ? <Library /> : null}
       {tab === "submissions" ? <Submissions /> : null}
       {tab === "outcomes" ? <Outcomes /> : null}
-      {tab === "bank" ? <Bank /> : null}
       {tab === "calendar" ? <AdminCalendar /> : null}
       {tab === "reports" ? <Reports /> : null}
       {tab === "settings" ? <SettingsTab /> : null}
@@ -56,7 +56,7 @@ function Library() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <TextInput className="max-w-xs" placeholder="Search title or code" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Select className="w-auto" value={courseId} onChange={(e) => setCourseId(e.target.value)}><option value="">All courses</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</Select>
+        <Select className="w-auto min-w-[16rem]" aria-label="Course" data-testid="library-course-filter" noMatchText="No courses match" value={courseId} onChange={(e) => setCourseId(e.target.value)}><option value="">All courses</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</Select>
         <Toggle label="Show archived" checked={archived} onChange={setArchived} />
         <span className="flex-1" /><Button icon="ri-add-line" onClick={() => setCreating(true)}>New assessment</Button>
       </div>
@@ -72,42 +72,8 @@ function Library() {
             {r.archivedAt ? <Badge tone="muted">archived</Badge> : null}
           </li>))}</ul>
       )}
-      {creating ? <CreateDialog courses={courses} templates={(rows ?? []).filter((r) => r.isTemplate || r.currentVersionNo)} onClose={() => setCreating(false)} onCreated={(id) => navigate(`/admin/assessments/${id}`)} /> : null}
+      {creating ? <NewAssessmentDialog courses={courses} onClose={() => setCreating(false)} onSaved={(id) => { setCreating(false); navigate(`/admin/assessments/${id}?tab=pdf`); }} /> : null}
     </div>
-  );
-}
-
-export function CreateDialog({ courses, templates, onClose, onCreated }: { courses: RtoCourse[]; templates: AssessmentRow[]; onClose: () => void; onCreated: (id: string) => void }) {
-  const [courseId, setCourseId] = useState(courses[0]?.id ?? ""); const [unitId, setUnitId] = useState(""); const [title, setTitle] = useState(""); const [code, setCode] = useState(""); const [description, setDescription] = useState("");
-  const [source, setSource] = useState<"blank" | "clone" | "import">("blank"); const [fromId, setFromId] = useState(""); const [importText, setImportText] = useState("");
-  const [units, setUnits] = useState<{ id: string; code: string; name: string }[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  useEffect(() => { if (!courseId) return; rto<CourseDetail>("course_get", { courseId }).then((c) => setUnits(c.units.filter((u) => u.isActive).map((u) => ({ id: u.id ?? "", code: u.code, name: u.name })))).catch(() => setUnits([])); }, [courseId]);
-  const create = async () => {
-    setBusy(true); setError("");
-    try {
-      let imported: unknown;
-      if (source === "import") { try { imported = JSON.parse(importText); } catch { setError("That is not valid JSON."); setBusy(false); return; } }
-      const out = await asmAdmin<{ id?: string; ok?: boolean; errors?: { message: string }[] }>("assessment_create", { courseId, unitId: unitId || null, title: title || (imported as { title?: string } | undefined)?.title, code: code || null, description, fromAssessmentId: source === "clone" ? fromId : undefined, import: source === "import" ? imported : undefined });
-      if (out.ok === false) { setError(out.errors?.map((e) => e.message).join(" ") ?? "Not created."); return; }
-      if (out.id) onCreated(out.id);
-    } catch (e) { setError(fail(e)); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open title="New assessment" onClose={onClose} width="max-w-2xl" footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !courseId || (!title && source !== "import") || (source === "clone" && !fromId)} onClick={() => void create()}>Create</Button></>}>
-      <div className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Course" required><Select value={courseId} onChange={(e) => { setCourseId(e.target.value); setUnitId(""); }}>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</Select></Field>
-          <Field label="Unit of competency"><Select value={unitId} onChange={(e) => setUnitId(e.target.value)}><option value="">Choose later</option>{units.map((u) => <option key={u.id} value={u.id}>{u.code} {u.name}</option>)}</Select></Field>
-          <Field label="Title" required><TextInput value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Work safely: knowledge and practical" /></Field>
-          <Field label="Code"><TextInput value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. CPCCWHS2001-A1" /></Field>
-        </div>
-        <Field label="Description for students"><TextArea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-        <Field label="Start from"><Select value={source} onChange={(e) => setSource(e.target.value as typeof source)}><option value="blank">Blank</option><option value="clone">A copy of an existing assessment or template</option><option value="import">A JSON export</option></Select></Field>
-        {source === "clone" ? <Field label="Copy from"><Select value={fromId} onChange={(e) => setFromId(e.target.value)}><option value="">Choose…</option>{templates.map((t) => <option key={t.id} value={t.id}>{t.isTemplate ? "[Template] " : ""}{t.title} ({t.courseName})</option>)}</Select></Field> : null}
-        {source === "import" ? <Field label="Paste the JSON export" hint="Keys and mappings in the file are restored; mapped elements are created on the unit by code."><TextArea rows={6} value={importText} onChange={(e) => setImportText(e.target.value)} /></Field> : null}
-        {error ? <p className="text-sm text-primary-700" role="alert">{error}</p> : null}
-      </div>
-    </Modal>
   );
 }
 
@@ -129,10 +95,10 @@ export function Submissions() {
   const load = useCallback(() => asmAdmin<Overview>("overview", { batchId: batchId || undefined }).then(v => { setOv(v); setError(""); }).catch((e) => setError(fail(e))), [batchId]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void asmAdmin<BatchOption[]>("batch_list", { includeInactive: true }).then(setBatches).catch(e => setError(fail(e))); }, []);
-  const courses = Array.from(new Map(batches.map(b => [b.courseId, { id: b.courseId, name: b.courseName }])).values());
-  const intakes = Array.from(new Map(batches.filter(b => b.courseId === courseId).map(b => [b.intakeId, { id: b.intakeId, name: b.intake }])).values());
-  useEffect(() => { setCourseId(old => courses.some(c => c.id === old) ? old : courses[0]?.id ?? ""); }, [batches]);
-  useEffect(() => { setIntakeId(old => intakes.some(i => i.id === old) ? old : intakes[0]?.id ?? ""); }, [courseId, batches]);
+  const courses = useMemo(() => Array.from(new Map(batches.map(b => [b.courseId, { id: b.courseId, name: b.courseName }])).values()), [batches]);
+  const intakes = useMemo(() => Array.from(new Map(batches.filter(b => b.courseId === courseId).map(b => [b.intakeId, { id: b.intakeId, name: b.intake }])).values()), [batches, courseId]);
+  useEffect(() => { setCourseId(old => courses.some(c => c.id === old) ? old : courses[0]?.id ?? ""); }, [courses]);
+  useEffect(() => { setIntakeId(old => intakes.some(i => i.id === old) ? old : intakes[0]?.id ?? ""); }, [intakes]);
   const pending = ov?.pendingMarking ?? [];
   const units = Array.from(new Set(pending.map(p => p.unitCode).filter((x): x is string => !!x)));
   const assessmentTitles = Array.from(new Set(pending.filter(p => !unitCode || p.unitCode === unitCode).map(p => p.assessmentTitle)));
@@ -158,8 +124,8 @@ export function Submissions() {
         <h3 className="mb-3 font-semibold">3. Submissions</h3>
         {!batchId?<p className="text-sm text-foreground-500">Select an intake to view submissions.</p>:<>
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="text-xs font-semibold">Unit<select className={input+" mt-1"} value={unitCode} onChange={e=>{setUnitCode(e.target.value);setAssessment("");}}><option value="">All units with pending marking</option>{units.map(u=><option key={u} value={u}>{u}</option>)}</select></label>
-            <label className="text-xs font-semibold">Assessment<select className={input+" mt-1"} value={assessment} onChange={e=>setAssessment(e.target.value)}><option value="">All assessments</option>{assessmentTitles.map(t=><option key={t} value={t}>{t}</option>)}</select></label>
+            <label className="text-xs font-semibold">Unit<SearchableSelect className={input+" mt-1"} value={unitCode} onChange={e=>{setUnitCode(e.target.value);setAssessment("");}}><option value="">All units with pending marking</option>{units.map(u=><option key={u} value={u}>{u}</option>)}</SearchableSelect></label>
+            <label className="text-xs font-semibold">Assessment<SearchableSelect className={input+" mt-1"} value={assessment} onChange={e=>setAssessment(e.target.value)}><option value="">All assessments</option>{assessmentTitles.map(t=><option key={t} value={t}>{t}</option>)}</SearchableSelect></label>
           </div>
           {ov?<div className="my-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[[ov.eligible,"Eligible"],[ov.submitted,"Submitted"],[ov.notStarted+ov.draft,"Not started / Draft"],[ov.overdue,"Overdue"]].map(([value,label])=><div key={label} className="rounded-lg border border-background-200 p-3"><p className="text-xl font-bold">{value}</p><p className="text-xs text-foreground-600">{label}</p></div>)}
@@ -167,7 +133,7 @@ export function Submissions() {
           <p className="mb-3 text-xs text-foreground-500">The table shows submissions awaiting marking. Full submission history remains in the existing assessment workflow.</p>
           <div className="grid gap-2 sm:grid-cols-2">
             <input aria-label="Search student submissions" placeholder="Search student…" className={input} value={studentQuery} onChange={e=>setStudentQuery(e.target.value)}/>
-            <select aria-label="Submission status" className={input} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">All pending states</option><option value="submitted">Submitted</option><option value="marking">Marking</option></select>
+            <SearchableSelect aria-label="Submission status" className={input} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="all">All pending states</option><option value="submitted">Submitted</option><option value="marking">Marking</option></SearchableSelect>
           </div>
           <div className="mt-3 overflow-x-auto rounded-lg border border-background-200">
             <table className="w-full min-w-[460px] text-left text-sm"><thead className="bg-background-100 text-xs"><tr><th className="p-2">Student</th><th className="p-2">Assessment</th><th className="p-2">Attempt</th><th className="p-2">Status</th><th className="p-2">Action</th></tr></thead><tbody className="divide-y divide-background-100">{visible.map(p=><tr key={p.attemptId}><td className="p-2 font-medium">{p.studentName}</td><td className="p-2">{p.assessmentTitle}<p className="text-xs text-foreground-500">{p.unitCode||""}</p></td><td className="p-2">{p.attemptNo}</td><td className="p-2"><Badge tone={p.state==="marking"?"accent":"warn"}>{STATE_LABEL[p.state]??p.state}</Badge></td><td className="p-2"><button type="button" className="font-semibold text-primary-600 underline" onClick={()=>setAttempt(p.attemptId)}>Review</button></td></tr>)}</tbody></table>
@@ -215,22 +181,6 @@ function Outcomes() {
   );
 }
 
-function Bank() {
-  const { push } = useToast();
-  const [rows, setRows] = useState<BankRow[] | null>(null); const [q, setQ] = useState(""); const [error, setError] = useState("");
-  const load = useCallback(() => asmAdmin<BankRow[]>("bank_list", { q: q || undefined }).then(setRows).catch((e) => setError(fail(e))), [q]);
-  useEffect(() => { void load(); }, [load]);
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2"><TextInput className="max-w-xs" placeholder="Search title or tag" value={q} onChange={(e) => setQ(e.target.value)} /><span className="text-xs text-foreground-600">Questions are saved here from the builder ("Save to question bank") and inserted with "From bank". Every save is a new version.</span></div>
-      {error ? <ErrorNote text={error} /> : null}
-      {rows === null ? <SkeletonLines lines={4} /> : rows.length === 0 ? <Empty icon="ri-archive-line" title="The bank is empty" text="Select a question in any assessment's builder and choose Save to question bank." /> : (
-        <ul className="divide-y divide-background-100 rounded-md border border-background-200">{rows.map((r) => <li key={r.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"><span className="min-w-0 flex-1"><span className="block truncate font-medium text-foreground-900">{r.title}</span><span className="block text-xs text-foreground-600">{questionType(r.type)?.label ?? r.type} · v{r.versionNo} · {r.tags.join(", ")} · {fmtDateTime(r.updatedAt)}</span></span><Button size="sm" variant="ghost" icon="ri-archive-line" onClick={() => window.confirm("Archive this bank question?") && asmAdmin("bank_archive", { id: r.id }).then(() => { push("Archived."); void load(); }).catch((e) => setError(fail(e)))}>Archive</Button></li>)}</ul>
-      )}
-    </div>
-  );
-}
-
 function AdminCalendar() {
   const [batches, setBatches] = useState<BatchOption[]>([]); const [batchId, setBatchId] = useState("");
   useEffect(() => { void asmAdmin<BatchOption[]>("batch_list").then(setBatches).catch(() => setBatches([])); }, []);
@@ -266,7 +216,7 @@ function SettingsTab() {
   useEffect(() => { void asmAdmin<Settings>("settings_get").then(setS).catch((e) => setError(fail(e))); }, []);
   if (error) return <ErrorNote text={error} />;
   if (!s) return <SkeletonLines lines={5} />;
-  const save = async () => { try { setS(await asmAdmin<Settings>("settings_save", { requireTrainerRole: s.require_trainer_role, declarationText: s.declaration_text, instructions: s.instructions, evidenceMaxMb: s.evidence_max_mb, evidenceAllowedTypes: s.evidence_allowed_types })); push("Settings saved."); } catch (e) { setError(fail(e)); } };
+  const save = async () => { try { setS(await asmAdmin<Settings>("settings_save", { instructions: s.instructions })); push("Settings saved."); } catch (e) { setError(fail(e)); } };
   return (
     <div className="max-w-3xl space-y-4">
       <p className="text-sm text-foreground-700">Institution-wide rules; an assessment may override attempts, the reassessment window and the late rule. Attempt counts and windows are configuration, not a compliance ruling: confirm them against the Standards for RTOs.</p>
@@ -276,14 +226,14 @@ function SettingsTab() {
         <Field label="Due-soon reminder (days before)"><TextInput type="number" readOnly disabled value={s.due_soon_days} /></Field>
         <Field label="Late submissions"><Select value={s.late_submission} disabled onChange={() => undefined}><option value="allow">Allow (flagged as late)</option><option value="block">Block after the late date</option></Select></Field>
         <Field label="Task rollup suggestion"><Select value={s.rollup_rule} disabled onChange={() => undefined}><option value="all_satisfactory">All questions S → task S (suggestion only)</option><option value="assessor_only">No suggestion; the assessor decides</option></Select></Field>
-        <Field label="Who may mark and sign off"><Select value={s.require_trainer_role ? "role" : "any"} onChange={(e) => setS({ ...s, require_trainer_role: e.target.value === "role" })}><option value="role">Intake trainers with the Trainer role, named assessors, admins</option><option value="any">Any active intake trainer, named assessors, admins</option></Select></Field>
+        <Field label="Who may mark and sign off"><Select value={s.require_trainer_role ? "role" : "any"} disabled onChange={() => undefined}><option value="role">Intake trainers with the Trainer role, named assessors, admins</option><option value="any">Any active intake trainer, named assessors, admins</option></Select></Field>
         <Field label="Evidence file limit (MB)"><TextInput type="number" readOnly disabled value={s.evidence_max_mb} /></Field>
       </div>
-      <p className="text-xs text-foreground-600"><i className="ri-lock-line mr-1" aria-hidden="true" />Maximum attempts, reassessment window, due-soon reminder, late submissions, task rollup and evidence file limit: set in <Link className="underline" to="/admin/business-rules">Administration › Business Rules</Link>.</p>
-      <Field label="Student declaration (shown and signed at submission; its hash is kept with every submission)"><TextArea rows={4} value={s.declaration_text} onChange={(e) => setS({ ...s, declaration_text: e.target.value })} /></Field>
+      <p className="text-xs text-foreground-600"><i className="ri-lock-line mr-1" aria-hidden="true" />Maximum attempts, reassessment window, due-soon reminder, late submissions, task rollup, who may mark, the student declaration, the evidence file limit and the allowed evidence types: set in <Link className="underline" to="/admin/business-rules">Administration › Business Rules</Link>.</p>
+      <Field label="Student declaration (shown and signed at submission; its hash is kept with every submission)"><TextArea rows={4} readOnly disabled value={s.declaration_text} /></Field>
       <Field label="Instructions shown on every assessment"><TextArea rows={3} value={s.instructions} onChange={(e) => setS({ ...s, instructions: e.target.value })} /></Field>
-      <Field label="Allowed evidence types (MIME, one per line)"><TextArea rows={4} value={s.evidence_allowed_types.join("\n")} onChange={(e) => setS({ ...s, evidence_allowed_types: e.target.value.split("\n").map((x) => x.trim()).filter(Boolean) })} /></Field>
-      <Button icon="ri-save-line" onClick={() => void save()}>Save settings</Button>
+      <Field label="Allowed evidence types (MIME, one per line)"><TextArea rows={4} readOnly disabled value={s.evidence_allowed_types.join("\n")} /></Field>
+      <Button icon="ri-save-line" onClick={() => void save()}>Save instructions</Button>
     </div>
   );
 }

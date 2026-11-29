@@ -175,7 +175,7 @@ export const portalSections: AppSection[] = reshapeLaterSections(regroupStudentS
     }
     if (field.name === "preferred_intake") {
       // INT-01: the intakes come from the database for the chosen course (IntakeSelect); none are listed here.
-      return { ...field, label: "Intake", type: "select" as const, options: [], placeholder: "Choose the course first", description: "Only intakes of the chosen course that have not started yet are listed." };
+      return { ...field, label: "Start date", type: "select" as const, options: [], placeholder: "Choose the course first", description: "The start dates of the chosen course from today are listed." };
     }
     return field;
   }),

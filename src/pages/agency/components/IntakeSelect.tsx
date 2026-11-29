@@ -3,8 +3,8 @@ import { intakeKey, openIntakes, type OpenIntake } from "@/pages/agency/lib/inta
 import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
-export const NO_INTAKES_MESSAGE = "This course has no open intakes at the moment, so the application cannot be submitted for it yet. Contact admissions, or choose another course.";
-export const FALLBACK_MESSAGE = "No intake dates are published for this course yet: choose the month you would like to start. Admissions will confirm the date.";
+export const NO_INTAKES_MESSAGE = "This course has no start dates open at the moment, so the application cannot be submitted for it yet. Contact admissions, or choose another course.";
+export const FALLBACK_MESSAGE = "No start dates are published for this course yet: choose the month you would like to start. Admissions will confirm the date.";
 /** The dropdown value of "+ Add new intake…" (RTO Managers only); never a stored answer. */
 export const ADD_INTAKE_VALUE = "__add_intake__";
 

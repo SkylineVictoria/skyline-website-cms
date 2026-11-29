@@ -6,11 +6,12 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Options = {
   applications: { id: string; reference: string; status: string; courseCode: string | null }[];
-  intakes: { id: string; name: string; courseCode: string; courseName: string; startDate: string; endDate: string | null; load: string; joinDates?: { date: string; firstDay: boolean; unitCode: string | null; unitName: string | null }[] }[];
+  intakes: { id: string; name: string; courseCode: string; courseName: string; startDate: string; endDate: string | null; load: string; ongoing?: boolean; joinDates?: { date: string; firstDay: boolean; unitCode: string | null; unitName: string | null }[] }[];
 };
 
 /**
- * Re-add to intake (owner, 2026-11-23): after a course was deleted and created again, an Admin or RTO Manager links one of the
+ * Enrol in course (CONTINUOUS-ENROLMENT 6 F3: was "Re-add to intake"; a course's ongoing intake shows as "course · VoE / CoE" with the
+ * master timetable's start dates). Re-add to intake (owner, 2026-11-23): after a course was deleted and created again, an Admin or RTO Manager links one of the
  * student's applications to an open intake of the new course and places the student there in one step, with a reason
  * (rto_readd_to_intake, 20261123191517). Shown on the CMS student page. The join date is day one or any unit start date
  * of the intake (joinDates, 20261123211517).
@@ -54,20 +55,24 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
     setBusy(false);
     if (e) { setError(friendlyDbError(e.message)); return; }
     const r = data as { batch?: string; joinedOn?: string } | null;
-    setDone(`Added to ${r?.batch ?? chosen?.name ?? "the intake"}${r?.joinedOn ? `, joining ${shortDate(r.joinedOn)}` : ""}.`);
+    // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value.
+    setDone(`Enrolled in ${chosen?.ongoing ? `${chosen.courseCode} (${chosen.load === "coe" ? "CoE" : "VoE"})` : r?.batch ?? chosen?.name ?? "the course"}${r?.joinedOn ? `, joining ${shortDate(r.joinedOn)}` : ""}.`);
     onDone?.();
   };
   const field = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
 
   return <>
-    <Button variant="outline" icon="ri-user-add-line" onClick={() => setOpen(true)}>Re-add to intake</Button>
-    <Modal open={open} title="Re-add to intake" width="max-w-lg" onClose={() => { if (!busy) setOpen(false); }}
+    {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */}
+    <Button variant="outline" icon="ri-user-add-line" onClick={() => setOpen(true)}>Enrol in course</Button>
+    <Modal open={open} title="Enrol in course" width="max-w-lg" onClose={() => { if (!busy) setOpen(false); }}
       footer={<div className="flex justify-end gap-2">
         <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>{done ? "Close" : "Cancel"}</Button>
-        {done ? null : <Button disabled={busy || !application || !intake || !reason.trim()} onClick={() => void submit()}>{busy ? "Adding…" : "Re-add to intake"}</Button>}
+        {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */}
+        {done ? null : <Button disabled={busy || !application || !intake || !reason.trim()} onClick={() => void submit()}>{busy ? "Enrolling…" : "Enrol"}</Button>}
       </div>}>
       <div className="space-y-3 text-sm">
-        <p className="text-foreground-600">Use this when the student's course was deleted and created again (or they need to join another intake). Their application is linked to the intake's course and they are placed in it from the join date you pick: the intake's first day or the start of any unit.</p>
+        {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */}
+        <p className="text-foreground-600">Enrol the student in a course from one of their applications: choose the course and study load (VoE or CoE) and the unit start they join on. The application is linked to that course.</p>
         {options === null && !error ? <p className="text-foreground-500">Loading…</p> : null}
         {options ? <>
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Application</span>
@@ -75,15 +80,15 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
               {options.applications.length ? null : <option value="">No submitted application</option>}
               {options.applications.map((a) => <option key={a.id} value={a.id}>{a.reference} · {a.status.replace(/_/g, " ")} · {a.courseCode ?? "course missing"}</option>)}
             </SearchableSelect></label>
-          <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Intake</span>
+          <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Course and study load</span>
             <SearchableSelect className={field} value={intake} disabled={busy || !!done} onChange={(e) => setIntake(e.target.value)}>
-              {options.intakes.length ? null : <option value="">No open intake</option>}
-              {options.intakes.map((i) => <option key={i.id} value={i.id}>{i.courseCode} · {i.name} · {i.load.toUpperCase()} · {shortDate(i.startDate)}{i.endDate ? ` – ${shortDate(i.endDate)}` : ""}</option>)}
+              {options.intakes.length ? null : <option value="">No course open for enrolment</option>}
+              {options.intakes.map((i) => <option key={i.id} value={i.id}>{i.ongoing ? `${i.courseCode} ${i.courseName ?? ""} · ${i.load === "coe" ? "CoE (international)" : "VoE"}` : `${i.courseCode} · ${i.name} · ${i.load.toUpperCase()} · shortDate(i.startDate)${i.endDate ? ` – shortDate(i.endDate)` : ""}`}</option>)}
             </SearchableSelect></label>
-          <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Joins on</span>
+          <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Starts on</span>
             <SearchableSelect className={field} value={joinOn} disabled={busy || !!done || !chosen} onChange={(e) => setJoinOn(e.target.value)}>
               {joinDates.length ? null : <option value="">Today (no upcoming unit start)</option>}
-              {joinDates.map((d) => <option key={d.date} value={d.date}>{shortDate(d.date)} · {d.firstDay ? "day one of the intake" : d.unitCode ? `${d.unitCode}${d.unitName ? ` ${d.unitName}` : ""}` : "unit start"}</option>)}
+              {joinDates.map((d) => <option key={d.date} value={d.date}>{shortDate(d.date)} · {d.firstDay ? "first day of the course cycle" : d.unitCode ? `${d.unitCode}${d.unitName ? ` ${d.unitName}` : ""}` : "unit start"}</option>)}
             </SearchableSelect></label>
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Reason (kept on the record)</span>
             <textarea className={field} rows={2} maxLength={500} value={reason} disabled={busy || !!done} onChange={(e) => setReason(e.target.value)} /></label>

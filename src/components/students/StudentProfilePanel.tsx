@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import SectionCard from "@/components/shared/application-form/SectionCard";
 
@@ -42,18 +43,31 @@ function show(v: unknown): string {
  * visa, emergency contact, background, work), the photo from aXcelerate when there is one, the aXcelerate fields that have no Skyline
  * answer of their own, and any other answer under "Other details", so nothing stored is hidden.
  */
-export default function StudentProfilePanel({ studentId }: { studentId: string }) {
+  // rule-policy: technical student-profile-portal 2026-11-29 owner (STUDENT-PROFILE-PORTAL): a student reads only their own record; fixed, no configurable value.
+export default function StudentProfilePanel({ studentId, mode = "staff" }: { studentId?: string; mode?: "staff" | "student" }) {
+  const self = mode === "student";
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     let live = true;
     void (async () => {
+      // STUDENT-PROFILE-PORTAL: a student reads only their own record (student_my_profile: their id, photo and own aXcelerate details).
+      let id = studentId ?? "";
+      let mine: { profile?: Record<string, unknown>; photo_path?: string | null } | null = null;
+      if (self) {
+        const r = await supabase.rpc("student_my_profile");
+        if (r.error) { if (live) setError(r.error.message); return; }
+        const v = (r.data ?? null) as { student_id?: string; profile?: Record<string, unknown>; photo_path?: string | null } | null;
+        if (!v?.student_id) { if (live) setError("Your student record is not linked to this account yet. Please contact SLIT."); return; }
+        id = v.student_id; mine = v;
+      }
       const [s, p, m] = await Promise.all([
-        supabase.from("enrollment_students").select("details,student_number,residency_status,passport_number,nationality,full_name").eq("id", studentId).maybeSingle(),
-        supabase.from("student_external_profiles").select("profile,photo_path").eq("student_id", studentId).maybeSingle(),
+        supabase.from("enrollment_students").select("details,student_number,residency_status,passport_number,nationality,full_name").eq("id", id).maybeSingle(),
+  // rule-policy: technical student-profile-portal 2026-11-29 owner (STUDENT-PROFILE-PORTAL): a student reads only their own record; fixed, no configurable value.
+        self ? Promise.resolve({ data: mine, error: null }) : supabase.from("student_external_profiles").select("profile,photo_path").eq("student_id", id).maybeSingle(),
         // AVETMISS: the same check that blocks an application (missing or invalid answers), so the card can warn.
-        supabase.rpc("avetmiss_student_missing", { p_student: studentId }),
+        supabase.rpc("avetmiss_student_missing", { p_student: id }),
       ]);
       if (s.error) { if (live) setError(s.error.message); return; }
       const row = (s.data ?? {}) as Record<string, unknown>;
@@ -69,10 +83,10 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
       if (live) setData({ details, columns: row, profile: prof?.profile ?? null, photo, missing: m.error ? null : ((m.data ?? []) as string[]) });
     })();
     return () => { live = false; };
-  }, [studentId]);
+  }, [studentId, self]);
 
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
-  if (!data) return <p className="text-sm text-foreground-500">Loading the student profile…</p>;
+  if (!data) return <p className="text-sm text-foreground-500">{self ? "Loading your profile…" : "Loading the student profile…"}</p>;
   const d = data.details;
   const other = Object.keys(d).filter((k) => !LABELLED.has(k) && !HIDDEN.has(k) && show(d[k]) !== "").sort();
   const ax = data.profile ? AXCELERATE.filter(([k]) => show(data.profile![k]) !== "") : [];
@@ -88,7 +102,12 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
     if (/aboriginal|torres|employment|disability|reason/.test(s)) return "Work, disability and study reason";
     return "Personal";
   };
-  const goFix = () => document.getElementById("student-avetmiss")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  // Staff go to the AVETMISS section of the student page; a student is shown the first card that needs an answer.
+  const goFix = () => {
+    const first = self ? cards.find((c) => c.issues.length) : null;
+    if (first) setOpen((prev) => new Set(prev).add(first.key));
+    document.getElementById(first ? `profile-${first.key}` : "student-avetmiss")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   type Card = { key: string; title: string; issues: string[]; rows: { key: string; label: string; value: string }[] };
   const cards: Card[] = GROUPS.map((g) => ({
     key: g.title.toLowerCase().replace(/[^a-z]+/g, "-"), title: g.title,
@@ -107,7 +126,7 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
         <p className="text-sm text-foreground-600">{[data.columns.student_number, show(d.email), show(d.mobile)].filter(Boolean).join(" · ")}</p>
   // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
         <p className="text-xs text-foreground-500">{[data.columns.residency_status ? `${String(data.columns.residency_status).replace(/^./, (c) => c.toUpperCase())} student` : "", data.photo ? "" : "No photo yet",
-          notStated.length ? `${notStated.length} answer${notStated.length === 1 ? "" : "s"} not stated (ask the student)` : ""].filter(Boolean).join(" · ")}</p>
+          notStated.length ? `${notStated.length} answer${notStated.length === 1 ? "" : "s"} not stated${self ? "" : " (ask the student)"}` : ""].filter(Boolean).join(" · ")}</p>
       </div>
       {data.missing === null ? null : problems.length
         ? <button type="button" onClick={goFix} className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100" data-testid="avetmiss-warning">
@@ -120,11 +139,12 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
       onToggle={(o) => setOpen((prev) => { const next = new Set(prev); if (o) next.add(c.key); else next.delete(c.key); return next; })}>
       {c.issues.length ? <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-sm text-amber-900">
         {c.issues.map((i) => <p key={i} className="flex items-center gap-1.5"><i className="ri-error-warning-line" aria-hidden="true" />{i}</p>)}
-        <button type="button" onClick={goFix} className="mt-1 text-xs font-semibold text-amber-950 underline">Fix it in the AVETMISS section</button>
+        {self ? <p className="mt-1 text-xs">Please send this to SLIT in <Link to="/agency/messages" className="font-semibold text-amber-950 underline">Messages</Link> so your record can be updated.</p>
+          : <button type="button" onClick={goFix} className="mt-1 text-xs font-semibold text-amber-950 underline">Fix it in the AVETMISS section</button>}
       </div> : null}
   // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
       {c.rows.length ? <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">{c.rows.map((r) => <div key={r.key} className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 text-label leading-5">
-        <dt className="truncate text-foreground-500" title={r.label}>{r.label}</dt><dd className="break-words text-foreground-900">{r.value}</dd></div>)}</dl>
+        <dt className="truncate text-foreground-500" title={r.label}>{r.label}</dt><dd className="break-words text-foreground-900">{self ? r.value.replace(" (ask the student)", "") : r.value}</dd></div>)}</dl>
         : <p className="text-sm text-foreground-500">Not recorded</p>}
     </SectionCard>)}
   </div>;

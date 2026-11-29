@@ -3,6 +3,7 @@ import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { ROLE_LABELS } from "@/pages/agency/lib/portalData";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
 import { passwordProblem, MIN_PASSWORD_LENGTH } from "@/lib/passwords";
+import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 
 const fieldClass =
   "w-full rounded-md border border-background-300 bg-background-50 px-3.5 py-2.5 text-sm text-foreground-950 placeholder:text-foreground-400 transition-colors focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40";
@@ -66,8 +67,14 @@ export default function PortalProfilePage() {
       <PageHeading
         eyebrow="My Profile"
         title="My profile"
-        description="Your portal account details. This is separate from any student application data you prepare on a student's behalf."
+        description={role === "student" ? "Your student record at SLIT and your portal account." : "Your portal account details. This is separate from any student application data you prepare on a student's behalf."}
       />
+
+      {/* STUDENT-PROFILE-PORTAL: a student sees their own record as staff see it (photo, section cards, AVETMISS warning), read-only. */}
+      {role === "student" ? <section className="mt-6" aria-labelledby="my-student-record">
+        <h2 id="my-student-record" className="mb-3 font-heading text-lg font-semibold text-foreground-950">My student record</h2>
+        <StudentProfilePanel mode="student" />
+      </section> : null}
 
       <form onSubmit={handleSubmit} className="mt-6 rounded-card border border-background-200 bg-background-50 p-6 md:p-7">
         <div className="grid grid-cols-1 gap-5 md:grid-cols-2">

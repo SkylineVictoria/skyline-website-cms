@@ -47,6 +47,7 @@ import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { cmsPaths, useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
 import ApplicationMessages from "@/pages/agency/components/ApplicationMessages";
+import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
@@ -57,10 +58,11 @@ function ReviewIssuesReporter({ count, onCount }: { count: number; onCount: (n: 
   return null;
 }
 
-type Tab = "form" | "signing" | "documents" | "history" | "messages" | "notifications";
+type Tab = "form" | "student" | "signing" | "documents" | "history" | "messages" | "notifications";
 
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "form", label: "Application form", icon: "ri-file-edit-line" },
+  { id: "student", label: "Student details", icon: "ri-user-3-line" },
   { id: "documents", label: "Documents", icon: "ri-folder-3-line" },
   { id: "history", label: "Status history", icon: "ri-history-line" },
   { id: "messages", label: "Messages", icon: "ri-chat-3-line" },
@@ -620,6 +622,16 @@ export default function ApplicationDetailPage() {
             </ol>
           )
         ) : null}
+
+        {/* STUDENT-PROFILE-EDIT: the application's visa, language, study and work answers, read-only; the agent also edits the student's own
+            details here (staff on the student page, the student under My profile). */}
+        {tab === "student" && application.studentId ? <div className="space-y-6" data-testid="application-student-tab">
+          {role === "agent" || role === "agency_admin" ? <section><h3 className="mb-2 font-heading text-sm font-semibold text-foreground-900">Student&rsquo;s details</h3>
+            <StudentProfilePanel studentId={application.studentId} mode="agent" /></section> : null}
+          <section><h3 className="mb-2 font-heading text-sm font-semibold text-foreground-900">From the application</h3>
+            <StudentProfilePanel studentId={application.studentId} mode={role === "student" ? "student" : isSlit ? "staff" : "agent"} part="application" /></section>
+          {isSlit && paths.area === "cms" ? <p className="text-xs text-foreground-500">Edit the student&rsquo;s own details on the <a className="font-semibold text-primary-700 underline" href={`/admin/students/${application.studentId}`}>student page</a>.</p> : null}
+        </div> : tab === "student" ? <PortalEmpty icon="ri-user-3-line" title="No student yet" message="This application is not linked to a student yet." /> : null}
 
         {tab === "messages" ? <ApplicationMessages applicationId={id} /> : null}
 

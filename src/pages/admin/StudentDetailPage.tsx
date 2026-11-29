@@ -26,6 +26,7 @@ import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDocuments";
 import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
 import StudentPhoto from "@/components/axcelerate/StudentPhoto";
+import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 
 /** Agencies > Students > {name}: every application this student has, across statuses. */
 export default function StudentDetailPage() {
@@ -112,6 +113,7 @@ export default function StudentDetailPage() {
 
       <SectionTabs tabs={[{ id: "overview", label: "Overview", icon: "ri-user-line" }, { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "fees", label: "Fees", icon: "ri-bill-line" }, { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "axcelerate", label: "aXcelerate record", icon: "ri-database-2-line" }]} active={tab} onChange={setTab} />
       {tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} /> : tab === "qualification" ? <StudentQualifications studentId={id} /> : <>
+      <div className="mb-4"><StudentProfilePanel key={`profile-${reload}`} studentId={id} /></div>
       <div className="flex flex-wrap items-start gap-5">
         <Card className="min-w-0 flex-[999_1_560px]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">

@@ -5,6 +5,8 @@ import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
 import LmsResultsPage from "./LmsResultsPage";
 import LmsBatchesPage from "./LmsBatchesPage";
+import LmsUnitBatchesPage from "./LmsUnitBatchesPage";
+import LmsEnrolmentsPage from "./LmsEnrolmentsPage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
 import LmsCoursesPage from "./LmsCoursesPage";
 import LmsUnitsPage from "./LmsUnitsPage";
@@ -39,6 +41,8 @@ export default function LmsPage() {
   if (area === "submissions") return <Navigate to="/admin/lms/courses" replace />;
   // An intake is the class group; the old batch screens redirect to Intakes.
   if (area === "batches") return <LmsBatchesPage />;
+  if (area === "unit-batches") return <LmsUnitBatchesPage />;
+  if (area === "enrolments") return <LmsEnrolmentsPage />;
   if (area === "batch-allocation" || area === "unit-delivery") return <Navigate to="/admin/lms/intakes" replace />;
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;

@@ -55,7 +55,7 @@ export default function CreateTimetablePage() {
                   {courseIntakes.length ? courseIntakes.map((i) => <option key={i.id} value={i.id}>{i.studyLoad === "coe" ? "CoE (international)" : "VoE"}</option>) : <option value="">No VoE or CoE master timetable</option>}
                 </Select></label>
             </div>
-            {!withIntakes.length ? <p className="mt-2 text-sm text-foreground-600">No course runs yet: a course gets its VoE / CoE timetable once it has a master timetable (<Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/master-timetable">Master timetable</Link>).</p> : null}
+            {!withIntakes.length ? <p className="mt-2 text-sm text-foreground-600">No course runs yet: a course gets its VoE / CoE timetable once it has a master timetable (<Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/master-calendar">Course calendar</Link>).</p> : null}
           </div></div>
       </Card>
       {intake ? <Card>

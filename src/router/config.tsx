@@ -26,6 +26,7 @@ import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import AcceptInvitePage from "@/pages/agency/accept-invite/page";
 import ApplicationInvitePage from "@/pages/agency/application-invite/page";
 import PortalStudentsPage from "@/pages/agency/students/page";
+import MyStudyPlanPage from "@/pages/agency/study-plan/page";
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
 
 import PortalProviders from "@/pages/agency/components/PortalProviders";
@@ -213,6 +214,7 @@ const routes: RouteObject[] = [
           { path: "assessments/:id", element: <StudentAssessmentPage /> },
           { path: "learning", element: <StudentLearningPage /> },
           { path: "qualification", element: <MyQualificationPage /> },
+          { path: "study-plan", element: <MyStudyPlanPage /> },
           // Practice is a tab of My learning now; old links keep working.
           { path: "practice", element: <PracticeRedirect /> },
           { path: "timetable", element: <StudentTimetablePage /> },

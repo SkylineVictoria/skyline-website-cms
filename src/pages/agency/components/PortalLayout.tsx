@@ -18,6 +18,7 @@ const AGENCY_NAV: NavEntry[] = [
 // A student sees their own applications and documents only.
 const STUDENT_NAV: NavEntry[] = [
   { to: "/agency/applications", label: "My applications", icon: "ri-file-list-3-line", end: true },
+  { to: "/agency/study-plan", label: "My study plan", icon: "ri-route-line" },
   { to: "/agency/qualification", label: "My qualification", icon: "ri-graduation-cap-line" },
   { to: "/agency/learning", label: "My learning", icon: "ri-book-open-line" },
   { to: "/agency/timetable", label: "My timetable", icon: "ri-calendar-2-line" },

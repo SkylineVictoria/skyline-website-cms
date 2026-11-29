@@ -1465,3 +1465,7 @@ Migrations 20261129220000-20261129220200 (APPLIED hosted, additive). `intake_bat
 - Triggers `z_scheduling_*`: enrolment confirmed, unit outcome recorded/changed, break approved/returned, batch created/changed/cancelled (master extension creates batches).
 - Not checked yet: trainer/room availability, weekly study hours cap, catch-up batch suggestion. Rules `lms.*` honoured: continuous_enrolment_enabled, prerequisite_first_commencement, mid_unit_join_allowed, student_clash_blocks_allocation, completion_date_recalculate.
 - 2c-2 (20261129230100) and 2c-3 (20261129230200): catch-up exception (`no_catchup_batch`, approved with `scheduling_exception_create_catchup`), weekly study hours cap, trainer/room double-booking refused on unit-batch sessions, resolver fix. Still open: suggesting a catch-up date automatically, batch-level trainer availability hours.
+
+## Continuous enrolment phase 3a: backfill (20261129240000, 20261129240100)
+- The 3 unlinked C4 unit batches linked to their cycle-4 VoE occurrences, keeping their real dates (3 deviations recorded: 7, 4 and 3 days later than the master). All 8 `lms_unit_students` rows with a cohort batch became `batch_allocations` (5 completed, 3 active). Old tables untouched. `batch_allocation_reconcile()` compares old and new. The one `batch_students` row has no unit and is not copied.
+- Outcome 70 counts as a missed unit for catch-up.

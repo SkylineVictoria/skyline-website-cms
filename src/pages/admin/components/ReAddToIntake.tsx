@@ -22,7 +22,8 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
   const [application, setApplication] = useState("");
   const [intake, setIntake] = useState("");
   const [joinOn, setJoinOn] = useState("");
-  const [reason, setReason] = useState("Course was deleted and created again; back in the new intake.");
+  // rule-policy: technical continuous-enrolment-6-4 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.4): the default reason text staff can edit; fixed, no configurable value.
+  const [reason, setReason] = useState("Enrolled in the course by staff.");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -83,7 +84,7 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Course and study load</span>
             <SearchableSelect className={field} value={intake} disabled={busy || !!done} onChange={(e) => setIntake(e.target.value)}>
               {options.intakes.length ? null : <option value="">No course open for enrolment</option>}
-              {options.intakes.map((i) => <option key={i.id} value={i.id}>{i.ongoing ? `${i.courseCode} ${i.courseName ?? ""} · ${i.load === "coe" ? "CoE (international)" : "VoE"}` : `${i.courseCode} · ${i.name} · ${i.load.toUpperCase()} · shortDate(i.startDate)${i.endDate ? ` – shortDate(i.endDate)` : ""}`}</option>)}
+              {options.intakes.map((i) => <option key={i.id} value={i.id}>{i.ongoing ? `${i.courseCode} ${i.courseName ?? ""} · ${i.load === "coe" ? "CoE (international)" : "VoE"}` : `${i.courseCode} · ${i.name} · ${i.load.toUpperCase()} · ${shortDate(i.startDate)}${i.endDate ? ` – shortDate(i.endDate)` : ""}`}</option>)}
             </SearchableSelect></label>
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Starts on</span>
             <SearchableSelect className={field} value={joinOn} disabled={busy || !!done || !chosen} onChange={(e) => setJoinOn(e.target.value)}>

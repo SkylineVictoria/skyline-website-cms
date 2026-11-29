@@ -23,7 +23,8 @@ export default function CreateTimetablePage() {
       .catch((e) => setError(e instanceof Error ? e.message : "The page did not load."));
   }, []);
 
-  const withIntakes = useMemo(() => courses.filter((c) => intakes.some((i) => i.courseId === c.id)), [courses, intakes]);
+  // rule-policy: technical continuous-enrolment-6-4 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.4): only courses with an open ongoing intake are offered; fixed, no configurable value.
+  const withIntakes = useMemo(() => courses.filter((c) => intakes.some((i) => i.courseId === c.id && i.ongoing && i.status !== "closed")), [courses, intakes]);
   const course = withIntakes.find((c) => c.id === courseId) ?? (intakeId ? withIntakes.find((c) => c.id === intakes.find((i) => i.id === intakeId)?.courseId) : null) ?? withIntakes[0] ?? null;
   // rule-policy: technical continuous-enrolment-6-f2 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F2): the timetable is set on the course's ongoing intake of each study load; fixed, no configurable value.
   const courseIntakes = useMemo(() => sortIntakes(intakes.filter((i) => i.courseId === course?.id && i.ongoing && i.status !== "closed")), [intakes, course?.id]);
@@ -44,11 +45,11 @@ export default function CreateTimetablePage() {
             <div className="mt-2 grid gap-3 sm:grid-cols-2">
               <label className="text-sm font-medium">Course
                 <Select className="mt-1" value={course?.id ?? ""} onChange={(e) => pick({ course: e.target.value })}>
-                  {withIntakes.length ? withIntakes.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>) : <option value="">No course has an intake yet</option>}
+                  {withIntakes.length ? withIntakes.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>) : <option value="">No course has students enrolled yet</option>}
                 </Select></label>
               <label className="text-sm font-medium">Study load
                 <Select className="mt-1" value={intake?.id ?? ""} onChange={(e) => pick({ intake: e.target.value })}>
-                  {courseIntakes.length ? courseIntakes.map((i) => <option key={i.id} value={i.id}>{i.studyLoad === "coe" ? "CoE (international)" : "VoE"}</option>) : <option value="">No open intake</option>}
+                  {courseIntakes.length ? courseIntakes.map((i) => <option key={i.id} value={i.id}>{i.studyLoad === "coe" ? "CoE (international)" : "VoE"}</option>) : <option value="">No VoE or CoE students yet</option>}
                 </Select></label>
             </div>
             {!withIntakes.length ? <p className="mt-2 text-sm text-foreground-600">No course runs yet: a course gets its VoE / CoE timetable once it has a master timetable (<Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/master-timetable">Master timetable</Link>).</p> : null}

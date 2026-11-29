@@ -31,6 +31,8 @@ export type StudentResult = {
   fees?: FeesResult;
   /** The student's aXcelerate portfolio files (AXCELERATE-DOCUMENTS). */
   documents?: DocumentsResult;
+  /** Everything else on the aXcelerate contact (AXCELERATE-STUDENT-EXTRAS): every field kept, the photo, the comment and contact notes. */
+  extras?: { fields: number; photo: string; notes: number; warnings?: string[] };
 };
 /** A student's aXcelerate portfolio files: found, imported now, already in Skyline, deleted in Skyline (not brought back), not read. */
 export type DocumentsResult = { found: number; imported: number; kept: number; skipped: number; failed: number; warnings?: string[] };
@@ -83,6 +85,9 @@ export type ImportClient = {
   /** A file read as bytes (AXCELERATE-DOCUMENTS); absent: documents are not imported. */
   // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
   getFile?(path: string, params?: Record<string, unknown>): Promise<{ status: number; contentType: string; bytes?: Uint8Array; fileName?: string; data?: unknown; tooLarge?: boolean }>;
+  /** The contact's photo on aXcelerate's file server (AXCELERATE-STUDENT-EXTRAS); absent: no photo. */
+  // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
+  getPhoto?(url: string): Promise<{ status: number; contentType: string; bytes?: Uint8Array; fileName?: string; tooLarge?: boolean }>;
 };
 export type ImportRpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message?: string } | null }>;
 export type ImportDeps = {
@@ -330,6 +335,53 @@ export async function importStudentDocuments(deps: ImportDeps, c: Cursor, contac
     }
   }
   return out;
+}
+
+/**
+ * Everything else on a student's aXcelerate contact (AXCELERATE-STUDENT-EXTRAS, owner 2026-11-29: "we can't miss data"): the whole contact
+ * record as aXcelerate sent it (every field, a new one included), the photo (from aXcelerate's file server into the private bucket), the
+ * contact's comment and its notes (GET /contact/notes/:id). Read only.
+ */
+export async function importStudentExtras(deps: ImportDeps, c: Cursor, contactId: string, studentId: string, rec: Row): Promise<NonNullable<StudentResult['extras']>> {
+  const warnings: string[] = [];
+  const { ENROLMENTS: _e, PROGRAMS: _p, ...profile } = rec;
+  // Photo.
+  let photo: { path: string; mime: string; source: string } | null = null;
+  let photoState = 'none';
+  const photoUrl = text(rec, 'PHOTO', 'PHOTOURL', 'IMAGE');
+  if (photoUrl && deps.client.getPhoto && deps.store) {
+    try {
+      const p = await deps.client.getPhoto(photoUrl);
+      if (p.bytes?.byteLength && p.contentType.startsWith('image/')) {
+        const path = `${studentId}/${p.fileName || 'photo.jpg'}`;
+        if (await deps.store(path, p.bytes, p.contentType)) { photo = { path, mime: p.contentType, source: photoUrl }; photoState = 'imported'; }
+        else { photoState = 'not stored'; warnings.push('The photo could not be stored.'); }
+  // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
+      } else { photoState = 'not read'; warnings.push(`The photo was not read (${p.tooLarge ? 'larger than 5 MB' : `HTTP ${p.status}, ${p.contentType || 'no type'}`}).`); }
+    } catch (e) { photoState = 'not read'; warnings.push(`The photo was not read: ${e instanceof Error ? e.message : 'error'}.`); }
+  }
+  // The comment on the contact, and the contact's notes.
+  const notes: { key: string; type?: string; body: string; author?: string; at?: string }[] = [];
+  const comment = text(rec, 'COMMENT', 'COMMENTS');
+  if (comment) notes.push({ key: `${contactId}:comment`, type: 'Comment', body: comment, at: text(rec, 'LASTUPDATED') });
+  const n = await deps.client.get(`/contact/notes/${contactId}`, {});
+  // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
+  if (n.status < 300) {
+    const rows = list(n.data);
+    if (rows.length && !c.notes!.some((x) => x.startsWith('aXcelerate notes'))) c.notes!.push(`aXcelerate notes: fields ${[...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 25).join(', ')}.`);
+    for (const r of rows.slice(0, 500)) {
+      const body = text(r, 'NOTE', 'CONTACTNOTE', 'NOTES', 'BODY', 'COMMENT', 'DESCRIPTION', 'TEXT');
+      if (!body) continue;
+      notes.push({ key: `${contactId}:note:${text(r, 'NOTEID', 'CONTACTNOTEID', 'ID') || notes.length}`, type: text(r, 'NOTETYPE', 'TYPE', 'NOTECODE', 'TYPENAME'),
+        body, author: text(r, 'AUTHOR', 'CREATEDBY', 'USERNAME', 'ENTEREDBY', 'STAFFNAME'), at: text(r, 'DATEADDED', 'CREATEDDATE', 'DATE', 'NOTEDATE') });
+    }
+  // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
+  } else if (n.status !== 404) warnings.push(`aXcelerate answered HTTP ${n.status} for the contact's notes.`);
+  const r = await deps.rpc('axcelerate_student_extras', { p_connection: deps.connection, p_run: deps.run, p_actor: deps.actor, p_student: studentId,
+    p_profile: profile, p_photo: photo, p_notes: notes });
+  if (r.error) { warnings.push(`The rest of the aXcelerate record was not saved: ${r.error.message ?? 'error'}`); await fail(deps, 'student', contactId, text(rec, 'GIVENNAME'), r.error.message ?? 'Extras not saved', {}); }
+  const v = (r.data ?? {}) as { fields?: number; notes?: number };
+  return { fields: v.fields ?? 0, photo: photoState, notes: v.notes ?? 0, ...(warnings.length ? { warnings } : {}) };
 }
 
 /** aXcelerate's delivery locations, imported once per run (a class's campus). */
@@ -677,6 +729,8 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
               result.fees = await importStudentInvoices(deps, id, out.id);
               // Documents (AXCELERATE-DOCUMENTS): the student's portfolio files.
               result.documents = await importStudentDocuments(deps, c, id, out.id);
+              // Everything else on the contact (AXCELERATE-STUDENT-EXTRAS): every field, the photo, the comment and notes.
+              result.extras = await importStudentExtras(deps, c, id, out.id, raw);
             }
           }
         }

@@ -24,6 +24,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import AxcelerateRefreshStudent from "@/components/axcelerate/AxcelerateRefreshStudent";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDocuments";
+import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
+import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 
 /** Agencies > Students > {name}: every application this student has, across statuses. */
 export default function StudentDetailPage() {
@@ -92,13 +94,13 @@ export default function StudentDetailPage() {
         <Link to={`/admin/businesses/${student.business.id}`} className="hover:text-foreground-900">{student.business.name}</Link><span aria-hidden="true">/</span>
         <span className="text-foreground-900">Student</span>
       </nav>
-      <PageHeader title={student.name || "Unnamed student"} titleSuffix={<>{studentNumber ? <span className="ml-2 inline-block rounded border border-background-300 bg-background-100 px-2 py-0.5 align-middle font-mono text-xs font-medium text-foreground-700" title="Student number (permanent)" data-testid="student-number">{studentNumber}</span> : null}<span className="ml-2 inline-block align-middle"><MessagePersonButton kind="student" refId={student.id} name={student.name} size="sm" /></span><span className="ml-2 inline-block align-middle"><AxcelerateRefreshStudent studentId={student.id} onDone={() => setReload((value) => value + 1)} /></span></>}
+      <div className="flex items-start"><StudentPhoto key={`photo-${reload}`} studentId={student.id} name={student.name} /><div className="min-w-0 flex-1"><PageHeader title={student.name || "Unnamed student"} titleSuffix={<>{studentNumber ? <span className="ml-2 inline-block rounded border border-background-300 bg-background-100 px-2 py-0.5 align-middle font-mono text-xs font-medium text-foreground-700" title="Student number (permanent)" data-testid="student-number">{studentNumber}</span> : null}<span className="ml-2 inline-block align-middle"><MessagePersonButton kind="student" refId={student.id} name={student.name} size="sm" /></span><span className="ml-2 inline-block align-middle"><AxcelerateRefreshStudent studentId={student.id} onDone={() => setReload((value) => value + 1)} /></span></>}
         description={`Student of ${student.business.name}${student.agent ? `, looked after by ${student.agent.name}` : ""}${student.selfEnrolled ? ", enrolled themselves from the website" : ""}. Sign-in: ${studentLoginLabel(student.login)}.`}
         actions={onlyDrafts || student.login?.status === "active" ? undefined : (
           <Button icon="ri-mail-send-line" disabled={inviting || !student.email} onClick={() => void invite()}>
             {inviting ? "Sending…" : student.login?.invitationId ? "Resend invite" : "Invite to sign in"}
           </Button>
-        )} />
+        )} /></div></div>
 
       {/* STUDENT-ONLY-ADD (owner 2026-11-27): an unfinished application is finished in Applications, not on the student page. */}
       {drafts.length ? <div className="mb-4 space-y-2" data-testid="student-draft-applications">{drafts.map((draft) => (
@@ -108,8 +110,8 @@ export default function StudentDetailPage() {
         </div>
       ))}</div> : null}
 
-      <SectionTabs tabs={[{ id: "overview", label: "Overview", icon: "ri-user-line" }, { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "fees", label: "Fees", icon: "ri-bill-line" }, { id: "documents", label: "Documents", icon: "ri-folder-line" }]} active={tab} onChange={setTab} />
-      {tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} /> : tab === "qualification" ? <StudentQualifications studentId={id} /> : <>
+      <SectionTabs tabs={[{ id: "overview", label: "Overview", icon: "ri-user-line" }, { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "fees", label: "Fees", icon: "ri-bill-line" }, { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "axcelerate", label: "aXcelerate record", icon: "ri-database-2-line" }]} active={tab} onChange={setTab} />
+      {tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} /> : tab === "qualification" ? <StudentQualifications studentId={id} /> : <>
       <div className="flex flex-wrap items-start gap-5">
         <Card className="min-w-0 flex-[999_1_560px]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">

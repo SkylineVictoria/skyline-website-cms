@@ -424,7 +424,7 @@ test('aXcelerate client (AXCELERATE-IMPORT): read only: GET on the allow-list, e
  const fake=(async(url:RequestInfo|URL,init?:RequestInit)=>{seen.push(`${init?.method} ${String(url)}`);const off=Number(new URL(String(url)).searchParams.get('offset'));
   return new Response(JSON.stringify(off===0?[{ID:1},{ID:2}]:[{ID:3}]),{status:200});}) as typeof fetch;
  const client=axcelerateClient(f!,{fetch:fake,onCall:(p,s)=>{calls.push([p,s]);}});
- assert.deepEqual(Object.keys(client).sort(),['get','getAll','getFile']);
+ assert.deepEqual(Object.keys(client).sort(),['get','getAll','getFile','getPhoto']);
  const rows=await client.getAll('/courses',{type:'p'},{pageSize:2});
  assert.equal(rows.length,3);assert.ok(seen.every(x=>x.startsWith('GET https://skyline.app.axcelerate.com/api/courses?')));
  assert.deepEqual(calls,[['/courses',200],['/courses',200]]);assert.ok(!JSON.stringify(calls).includes('api-1234567890'));
@@ -467,6 +467,30 @@ test('aXcelerate student documents (AXCELERATE-DOCUMENTS): portfolio files store
  assert.ok((c as {notes:string[]}).notes[0].startsWith('aXcelerate portfolio: 3 item(s)'));
  assert.equal(rpcs.filter(n=>n==='axcelerate_import_error').length,1,'the first unreadable file is logged once');
  const again=await importStudentDocuments(deps,c,'C1','S1');assert.equal(again.kept,1);assert.equal(again.imported,0);assert.equal(stored.length,1,'a second Refresh downloads nothing new');
+});
+test('aXcelerate student extras (AXCELERATE-STUDENT-EXTRAS): only student photos from the file server, no tokens there; every field, comment and notes kept',async()=>{
+ const {axcelerateGetPhoto,AxcelerateBlocked}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
+ const {importStudentExtras}=await import('../supabase/functions/_shared/integrations/axcelerate-import.ts');
+ const jpg=new Uint8Array([0xff,0xd8,0xff,0xe0,1,2]);const seen:Array<[string,RequestInit|undefined]>=[];
+ const fake=(async(url:RequestInfo|URL,init?:RequestInit)=>{seen.push([String(url),init]);return new Response(jpg,{status:200,headers:{'Content-Type':'image/jpeg'}});}) as typeof fetch;
+ const ok=await axcelerateGetPhoto('//fs.axcelerate.com.au/images/41346740/students/12233938.jpg',{fetch:fake});
+ assert.deepEqual([...ok.bytes!],[...jpg]);assert.equal(ok.fileName,'photo.jpg');assert.equal(seen[0][0],'https://fs.axcelerate.com.au/images/41346740/students/12233938.jpg');
+ const h=(seen[0][1]?.headers??{}) as Record<string,string>;assert.equal(h.apitoken,undefined);assert.equal(h.wstoken,undefined);assert.equal(seen[0][1]?.redirect,'error');
+ for(const bad of ['https://evil.com/images/1/students/2.jpg','//fs.axcelerate.com.au/images/1/students/2.exe','//fs.axcelerate.com.au/files/1/x.jpg','//fs.axcelerate.com.au.evil.com/images/1/students/2.jpg','http://fs.axcelerate.com.au/images/1/students/2.jpg'])
+  await assert.rejects(axcelerateGetPhoto(bad,{fetch:fake}),AxcelerateBlocked,bad);
+ assert.equal(seen.length,1,'a refused address makes no network call');
+ const rpcs:Array<[string,Record<string,unknown>]>=[];const stored:string[]=[];
+ const client={get:async(p:string)=>p==='/contact/notes/C1'?{status:200,data:[{NOTEID:5,NOTE:'Called about visa',CONTACTNOTETYPE:'Phone',DATEADDED:'2026-01-02 10:00'}]}:{status:404,data:null},getAll:async()=>[],
+  getPhoto:async()=>({status:200,contentType:'image/jpeg',bytes:jpg,fileName:'photo.jpg'})};
+ const deps={client,rpc:async(n:string,a:Record<string,unknown>)=>{rpcs.push([n,a]);return {data:n==='axcelerate_student_extras'?{fields:5,notes:2}:null,error:null};},store:async(path:string)=>{stored.push(path);return true;},
+  connection:'k',run:'r',actor:'a',entities:['students'],cursor:{},counts:{},deadline:Date.now()+60000,save:async()=>true} as never;
+ const c={notes:[] as string[]} as never;
+ const rec={CONTACTID:'C1',GIVENNAME:'B',PHOTO:'//fs.axcelerate.com.au/images/1/students/2.jpg',COMMENT:'PTE OVERALL:71',SOURCE:'Marketing',DIVISION:'CARPENTRY',ENROLMENTS:[1],PROGRAMS:[2]};
+ const r=await importStudentExtras(deps,c,'C1','S1',rec);
+ assert.equal(r.photo,'imported');assert.deepEqual(stored,['S1/photo.jpg']);
+ const call=rpcs.find(([n])=>n==='axcelerate_student_extras')![1];
+ assert.deepEqual(Object.keys(call.p_profile as object).sort(),['COMMENT','CONTACTID','DIVISION','GIVENNAME','PHOTO','SOURCE'],'every contact field kept, the enrolment lists left out');
+ const notes=call.p_notes as Array<{key:string;body:string}>;assert.deepEqual(notes.map(n=>n.body),['PTE OVERALL:71','Called about visa']);assert.equal(notes[1].key,'C1:note:5');
 });
 test('aXcelerate import engine (AXCELERATE-IMPORT): stages in order, page vs everything, resume, cancel, errors recorded',async()=>{
  const {runImport,stagesFor}=await import('../supabase/functions/_shared/integrations/axcelerate-import.ts');
@@ -567,7 +591,7 @@ test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled stude
  let r=await runImport({client,rpc,cricos:async(code:string)=>{cricosAsked.push(code);return null;},connection:'c',run:'r',actor:'a',entities:['students'],cursor:{scope:'one',contactId:'11'},counts:{},deadline:Date.now()+60000,save:async()=>true});
  // AXCELERATE-CALENDAR-FIT: the class's course is looked up on the CRICOS register; not registered = VoE, noted on the run.
  assert.deepEqual(cricosAsked,['BSB80120']);assert.ok(r.cursor.notes?.some(n=>n.startsWith('BSB80120 is not on the provider')),'a course not on the CRICOS registration is noted');
- assert.equal(r.done,true);assert.deepEqual(gets.map(g=>g[0]),['/contact/11','/contact/enrolments/11','/course/enrolments','/agent/900','/contact/900','/organisation/55','/course/instance/detail','/course/detail','/course/deliveryLocations','/course/calendar','/course/instance/detail','/course/instance/attendance','/accounting/invoice','/accounting/invoice/501']);
+ assert.equal(r.done,true);assert.deepEqual(gets.map(g=>g[0]),['/contact/11','/contact/enrolments/11','/course/enrolments','/agent/900','/contact/900','/organisation/55','/course/instance/detail','/course/detail','/course/deliveryLocations','/course/calendar','/course/instance/detail','/course/instance/attendance','/accounting/invoice','/accounting/invoice/501','/contact/notes/11']);
  // AXCELERATE-FEES: the student's invoices, each with its detail (items, payments), after the Qualification.
  assert.deepEqual(r.cursor.results?.[0].fees,{invoices:1,totalCents:1500000,paidCents:1050000,balanceCents:450000,payments:1,warnings:[]});
  assert.deepEqual((qualCalls.find(q=>q[0]==='invoice')![1].p_rec as {INVOICENR:string;PAYMENTS:unknown[]}).PAYMENTS.length,1);

@@ -4,12 +4,13 @@ import { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardNotice } from "@/componen
 import { Badge, Card, StatusBadge } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
-import { ErrorNote, FeesEditor, ReadOnlyNote } from "@/pages/admin/components/rto/shared";
+import { Drawer, ErrorNote, FeesEditor, ReadOnlyNote } from "@/pages/admin/components/rto/shared";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { CourseFacts, UnitsTab, WebsiteTab } from "@/pages/admin/components/rto/CourseSteps";
 import IntakesStep from "@/pages/admin/components/rto/IntakesStep";
 import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSection";
 import CourseAssessmentsStep from "@/pages/admin/components/rto/CourseAssessmentsStep";
-import { depositLimitCents, money, rto, shortDate, stepPath, todayIso, type CourseDetail, type CourseStep, type RtoCourse } from "@/pages/admin/lib/rto";
+import { depositLimitCents, money, rto, shortDate, stepPath, todayIso, type CourseDetail, type CourseStep, type FeeItem, type RtoCourse } from "@/pages/admin/lib/rto";
 
 const STEPS: { id: CourseStep; short: string; title: string; icon: string; hint: string }[] = [
   { id: "details", short: "Details", title: "Course details", icon: "ri-information-line", hint: "Name, codes, category, duration and campus." },
@@ -122,7 +123,8 @@ export default function CourseWizardPage() {
         <CricosCourseSection courseId={c.id} readOnly={!canEdit} />
       </div> : null}
       {current.id === "timetable" ? <UnitsTab units={detail.units} readOnly={!canEdit} busy={busy} autosave onSave={(units) => void save("units_save", { units })} /> : null}
-      {current.id === "fees" ? <Card className="p-5"><FeesEditor items={detail.fees} readOnly={!canEdit} busy={busy} autosave onSave={(items) => void save("fees_save", { items })} /></Card> : null}
+      {current.id === "fees" ? <><Card className="p-5"><FeesEditor items={detail.fees} readOnly={!canEdit} busy={busy} autosave onSave={(items) => void save("fees_save", { items })} /></Card>
+        <LoadPrices courseId={c.id} canEdit={canEdit} /></> : null}
       {current.id === "intakes" ? <IntakesStep detail={detail} canEdit={canEdit} canEnrol={role.rtoManager || role.admin} onChanged={() => void load()} /> : null}
       {current.id === "assessments" ? <CourseAssessmentsStep courseId={c.id} units={detail.units} /> : null}
       {current.id === "website" ? <WebsiteTab detail={detail} busy={busy} autosave onSave={(data) => void save("website_save", data)} /> : null}
@@ -143,4 +145,63 @@ export function CourseWizardRedirect() {
   const tab = new URLSearchParams(window.location.search).get("tab") ?? "course";
   const map: Record<string, CourseStep> = { course: "details", units: "timetable", fees: "fees", intakes: "intakes", batches: "intakes", website: "website" };
   return <Navigate to={stepPath(id, map[tab] ?? "details")} replace />;
+}
+
+// rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value.
+type LoadPrice = { load: "coe" | "voe"; intakeId: string; name: string; hasOwnPrice: boolean; items: FeeItem[] };
+const LOAD_LABEL = { voe: "VoE students (domestic / visa holders)", coe: "CoE students (international)" } as const;
+/**
+ * CONTINUOUS-ENROLMENT 6.3 fees (owner 2026-11-29): a course price (above) plus an optional price for CoE or VoE students. The price of a
+ * study load is the fee lines of the course's bridge intake of that load (course_load_fees); offer letters use the student's study load.
+ */
+function LoadPrices({ courseId, canEdit }: { courseId: string; canEdit: boolean }) {
+  const { push } = useToast();
+  const [loads, setLoads] = useState<LoadPrice[] | null>(null);
+  const [editing, setEditing] = useState<LoadPrice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    const { data, error: e } = await supabase.rpc("course_load_fees", { p_course: courseId });
+    if (e) { setError(e.message); setLoads([]); return; }
+    setLoads((data ?? []) as LoadPrice[]);
+  }, [courseId]);
+  useEffect(() => { void load(); }, [load]);
+  const saveItems = async (l: LoadPrice, items: FeeItem[]) => {
+    setBusy(true); setError("");
+    // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value.
+    try { await rto("intake_fees_save", { intakeId: l.intakeId, items }); push(items.length ? `Price saved for ${l.load.toUpperCase()} students.` : `${l.load.toUpperCase()} students use the course price again.`); setEditing(null); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not save the price."); }
+    finally { setBusy(false); }
+  };
+  const total = (items: FeeItem[]) => money(items.filter((i) => i.includedInTotal !== false).reduce((s, i) => s + i.amountCents, 0));
+  if (loads && !loads.length) return null;
+  return (
+    // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value.
+    <Card className="mt-3 p-5" data-testid="load-prices">
+      <h3 className="text-base font-semibold text-foreground-900">Price by study load</h3>
+      {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value. */}
+      <p className="text-sm text-foreground-600">Optional: a different price for CoE or VoE students. Without one, they pay the course price above. Offer letters use the student&rsquo;s study load.</p>
+      {error ? <div className="mt-2"><ErrorNote text={error} /></div> : null}
+      {loads === null ? <p className="mt-2 text-sm text-foreground-500">Loading…</p> : <ul className="mt-3 divide-y divide-background-200">{loads.map((l) => (
+        <li key={l.intakeId} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+          <span className="min-w-0 flex-1 font-medium text-foreground-900">{LOAD_LABEL[l.load]}</span>
+          {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value. */}
+          <span className="text-foreground-700">{l.hasOwnPrice ? `Own price: ${total(l.items)}` : "Course price"}</span>
+          {canEdit ? <>
+            {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value. */}
+            <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setEditing(l)}>{l.hasOwnPrice ? "Change" : "Set a price"}</button>
+            {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value. */}
+            {l.hasOwnPrice ? <button type="button" disabled={busy} className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => void saveItems(l, [])}>Use the course price</button> : null}
+          </> : null}
+        </li>))}</ul>}
+      {editing ? (
+        // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value.
+        <Drawer open width="max-w-3xl" title={`Price for ${editing.load.toUpperCase()} students`} onClose={() => setEditing(null)}>
+          <p className="mb-3 text-sm text-foreground-600">These fee lines replace the course price for {editing.load.toUpperCase()} students only.</p>
+          {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a course price plus an optional CoE / VoE price; fixed, no configurable value. */}
+          <FeesEditor items={editing.hasOwnPrice ? editing.items : []} busy={busy} saveLabel={`Save the ${editing.load.toUpperCase()} price`} onSave={(items) => void saveItems(editing, items)} />
+        </Drawer>
+      ) : null}
+    </Card>
+  );
 }

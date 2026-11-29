@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 type Details = Record<string, unknown>;
-interface Loaded { details: Details; columns: Record<string, unknown>; profile: Record<string, unknown> | null; photo: string }
+interface Loaded { details: Details; columns: Record<string, unknown>; profile: Record<string, unknown> | null; photo: string; missing: string[] | null }
 
 /** The student's answers grouped as people read them (STUDENT-PROFILE, owner 2026-11-29: "show all student related info"). */
 const GROUPS: { title: string; icon: string; fields: [string, string][] }[] = [
@@ -47,9 +47,11 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [s, p] = await Promise.all([
+      const [s, p, m] = await Promise.all([
         supabase.from("enrollment_students").select("details,student_number,residency_status,passport_number,nationality,full_name").eq("id", studentId).maybeSingle(),
         supabase.from("student_external_profiles").select("profile,photo_path").eq("student_id", studentId).maybeSingle(),
+        // AVETMISS: the same check that blocks an application (missing or invalid answers), so the card can warn.
+        supabase.rpc("avetmiss_student_missing", { p_student: studentId }),
       ]);
       if (s.error) { if (live) setError(s.error.message); return; }
       const row = (s.data ?? {}) as Record<string, unknown>;
@@ -62,7 +64,7 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
       const details = { ...((row.details ?? {}) as Details) };
       if (!show(details.passport_number) && row.passport_number) details.passport_number = row.passport_number;
       if (!show(details.nationality) && row.nationality) details.nationality = row.nationality;
-      if (live) setData({ details, columns: row, profile: prof?.profile ?? null, photo });
+      if (live) setData({ details, columns: row, profile: prof?.profile ?? null, photo, missing: m.error ? null : ((m.data ?? []) as string[]) });
     })();
     return () => { live = false; };
   }, [studentId]);
@@ -73,6 +75,10 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
   const other = Object.keys(d).filter((k) => !LABELLED.has(k) && !HIDDEN.has(k) && show(d[k]) !== "").sort();
   const ax = data.profile ? AXCELERATE.filter(([k]) => show(data.profile![k]) !== "") : [];
   const name = String(data.columns.full_name ?? "");
+  // Answers stored as AVETMISS "not stated" are reportable but should be asked again.
+  const labels = Object.fromEntries(GROUPS.flatMap((g) => g.fields));
+  const notStated = Object.keys(d).filter((k) => /^@+$/.test(String(d[k] ?? "").trim())).map((k) => labels[k] ?? words(k));
+  const problems = data.missing ?? [];
   return <section className="rounded-xl border border-background-200 bg-background-50" data-testid="student-profile">
     <div className="flex flex-wrap items-center gap-4 border-b border-background-200 px-5 py-4">
       {data.photo ? <img src={data.photo} alt={`Photo of ${name}`} className="h-24 w-24 rounded-xl border border-background-300 object-cover shadow-sm" data-testid="student-profile-photo" />
@@ -80,9 +86,19 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
       <div className="min-w-0">
         <h2 className="font-heading text-lg font-bold text-foreground-950">{name || "Student"}</h2>
         <p className="text-sm text-foreground-600">{[data.columns.student_number, show(d.email), show(d.mobile)].filter(Boolean).join(" · ")}</p>
+        {data.missing === null ? null : problems.length
+          ? <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900" data-testid="avetmiss-warning">
+            <i className="ri-error-warning-fill text-amber-600" aria-hidden="true" />AVETMISS: {problems.length} to fix</span>
+          : <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-green-300 bg-green-50 px-2.5 py-0.5 text-xs font-semibold text-green-800" data-testid="avetmiss-ok">
+            <i className="ri-checkbox-circle-fill text-green-600" aria-hidden="true" />AVETMISS complete{notStated.length ? ` · ${notStated.length} not stated` : ""}</span>}
         <p className="text-xs text-foreground-500">{data.columns.residency_status ? `${String(data.columns.residency_status).replace(/^./, (c) => c.toUpperCase())} student` : ""}{data.photo ? "" : (data.columns.residency_status ? " · " : "") + "No photo yet"}</p>
       </div>
     </div>
+    {problems.length || notStated.length ? <div role={problems.length ? "alert" : "status"} className={"mx-5 mt-4 rounded-lg border px-4 py-3 text-sm " + (problems.length ? "border-amber-300 bg-amber-50 text-amber-950" : "border-background-300 bg-background-100 text-foreground-800")}>
+      {problems.length ? <p className="flex items-start gap-2 font-semibold"><i className="ri-error-warning-fill mt-0.5 text-amber-600" aria-hidden="true" />
+        AVETMISS is not complete: {problems.join(", ")}. Fix it in the AVETMISS section below; the student cannot be reported to NCVER until it is.</p> : null}
+      {notStated.length ? <p className={problems.length ? "mt-1 text-amber-900" : ""}>Not stated (reportable, but ask the student): {notStated.join(", ")}.</p> : null}
+    </div> : null}
     <div className="grid gap-x-8 gap-y-6 p-5 md:grid-cols-2 xl:grid-cols-3">
       {GROUPS.map((g) => {
         const rows = g.fields.filter(([k]) => show(d[k]) !== "");

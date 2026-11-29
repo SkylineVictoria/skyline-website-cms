@@ -2,7 +2,7 @@
  * This file deliberately does not modify Master Data, CRM or HRMS.
  * All references resolve through existing authoritative APIs.
  */
-export type LmsArea = "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results"
+export type LmsArea = "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -27,6 +27,7 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // LMS-BATCHES (owner 2026-11-25): the class batches B1 / B2 / B3 of an intake on their own page.
   { id: "batches", label: "Batches", route: "/admin/lms/batches", icon: "ri-group-2-line", dependencies: ["course", "intake"] },
   // Continuous enrolment (phase 4): batches of one unit each (prerequisite, regular, catch-up) and each student's units, batches and scheduling exceptions.
+  { id: "master-timetable", label: "Master timetable", route: "/admin/lms/master-timetable", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
   { id: "unit-batches", label: "Unit batches", route: "/admin/lms/unit-batches", icon: "ri-stack-line", dependencies: ["course"] },
   { id: "enrolments", label: "Enrolments", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
   // Timetable: three links (TIMETABLE-TIDY, owner 2026-11-28: "remove all garbage calendars"): one calendar of every class, Create

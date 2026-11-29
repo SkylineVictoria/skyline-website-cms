@@ -209,7 +209,7 @@ async function call<T>(fn: string, params: Record<string, unknown>, fallback: st
 /** Database messages written for people are passed through; anything technical becomes the caller's fallback. */
 function friendly(message: string | undefined): string {
   if (!message) return "";
-  return /^(SLIT administrator|Business|Agency|That business|This business|An agency|An agent|This MARN|Say how|Portal user|OMARA agent|Status must|Agent not found|Student not found|A business with|Choose the business|Choose an agent|This agent|This student|Another student|Delete this|Enter |Role must|Only the student)/.test(message) ? message : "";
+  return /^(SLIT administrator|Business|Agency|That business|This business|An agency|An agent|This MARN|Say how|Portal user|OMARA agent|Status must|Agent not found|Student not found|A business with|Choose the business|Choose an agent|This agent|This student|Another student|Delete this|Enter |Role must|Only the student|Only an administrator|Deleting students and courses|Type DELETE)/.test(message) ? message : "";
 }
 
 /** Edits a student's details (migration 113). Email and mobile stay unique across all students. */
@@ -245,7 +245,13 @@ export async function studentDeletePreview(id: string): Promise<StudentDeletePre
 export async function deleteStudentEverything(id: string): Promise<{ applicationsDeleted: number; filesRemoved: number; filesFailed: number; loginsDeleted: number }> {
   let result: { applicationsDeleted?: number; applicationIds?: string[]; cleanupIds?: number[]; loginsDeleted?: number };
   try { result = await call("admin_student_delete_all", { p_student: id, p_confirm: "DELETE" }, "We could not delete this student."); }
-  catch (e) { if (!missingRpc(e)) throw e; result = await purgeStudentRecord(id); }
+  catch (e) {
+    if (missingRpc(e)) result = await purgeStudentRecord(id);
+    else if ((e as { cause?: { code?: string } })?.cause?.code === "42501") throw e;
+    // A record the normal delete refuses (e.g. a batch allocation kept as history): delete everything linked through
+    // admin_delete_student (testing rule, migration 20261129270200), then remove the applications' files by their ids.
+    else result = await deleteStudentForce(id);
+  }
   const applicationIds = result.applicationIds ?? [], cleanupIds = result.cleanupIds ?? [];
   let filesRemoved = 0, filesFailed = 0;
   if (applicationIds.length || cleanupIds.length) {
@@ -254,6 +260,14 @@ export async function deleteStudentEverything(id: string): Promise<{ application
     if (error || !data?.ok) filesFailed = Number(data?.failed ?? cleanupIds.length) || 1; else filesRemoved = Number(data.removed ?? 0);
   }
   return { applicationsDeleted: result.applicationsDeleted ?? applicationIds.length, filesRemoved, filesFailed, loginsDeleted: result.loginsDeleted ?? 0 };
+}
+/** The full delete (owner 2026-11-29, testing): every row linked through foreign keys; returns the application ids for file removal. */
+async function deleteStudentForce(id: string): Promise<{ applicationsDeleted: number; applicationIds: string[] }> {
+  const preview = await studentDeletePreview(id).catch(() => null);
+  const applicationIds = (preview?.applications ?? []).map((a) => a.id);
+  const done = await call<{ counts?: Record<string, number> }>("admin_delete_student", { p_student: id, p_confirm: "DELETE", p_dry: false }, "We could not delete this student.");
+  const counts = done.counts ?? {};
+  return { applicationsDeleted: counts["enrollment_applications"] ?? counts["public.enrollment_applications"] ?? applicationIds.length, applicationIds };
 }
 export const deleteStudentRecord = (id: string) =>
   call<{ deleted: boolean; archived?: boolean; applicationsDeleted?: number; filesQueued?: number }>("admin_student_delete", { p_student: id }, "We could not delete this student.");

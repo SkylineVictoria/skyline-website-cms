@@ -319,16 +319,16 @@ export default function LmsCoursesPage() {
   const remove = useCallback(() => {
     if (!canEdit || !selectedId || saving) return;
     setDeleteError(""); setDeletePreview(null); setDeleteOpen(true);
-    void supabase.rpc("rto_course_delete_preview", { p_course_id: selectedId }).then(({ data, error: e }) => {
+    void supabase.rpc("admin_delete_course", { p_course: selectedId, p_dry: true }).then(({ data, error: e }) => {
       if (e) { setDeletePreview([]); setDeleteError(/schema cache|does not exist/i.test(e.message) ? "Deleting a course with everything under it needs a database update that is not applied yet (COURSE-DELETE-EVERYTHING)." : e.message); return; }
-      setDeletePreview(describePurge((data as { tables?: PurgeCounts } | null)?.tables ?? {}));
+      setDeletePreview(describePurge(Object.fromEntries(Object.entries((data as { counts?: Record<string, number> } | null)?.counts ?? {}).map(([t, n]) => [t, { deleted: n }]))));
     });
   }, [canEdit, saving, selectedId]);
   const confirmRemove = useCallback(async () => {
     const course = courses.find(c => c.id === selectedId);
     if (!course) return;
     setSaving(true); setDeleteError("");
-    const { error: failed } = await supabase.rpc("rto_course_delete_all", { p_course_id: course.id });
+    const { error: failed } = await supabase.rpc("admin_delete_course", { p_course: course.id, p_confirm: "DELETE" });
     setSaving(false);
     if (failed) { setDeleteError(failed.message || "Unable to delete the course."); return; }
     setDeleteOpen(false); setSavedAt(""); setSelectedId("");

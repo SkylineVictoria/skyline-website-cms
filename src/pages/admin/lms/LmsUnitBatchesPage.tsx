@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, CourseColumn, FourColumn, Pick } from "./FourColumn";
 import { btn, btnPrimary, fmtDate, fmtTime, inputClass, useCoursesAndRole } from "./fourColumnKit";
+import UnitDocumentsPanel from "./UnitDocumentsPanel";
 
 type BType = "prerequisite" | "regular" | "catchup";
 interface Batch {
@@ -104,6 +105,9 @@ export default function LmsUnitBatchesPage() {
           <div><h3 className="mb-1 text-xs font-semibold uppercase text-foreground-500">Students ({detail?.students.length ?? 0})</h3>
             <ul className="space-y-0.5">{detail?.students.map((s) => <li key={s.enrolmentId} className="flex justify-between gap-2"><span>{s.name}</span><span className="text-xs capitalize text-foreground-500">{(s.unitStatus ?? s.allocation).replace(/_/g, " ")}</span></li>)}</ul>
             {detail && !detail.students.length ? <p className="text-foreground-500">No students are allocated yet.</p> : null}</div>
+          {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): unit documents go to the students of a unit batch; fixed, no configurable value. */}
+          {/* CONTINUOUS-ENROLMENT 6.3: the unit's documents to sign, sent to this batch's students. */}
+          {batchId ? <UnitDocumentsPanel key={batchId} unitBatchId={batchId} batchName="this batch" /> : null}
           <div><h3 className="mb-1 text-xs font-semibold uppercase text-foreground-500">Delivery sessions ({detail?.sessions.length ?? 0})</h3>
             <ul className="max-h-56 space-y-0.5 overflow-y-auto text-xs">{detail?.sessions.map((x) => <li key={x.id} className={x.status === "cancelled" ? "text-foreground-400 line-through" : ""}>{fmtDate(x.date)} · {fmtTime(x.start)}–{fmtTime(x.end)}{x.room ? ` · ${x.room}` : ""}</li>)}</ul>
             {detail && !detail.sessions.length ? <p className="text-foreground-500">No sessions are scheduled yet.</p> : null}</div>

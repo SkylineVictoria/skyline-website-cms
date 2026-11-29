@@ -16,6 +16,7 @@ import StudentProgressPanel from "@/pages/admin/assessments/panels/StudentProgre
 import { AgencyStatusBadge, ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
 import ApplicationsList from "@/pages/admin/components/ApplicationsList";
 import ReAddToIntake from "@/pages/admin/components/ReAddToIntake";
+import DeleteForTesting from "@/pages/admin/components/DeleteForTesting";
 import { ListMessage } from "@/pages/admin/components/ListControls";
 import { getStudent, sendStudentInvitation, studentLoginLabel, type StudentDetail } from "@/pages/admin/lib/businessData";
 import { formatDate } from "@/pages/agency/lib/portalData";
@@ -142,7 +143,7 @@ export default function StudentDetailPage() {
         </Card>
       </div>
       {/* Re-add to intake (20261123191517): after a course was deleted and created again, or to join another intake. */}
-      <div className="mt-4 flex justify-end"><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /></div>
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2"><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /><DeleteForTesting kind="student" id={id} label={student.name} onDeleted={() => navigate("/admin/students")} /></div>
       <div className="mt-2"><StudentStudyPanel key={studyKey} studentId={id} /></div>
       <div className="mt-4 scroll-mt-20" id="student-avetmiss"><StudentAvetmissPanel studentId={id} /></div>
       <div className="mt-4"><StudentTimelinePanel studentId={id} /></div>

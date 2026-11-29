@@ -54,7 +54,23 @@ const moduleGroups = [
   { id: "system-integrations", label: "Settings & Integrations", icon: "ri-settings-3-line", members: ["administration", "external_integrations", "audit", "automation"] },
 ];
 
-function groupedModules(modules: Entry[]): Entry[] {
+/** Takes the entry with this route out of the tree (wherever the configured menu put it) and returns it. */
+function pluck(entries: Entry[], route: string): Entry | null {
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].route === route) return entries.splice(i, 1)[0];
+    const kids = entries[i].children;
+    if (kids?.length) {
+      const found = pluck(kids, route);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function groupedModules(input: Entry[]): Entry[] {
+  // Qualifications live under Learning Management, after Batches (owner 2026-11-29); its access still comes from the configured menu.
+  const modules = input.map((m) => ({ ...m, children: m.children ? [...m.children] : m.children }));
+  const qualifications = pluck(modules, "/admin/qualifications");
   const groups = moduleGroups.flatMap(({ id, label, icon, members }) => {
     const children = members.flatMap((member) => {
       const entry = modules.find((item) => item.id === member);
@@ -66,7 +82,9 @@ function groupedModules(modules: Entry[]): Entry[] {
     return children.length ? [{ id, label, icon, children }] : [];
   });
   const bookings = modules.find((item) => item.id === "bookings");
-  const learningGroup = bookings ? { ...learning, children: [...(learning.children ?? []), bookings] } : learning;
+  const lmsChildren = [...(learning.children ?? [])];
+  if (qualifications) lmsChildren.splice(Math.max(0, lmsChildren.findIndex((c) => c.id === "lms-batches") + 1) || lmsChildren.length, 0, qualifications);
+  const learningGroup = { ...learning, children: bookings ? [...lmsChildren, bookings] : lmsChildren };
   const website = modules.find((item) => item.id === "website");
   const standalone = modules.filter((item) => item.id === "staff" || item.id === "finance");
   const other = modules.filter((item) => item.id !== learning.id && item.id !== "website" && item.id !== "bookings"

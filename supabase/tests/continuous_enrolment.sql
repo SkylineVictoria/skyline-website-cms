@@ -1,0 +1,194 @@
+-- CONTINUOUS ENROLMENT (phases 2-3): the mandatory end-to-end scenarios of the brief (section 24) that the database can prove, run against the installed
+-- schema with scratch fixtures (course, units, students, batches) that are created and rolled back. Scenario numbers are the brief's numbers.
+-- Not database-provable here (reported by the final lines, never counted as passed): 19 (required electives are not modelled), 24 / 25 / 27 / 28 (legacy tables
+-- are checked only for "the new code does not touch them"), 29 (a true concurrent run needs two sessions; the guard's row lock is asserted instead).
+-- Run: node scripts/lab/staff-lab.mjs sql   (fresh lab).  Hosted: refused unless skyline.allow_hosted = on; add skyline.suite_report = raise to roll back and report.
+begin;
+do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run on the hosted project.'; end if; end $hosted_guard$;
+create temp table ce_results (n serial, scenario text, name text, ok boolean, detail text);
+create function pg_temp.chk(p_scn text, p_name text, p_ok boolean, p_detail text default null) returns void language sql as $$ insert into ce_results(scenario, name, ok, detail) values (p_scn, p_name, coalesce(p_ok, false), p_detail) $$;
+
+create function pg_temp.mk_student(p_agency uuid, p_name text) returns uuid language plpgsql as $$
+declare v uuid;
+begin
+ insert into public.enrollment_students(agency_id, full_name, date_of_birth, sex_code, birth_country_code, home_language_code, indigenous_status_code, school_level_code, school_level_year,
+   at_school_flag, labour_force_code, disability_flag, prior_education_flag, residency_status, details)
+  values (p_agency, p_name, '1995-05-05', 'F', '1101', '1201', '4', '12', '2012', 'N', '07', 'N', 'N', 'australian_citizen',
+   jsonb_build_object('first_name', 'ZZ', 'last_name', p_name, 'usi_number', 'ZZ12345678', 'au_street', '1 Test St', 'au_suburb', 'Melbourne', 'au_zip', '3000', 'au_state', 'VIC')) returning id into v;
+ return v;
+end $$;
+
+do $suite$
+declare
+ v_today date := public.course_intake_today(); base date;
+ v_agency uuid; v_tenant uuid := gen_random_uuid();
+ cA text := 'zz-ce-course-a'; cB text := 'zz-ce-course-b'; cC text := 'zz-ce-course-c';
+ a1 text := 'zz-ce-a1'; a2 text := 'zz-ce-a2'; a3 text := 'zz-ce-a3'; bp text := 'zz-ce-bp'; bq text := 'zz-ce-bq'; c1 text := 'zz-ce-c1';
+ iA uuid; iB uuid; iC uuid;
+ s1 uuid; s2 uuid; s3 uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; eB uuid;
+ b_a1 uuid; b_a2 uuid; b_a3 uuid; b_bp uuid; b_bq uuid; b_c1 uuid; b_cu uuid; b_new uuid;
+ n int; n2 int; v_loc uuid; r jsonb; t text; v_brk uuid; v_brk2 uuid; sess1 uuid; v_type text; s5 uuid; e5 uuid;
+
+begin
+ base := v_today + 30;
+ perform set_config('rto.carry_over_planning', 'on', true); -- the app places students through its own paths; the suite inserts enrolments directly
+ insert into public.agencies(code) values ('ZZCE') returning id into v_agency;
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cA, cA, 'YNN', 'I'), (cB, cB, 'YNN', 'I'), (cC, cC, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (a1, cA, 'ZZA1', 'A one', 20, '080301', true), (a2, cA, 'ZZA2', 'A two', 20, '080301', true), (a3, cA, 'ZZA3', 'A three', 20, '080301', true), (bp, cB, 'ZZBP', 'Prerequisite P', 20, '080301', true), (bq, cB, 'ZZBQ', 'Dependent Q', 20, '080301', true), (c1, cC, 'ZZC1', 'C one', 20, '080301', true);
+ insert into public.course_intakes(course_id, start_date) values (cA, base) returning id into iA;
+ insert into public.course_intakes(course_id, start_date) values (cB, base) returning id into iB;
+ insert into public.course_intakes(course_id, start_date) values (cC, base) returning id into iC;
+ -- Batches (units delivered in sequence): A1 / A2 / A3 regular, capacity 2; B: P prerequisite batch then Q regular; C1 regular.
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'regular', cA, base, base + 20, 2) returning id into b_a1;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a2, 'regular', cA, base + 30, base + 50, 2) returning id into b_a2;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a3, 'regular', cA, base + 60, base + 80, 2) returning id into b_a3;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (bp, 'prerequisite', cB, base, base + 10, 5) returning id into b_bp;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (bq, 'regular', cB, base + 20, base + 40, 5) returning id into b_bq;
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (c1, 'regular', cC, base, base + 20, 5) returning id into b_c1;
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (bq, bp, 'foundation');
+ s1 := pg_temp.mk_student(v_agency, 'ZZ CE Student One');
+ s2 := pg_temp.mk_student(v_agency, 'ZZ CE Student Two');
+ s3 := pg_temp.mk_student(v_agency, 'ZZ CE Student Three');
+
+ -- 1. Joins at the beginning of the cycle: confirming the enrolment places every unit with no manual step.
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s1, iA, cA, 'active', 'CoE', '01', base) returning id into e1;
+ select enrolment_type into v_type from public.intake_enrolments where id = e1;
+ select count(*) into n from public.batch_allocations where enrolment_id = e1 and allocation_status = 'active';
+ perform pg_temp.chk('1', 'enrolment confirmed places all 3 units automatically', n = 3, 'allocations=' || n);
+ perform pg_temp.chk('1', 'first unit is in the first batch', exists (select 1 from public.batch_allocations where enrolment_id = e1 and batch_id = b_a1 and allocation_status = 'active'));
+ perform pg_temp.chk('1', 'projected completion is the last batch end', (select expected_end_date from public.intake_enrolments where id = e1) = base + 80);
+
+ -- 30 / 21. Repeating the scheduler changes nothing; a duplicate open allocation is refused.
+ perform public.scheduling_run_internal(e1, 'test'); perform public.scheduling_run_internal(e1, 'test');
+ select count(*) into n2 from public.batch_allocations where enrolment_id = e1;
+ perform pg_temp.chk('30', 'running the scheduler again creates no duplicate allocation', n2 = 3, 'rows=' || n2);
+ select count(*) into n2 from public.scheduling_exceptions where enrolment_id = e1;
+ perform pg_temp.chk('30', 'running the scheduler again creates no exception', n2 = 0, 'exceptions=' || n2);
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e1, a1, b_a1); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
+ perform pg_temp.chk('21', 'a second open allocation for the same enrolment and unit is refused', t = 'refused', t);
+
+ -- 22. Cross-course allocation is refused. 23. Cross-tenant allocation is refused.
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e1, c1, b_c1); t := 'accepted'; exception when check_violation then t := 'refused'; end;
+ perform pg_temp.chk('22', 'a student cannot be allocated to a batch of another course', t = 'refused', t);
+ s3 := pg_temp.mk_student(v_agency, 'ZZ CE Tenant Student');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code) values (s3, iC, cC, 'tentative', 'Domestic', '01') returning id into e4;
+ update public.intake_enrolments set tenant_id = v_tenant where id = e4;
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e4, c1, b_c1); t := 'accepted'; exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('23', 'a student and a batch of different tenants cannot be allocated', t like '%different tenants%' or t = 'refused', t);
+
+ -- 2. Joins midway: the first batch has started, so the first unit waits for a batch that has not started.
+ s2 := pg_temp.mk_student(v_agency, 'ZZ CE Midway');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s2, iA, cA, 'active', 'CoE', '01', base + 5) returning id into e2;
+ select count(*) into n from public.batch_allocations where enrolment_id = e2 and unit_id = a1 and allocation_status = 'active';
+ perform pg_temp.chk('2', 'joining after a unit started does not place the student in that started batch', n = 0, 'a1 allocations=' || n);
+ perform pg_temp.chk('2', 'the unit with no later batch is an exception for staff (not silent)', exists (select 1 from public.scheduling_exceptions where enrolment_id = e2 and unit_id = a1 and status = 'open'));
+ perform pg_temp.chk('2', 'later units are still placed', exists (select 1 from public.batch_allocations where enrolment_id = e2 and unit_id = a2 and allocation_status = 'active'));
+
+ -- 13. Capacity: batch A2 has 2 seats (e1, e2 hold them); a third student is refused and an exception is raised.
+ s3 := pg_temp.mk_student(v_agency, 'ZZ CE Third');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s3, iA, cA, 'active', 'CoE', '01', base + 25) returning id into e3;
+ select count(*) into n from public.batch_allocations where batch_id = b_a2 and allocation_status = 'active';
+ perform pg_temp.chk('13', 'a batch never holds more students than its seats', n <= 2, 'seats used=' || n);
+ select count(*) into n from public.scheduling_exceptions where enrolment_id = e3 and kind = 'capacity_full' and status = 'open';
+ perform pg_temp.chk('13', 'a full batch raises a capacity exception for the waiting student', n >= 1, 'capacity exceptions=' || n);
+
+ -- 29. Concurrent requests cannot overbook: the allocation guard locks the batch row first (a true two-session run is NOT RUN here).
+ perform pg_temp.chk('29', 'the allocation guard locks the batch row before counting seats', position('for update' in pg_get_functiondef('public.batch_allocations_guard()'::regprocedure)) > 0);
+
+ -- 12 / 10 / 11. No catch-up batch -> exception; then a catch-up batch is created and several students share it.
+ select count(*) into n from public.scheduling_exceptions where enrolment_id = e2 and unit_id = a1 and kind in ('no_regular_batch', 'no_catchup_batch') and status = 'open';
+ perform pg_temp.chk('12', 'with no suitable batch the unit is raised as an exception', n = 1, 'open=' || n);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 100, base + 120, 5) returning id into b_cu;
+ perform pg_temp.chk('10', 'a student joins an existing catch-up batch', exists (select 1 from public.batch_allocations where enrolment_id = e2 and batch_id = b_cu and allocation_status = 'active'));
+ s3 := pg_temp.mk_student(v_agency, 'ZZ CE Fourth');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s3, iA, cA, 'active', 'CoE', '01', base + 40) returning id into e4;
+ select count(*) into n from public.batch_allocations where batch_id = b_cu and allocation_status = 'active';
+ perform pg_temp.chk('11', 'several students share one catch-up batch', n >= 2, 'in catch-up=' || n);
+ perform pg_temp.chk('12', 'the exception is resolved once a batch exists', not exists (select 1 from public.scheduling_exceptions where enrolment_id = e2 and unit_id = a1 and status = 'open'));
+
+ -- 17. The master timetable extends: a new batch for a waiting unit places the student and clears the exception.
+ select count(*) into n from public.scheduling_exceptions where enrolment_id = e3 and status = 'open';
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a2, 'regular', cA, base + 130, base + 150, 5) returning id into b_new;
+ perform pg_temp.chk('17', 'a new batch from an extended calendar places the waiting student', exists (select 1 from public.batch_allocations where enrolment_id = e3 and batch_id = b_new and allocation_status = 'active'));
+
+ -- 16. A cancelled batch releases its students and they are re-planned.
+ update public.intake_batch_units set status = 'cancelled' where id = b_new;
+ perform pg_temp.chk('16', 'cancelling a batch releases its allocations', exists (select 1 from public.batch_allocations where batch_id = b_new and allocation_status = 'released') and not exists (select 1 from public.batch_allocations where batch_id = b_new and allocation_status = 'active'));
+ perform pg_temp.chk('16', 'a released student is re-planned or raised as an exception', exists (select 1 from public.batch_allocations where enrolment_id = e3 and unit_id = a2 and allocation_status = 'active') or exists (select 1 from public.scheduling_exceptions where enrolment_id = e3 and unit_id = a2 and status = 'open'));
+
+ -- 7 / 9 / 8. Breaks: an approved break releases the allocations inside it; a second overlapping break is refused; after return the student is re-planned.
+ insert into public.student_breaks(enrolment_id, requested_start_date, requested_end_date, reason) values (e1, base + 25, base + 55, 'ZZ test break') returning id into v_brk;
+ update public.student_breaks set approval_status = 'approved', approved_start_date = base + 25, approved_end_date = base + 55, approved_by = gen_random_uuid(), approved_at = now() where id = v_brk;
+ perform pg_temp.chk('7', 'an approved break releases the batch that falls inside it', exists (select 1 from public.batch_allocations where enrolment_id = e1 and unit_id = a2 and allocation_status = 'released'));
+ perform pg_temp.chk('7', 'the batch before the break is kept', exists (select 1 from public.batch_allocations where enrolment_id = e1 and unit_id = a1 and allocation_status = 'active'));
+ insert into public.student_breaks(enrolment_id, requested_start_date, requested_end_date, reason) values (e1, base + 30, base + 40, 'ZZ overlapping') returning id into v_brk2;
+ begin update public.student_breaks set approval_status = 'approved', approved_start_date = base + 30, approved_end_date = base + 40, approved_by = gen_random_uuid(), approved_at = now() where id = v_brk2; t := 'accepted'; exception when sqlstate '23P01' then t := 'refused'; end;
+ perform pg_temp.chk('9', 'a second break that overlaps an approved break cannot be approved', t = 'refused', t);
+ begin insert into public.student_breaks(enrolment_id, requested_start_date, requested_end_date, reason) values (e1, base + 200, base + 210, 'ZZ later break'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('9', 'a later, separate break is accepted (multiple breaks)', t = 'accepted', t);
+ update public.student_breaks set approval_status = 'returned', actual_return_date = base + 45 where id = v_brk;
+ perform pg_temp.chk('8', 'after return the missed units are planned again or raised as exceptions', exists (select 1 from public.batch_allocations where enrolment_id = e1 and unit_id = a2 and allocation_status = 'active') or exists (select 1 from public.scheduling_exceptions where enrolment_id = e1 and unit_id = a2 and status = 'open'));
+ perform pg_temp.chk('8', 'the student keeps the same enrolment (no new enrolment was created)', (select count(*) from public.intake_enrolments where student_id = s1 and course_id = cA) = 1);
+
+ -- 3 / 4 / 6 / 5. Prerequisites: P is done first; Q is planned after P ends; attendance alone does not satisfy it; a fail blocks Q; recognised credit unblocks.
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date)
+  select (select id from public.enrollment_students where full_name = 'ZZ CE Student One'), iB, cB, 'active', 'CoE', '01', base returning id into eB;
+ perform pg_temp.chk('3', 'a student with an outstanding prerequisite is placed in the prerequisite batch first', exists (select 1 from public.batch_allocations where enrolment_id = eB and batch_id = b_bp and allocation_status = 'active'));
+ perform pg_temp.chk('3', 'the dependent unit starts after the prerequisite batch ends', exists (select 1 from public.batch_allocations a join public.intake_batch_units b on b.id = a.batch_id where a.enrolment_id = eB and a.unit_id = bq and b.start_date > (select end_date from public.intake_batch_units where id = b_bp)));
+ perform pg_temp.chk('20', 'one student can hold enrolments in two courses at once, independently', (select count(*) from public.intake_enrolments where student_id = (select student_id from public.intake_enrolments where id = eB) and status = 'active') = 2);
+
+ -- 18 / 26 / 27 / 30: all units completed -> nothing left to place; reporting guards still clean; enrolment type unchanged.
+ select id into v_loc from public.locations limit 1;
+ if v_loc is null then begin insert into public.locations(name) values ('ZZ CE location') returning id into v_loc; exception when others then perform pg_temp.chk('18', 'fixture: a location could not be created: ' || sqlerrm, false); end; end if;
+ begin
+  insert into public.lms_intake_students(intake_id, student_id) values (iA, s1) on conflict do nothing;
+  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
+   values (iA, a1, s1, cA, '20', now(), base, base + 20, v_loc, '20', 'YNN', 'I'), (iA, a2, s1, cA, '20', now(), base + 30, base + 50, v_loc, '20', 'YNN', 'I'), (iA, a3, s1, cA, '20', now(), base + 60, base + 80, v_loc, '20', 'YNN', 'I');
+ exception when others then perform pg_temp.chk('18', 'fixture: outcomes were refused: ' || sqlerrm, false); end;
+ select count(*) into n from public.student_units su where su.enrolment_id = e1 and su.internal_status = 'completed';
+ perform pg_temp.chk('18', 'when every required unit has a Competent outcome the student units show completed', n = 3, 'completed=' || n);
+ perform pg_temp.chk('18', 'completion is a staff decision: the enrolment is still active (not auto-completed)', (select status from public.intake_enrolments where id = e1) = 'active');
+ perform pg_temp.chk('26', 'AVETMISS guards report no gaps', (select count(*) from public.avetmiss_guard_gaps()) = 0);
+ perform pg_temp.chk('27', 'the enrolment type is preserved by the scheduler', (select enrolment_type from public.intake_enrolments where id = e1) = v_type, 'type=' || v_type);
+
+ -- 14 / 15. Trainer and student clashes.
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id)
+  values (base + 300, '09:00', '12:00', 'theory', a1, 'scheduled', 'c41168b0-c488-47e7-87ff-0dc92795af0b', b_a1, iA) returning id into sess1;
+ begin insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id)
+  values (base + 300, '10:00', '11:00', 'theory', a2, 'scheduled', 'c41168b0-c488-47e7-87ff-0dc92795af0b', b_a2, iA); t := 'accepted'; exception when sqlstate '23P01' then t := 'refused'; end;
+ perform pg_temp.chk('14', 'a trainer cannot be booked in two unit-batch sessions at once', t = 'refused', t);
+ perform pg_temp.chk('15', 'the student clash check exists and is on', public.rule_bool('lms.student_clash_blocks_allocation', false) and position('batch_allocation_clash' in pg_get_functiondef('public.scheduling_run_internal(uuid, text)'::regprocedure)) > 0);
+
+ -- 24 / 25 / 28: the new objects never write the legacy attendance, assessment or finance tables.
+ perform pg_temp.chk('24', 'the scheduler and student-unit functions do not reference attendance tables (static check)', not exists (select 1 from pg_proc p where p.proname in ('scheduling_run_internal', 'scheduling_on_break', 'scheduling_on_batch', 'student_unit_sync') and pg_get_functiondef(p.oid) ~* 'attendance'));
+ perform pg_temp.chk('25', 'the scheduler does not write assessment outcomes (static check)', not exists (select 1 from pg_proc p where p.proname in ('scheduling_run_internal', 'student_unit_sync') and pg_get_functiondef(p.oid) ~* '(insert into|update|delete from) public\.(asm_|rto_unit_outcome)'));
+ perform pg_temp.chk('28', 'the scheduler does not touch finance tables (static check)', not exists (select 1 from pg_proc p where p.proname in ('scheduling_run_internal', 'scheduling_on_break', 'scheduling_on_batch') and pg_get_functiondef(p.oid) ~* '(invoice|payment|fee)'));
+ -- 5. Recognised credit for a prerequisite unlocks the dependent unit. 6. A failed prerequisite stops the dependent unit.
+ s5 := pg_temp.mk_student(v_agency, 'ZZ CE Credit');
+ begin
+  insert into public.lms_intake_students(intake_id, student_id) values (iB, s5) on conflict do nothing;
+  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code)
+   values (iB, bp, s5, cB, '51', now(), base - 60, base - 50, v_loc, '20');
+ exception when others then perform pg_temp.chk('5', 'fixture: credit outcome refused: ' || sqlerrm, false); end;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s5, iB, cB, 'active', 'CoE', '01', base) returning id into e5;
+ perform pg_temp.chk('5', 'with recognised credit for the prerequisite the student is not placed in the prerequisite batch', not exists (select 1 from public.batch_allocations where enrolment_id = e5 and unit_id = bp and allocation_status = 'active'));
+ perform pg_temp.chk('5', 'with recognised credit the dependent unit is placed', exists (select 1 from public.batch_allocations where enrolment_id = e5 and unit_id = bq and allocation_status = 'active'));
+ -- the prerequisite batch has run by the time its result is recorded
+ update public.intake_batch_units set start_date = v_today - 40, end_date = v_today - 30 where id = b_bp;
+ begin
+  insert into public.lms_intake_students(intake_id, student_id) values (iB, s1) on conflict do nothing;
+  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
+   values (iB, bp, s1, cB, '30', now(), base, base + 10, v_loc, '20', 'YNN', 'I');
+ exception when others then perform pg_temp.chk('6', 'fixture: not-yet-competent outcome refused: ' || sqlerrm, false); end;
+ perform pg_temp.chk('6', 'after a failed prerequisite the dependent unit is no longer allocated', not exists (select 1 from public.batch_allocations where enrolment_id = eB and unit_id = bq and allocation_status = 'active'), 'dependent still allocated');
+ perform pg_temp.chk('6', 'the failed prerequisite raises an exception for staff (needs another attempt)', exists (select 1 from public.scheduling_exceptions where enrolment_id = eB and unit_id = bp and status = 'open'));
+ perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
+end $suite$;
+
+select scenario, name, ok, detail from ce_results order by n;
+select count(*) filter (where ok) as passed, count(*) filter (where not ok) as failed, count(*) as total from ce_results;
+do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
+  raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
+   (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);
+ end if; end $report$;
+rollback;

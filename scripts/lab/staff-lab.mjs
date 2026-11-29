@@ -270,6 +270,9 @@ async function up() {
     "20261120021703_support_attachment_count.sql": "20261121001517_support_attachment_count.sql",
     "20261123030147_lms_bulk_resources.sql": "20261123081000_lms_bulk_resources.sql",
     "20261123093839_student_practice.sql": "20261123173000_student_practice.sql",
+    // Stage 6.1 (2026-11-29): an MCP apply stamped 121521 that reads the unified batch columns (20261129220000); hosted ran it after
+    // 20261129320000, before 20261129330000.
+    "20261129121521_stage61_autolink_regular_batches.sql": "20261129320001_stage61_autolink_regular_batches.sql",  // rule-policy: technical lab-replay-order 2026-11-29 owner (MIGRATION-SYNC): maps a migration file name to the version the lab replays it under.
   };
   // Lab copy only: the CLI replays every migration in ONE session, where a pg_temp function made by an earlier file still exists.
   // Hosted applied these files one by one, so the repo files stay as they are.

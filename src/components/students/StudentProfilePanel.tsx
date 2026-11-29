@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
-import ReviewSummary, { type ReviewGroup, type ReviewIssue, type ReviewStep } from "@/components/shared/application-form/ReviewSummary";
+import SectionCard from "@/components/shared/application-form/SectionCard";
 
 type Details = Record<string, unknown>;
 interface Loaded { details: Details; columns: Record<string, unknown>; profile: Record<string, unknown> | null; photo: string; missing: string[] | null }
@@ -45,6 +45,7 @@ function show(v: unknown): string {
 export default function StudentProfilePanel({ studentId }: { studentId: string }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState("");
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -88,32 +89,43 @@ export default function StudentProfilePanel({ studentId }: { studentId: string }
     return "Personal";
   };
   const goFix = () => document.getElementById("student-avetmiss")?.scrollIntoView({ behavior: "smooth", block: "start" });
-  const steps: ReviewStep[] = GROUPS.map((g, i) => ({
-    index: i, title: g.title,
+  type Card = { key: string; title: string; issues: string[]; rows: { key: string; label: string; value: string }[] };
+  const cards: Card[] = GROUPS.map((g) => ({
+    key: g.title.toLowerCase().replace(/[^a-z]+/g, "-"), title: g.title,
     issues: problems.filter((m) => sectionOf(m) === g.title).map((m) => `AVETMISS: ${m}`),
     rows: g.fields.filter(([k]) => show(d[k]) !== "").map(([k, label]) => ({ key: k, label, value: value(k) })),
   }));
-  if (ax.length) steps.push({ index: steps.length, title: "From aXcelerate", issues: [], rows: ax.map(([k, label]) => ({ key: k, label, value: show(data.profile![k]) })) });
-  if (other.length) steps.push({ index: steps.length, title: "Other details", issues: [], rows: other.map((k) => ({ key: k, label: words(k), value: show(d[k]) })) });
-  const groups: ReviewGroup[] = [
-    { key: "student", title: "Student", steps: steps.slice(0, 5) },
-    { key: "background", title: "Background and reporting", steps: steps.slice(5) },
-  ];
-  const issues: ReviewIssue[] = problems.map((m) => ({ key: m, step: sectionOf(m), text: `AVETMISS: ${m}`, onJump: goFix }));
+  if (ax.length) cards.push({ key: "axcelerate", title: "From aXcelerate", issues: [], rows: ax.map(([k, label]) => ({ key: k, label, value: show(data.profile![k]) })) });
+  if (other.length) cards.push({ key: "other", title: "Other details", issues: [], rows: other.map((k) => ({ key: k, label: words(k), value: show(d[k]) })) });
   const notStated = Object.keys(d).filter((k) => /^@+$/.test(String(d[k] ?? "").trim()));
   return <div className="space-y-3" data-testid="student-profile">
     <div className="flex flex-wrap items-center gap-4 rounded-xl border border-background-200 bg-background-50 p-4">
       {data.photo ? <img src={data.photo} alt={`Photo of ${name}`} className="h-20 w-20 rounded-xl border border-background-300 object-cover shadow-sm" data-testid="student-profile-photo" />
         : <div className="flex h-20 w-20 items-center justify-center rounded-xl border border-dashed border-background-300 text-3xl text-foreground-400" aria-label="No photo"><i className="ri-user-3-line" aria-hidden="true" /></div>}
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <p className="font-heading text-base font-semibold text-foreground-950">{name || "Student"}</p>
         <p className="text-sm text-foreground-600">{[data.columns.student_number, show(d.email), show(d.mobile)].filter(Boolean).join(" · ")}</p>
   // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
         <p className="text-xs text-foreground-500">{[data.columns.residency_status ? `${String(data.columns.residency_status).replace(/^./, (c) => c.toUpperCase())} student` : "", data.photo ? "" : "No photo yet",
           notStated.length ? `${notStated.length} answer${notStated.length === 1 ? "" : "s"} not stated (ask the student)` : ""].filter(Boolean).join(" · ")}</p>
       </div>
+      {data.missing === null ? null : problems.length
+        ? <button type="button" onClick={goFix} className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100" data-testid="avetmiss-warning">
+          <i className="ri-error-warning-line text-base leading-none text-amber-600" aria-hidden="true" />AVETMISS: {problems.length} to fix</button>
+        : <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700" data-testid="avetmiss-ok"><i className="ri-check-line text-base leading-none" aria-hidden="true" />AVETMISS complete</span>}
     </div>
-    <ReviewSummary title="Student profile" groups={groups} issues={issues} readOnly onEdit={() => goFix()} issuesAfter="before this student can be reported to NCVER"
-      meta={problems.length ? "Fix them in the AVETMISS section below." : data.missing ? "AVETMISS details complete." : undefined} />
+    {/* The same section cards as the application form (a second application shows them closed: ✓ / ⚠, title, summary, Edit). */}
+    {cards.map((c) => <SectionCard key={c.key} id={`profile-${c.key}`} sectionKey={`profile-${c.key}`} title={c.title} shown expanded={open.has(c.key)}
+      complete={!c.issues.length} summary={c.issues.length ? c.issues.join(" · ") : c.rows.map((r) => r.value).slice(0, 2).join(" · ")}
+      onToggle={(o) => setOpen((prev) => { const next = new Set(prev); if (o) next.add(c.key); else next.delete(c.key); return next; })}>
+      {c.issues.length ? <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3 text-sm text-amber-900">
+        {c.issues.map((i) => <p key={i} className="flex items-center gap-1.5"><i className="ri-error-warning-line" aria-hidden="true" />{i}</p>)}
+        <button type="button" onClick={goFix} className="mt-1 text-xs font-semibold text-amber-950 underline">Fix it in the AVETMISS section</button>
+      </div> : null}
+  // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value.
+      {c.rows.length ? <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">{c.rows.map((r) => <div key={r.key} className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 text-label leading-5">
+        <dt className="truncate text-foreground-500" title={r.label}>{r.label}</dt><dd className="break-words text-foreground-900">{r.value}</dd></div>)}</dl>
+        : <p className="text-sm text-foreground-500">Not recorded</p>}
+    </SectionCard>)}
   </div>;
 }

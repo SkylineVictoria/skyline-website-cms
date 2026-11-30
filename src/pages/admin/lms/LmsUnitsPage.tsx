@@ -471,11 +471,16 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           {showNeeds ? <td className="px-3 py-2 text-xs">{r.unit.id && needs[r.unit.id]?.length ? <span className="block max-w-xs space-y-0.5">{needs[r.unit.id].map(n => <span key={n.id} className="block"><b className="text-amber-800">{n.code}</b> <span className="text-foreground-600">{r.course && details.find(d => d.course.id === r.course.id)?.units.find(u => u.id === n.id)?.name}</span></span>)}</span> : <span className="text-foreground-400">—</span>}</td> : null}
           {showDocCol ? <td className="px-3 py-2 text-xs">{documentSummary(r)}</td> : null}
           {(() => { const h = hoursOf(r.unit); const num = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
+            // Editors see the hours as boxes: a click opens the editable hours table in place (owner, 2026-11-30).
+            const box = (value: React.ReactNode, label: string, main = false) => canEdit && selectedCourse
+              ? <button type="button" aria-label={`Edit ${label} of ${r.unit.code}`} onClick={e => { e.stopPropagation(); setEditingHours(true); }} onKeyDown={e => e.stopPropagation()}
+                className={"inline-block min-w-[3.5rem] rounded-md border bg-background-50 px-2 py-1 text-right hover:border-primary-500 hover:bg-primary-50 " + (main ? "border-2 border-primary-300" : "border-background-300")}>{value}</button>
+              : value;
             // The same columns as the Unit hours editor (owner, 2026-11-30): nominal, SLIT, theory, practical, assessment, weeks.
             return <>
               <td className={num + " text-foreground-500"}>{r.unit.nominalHours ?? "—"}</td>
-              <td className={num}>{h ? <span className={h.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h.slitHours}</span> : "—"}</td>
-              {HOUR_PARTS.map(([key]) => <td key={key} className={num}>{h ? h[key] : "—"}</td>)}
+              <td className={num}>{box(<span className={h?.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h?.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h ? h.slitHours : "—"}</span>, "SLIT hours", true)}</td>
+              {HOUR_PARTS.map(([key, label]) => <td key={key} className={num}>{box(h ? h[key] : "—", label.replace(/ hrs$/i, ""))}</td>)}
               <td className={num + " text-foreground-700"}>{h && h.slitHours ? weeksForHours(h.slitHours) : "—"}</td>
             </>; })()}
           <td className="px-3 py-2"><span className={"rounded-full px-2 py-0.5 text-xs font-semibold " + (r.unit.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{r.unit.isActive ? "Active" : "Inactive"}</span></td>

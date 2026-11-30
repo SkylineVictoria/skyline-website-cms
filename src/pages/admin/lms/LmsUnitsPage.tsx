@@ -33,6 +33,7 @@ async function pendingBulkFiles(): Promise<ImportFile[]> {
 const readOnlyClass = "w-full cursor-not-allowed rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm text-foreground-600";
 /** Hours SLIT enters by hand: white, outlined, bold, so they stand out from the greyed fields. */
 const hoursInputClass = "w-full rounded-lg border-2 border-primary-300 bg-background-50 px-3 py-2 text-base font-semibold text-foreground-950 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-200 disabled:border-background-200 disabled:bg-background-100";
+const HOUR_HEADS = ["Nominal", "SLIT hours", "Theory", "Practical", "Assessment", "Weeks"] as const;
 const HOUR_PARTS = [["theoryHours", "Theory hrs", "theoryPercent"], ["practicalHours", "Practical hrs", "practicalPercent"], ["assessmentHours", "Assessment hrs", "assessmentPercent"]] as const;
 /** The suggested split (Business Rule lms.unit_hours_split, 40 / 40 / 20 today). */
 const hoursSplit = () => ruleObject("lms.unit_hours_split", { theoryPercent: 40, practicalPercent: 40, assessmentPercent: 20 });
@@ -460,9 +461,9 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         // Columns with nothing to show are left out (prerequisites, documents), so the table fits beside the course list.
         const showNeeds = paged.some(r => r.unit.id && needs[r.unit.id]?.length);
         const showDocCol = showDocs || paged.some(r => { const d = r.unit.id ? docs[r.unit.id] : undefined; return !!d && d.learning.length + d.resources.length + d.assessments.length + d.pending.length > 0; });
-        const heads = ["Code", "Unit", "Type", ...(showNeeds ? ["Needs first"] : []), ...(showDocCol ? ["Documents"] : []), "Hours", "Status"];
-        return <div className="mt-3 overflow-x-auto rounded-lg border border-background-200"><table className="w-full min-w-[720px] text-left text-sm">
-        <thead className="bg-background-100"><tr className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{heads.map(x=><th key={x} className={"px-3 py-2" + (x === "Hours" ? " text-right" : "")}>{x}</th>)}</tr></thead>
+        const heads = ["Code", "Unit", "Type", ...(showNeeds ? ["Needs first"] : []), ...(showDocCol ? ["Documents"] : []), ...HOUR_HEADS, "Status"];
+        return <div className="mt-3 overflow-x-auto rounded-lg border border-background-200"><table className="w-full min-w-[960px] text-left text-sm">
+        <thead className="bg-background-100"><tr className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{heads.map(x=><th key={x} className={"whitespace-nowrap px-3 py-2" + ((HOUR_HEADS as readonly string[]).includes(x) ? " text-right" : "")}>{x}</th>)}</tr></thead>
         <tbody>{paged.map(r=><tr key={r.course.id + ":" + r.index} onClick={()=>open(r)} onKeyDown={e=>{if(e.key==="Enter")open(r);}} tabIndex={0} role="button" aria-label={`Open ${r.unit.code} for ${r.course.code}`}
           className={"cursor-pointer border-t border-background-200 hover:bg-background-100 focus:bg-primary-50 " + (r.unit.isActive ? "" : "text-foreground-400")}>
           <td className="whitespace-nowrap px-3 py-2 font-semibold">{r.unit.code}</td>
@@ -470,11 +471,14 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           <td className="whitespace-nowrap px-3 py-2"><span className="capitalize">{r.unit.unitType}</span>{r.unit.isActive && activeNeeded.has(r.unit.id ?? "") ? <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800" title="Another unit needs this one first, so it is taught earlier">Prerequisite</span> : null}</td>
           {showNeeds ? <td className="px-3 py-2 text-xs">{r.unit.id && needs[r.unit.id]?.length ? <span className="block max-w-xs space-y-0.5">{needs[r.unit.id].map(n => <span key={n.id} className="block"><b className="text-amber-800">{n.code}</b> <span className="text-foreground-600">{r.course && details.find(d => d.course.id === r.course.id)?.units.find(u => u.id === n.id)?.name}</span></span>)}</span> : <span className="text-foreground-400">—</span>}</td> : null}
           {showDocCol ? <td className="px-3 py-2 text-xs">{documentSummary(r)}</td> : null}
-          {(() => { const h = hoursOf(r.unit);
-            return <td className="whitespace-nowrap px-3 py-2 text-right">
-              <span className={h && !h.confirmed ? "italic text-foreground-500" : "font-semibold"}>{h ? h.slitHours : "—"}</span><span className="text-foreground-500"> SLIT · {r.unit.nominalHours ?? "—"} nominal</span>
-              {h ? <span className="block text-xs text-foreground-500">{HOUR_PARTS.map(([key, label]) => `${label.replace(/ hrs$/i, "")} ${h[key]}`).join(" · ")}</span> : null}
-            </td>; })()}
+          {(() => { const h = hoursOf(r.unit); const num = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
+            // The same columns as the Unit hours editor (owner, 2026-11-30): nominal, SLIT, theory, practical, assessment, weeks.
+            return <>
+              <td className={num + " text-foreground-500"}>{r.unit.nominalHours ?? "—"}</td>
+              <td className={num}>{h ? <span className={h.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h.slitHours}</span> : "—"}</td>
+              {HOUR_PARTS.map(([key]) => <td key={key} className={num}>{h ? h[key] : "—"}</td>)}
+              <td className={num + " text-foreground-700"}>{h && h.slitHours ? weeksForHours(h.slitHours) : "—"}</td>
+            </>; })()}
           <td className="px-3 py-2"><span className={"rounded-full px-2 py-0.5 text-xs font-semibold " + (r.unit.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{r.unit.isActive ? "Active" : "Inactive"}</span></td>
         </tr>)}</tbody></table>
         {loading ? <p className="py-10 text-center text-sm text-foreground-500">Loading units…</p> : !filtered.length ? <p className="py-10 text-center text-sm text-foreground-500">{rows.some(r => r.course.id === courseId) ? "No matching units." : "No units yet. Use Add units to pick them from Training.gov.au."}</p> : null}

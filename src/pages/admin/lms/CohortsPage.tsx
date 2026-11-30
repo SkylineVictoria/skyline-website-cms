@@ -13,6 +13,8 @@ interface Cohort {
   id: string; code: string; name: string; type: CohortType; calendar: "coe" | "voe" | null; status: string; courseId: string | null; courseCode: string | null; courseName: string | null;
   start: string | null; end: string | null; capacity: number | null; members: number; units: number; classes?: number; intakeName?: string | null; unitCode?: string | null; currentUnit: { index: number; code: string } | null; slot: Slot | null;
 }
+/** COHORT CONTAINERS (owner, 2026-11-30): a cohort holds one Regular, one Prerequisite and one Catch-up batch; the cohort and its Regular batch start the same day. */
+interface CohortGroup { id: string; courseId: string; calendar: "coe" | "voe"; name: string; start: string; capacity: number | null; batches: Partial<Record<CohortType, string>> }
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
 interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
 interface DetailUnit { batchId: string; unitId: string; code: string; name: string; start: string; end: string; sessions: number; status: string; trainer: string | null; current: boolean; done: boolean; fromMaster: boolean; prerequisites: string[]; holidays: string[] }
@@ -35,16 +37,18 @@ export default function CohortsPage() {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [selected, setSelected] = useState("");
   const [canManage, setCanManage] = useState(false);
-  const [creating, setCreating] = useState<{ type: CohortType; course: string } | null>(null);
+  const [creating, setCreating] = useState<{ type: CohortType; course: string; group?: CohortGroup } | null>(null);
+  const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.rpc("cohorts_overview");
-    if (e) { setError(e.message); return; }
+    const [{ data, error: e }, g] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview")]);
+    if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); return; }
     setRows((data ?? []) as Cohort[]);
+    setCohortGroups((g.data ?? []) as CohortGroup[]);
   }, []);
   useEffect(() => {
     void load();
@@ -86,6 +90,40 @@ export default function CohortsPage() {
     }).sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || a.code.localeCompare(b.code));
   }, [rows, courses]);
   const isOpen = (id: string, has: boolean) => open[id] ?? has;
+  const grouped = useMemo(() => new Set(cohortGroups.flatMap((g) => Object.values(g.batches))), [cohortGroups]);
+  const removeGroup = async (g: CohortGroup) => {
+    setError(""); setNotice("");
+    const { error: e } = await supabase.rpc("cohort_group_delete", { p_group: g.id });
+    if (e) { setError(e.message); return; }
+    setNotice(`${g.name} was removed.`);
+    await load();
+  };
+  /** A cohort: its three batches side by side; units are added to its Prerequisite and Catch-up batches. */
+  const groupCard = (g: CohortGroup) => {
+    const byType = (t: CohortType) => rows.find((r) => r.id === g.batches[t]);
+    const members = TYPES.reduce((n, t) => n + (byType(t.id)?.members ?? 0), 0);
+    return <div key={g.id} className="rounded-lg border border-background-200 bg-white p-3" data-testid="cohort-group">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{g.calendar === "coe" ? "CoE" : "VoE"}</span>
+        <span className="font-semibold text-foreground-950">{g.name}</span>
+        <span className="text-xs text-foreground-600">Starts <b>{fmt(g.start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
+        {canManage && !members ? <button type="button" className="ml-auto text-xs font-semibold text-red-700 hover:underline"
+          onClick={() => { if (window.confirm(`Remove the cohort ${g.name} with its three batches? Nobody is in it; their classes are removed with them.`)) void removeGroup(g); }}>Remove cohort</button> : null}
+      </div>
+      <div className="grid gap-2 lg:grid-cols-3">
+        {TYPES.map((t) => {
+          const b = byType(t.id);
+          return <div key={t.id} className={`rounded-md p-2 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
+            <div className="mb-1 flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground-800">{t.label}</p>
+              {canManage && t.id !== "regular" && b ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.courseId, group: g }); setNotice(""); }}
+                className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">+ Unit</button> : null}</div>
+            {b ? card(b) : <p className="text-xs text-foreground-500">None.</p>}
+            {b && t.id !== "regular" && !b.units ? <p className="mt-1 text-[11px] text-foreground-500">{t.id === "catch_up" ? "Empty until a student needs catch-up." : "Empty: add prerequisite units to run alongside the Regular batch."}</p> : null}
+          </div>;
+        })}
+      </div>
+    </div>;
+  };
 
   const card = (c: Cohort) => {
     const coe = c.calendar === "coe";
@@ -121,9 +159,9 @@ export default function CohortsPage() {
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
-        title={creating?.type === "regular" ? "New regular cohort" : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
+        title={creating?.type === "regular" ? "New cohort" : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
-        {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
+        {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
       </Modal>
       <div className="space-y-3">
         {groups.map((g) => {
@@ -136,14 +174,26 @@ export default function CohortsPage() {
               <span className="ml-auto text-xs text-foreground-600">{TYPES.map((t) => `${g.rows.filter((r) => r.type === t.id).length} ${t.label.toLowerCase()}`).join(" · ")}</span>
               <i className={`ri-arrow-down-s-line text-lg text-foreground-500 transition ${isOpen(g.id, has) ? "rotate-180" : ""}`} aria-hidden="true" />
             </button>
-            {isOpen(g.id, has) ? <div className="grid gap-3 border-t border-background-200 p-4 lg:grid-cols-3">
+            {isOpen(g.id, has) ? <div className="border-t border-background-200 p-4">
+              {(() => {
+                const mine = cohortGroups.filter((x) => x.courseId === g.id);
+                return <div className="mb-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Cohorts <span className="font-normal text-foreground-500">({mine.length}) · Regular, Prerequisite and Catch-up together</span></p>
+                    {canManage && ready?.[g.id] ? <button type="button" onClick={() => { setCreating({ type: "regular", course: g.id }); setNotice(""); }}
+                      className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600">+ Cohort</button> : null}</div>
+                  {mine.map(groupCard)}
+                  {!mine.length ? <p className="text-xs text-foreground-500">No cohorts yet.{ready && !ready[g.id] ? " Finish the course setup first (below)." : ""}</p> : null}
+                </div>;
+              })()}
+              <p className="mb-2 text-sm font-semibold text-foreground-900">Other batches <span className="font-normal text-foreground-500">(made before cohorts, or on their own)</span></p>
+              <div className="grid gap-3 lg:grid-cols-3">
               {TYPES.map((t) => {
-                const list = g.rows.filter((r) => r.type === t.id);
+                const list = g.rows.filter((r) => r.type === t.id && !grouped.has(r.id));
                 return <div key={t.id} className={`rounded-lg p-3 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground-900">{t.label} <span className="font-normal text-foreground-500">({list.length})</span></p>
-                    {canManage && (t.id !== "regular" || ready?.[g.id]) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
-                      className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">+ {t.id === "regular" ? "Cohort" : "Batch"}</button> : null}
+                    {canManage && t.id !== "regular" ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
+                      className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">+ Batch</button> : null}
                   </div>
                   <p className="mb-2 text-[11px] text-foreground-500">{t.id === "regular" ? "Master calendar + weekly class times" : "Own dates and classes, one unit"}</p>
                   {/* A course whose master calendar, weekly or daily timetable is not finished: no regular cohort; finish the setup first. */}
@@ -155,6 +205,7 @@ export default function CohortsPage() {
                   <div className="space-y-2">{list.map(card)}{!list.length ? <p className="text-xs text-foreground-500">None yet.</p> : null}</div>
                 </div>;
               })}
+              </div>
             </div> : null}
           </section>;
         })}
@@ -188,13 +239,15 @@ const trainerFallback = (): AvailabilityRow[] => {
   return (Array.isArray(fb.days) ? fb.days : []).map((d) => weekdayIndex(String(d))).filter((d) => d >= 0).map((weekday) => ({ weekday, start: String(fb.start), end: String(fb.end) }));
 };
 /** New Prerequisite / Catch-up batch (owner, 2026-11-30): made on the fly, no master calendar: course, unit, dates, its classes each week, seats. */
-function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: CohortType; initialCourse?: string; onCreated: (label: string) => void; onCancel: () => void }) {
+function NewOnflyBatch({ type, initialCourse, group, onCreated, onCancel }: { type: CohortType; initialCourse?: string; group?: CohortGroup; onCreated: (label: string) => void; onCancel: () => void }) {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [units, setUnits] = useState<{ id: string; code: string; name: string }[]>([]);
   const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const today = new Date().toISOString().slice(0, 10);
-  const [f, setF] = useState({ course: initialCourse ?? "", unit: "", start: today, end: today, capacity: "15", name: "" });
+  // In a cohort, a Prerequisite unit runs alongside the Regular batch: it starts on the cohort's start date unless changed.
+  const first = group && type === "prerequisite" && group.start > today ? group.start : today;
+  const [f, setF] = useState({ course: initialCourse ?? "", unit: "", start: first, end: first, capacity: "15", name: "" });
   const [week, setWeek] = useState<WeekRow[]>([{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -274,9 +327,17 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
 
   const create = async () => {
     setBusy(true); setError("");
+    const p_week = week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null }));
+    if (group) {
+      const { data, error: e } = await supabase.rpc("cohort_group_unit_add", { p_group: group.id, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end, p_week });
+      setBusy(false);
+      if (e) { setError(e.message); return; }
+      const r = data as { unit: string; classes: number };
+      onCreated(`${r.unit} added to the ${type === "prerequisite" ? "Prerequisite" : "Catch-up"} batch of ${group.name} with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
+      return;
+    }
     const { data, error: e } = await supabase.rpc("batch_onfly_create", { p_course: f.course, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end,
-      p_week: week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null })),
-      p_capacity: f.capacity ? Number(f.capacity) : null, p_name: f.name || null });
+      p_week, p_capacity: f.capacity ? Number(f.capacity) : null, p_name: f.name || null });
     setBusy(false);
     if (e) { setError(e.message); return; }
     const r = data as { name: string; classes: number };
@@ -306,17 +367,17 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
   });
   return (
     <section aria-label={`New ${label} batch`} className="space-y-4">
-      <p className="text-sm text-foreground-600">Made on the fly for one unit: its own dates and class times. It does not follow the master calendar.</p>
+      <p className="text-sm text-foreground-600">{group ? `The unit gets its own dates and class times inside ${group.name}'s ${type === "prerequisite" ? "Prerequisite" : "Catch-up"} batch.${type === "prerequisite" ? ` It starts with the cohort (${fmt(group.start)}) unless you change it.` : ""}` : "Made on the fly for one unit: its own dates and class times. It does not follow the master calendar."}</p>
       <div className="grid gap-3 md:grid-cols-4">
-        <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
+        <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} disabled={!!group} onChange={(e) => setF({ ...f, course: e.target.value })}>
           {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>
         <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
           {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect>
           {!units.length && type === "prerequisite" ? <span className="mt-1 block text-xs font-normal text-amber-800">This course has no prerequisite units. Set prerequisites on its units first (Setup › Units).</span> : null}</label>
         <label className="text-sm font-medium text-foreground-700">Starts<input type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
         <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
-        <label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
-        <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label>
+        {!group ? <><label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label></> : null}
       </div>
       <div className="overflow-x-auto rounded-lg border border-background-200 bg-background-50">
         <table className="w-full min-w-[760px] text-left text-sm"><thead className="text-xs uppercase text-foreground-500"><tr>
@@ -349,7 +410,7 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
       {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       <div className="flex justify-end gap-2 border-t border-background-200 pt-3"><button className={btn} onClick={onCancel}>Cancel</button>
-        <button disabled={busy || !f.course || !f.unit || problems.length > 0} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Creating…" : `Create ${label} batch`}</button></div>
+        <button disabled={busy || !f.course || !f.unit || problems.length > 0} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Saving…" : group ? "Add unit" : `Create ${label} batch`}</button></div>
     </section>
   );
 }
@@ -399,13 +460,19 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   useEffect(() => { setPlan(null); }, [f.course, f.calendar, f.start]);
   // The master calendar's span (first unit start, last unit start and end), so the start date is checked against it.
   const [span, setSpan] = useState<{ first: string; lastStart: string; end: string } | null>(null);
+  // COHORT CONTAINERS: the cohort's start date is one of the master calendar's unit starts, so the Regular batch starts that same day.
+  const [starts, setStarts] = useState<string[] | null>(null);
   useEffect(() => {
     if (!f.course) return;
     let live = true;
-    setSpan(null);
+    setSpan(null); setStarts(null);
     void supabase.from(f.calendar === "coe" ? "course_coe_units" : "course_voe_units").select("start_date, end_date").eq("course_id", f.course).then(({ data }) => {
       if (!live) return;
       const rows = (data ?? []) as { start_date: string; end_date: string }[];
+      const from = new Date().toISOString().slice(0, 10);
+      const ahead = [...new Set(rows.map((r) => r.start_date).filter((d) => d >= from))].sort();
+      setStarts(ahead);
+      setF((x) => ({ ...x, start: ahead.includes(x.start) ? x.start : ahead[0] ?? "" }));
       if (!rows.length) { setSpan(null); return; }
       const starts = rows.map((r) => r.start_date).sort();
       setSpan({ first: starts[0], lastStart: starts[starts.length - 1], end: rows.map((r) => r.end_date).sort().at(-1) ?? "" });
@@ -428,17 +495,17 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   };
   const create = async () => {
     setBusy(true); setError("");
-    const { data, error: e } = await supabase.rpc("cohort_create", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_slot: null, p_name: f.name,
-      p_capacity: f.capacity ? Number(f.capacity) : null, p_trainer: null, p_override_reason: f.reason || null });
+    const { data, error: e } = await supabase.rpc("cohort_group_create", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_name: f.name,
+      p_capacity: f.capacity ? Number(f.capacity) : null, p_override_reason: f.reason || null });
     setBusy(false);
     if (e) { setError(e.message); return; }
-    const r = data as { cohortId: string; code: string; units: number };
-    onCreated(r.cohortId, `Cohort ${f.name} created with ${r.units} units${week?.length ? " and its classes from the weekly class times" : ""}.`);
+    const r = data as { regularId: string; units: number };
+    onCreated(r.regularId, `Cohort ${f.name} created from ${fmt(f.start)}: Regular batch with ${r.units} units${week?.length ? " and its classes from the weekly class times" : ""}, empty Prerequisite and Catch-up batches.`);
   };
   const clashes = plan?.roomClashes.length ?? 0;
   return (
     <section aria-label="New cohort" className="space-y-4">
-      <p className="text-sm text-foreground-600">Follows the course's CoE or VoE master calendar unit by unit, with its classes from the week booked in Weekly class times.</p>
+      <p className="text-sm text-foreground-600">A cohort holds three batches. Its <b>Regular</b> batch starts on the cohort's start date and follows the CoE or VoE master calendar unit by unit, with its classes from the week booked in Weekly class times. Its <b>Prerequisite</b> and <b>Catch-up</b> batches start empty; add units to them from the cohort.</p>
       {ready === null ? <p className="text-sm text-foreground-500">Checking which courses are ready…</p> : !readyCourses.length ? <div className="rounded-lg border border-background-200 bg-background-50 p-4 text-sm text-foreground-700">
         <p className="font-semibold text-foreground-900">No course is ready for a regular cohort yet</p>
         <p className="mt-1">A course is ready once its CoE or VoE master calendar is saved and that week is booked in Weekly class times.</p>
@@ -452,8 +519,9 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
           {(["voe", "coe"] as const).map((c) => <button key={c} type="button" aria-pressed={f.calendar === c} onClick={() => setF({ ...f, calendar: c })}
             disabled={!ready?.[f.course]?.[c]} title={ready?.[f.course]?.[c] ? undefined : `The ${c.toUpperCase()} master calendar or its weekly class times are not finished for this course`}
             className={`flex-1 rounded-md border px-3 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${f.calendar === c ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-background-50"}`}>{c.toUpperCase()}</button>)}</div></fieldset>
-        <label className="text-sm font-medium text-foreground-700">Starts on or after<input id="cohort-start" type="date" min={today} max={span?.lastStart} aria-invalid={!!dateProblem}
-          className={`${input} mt-1 ${dateProblem ? "border-red-400" : ""}`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} />
+        <label className="text-sm font-medium text-foreground-700">Start date<select id="cohort-start" aria-invalid={!!dateProblem} disabled={!starts?.length}
+          className={`${input} mt-1 ${dateProblem ? "border-red-400" : ""}`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })}>
+          {starts === null ? <option value="">Loading…</option> : !starts.length ? <option value="">No unit starts ahead</option> : starts.map((d) => <option key={d} value={d}>{fmt(d)}</option>)}</select>
           {dateProblem ? <span className="mt-1 block text-xs font-normal text-red-700">{dateProblem}</span>
             : span ? <span className="mt-1 block text-xs font-normal text-foreground-500">Master calendar: {fmt(span.first)} – {fmt(span.end)}</span> : null}</label>
         <div className="text-sm font-medium text-foreground-700 md:col-span-2">Weekly class times <span className="font-normal text-foreground-500">(from Setup › Weekly class times)</span>

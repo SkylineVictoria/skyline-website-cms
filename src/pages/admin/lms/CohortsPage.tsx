@@ -14,7 +14,8 @@ interface Cohort {
   start: string | null; end: string | null; capacity: number | null; members: number; units: number; classes?: number; intakeName?: string | null; unitCode?: string | null; currentUnit: { index: number; code: string } | null; slot: Slot | null;
 }
 /** COHORT CONTAINERS (owner, 2026-11-30): a cohort holds one Regular, one Prerequisite and one Catch-up batch; the cohort and its Regular batch start the same day. */
-interface CohortGroup { id: string; courseId: string; calendar: "coe" | "voe"; name: string; start: string; capacity: number | null; batches: Partial<Record<CohortType, string>> }
+interface CohortGroup { id: string; courseId: string; calendar: "coe" | "voe"; name: string; start: string; capacity: number | null; batches: Partial<Record<CohortType, string>>;
+  imported?: boolean; homeStudents?: number; unitsFinished?: number; unitsTotal?: number; catchUp?: number }
 interface Exceptions {
   exempt: { enrolmentId: string; student: string; unit: string; unitName: string | null; outcome: string | null }[];
   ourAddOns: { enrolmentId: string; student: string; unit: string | null; batchId: string; cohort: string; cohortType: string | null; start: string | null; end: string | null; slot: string | null; progress: string }[];
@@ -49,11 +50,15 @@ export default function CohortsPage() {
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
   // PREREQ-BATCH-AUTO (owner, 2026-11-30): a Prerequisite batch only for a course with prerequisite units.
   const [hasPrereq, setHasPrereq] = useState<Record<string, boolean>>({});
+  // IMPORTED-INTAKE (owner, 2026-12-01): students imported from aXcelerate go to the course's Imported cohort / intake.
+  const [importWaiting, setImportWaiting] = useState<Record<string, number>>({});
+  const [placing, setPlacing] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
-    const [{ data, error: e }, g] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview")]);
+    const [{ data, error: e }, g, w] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting")]);
+    setImportWaiting(w.error ? {} : (w.data ?? {}) as Record<string, number>);
     if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); return; }
     setRows((data ?? []) as Cohort[]);
     setCohortGroups((g.data ?? []) as CohortGroup[]);
@@ -103,6 +108,17 @@ export default function CohortsPage() {
   }, [rows, courses]);
   const isOpen = (id: string, has: boolean) => open[id] ?? has;
   const grouped = useMemo(() => new Set(cohortGroups.flatMap((g) => Object.values(g.batches))), [cohortGroups]);
+  const placeImported = async (course: string) => {
+    setPlacing(course); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("imported_place_course", { p_course: course });
+    setPlacing("");
+    if (e) { setError(e.message); return; }
+    const r = data as { students: number; results: { error?: string; placed?: number; finished?: number; catchUp?: number }[] };
+    const failed = r.results.filter((x) => x.error);
+    setNotice(`${r.students - failed.length} of ${r.students} imported student${r.students === 1 ? "" : "s"} placed in the Imported cohort / intake.`
+      + (failed.length ? ` Not placed: ${failed[0].error}` : ""));
+    await load();
+  };
   const removeGroup = async (g: CohortGroup) => {
     setError(""); setNotice("");
     const { error: e } = await supabase.rpc("cohort_group_delete", { p_group: g.id });
@@ -117,8 +133,10 @@ export default function CohortsPage() {
     return <div key={g.id} className="rounded-lg border border-background-200 bg-white p-3" data-testid="cohort-group">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{g.calendar === "coe" ? "CoE" : "VoE"}</span>
+        {g.imported ? <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Imported</span> : null}
         <span className="font-semibold text-foreground-950">{g.name}</span>
         <span className="text-xs text-foreground-600">Starts <b>{fmt(g.start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
+        {g.imported && g.unitsTotal ? <span className="text-xs text-foreground-600">· <b>{g.unitsFinished ?? 0}</b> of {g.unitsTotal} units finished{g.catchUp ? <> · <b className="text-red-700">{g.catchUp}</b> to catch up</> : ""}</span> : null}
         {canManage && !members ? <button type="button" className="ml-auto text-xs font-semibold text-red-700 hover:underline"
           onClick={() => { if (window.confirm(`Remove the cohort ${g.name} with its three batches? Nobody is in it; their classes are removed with them.`)) void removeGroup(g); }}>Remove cohort</button> : null}
       </div>
@@ -193,6 +211,10 @@ export default function CohortsPage() {
                   <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Cohort / Intake <span className="font-normal text-foreground-500">({mine.length}) · Regular, Prerequisite and Catch-up together</span></p>
                     {canManage && ready?.[g.id] ? <button type="button" onClick={() => { setCreating({ type: "regular", course: g.id }); setNotice(""); }}
                       className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600">+ Cohort / Intake</button> : null}</div>
+                  {importWaiting[g.id] ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                    <span><b>{importWaiting[g.id]}</b> student{importWaiting[g.id] === 1 ? "" : "s"} imported from aXcelerate {importWaiting[g.id] === 1 ? "is" : "are"} not in a cohort / intake yet. They go to the Imported cohort / intake: finished units stay, the rest follow the master calendar, missed units go to catch-up.</span>
+                    {canManage ? <button type="button" disabled={placing === g.id} onClick={() => void placeImported(g.id)} className="ml-auto rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{placing === g.id ? "Placing…" : "Place imported students"}</button> : null}
+                  </div> : null}
                   {mine.map(groupCard)}
                   {!mine.length ? <p className="text-xs text-foreground-500">No cohort / intake yet.{ready && !ready[g.id] ? " Finish the course setup first (below)." : ""}</p> : null}
                 </div>;

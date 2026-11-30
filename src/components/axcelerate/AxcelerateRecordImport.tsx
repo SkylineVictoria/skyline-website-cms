@@ -145,6 +145,8 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
   // schedule come from aXcelerate only when the user says Yes. A course already in Skyline is never changed.
   const asksSetup = kind === 'students' || kind === 'courses';
   const [setupChoice, setSetupChoice] = useState<'' | 'yes' | 'no'>('');
+  // AXCELERATE-SETUP-CALENDARS (owner, 2026-12-01): with Yes, which master calendars: CoE, VoE or both.
+  const [setupCalendars, setSetupCalendars] = useState<{ coe: boolean; voe: boolean }>({ coe: false, voe: false });
 
   useEffect(() => {
     if (step !== 'one' || !cfg.one) return;
@@ -165,13 +167,15 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
   }, [query, step, kind, cfg.one]);
 
   if (!allowed) return null;
-  const reset = () => { setSetupChoice(''); setStep(cfg.one ? 'choose' : 'all'); setQuery(''); setHits(null); setRuns({}); setError(''); setBusy(null); };
+  const reset = () => { setSetupChoice(''); setSetupCalendars({ coe: false, voe: false }); setStep(cfg.one ? 'choose' : 'all'); setQuery(''); setHits(null); setRuns({}); setError(''); setBusy(null); };
   const working = busy !== null;
   const start = async (key: string, req: Parameters<typeof runAxcelerateImport>[0]) => {
     if (asksSetup && !setupChoice) { setError('Answer the question about master calendars and the daily schedule first.'); return; }
+    if (asksSetup && setupChoice === 'yes' && !setupCalendars.coe && !setupCalendars.voe) { setError('Choose the CoE master calendar, the VoE master calendar or both.'); return; }
     setBusy(key); setError('');
     if (asksSetup) {
-      const { error: e } = await supabase.rpc('axcelerate_import_setup_choice', { p_import: setupChoice === 'yes' });
+      const cals = setupChoice === 'yes' ? (['coe', 'voe'] as const).filter((k) => setupCalendars[k]) : [];
+      const { error: e } = await supabase.rpc('axcelerate_import_setup_choice', { p_import: setupChoice === 'yes', p_calendars: cals });
       if (e) { setError(e.message); setBusy(null); return; }
     }
     try { const run = await runAxcelerateImport(req, (r) => setRuns((m) => ({ ...m, [key]: r }))); setRuns((m) => ({ ...m, [key]: run })); onDone?.(); }
@@ -198,11 +202,19 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
       <div className="space-y-4" data-testid={`axcelerate-import-${kind}-dialog`}>
         {asksSetup && <fieldset className="rounded-md border border-background-200 p-3 text-sm" data-testid="axcelerate-setup-choice">
           <legend className="px-1 font-medium">A course that is not in Skyline yet</legend>
-          <p className="text-foreground-600">It is created with its units. Also import its CoE and VoE master calendars and daily schedule from aXcelerate? A course already in Skyline is never changed: its own units, master calendars and daily timing are used.</p>
+          <p className="text-foreground-600">It is created with its units. Also import its master calendar and daily schedule from aXcelerate? A course already in Skyline is never changed: its own units, master calendars and daily timing are used.</p>
           <div className="mt-2 flex flex-wrap gap-4">
-            <label className="flex items-center gap-2"><input type="radio" name={`axcelerate-setup-${kind}`} checked={setupChoice === 'yes'} disabled={working} onChange={() => setSetupChoice('yes')} />Yes, import them</label>
-            <label className="flex items-center gap-2"><input type="radio" name={`axcelerate-setup-${kind}`} checked={setupChoice === 'no'} disabled={working} onChange={() => setSetupChoice('no')} />No, I will set them up myself</label>
+            <label className="flex items-center gap-2"><input type="radio" name={`axcelerate-setup-${kind}`} checked={setupChoice === 'yes'} disabled={working} onChange={() => setSetupChoice('yes')} />Yes, import it</label>
+            <label className="flex items-center gap-2"><input type="radio" name={`axcelerate-setup-${kind}`} checked={setupChoice === 'no'} disabled={working} onChange={() => setSetupChoice('no')} />No, I will set it up myself</label>
           </div>
+          {setupChoice === 'yes' && <div className="mt-3 rounded-md bg-background-50 p-2.5" data-testid="axcelerate-setup-calendars">
+            <p className="font-medium">Which master calendar?</p>
+            <div className="mt-1 flex flex-wrap gap-4">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={setupCalendars.coe} disabled={working} onChange={(e) => setSetupCalendars((c) => ({ ...c, coe: e.target.checked }))} />CoE master calendar</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={setupCalendars.voe} disabled={working} onChange={(e) => setSetupCalendars((c) => ({ ...c, voe: e.target.checked }))} />VoE master calendar</label>
+            </div>
+            <p className="mt-1 text-xs text-foreground-600">Only the ticked calendar is made, with its daily schedule; a calendar the course already has is kept as it is.</p>
+          </div>}
         </fieldset>}
         {step === 'choose' && cfg.one && <div className="grid gap-3 sm:grid-cols-2">
           <button type="button" className={card} onClick={() => setStep('one')} data-testid="axcelerate-import-one-card">

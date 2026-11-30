@@ -1586,3 +1586,4 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - 20261201013000: the master calendar question is asked after the run (axcelerate_run_new_courses, axcelerate_course_setup_decide); axcelerate_import_setup_choice is no longer used by the screens.
 - 20261201014000 progress_tracking: problems on finished units are closed (triggers on scheduling_exceptions / student_units); enrolment_full_calendar returns resultDate / outcomeCode.
 - 20261201015000 missed_hours: enrolment_missed(enrolment), session_hours(); enrolment_return_plan returns hours / missedHours / unitHours.
+- 20261201016000 unit_batch_options: enrolment_unit_batch_options(enrolment, unit, from) for the enrolment calendar's Move to batch.

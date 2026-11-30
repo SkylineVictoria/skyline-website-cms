@@ -1,5 +1,5 @@
-// VoE weekly calendar (owner, 2026-11-20): the step after the CoE calendar in course setup. Same units, order, start date and
-// term breaks as the saved CoE calendar, but a VoE student may study up to 40 hours a week: at most two units at the same time,
+// VoE weekly calendar (owner, 2026-11-20; on its own since 2026-11-30): the course's units and order with its own start date, cycles and
+// unit dates (term breaks are the course's, shared with the CoE calendar), but a VoE student may study up to 40 hours a week: at most two units at the same time,
 // their weekly hours adding up to 40 or less. Allocation: Automatic (every week filled to 40 h: one unit 40 h, or two 20 h + 20 h)
 // or Manual (staff choose each unit's hours a week); over 40 h is blocked either way. The dates and the week-by-week check follow
 // (voeLayout / voeWeeks) and are saved as the course's VoE calendar (rto_voe_calendar, migration 20261121021000).
@@ -7,7 +7,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
-import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, voeWeeks, type VoeMethod } from "@/pages/admin/lib/masterDates";
+import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, voeWeeks, type VoeMethod, type VoePlan, type VoeRow } from "@/pages/admin/lib/masterDates";
+import MasterCyclesPanel, { FillSchoolBreaksButton } from "./MasterCyclesPanel";
+import { planTill } from "@/pages/admin/lib/masterCycles";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
 interface Row { unitId: string; code: string; name: string; hours: number | null; prerequisites: string[]; endDate: string | null }
@@ -17,6 +19,17 @@ const rateChoices = () => [...new Set([...Array.from({ length: Math.max(0, Math.
 /** A unit's starting hours a week: the VoE hours shared by the units that may run together (40 / 2 = 20 today). */
 const defaultRate = () => VOE_MAX_HOURS / Math.max(1, VOE_MAX_UNITS);
 const th = "px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-foreground-500";
+const addDay = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000) + 1;
+/** The plan with these rows: the per-day log (units and their hours on each teaching day) is built again from the rows. */
+function planOf(rows: VoeRow[], isBreak: (d: string) => boolean): VoePlan {
+  const log = new Map<string, { code: string; rate: number }[]>();
+  for (const r of rows) for (let d = r.startDate; d <= r.endDate; d = addDay(d, 1)) {
+    if (isBreak(d)) continue;
+    log.set(d, [...(log.get(d) ?? []), { code: r.code, rate: Math.max(...r.rates) }]);
+  }
+  return { rows, log };
+}
 const weeksLabel = (days: number) => { const w = Math.round((days / 7) * 10) / 10; return Number.isInteger(w) ? String(w) : w.toFixed(1); };
 
 export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep, backStep, inline = false, onSavedChange, dailyStep }: {
@@ -28,7 +41,11 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   nextStep?: { label: string; onClick: () => void }; backStep?: { label: string; onClick: () => void };
 }) {
   const [master, setMaster] = useState<Master | null>(null);
-  const [breaks, setBreaks] = useState<{ startDate: string; endDate: string }[]>([]);
+  const [breaks, setBreaks] = useState<{ id: string; label: string; startDate: string; endDate: string }[]>([]);
+  // VOE-CYCLES (owner, 2026-11-30): the VoE calendar's own cycles (10 for a new plan), and each unit's dates picked by hand (first cycle).
+  const [cycles, setCycles] = useState(10);
+  const [dates, setDates] = useState<Record<string, { startDate: string; endDate: string }>>({});
+  const [filledFor, setFilledFor] = useState<string | null>(null);
   const [rates, setRates] = useState<Record<string, number>>({});
   const [method, setMethod] = useState<VoeMethod>("automatic");
   const [busy, setBusy] = useState(false);
@@ -45,7 +62,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
     void (async () => {
       const [m, b] = await Promise.all([
         supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: course.id } }),
-        supabase.from("academic_breaks").select("start_date,end_date").or(`course_id.is.null,course_id.eq.${course.id}`),
+        supabase.from("academic_breaks").select("id,label,start_date,end_date,course_id").or(`course_id.is.null,course_id.eq.${course.id}`).order("start_date"),
       ]);
       if (!live) return;
       if (m.error || b.error) { setError((m.error ?? b.error)!.message); return; }
@@ -54,8 +71,11 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
       if (!live) return;
       if (v.error?.code === "PGRST202") setMissing(true);
       else if (!v.error) {
-        const saved = v.data as { saved: boolean; method: VoeMethod | null; updatedAt: string | null; startDate?: string | null; rows: { unitId: string; rates: number[] }[] };
+        const saved = v.data as { saved: boolean; method: VoeMethod | null; updatedAt: string | null; startDate?: string | null; cyclesPlanned?: number | null; rows: { unitId: string; cycle?: number; rates: number[]; startDate: string; endDate: string }[] };
         if (saved.startDate) setVoeStart(saved.startDate);
+        if (saved.saved && saved.cyclesPlanned) setCycles(saved.cyclesPlanned);
+        // The saved first cycle's dates come back as hand-picked dates, so a saved calendar shows as it was saved.
+        if (saved.saved) setDates(Object.fromEntries(saved.rows.filter(r => (r.cycle ?? 1) === 1).map(r => [r.unitId, { startDate: r.startDate, endDate: r.endDate }])));
         if (saved.saved && saved.method) {
           setMethod(saved.method); setSavedAt(saved.updatedAt);
           if (saved.method === "manual") setRates(Object.fromEntries(saved.rows.map(r => [r.unitId, Number(r.rates[0]) || defaultRate()])));
@@ -63,7 +83,9 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
       }
       setMaster(m.data as Master);
       setVoeStart(current => current || (m.data as Master | null)?.startDate || "");
-      setBreaks(((b.data ?? []) as { start_date: string; end_date: string }[]).map(x => ({ startDate: x.start_date, endDate: x.end_date })));
+      const loaded = ((b.data ?? []) as { id: string; label: string; start_date: string; end_date: string; course_id: string | null }[]);
+      setBreaks(loaded.map(x => ({ id: x.id, label: x.label, startDate: x.start_date, endDate: x.end_date })));
+      if (loaded.some(x => x.course_id === course.id)) setFilledFor(current => current ?? "loaded");
     })();
     return () => { live = false; };
   }, [course.id]);
@@ -72,9 +94,24 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   const start = voeStart;
   const units = useMemo(() => (master?.rows ?? []).filter(r => (r.hours ?? 0) > 0)
     .map(r => ({ unitId: r.unitId, code: r.code, hours: r.hours ?? 0, rate: rates[r.unitId] ?? defaultRate(), prerequisites: r.prerequisites })), [master, rates]);
-  const plan = useMemo(() => (start ? voeLayout(units, start, isBreak, method) : null), [units, start, isBreak, method]);
-  const rows = plan?.rows ?? [];
+  const laid = useMemo(() => (start ? voeLayout(units, start, isBreak, method) : null), [units, start, isBreak, method]);
+  const plan = useMemo(() => (laid ? planOf(laid.rows.map(r => {
+    const own = dates[r.unitId];
+    return own && own.startDate && own.endDate && own.endDate >= own.startDate ? { ...r, startDate: own.startDate, endDate: own.endDate, days: daysBetween(own.startDate, own.endDate) } : r;
+  }), isBreak) : null), [laid, dates, isBreak]);
+  const rows = useMemo(() => plan?.rows ?? [], [plan]);
   const weeks = useMemo(() => (plan && start ? voeWeeks(plan, start, isBreak) : []), [plan, start, isBreak]);
+  /** Every cycle: the first as on screen, each later one laid out from the day after the one before it ends. */
+  const allCycles = useMemo(() => {
+    if (!plan || !rows.length) return [] as { cycle: number; rows: VoeRow[] }[];
+    const out = [{ cycle: 1, rows }];
+    for (let k = 2; k <= cycles; k++) {
+      const prevEnd = out[out.length - 1].rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
+      out.push({ cycle: k, rows: voeLayout(units, addDay(prevEnd, 1), isBreak, method).rows });
+    }
+    return out;
+  }, [plan, rows, cycles, units, isBreak, method]);
+  const planEnd = allCycles.length ? allCycles[allCycles.length - 1].rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "") : "";
   const names = useMemo(() => new Map((master?.rows ?? []).map(r => [r.unitId, r.name])), [master]);
   const voeEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const bad = weeks.filter(w => !w.ok);
@@ -83,8 +120,8 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   const save = async () => {
     if (!plan || !start || busy) return false;
     setBusy(true); setError("");
-    const { error: e } = await supabase.rpc("rto_voe_calendar", { p_action: "save", p_data: { courseId: course.id, method, startDate: start,
-      rows: plan.rows.map(r => ({ unitId: r.unitId, rates: r.rates, startDate: r.startDate, endDate: r.endDate })) } });
+    const { error: e } = await supabase.rpc("rto_voe_calendar", { p_action: "save", p_data: { courseId: course.id, method, startDate: start, cyclesPlanned: cycles,
+      rows: allCycles.flatMap(c => c.rows.map(r => ({ unitId: r.unitId, cycle: c.cycle, rates: r.rates, startDate: r.startDate, endDate: r.endDate }))) } });
     setBusy(false);
     if (e?.code === "PGRST202") { setMissing(true); return false; }
     if (e) { setError(e.message); return false; }
@@ -94,7 +131,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   const setAll = (rate: number) => setRates(Object.fromEntries((master?.rows ?? []).map(r => [r.unitId, rate])));
 
   const footer = <div className="flex flex-wrap items-center justify-between gap-3">
-      <span className="text-sm text-foreground-700">{voeEnd ? <><b>VoE ends {shortDate(voeEnd)}</b> · CoE ends {master?.endDate ? shortDate(master.endDate) : "—"}{bad.length ? <span className="ml-2 font-semibold text-red-700">{bad.length} week{bad.length === 1 ? "" : "s"} over the limit</span> : null}</> : "Pick the VoE start date."}</span>
+      <span className="text-sm text-foreground-700">{voeEnd ? <><b>First cycle ends {shortDate(voeEnd)}</b>{cycles > 1 && planEnd ? <> · {cycles} cycles until {shortDate(planEnd)}</> : null} · CoE ends {master?.endDate ? shortDate(master.endDate) : "—"}{bad.length ? <span className="ml-2 font-semibold text-red-700">{bad.length} week{bad.length === 1 ? "" : "s"} over the limit</span> : null}</> : "Pick the VoE start date."}</span>
       <div className="flex gap-2">
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {missing && nextStep ? <Button variant="outline" onClick={nextStep.onClick}>Finish without saving VoE</Button> : null}
@@ -115,9 +152,9 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
     {!master && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : master ? <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label className="flex items-center gap-2 text-sm font-semibold text-foreground-700">VoE starts
-          <input type="date" aria-label="VoE start date" disabled={busy} value={start} onChange={e => { setVoeStart(e.target.value); setDirty(true); }}
+          <input type="date" aria-label="VoE start date" disabled={busy} value={start} onChange={e => { setVoeStart(e.target.value); setDates({}); setFilledFor(null); setDirty(true); }}
             className="rounded-lg border-2 border-primary-300 bg-background-50 px-2 py-1 text-sm font-normal" /></label>
-        <span className="text-sm text-foreground-600">Same units, order and term breaks as the course; set separately from the CoE calendar.</span>
+        <span className="text-sm text-foreground-600">Same units and order as the course; its own start date, cycles and dates (term breaks are shared with the course).</span>
         <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800">VoE · up to {VOE_MAX_HOURS} h a week · {VOE_MAX_UNITS} units at once</span>
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2">
@@ -133,11 +170,30 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
           <SearchableSelect className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs" value="" onChange={e => { if (e.target.value) { setAll(Number(e.target.value)); setDirty(true); } }}>
             <option value="">h a week…</option>{rateChoices().map(r => <option key={r} value={r}>{r} h</option>)}</SearchableSelect></label> : null}
       </div>
+      <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setDirty(true); }} start={start} cycleEnd={rows.length ? rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "") : null}
+        plan={null} canEdit busy={busy} />
+      <div className="flex flex-wrap items-center gap-2">
+        <FillSchoolBreaksButton courseId={course.id} from={start} to={planTill(start, rows.length ? rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "") : null, cycles, null).till} disabled={busy}
+          filled={!!start && (filledFor === start || filledFor === "loaded")}
+          onAdded={async () => {
+            setFilledFor(start); setDirty(true);
+            const { data } = await supabase.from("academic_breaks").select("id,label,start_date,end_date").or(`course_id.is.null,course_id.eq.${course.id}`).order("start_date");
+            setBreaks(((data ?? []) as { id: string; label: string; start_date: string; end_date: string }[]).map(x => ({ id: x.id, label: x.label, startDate: x.start_date, endDate: x.end_date })));
+          }} />
+        <span className="text-xs text-foreground-500">Term breaks are the course's (shared with the CoE calendar); days inside a break are not counted.</span>
+      </div>
+      {start && breaks.some(b => b.endDate >= start && (!planEnd || b.startDate <= planEnd)) ? <details className="rounded-lg border border-background-200">
+        <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-foreground-800">Term breaks ({breaks.filter(b => b.endDate >= start && (!planEnd || b.startDate <= planEnd)).length})</summary>
+        <ul className="max-h-48 divide-y divide-background-100 overflow-auto border-t border-background-200 text-xs">
+          {breaks.filter(b => b.endDate >= start && (!planEnd || b.startDate <= planEnd)).map(b => <li key={b.id} className="flex justify-between gap-3 px-3 py-1.5">
+            <span className="font-medium text-foreground-900">{b.label}</span><span className="text-foreground-600">{shortDate(b.startDate)} – {shortDate(b.endDate)}</span></li>)}
+        </ul>
+      </details> : null}
       {!start ? <p className="text-sm text-foreground-500">Pick the VoE start date: every unit gets its VoE dates.</p> : null}
 
       {start ? <div className="max-h-[42vh] overflow-auto rounded-lg border border-background-200">
         <table className="w-full min-w-[860px] text-sm">
-          <thead className="sticky top-0 bg-background-100"><tr><th className={th}>Unit</th><th className={th + " text-right"}>SLIT hours</th><th className={th}>Hours a week</th><th className={th + " text-right"}>Weeks</th><th className={th}>Start</th><th className={th}>End</th><th className={th}>Runs with</th></tr></thead>
+          <thead className="sticky top-0 bg-background-100"><tr><th className={th}>Unit</th><th className={th + " text-right"}>SLIT hours</th><th className={th}>Hours a week</th><th className={th + " text-right"}>Weeks</th><th className={th}>Starts</th><th className={th}>Ends</th><th className={th}>Runs with</th></tr></thead>
           <tbody>{rows.map(r => <tr key={r.unitId} className="border-t border-background-100">
             <td className="px-2 py-1.5"><span className="font-semibold text-foreground-950">{r.code}</span><span className="block max-w-[260px] truncate text-xs text-foreground-600" title={names.get(r.unitId)}>{names.get(r.unitId)}</span>
               {r.prerequisites.length ? <span className="block text-xs text-foreground-500">After {r.prerequisites.join(", ")}</span> : null}</td>
@@ -147,8 +203,12 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
                 value={rates[r.unitId] ?? defaultRate()} onChange={e => { setRates(x => ({ ...x, [r.unitId]: Number(e.target.value) })); setDirty(true); }}>{rateChoices().map(v => <option key={v} value={v}>{v} h</option>)}</SearchableSelect>
               : <span className="text-foreground-800" title={`Automatic: ${VOE_MAX_HOURS} h when the unit runs alone, shared when it runs beside others`}>{r.rates.join(" / ")} h</span>}</td>
             <td className="px-2 py-1.5 text-right">{weeksLabel(r.days)}</td>
-            <td className="whitespace-nowrap px-2 py-1.5">{shortDate(r.startDate)}</td>
-            <td className="whitespace-nowrap px-2 py-1.5">{shortDate(r.endDate)}</td>
+            <td className="whitespace-nowrap px-2 py-1"><input type="date" aria-label={`${r.code} VoE start date`} disabled={busy} value={r.startDate}
+              onChange={e => { if (e.target.value) { setDates(d => ({ ...d, [r.unitId]: { startDate: e.target.value, endDate: e.target.value > r.endDate ? e.target.value : r.endDate } })); setDirty(true); } }}
+              className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-sm" /></td>
+            <td className="whitespace-nowrap px-2 py-1"><input type="date" aria-label={`${r.code} VoE end date`} disabled={busy} value={r.endDate} min={r.startDate}
+              onChange={e => { if (e.target.value && e.target.value >= r.startDate) { setDates(d => ({ ...d, [r.unitId]: { startDate: r.startDate, endDate: e.target.value } })); setDirty(true); } }}
+              className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-sm" /></td>
             <td className="px-2 py-1.5 text-xs text-foreground-700">{r.alongside.join(", ") || "—"}</td>
           </tr>)}</tbody>
         </table>

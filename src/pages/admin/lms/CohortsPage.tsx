@@ -34,7 +34,8 @@ const btnPrimary = "rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold 
  * VoE master calendar and its class days, times and room from a weekly class time. Prerequisite and catch-up cohorts are add-ons. */
 export default function CohortsPage() {
   const [rows, setRows] = useState<Cohort[]>([]);
-  const [type, setType] = useState<CohortType>("regular");
+  // Prerequisite and catch-up classes do not follow the master calendar or the weekly class times (owner, 2026-11-30): they are on Unit batches, so this page lists regular cohorts only.
+  const type: CohortType = "regular";
   const [selected, setSelected] = useState("");
   const [canManage, setCanManage] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -47,7 +48,6 @@ export default function CohortsPage() {
     setRows((data ?? []) as Cohort[]);
   }, []);
   useEffect(() => { void load(); rto<{ rtoManager: boolean; admin: boolean }>("me").then((me) => setCanManage(me.rtoManager || me.admin)).catch(() => undefined); }, [load]);
-  const counts = useMemo(() => Object.fromEntries(TYPES.map((t) => [t.id, rows.filter((r) => r.type === t.id).length])), [rows]);
   const shown = rows.filter((r) => r.type === type);
   const current = rows.find((r) => r.id === selected) ?? null;
   const remove = async (c: Cohort) => {
@@ -64,16 +64,12 @@ export default function CohortsPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohorts</h1>
-          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each student studies with one home cohort. A cohort follows the course's CoE or VoE master calendar unit by unit; prerequisite and catch-up cohorts are extra classes for one unit.</p></div>
+          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each student studies with one home cohort. A cohort follows the course's CoE or VoE master calendar unit by unit. Prerequisite and catch-up classes for one unit are on <Link className="font-semibold text-primary-700 underline" to="/admin/lms/unit-batches">Unit batches</Link>.</p></div>
         {canManage ? <button className={`${btnPrimary} px-4 py-2`} onClick={() => { setCreating((v) => !v); setNotice(""); }} aria-expanded={creating}>New cohort</button> : null}
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
-      {creating ? <NewCohort onCreated={async (id, label) => { setCreating(false); setNotice(label); await load(); setType("regular"); setSelected(id); }} onCancel={() => setCreating(false)} /> : null}
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Cohort type">
-        {TYPES.map((t) => <button key={t.id} role="tab" aria-selected={type === t.id} onClick={() => { setType(t.id); setSelected(""); }}
-          className={`rounded-full px-4 py-1.5 text-sm font-semibold ${type === t.id ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{t.label} <span className="opacity-75">{counts[t.id] ?? 0}</span></button>)}
-      </div>
+      {creating ? <NewCohort onCreated={async (id, label) => { setCreating(false); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(false)} /> : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((c) => {
           // COHORT-DELETE (owner, 2026-11-30): a tidy card (course, CoE / VoE, start, students, classes) and a remove button while nobody uses it.
@@ -100,7 +96,7 @@ export default function CohortsPage() {
           </div>;
         })}
         {!shown.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500 sm:col-span-2 lg:col-span-3">
-          {type === "regular" ? "No regular cohorts yet. Press New cohort to plan one from a master calendar." : "No cohorts of this type yet. Single-unit prerequisite and catch-up batches are on Unit batches."}</p> : null}
+          No cohorts yet. Press New cohort to plan one from a master calendar.</p> : null}
       </div>
       {current ? <CohortDetail cohort={current} canManage={canManage} onChanged={load} /> : null}
     </div>

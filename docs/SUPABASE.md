@@ -1564,3 +1564,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## VoE shared week (20261201003000)
 - cohort_create: booked-week classes are made once per day and time, overlapping ones skipped, and shared in turn by units running on the same day (VoE).
+
+## Catch-up assignment (20261201004000)
+- cohort_catch_up_needed(group), catch_up_assign(group, enrolment, unit, start, end, week).

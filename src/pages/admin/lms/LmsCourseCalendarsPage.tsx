@@ -58,7 +58,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
     <section className="flex flex-wrap items-end gap-3 rounded-2xl border border-background-200 bg-background-50 p-4 shadow-sm">
       <label className="min-w-72 flex-1 text-sm font-medium text-foreground-800">Course
         <SearchableSelect aria-label="Course" value={courseId} disabled={!courses?.length}
-          onChange={(e) => setParams((p) => { p.set("course", e.target.value); p.delete("load"); return p; }, { replace: true })}
+          onChange={(e) => setParams((p) => { p.set("course", e.target.value); /* keeps the CoE / VoE choice (owner, 2026-11-30) */ return p; }, { replace: true })}
           className="mt-1 w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm">
           {!courses ? <option value="">Loading courses…</option> : !courses.length ? <option value="">No courses yet</option>
             : courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}

@@ -1,4 +1,4 @@
-// Qualification cycles of a course's master timetable (rto_master_cycles) and filling term breaks from the Victorian school calendar.
+// Qualification cycles of a course's master calendar (rto_master_cycles) and filling term breaks from the Victorian school calendar.
 import { supabase } from "@/pages/admin/lib/supabase";
 import { fetchVicTerms, newBreaks, schoolBreaks } from "@/pages/admin/lib/schoolTerms";
 
@@ -6,7 +6,7 @@ import type { CyclePlan } from "./masterDates";
 export * from "./masterDates";
 
 
-/** The database has no cycle plan yet (migration 20261121020000 not installed): the master timetable still saves one cycle. */
+/** The database has no cycle plan yet (migration 20261121020000 not installed): the master calendar still saves one cycle. */
 export class CyclesUnavailable extends Error {}
 
 export async function cyclesCall(action: "get" | "set" | "rebuild", data: Record<string, unknown>): Promise<CyclePlan> {

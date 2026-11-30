@@ -23,7 +23,7 @@ const publicWebsite: Entry = { id: "public_website", label: "View public website
 // SIMPLE-MENU (owner 2026-11-29: "remove unwanted screens and calendars ... so a dumb admin can follow navigation"): the sidebar is
 // grouped by task with plain names. Each link keeps its access from the configured menu (admin_menu_items) or, for LMS screens, from
 // LMS_MENU as before. Hidden from the sidebar (their addresses still work): LMS › Courses (Courses is the one course list), Units (inside
-// each course), Weekly calendar and Master timetable (Course calendar and Timetable cover them), the Sign status tabs and the integration
+// each course), Weekly calendar and Master calendar (Course calendar and Timetable cover them), the Sign status tabs and the integration
 // sub-pages (tabs on their own page). Anything the layout below does not place is listed under "Other", so no page disappears.
 const lms = (id: string, label?: string): Entry | null => {
   const entry = LMS_MENU.find((item) => item.id === id);
@@ -50,8 +50,8 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
   { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", items: [
     "/admin/applications", "/admin/students", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
   { id: "learning-management", label: "Courses & Classes", icon: "ri-graduation-cap-line", items: [
-    { route: "/admin/course-fees", label: "Courses" }, lms("master-calendar", "Course calendar"), lms("tt-calendar", "Timetable"),
-    lms("timetable-create", "Create classes"), lms("unit-batches"), lms("enrolments"), "/admin/qualifications", "/admin/bookings"] },
+    { route: "/admin/course-fees", label: "Courses" }, lms("master-calendar", "Master calendars (CoE / VoE)"), lms("tt-calendar", "Timetable"),
+    lms("timetable-create", "Create classes"), lms("cohorts"), lms("unit-batches"), lms("enrolments"), "/admin/qualifications", "/admin/bookings"] },
   { id: "teaching", label: "Teaching", icon: "ri-presentation-line", items: [
     // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
     lms("attendance"), lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results"),

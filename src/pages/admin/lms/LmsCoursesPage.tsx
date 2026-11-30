@@ -78,7 +78,7 @@ const PURGE_LABELS: Record<string, string> = {
   "intake_enrolment_units": "student unit placement", "intake_units": "intake unit", "intake_class_times": "weekly class time", "intake_trainers": "intake trainer",
   "unit_contents": "learning content item", "lms_unit_resources": "unit resource", "asm_assessments": "assessment", "asm_submissions": "submission",
   "asm_unit_outcomes": "unit result", "course_completions": "certificate / statement", "class_attendance": "attendance mark", "attendance_marks": "attendance mark",
-  "course_fee_items": "fee line", "course_fee_setups": "fee setup", "course_coe_units": "CoE master timetable row", "course_voe_units": "VoE master timetable row", "intake_batches": "class batch", "batch_students": "batch membership", "enrollment_application_courses": "application course choice",
+  "course_fee_items": "fee line", "course_fee_setups": "fee setup", "course_coe_units": "CoE master calendar row", "course_voe_units": "VoE master calendar row", "intake_batches": "class batch", "batch_students": "batch membership", "enrollment_application_courses": "application course choice",
   "rto_enrolment_units": "student unit", "lms_intake_students": "intake allocation", "course_term_breaks": "term break", "intake_groups": "intake group",
 };
 /** Our own labels are singular ("class" -> "classes"); labels made from a table name are already plural and stay as they are. */
@@ -103,10 +103,10 @@ export default function LmsCoursesPage() {
   const [selectedId, setSelectedId] = useState("");
   const savedPane = useListPane("courses");
   const [addMenu, setAddMenu] = useState(false);
-  // The Master timetable is a wide table: on that tab the course list is folded unless it is opened there.
+  // The Master calendar is a wide table: on that tab the course list is folded unless it is opened there.
   const [masterList, setMasterList] = useState(false);
   const [detail, setDetail] = useState<CourseDetail | null>(null);
-  /** Whether the selected course's master timetable (wizard step 4) is saved; null while unknown. */
+  /** Whether the selected course's master calendar (wizard step 4) is saved; null while unknown. */
   const [masterSaved, setMasterSaved] = useState<boolean | null>(null);
   // Whether the course's VoE weekly calendar is saved (null: not read yet, or not available on this database).
   const [voeSaved, setVoeSaved] = useState<boolean | null>(null);
@@ -131,12 +131,12 @@ export default function LmsCoursesPage() {
   const [syncNote, setSyncNote] = useState<string[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   // New course wizard: 1 course (Add course / Sync), 2 units in the Add units popup (packaging rules met), 3 the units' SLIT
-  // hours (required), 4 the master timetable (start date and term breaks: every unit's dates are calculated), 5 its first
+  // hours (required), 4 the master calendar (start date and term breaks: every unit's dates are calculated), 5 its first
   // intake with its class timetable (the week grid, room and trainer). Students are added only through the enrolment wizard.
   // A step closed with X stays waiting (hidden): "Continue setup" on the unfinished course opens it again.
   const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "master" | "voe" | "classes"; intakeId?: string; startDate?: string; hidden?: boolean; load?: StudyLoad } | null>(null);
   const navigate = useNavigate();
-  // Step 4 to 5 (owner, 2026-11-20: no intake screen): the intake is made by itself on the master timetable's dates, named
+  // Step 4 to 5 (owner, 2026-11-20: no intake screen): the intake is made by itself on the master calendar's dates, named
   // "Intake N", CoE (changed to VoE in the timetable form), and the weekly timetable opens. Without a saved master the old
   // intake form opens instead.
   // CoE / VoE, chosen first on step 4 and kept for the course's wizard (saved on the intake when it is made).
@@ -157,7 +157,7 @@ export default function LmsCoursesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per step 4 of a course
   }, [wizard?.step, wizard?.courseId]);
   // One-time create (owner, 2026-11-21): NO database drafts. The CoE and VoE intakes do not exist during the wizard: the two daily timetables are kept
-  // here in the browser and Finish creates both intakes on the master timetable's start date, books their classes and opens them together.
+  // here in the browser and Finish creates both intakes on the master calendar's start date, books their classes and opens them together.
   const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek } | null>(null);
   const [finishing, setFinishing] = useState(false);
   /** Daily timetable of one kind: an existing intake of that kind opens as before (editing); otherwise the draft screen opens. */
@@ -264,7 +264,7 @@ export default function LmsCoursesPage() {
       .then(({ data, error }) => { if (live && !error) setVoeSaved(!!(data as { saved?: boolean } | null)?.saved); });
     return () => { live = false; };
   }, [selectedId, reloadKey]);
-  // A link such as the dashboard's "Open master timetable" names the course and the tab.
+  // A link such as the dashboard's "Open master calendar" names the course and the tab.
   useEffect(() => {
     const wanted = params.get("tab");
     if (!params.get("course") || !courses.length) return;
@@ -368,7 +368,7 @@ export default function LmsCoursesPage() {
     setTab(next === "none" ? "overview" : "units"); setWizard(next === "none" ? null : { courseId, step: next === "intake" ? "master" : next });
     setReloadKey(k => k + 1); void load(courseId);
   };
-  // A new (inactive) course is finished only through the wizard (owner, 2026-11-20): units, their hours, the master timetable,
+  // A new (inactive) course is finished only through the wizard (owner, 2026-11-20): units, their hours, the master calendar,
   // then an intake with its weekly class times. Until then it cannot be made active, and the course shows where to carry on.
   const classesDone = (detail?.batches ?? []).some(b => b.classDays.length > 0);
   const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null

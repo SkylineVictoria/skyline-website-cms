@@ -13,7 +13,7 @@ import { depositLimitCents, money, rto, shortDate, stepPath, todayIso, type Cour
 
 const STEPS: { id: CourseStep; short: string; title: string; icon: string; hint: string }[] = [
   { id: "details", short: "Details", title: "Course details", icon: "ri-information-line", hint: "Name, codes, category, duration and campus." },
-  { id: "timetable", short: "Units & Timetable", title: "Units & master timetable", icon: "ri-list-check-2", hint: "The units in delivery order with their weeks and hours. Every intake is generated from this." },
+  { id: "timetable", short: "Units & Timetable", title: "Units & master calendar", icon: "ri-list-check-2", hint: "The units in delivery order with their weeks and hours. Every intake is generated from this." },
   { id: "fees", short: "Fees", title: "Fees", icon: "ri-money-dollar-circle-line", hint: "The fee lines as the offer letter prints them. Every intake uses these unless its fees are changed for that intake." },
   { id: "assessments", short: "Assessments", title: "Assessments per unit", icon: "ri-edit-box-line", hint: "The form-built assessments mapped to each unit of competency; versions are published, then assigned to intakes." },
   { id: "website", short: "Website", title: "Website", icon: "ri-global-line", hint: "Marketing settings and the publish checklist; facts come from the steps before." },

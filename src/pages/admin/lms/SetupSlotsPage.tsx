@@ -8,7 +8,7 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const empty: Draft = { id: null, name: "", days_of_week: [1, 3], start_time: "09:00", end_time: "15:00", location_id: null, room_id: null, is_active: true };
 
-/** Setup › Master timetable (LMS-RESTRUCTURE phase 1): the weekly time slots a cohort can run in (days, times, campus, room). A cohort picks a slot
+/** Setup › Master calendar (LMS-RESTRUCTURE phase 1): the weekly time slots a cohort can run in (days, times, campus, room). A cohort picks a slot
  * and its class dates are generated on the slot's days (phase 2). Every change is written to the audit log by the database. */
 export default function SetupSlotsPage() {
   const [rows, setRows] = useState<Slot[]>([]);
@@ -25,7 +25,7 @@ export default function SetupSlotsPage() {
       supabase.from("classrooms").select("id, name, location_id").eq("is_active", true).order("sort").order("name"),
       supabase.from("locations").select("id, name").eq("is_active", true).order("sort"),
     ]);
-    if (s.error) { setError(/timetable_slots/.test(s.error.message) ? "The master timetable needs a database update that is not applied yet." : s.error.message); return; }
+    if (s.error) { setError(/timetable_slots/.test(s.error.message) ? "Weekly class times need a database update that is not applied yet." : s.error.message); return; }
     setRows((s.data ?? []) as Slot[]); setRooms((r.data ?? []) as typeof rooms); setCampuses((l.data ?? []) as typeof campuses);
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -54,8 +54,8 @@ export default function SetupSlotsPage() {
     <div className="mx-auto max-w-[1100px] space-y-5 pb-12">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Setup</p>
-          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Master timetable</h1>
-          <p className="mt-1 max-w-3xl text-sm text-foreground-600">The weekly time slots classes run in. A new cohort picks one slot, and its class dates are worked out on that slot's days. The unit calendars for CoE and VoE are under Course calendar.</p></div>
+          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Weekly class times</h1>
+          <p className="mt-1 max-w-3xl text-sm text-foreground-600">The weekly class times a cohort can run in. A cohort takes its units and dates from the course's CoE or VoE master calendar, and its class days, times and room from one of these.</p></div>
         {!draft ? <button onClick={() => { setDraft({ ...empty }); setNotice(""); }} className="rounded-md bg-primary-500 px-4 py-2 text-sm font-semibold text-background-50">Add slot</button> : null}
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}

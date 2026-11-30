@@ -70,7 +70,7 @@ export default function LmsUnitBatchesPage() {
     setNotice(label); await load(); return true;
   };
   const create = async () => { if (await run("Batch created.", () => supabase.rpc("batch_create", { p_unit: unitId, p_type: form.type, p_start: form.start, p_end: form.end, p_capacity: form.capacity ? Number(form.capacity) : null }))) setForm((f) => ({ ...f, open: false })); };
-  // Regular batches come from the course's CoE / VoE master timetable (batch_generate_regular: idempotent, never makes the same batch twice).
+  // Regular batches come from the course's CoE / VoE master calendar (batch_generate_regular: idempotent, never makes the same batch twice).
   // Each new batch wakes the scheduler, which places students waiting for that unit and closes their exceptions.
   const generate = async () => {
     const months = Math.min(36, Math.max(1, Number(gen.months) || 12));
@@ -122,14 +122,14 @@ export default function LmsUnitBatchesPage() {
   const setStatus = (b: Batch, status: Batch["status"]) => run(`Batch ${status}.`, () => supabase.rpc("batch_set_status", { p_batch: b.id, p_status: status }));
 
   return (
-    <FourColumn title="Batches" intro="One batch is one unit. Regular batches come from the master timetable; prerequisite and catch-up batches have their own dates. Students are placed by the scheduler."
+    <FourColumn title="Batches" intro="One batch is one unit. Regular batches come from the CoE or VoE master calendar; prerequisite and catch-up batches have their own dates. Students are placed by the scheduler."
       actions={canManage && courseId ? <button className={`${btnPrimary} px-4 py-2 text-sm`} onClick={() => setGen((g) => ({ ...g, open: !g.open }))} aria-expanded={gen.open}>
         <i className="ri-magic-line mr-1" aria-hidden="true" />Generate batches</button> : undefined}
       banner={gen.open ? <section aria-label="Generate regular batches" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-[240px] flex-1">
-            <h2 className="font-heading text-base font-semibold text-foreground-950">Generate regular batches from the master timetable</h2>
-            <p className="mt-1 text-sm text-foreground-700">Makes one batch for every unit start in the course calendar that has no batch yet. Running it again never makes a batch twice. Students waiting for those units are placed straight away.</p>
+            <h2 className="font-heading text-base font-semibold text-foreground-950">Generate regular batches from the master calendar</h2>
+            <p className="mt-1 text-sm text-foreground-700">Makes one batch for every unit start in the master calendar that has no batch yet. Running it again never makes a batch twice. Students waiting for those units are placed straight away.</p>
           </div>
           <fieldset className="flex gap-1" aria-label="Calendar">
             {([["voe", "VoE"], ["coe", "CoE"], ["both", "Both"]] as const).map(([v, l]) => <button key={v} type="button" aria-pressed={gen.calendar === v} onClick={() => setGen({ ...gen, calendar: v })}
@@ -194,10 +194,10 @@ export default function LmsUnitBatchesPage() {
               <label className="text-xs font-medium text-foreground-700">Seats<input id="batch-edit-seats" type="number" min={1} className={`${inputClass} mt-1`} value={edit.capacity} onChange={(e) => setEdit({ ...edit, capacity: e.target.value })} placeholder="No limit" /></label>
             </div>
             <label className="block text-xs font-medium text-foreground-700">Reason for the change<input id="batch-edit-reason" className={`${inputClass} mt-1`} value={edit.reason} onChange={(e) => setEdit({ ...edit, reason: e.target.value })} placeholder="Shown in the batch history" /></label>
-            {batch.master && (edit.start !== batch.start || edit.end !== batch.end) ? <p className="text-xs text-amber-800">This batch comes from the master timetable. Its new dates are recorded as a change from the master; the master itself is not changed.</p> : null}
+            {batch.master && (edit.start !== batch.start || edit.end !== batch.end) ? <p className="text-xs text-amber-800">This batch comes from the master calendar. Its new dates are recorded as a change from the master; the master itself is not changed.</p> : null}
             <div className="flex gap-2"><button disabled={busy || !edit.start || !edit.end} className={btnPrimary} onClick={() => void saveEdit(batch)}>Save</button><button className={btn} onClick={() => setEdit(null)}>Cancel</button></div>
           </div> : null}
-          {detail?.deviations.length ? <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><b>Changed from the master timetable:</b> {detail.deviations.map((d) => `${fmtDate(d.plannedStart)} → ${fmtDate(d.actualStart)}`).join("; ")}</div> : null}
+          {detail?.deviations.length ? <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><b>Changed from the master calendar:</b> {detail.deviations.map((d) => `${fmtDate(d.plannedStart)} → ${fmtDate(d.actualStart)}`).join("; ")}</div> : null}
           <div><h3 className="mb-1 text-xs font-semibold uppercase text-foreground-500">Students ({detail?.students.length ?? 0})</h3>
             <ul className="space-y-0.5">{detail?.students.map((s) => <li key={s.enrolmentId} className="flex items-center justify-between gap-2"><span>{s.name}</span>
               <span className="flex items-center gap-2"><span className="text-xs capitalize text-foreground-500">{(s.unitStatus ?? s.allocation).replace(/_/g, " ")}</span>

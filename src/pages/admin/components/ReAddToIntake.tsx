@@ -11,7 +11,7 @@ type Options = {
 
 /**
  * Enrol in course (CONTINUOUS-ENROLMENT 6 F3: was "Re-add to intake"; a course's ongoing intake shows as "course · VoE / CoE" with the
- * master timetable's start dates). Re-add to intake (owner, 2026-11-23): after a course was deleted and created again, an Admin or RTO Manager links one of the
+ * master calendar's start dates). Re-add to intake (owner, 2026-11-23): after a course was deleted and created again, an Admin or RTO Manager links one of the
  * student's applications to an open intake of the new course and places the student there in one step, with a reason
  * (rto_readd_to_intake, 20261123191517). Shown on the CMS student page. The join date is day one or any unit start date
  * of the intake (joinDates, 20261123211517).

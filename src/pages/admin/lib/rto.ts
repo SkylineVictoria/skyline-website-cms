@@ -1,4 +1,4 @@
-// Courses, units, fees, intakes (the master timetable; an intake is its class group) and classrooms. Every read and write goes through
+// Courses, units, fees, intakes (the master calendar; an intake is its class group) and classrooms. Every read and write goes through
 // public.rto_admin, which checks the role (RTO Manager edits; Admin enrols; any CMS user reads and edits website settings).
 import { supabase } from "@/pages/admin/lib/supabase";
 import { onRules, ruleKey, ruleList, ruleNumber, ruleObject, ruleText } from "@/lib/businessRules";
@@ -105,7 +105,7 @@ export interface Clash {
   roomId: string; room: string; weekday: number; startTime: string; endTime: string;
   otherBatchId: string; otherBatch: string; otherCourseCode: string; otherIntakeId: string; otherStart: string; otherEnd: string;
 }
-/** A course's class timing from the master timetable (one per batch name: G1, G2 ...). */
+/** A course's class timing from the master calendar (one per batch name: G1, G2 ...). */
 export interface CourseTiming { id: string; name: string; trainerName: string | null; trainerStaffId: string | null; sessions: BatchSession[] }
 export interface SiblingBatch { id: string; name: string; capacity: number | null; enrolled: number }
 export interface BatchPageData { batch: RtoBatch; intake: RtoIntake; siblings: SiblingBatch[]; clashes: Clash[]; rtoManager: boolean; admin: boolean }

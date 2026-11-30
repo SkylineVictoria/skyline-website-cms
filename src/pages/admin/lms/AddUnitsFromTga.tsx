@@ -343,7 +343,7 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     {result ? <div className="space-y-1 text-sm text-foreground-800">
       <p className="font-semibold text-green-700">{result.removed ? "Units changed" : "Units added"} on {course.code}.</p>
       <p>{result.added} added, {result.activated} switched back on{result.removed ? `, ${result.removed} removed` : ""}{result.alreadyOn ? `, ${result.alreadyOn} were already on the course` : ""}.</p>
-      {result.removed ? <p className="text-amber-800">Removed units keep their content and students' results. If the course has a master timetable, open it and save it so the intakes use the new units.</p> : null}
+      {result.removed ? <p className="text-amber-800">Removed units keep their content and students' results. If the course has a master calendar, open it and save it so the intakes use the new units.</p> : null}
       <p>Training.gov.au content saved for {result.detailsSynced} units; elements, criteria and evidence for {result.elementsAdded}.</p>
       {result.rulesComplete === false ? <p className="text-amber-700">The electives on the course do not yet meet every packaging rule. Add the remaining units when ready.</p> : null}
       {result.detailsFailed ? <p className="text-amber-700">{result.detailsFailed} units could not be read from training.gov.au; use Sync on the course later.</p> : null}

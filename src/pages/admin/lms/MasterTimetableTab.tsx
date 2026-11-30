@@ -1,4 +1,4 @@
-// Master timetable of a course (LMS > Courses > a course > Master timetable): one start date gives every unit its start
+// Master calendar of a course (LMS > Courses > a course > Master calendar): one start date gives every unit its start
 // and end date, in whole 7-day weeks, one unit after another, with term breaks left out. Staff change a unit's weeks, move
 // units up and down and add term breaks; the server (public.rto_master_timetable) calculates the dates and refuses an
 // order that puts a unit before one it needs.
@@ -61,7 +61,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  // Qualification cycles (all scheduled at once): saved with the master timetable.
+  // Qualification cycles (all scheduled at once): saved with the master calendar.
   const [cycles, setCycles] = useState(1);
   const [plan, setPlan] = useState<CyclePlan | null>(null);
   const [breakDraft, setBreakDraft] = useState<{ label: string; startDate: string; endDate: string } | null>(null);
@@ -97,7 +97,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
         if (sorted.every(row => row.weeks > 0)) void preview(data.startDate ?? "", sorted);
       }
     }
-    catch (e) { setError(e instanceof Error ? e.message : "The master timetable could not be loaded."); }
+    catch (e) { setError(e instanceof Error ? e.message : "The master calendar could not be loaded."); }
   }, [courseId, preview]);
   useEffect(() => { void load(); }, [load]);
 
@@ -128,12 +128,12 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     try {
       const data = await call("save", { courseId, startDate: start, rows: order }); apply(data);
       // Saving keeps only the current cycle: the later ones are built again for the cycles chosen (and the term breaks now).
-      let note = "Master timetable saved.";
+      let note = "Master calendar saved.";
       try { setPlan(await cyclesCall("set", { courseId, cycles })); }
       catch (e) { if (!(e instanceof CyclesUnavailable)) throw e; note += " " + e.message; }
       setDirty(false); setNotice(note); onSaved?.();
     }
-    catch (e) { setError(e instanceof Error ? e.message : "The master timetable was not saved."); }
+    catch (e) { setError(e instanceof Error ? e.message : "The master calendar was not saved."); }
     finally { setBusy(false); }
   };
 
@@ -175,7 +175,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     return out;
   }, [order, byId, master, start]);
 
-  if (!master) return <p className="py-10 text-center text-sm text-foreground-500">{error || "Loading the master timetable…"}</p>;
+  if (!master) return <p className="py-10 text-center text-sm text-foreground-500">{error || "Loading the master calendar…"}</p>;
   const canEdit = master.canEdit;
   const totalWeeks = order.reduce((sum, row) => sum + (row.weeks || 0), 0);
   const totalHours = master.rows.reduce((sum, row) => sum + (row.hours ?? 0), 0);

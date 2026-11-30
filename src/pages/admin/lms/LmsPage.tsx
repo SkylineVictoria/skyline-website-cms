@@ -12,6 +12,7 @@ import LmsCourseCalendarsPage from "./LmsCourseCalendarsPage";
 import LmsTimetableHub from "./timetable/LmsTimetableHub";
 import LmsTermBreaksPage from "./LmsTermBreaksPage";
 import SetupCourseMasterPage from "./SetupCourseMasterPage";
+import CohortsPage from "./CohortsPage";
 import SetupSlotsPage from "./SetupSlotsPage";
 import SetupCompliancePage from "./SetupCompliancePage";
 import LmsLocationsPage from "./LmsLocationsPage";
@@ -32,7 +33,7 @@ export default function LmsPage() {
   if (area === "courses") return <LmsCoursesPage />;
   if (area === "units") return <LmsUnitsPage />;
   if (area === "master-calendar") return <LmsCourseCalendarsPage key="master" kind="master" />;
-  // SIMPLE-MENU (owner 2026-11-29): the Weekly calendar (the old intake week) opens the Timetable; the Master timetable opens the Course calendar.
+  // SIMPLE-MENU (owner 2026-11-29): the Weekly calendar (the old intake week) opens the Timetable; the Master calendar opens the Course calendar.
   if (area === "weekly-calendar") return <Navigate to="/admin/lms/timetable" replace />;
   // The intake list is the same screen as Courses › Intakes; old ?intake= links open that intake in its sheet.
   // CONTINUOUS-ENROLMENT 6 F1: the old Intakes and intake Batches screens open Unit batches.
@@ -49,6 +50,7 @@ export default function LmsPage() {
   if (area === "timetable-create") return <CreateTimetablePage />;
   if (area === "timetable-settings") return <TimetableSettingsPage />;
   if (area === "term-breaks") return <LmsTermBreaksPage />;
+  if (area === "cohorts") return <CohortsPage />;
   if (area === "setup-course-master") return <SetupCourseMasterPage />;
   if (area === "setup-slots") return <SetupSlotsPage />;
   if (area === "setup-compliance") return <SetupCompliancePage />;

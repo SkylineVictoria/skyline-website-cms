@@ -1,7 +1,7 @@
-// Step 4 of the new course wizard (the CoE weekly calendar): the start date and the term breaks of a course, each in a table, and the master timetable
+// Step 4 of the new course wizard (the CoE weekly calendar): the start date and the term breaks of a course, each in a table, and the master calendar
 // they give for one cycle: every unit's start and end date, one unit after another in its weeks (from its SLIT hours), prerequisites
 // first, term breaks left out. The server (public.rto_master_timetable) calculates the dates; Save keeps them as the master
-// timetable, which the Master timetable tab shows and edits afterwards. The course has no end: when its last unit ends the
+// timetable, which the Master calendar tab shows and edits afterwards. The course has no end: when its last unit ends the
 // units start again (the next cycle), so only the cycle has a last day.
 // Term breaks can be added, changed and removed; two breaks that apply to this course cannot overlap. Units can be moved up and
 // down, and a unit's weeks or end date changed.
@@ -221,7 +221,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
       </div>
     </div>}>
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-    {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Saved. This is now the master timetable of {course.code}; every intake follows these dates, and the units run again in the next cycle.</p> : null}
+    {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Saved. This is now the master calendar of {course.code}; every intake follows these dates, and the units run again in the next cycle.</p> : null}
     {!master && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : master ? <div className="space-y-5">
       {problems.length ? <ul role="alert" className="list-disc rounded-lg border border-red-200 bg-red-50 py-2 pl-8 pr-3 text-sm text-red-700">{problems.map(p => <li key={p}>{p}</li>)}</ul> : null}
 
@@ -298,7 +298,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
       </section>
 
       <section>
-        <h3 className="mb-2 text-sm font-bold text-foreground-950">3. Master timetable <span className="font-normal text-foreground-500">(first cycle)</span></h3>
+        <h3 className="mb-2 text-sm font-bold text-foreground-950">3. Master calendar <span className="font-normal text-foreground-500">(first cycle)</span></h3>
         {!order.length ? <p className="rounded-lg border border-background-200 p-4 text-center text-sm text-foreground-500">This course has no active units. Add units first.</p>
           : <div className="max-h-[40vh] overflow-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[860px] text-sm">

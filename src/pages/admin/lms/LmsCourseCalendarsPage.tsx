@@ -44,7 +44,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   // A course on the CRICOS register runs CoE intakes first; otherwise VoE.
   const load: "coe" | "voe" = loadParam === "coe" || loadParam === "voe" ? loadParam : course?.cricos ? "coe" : "voe";
   const setLoad = (l: "coe" | "voe") => setParams((p) => { p.set("load", l); return p; }, { replace: true });
-  const title = kind === "master" ? "Course calendar" : "Weekly calendar";
+  const title = kind === "master" ? "CoE and VoE master calendars" : "Weekly calendar";
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-wrap items-end justify-between gap-3">

@@ -19,7 +19,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 const KIND: Record<string, string> = {
   no_prerequisite_batch: "No prerequisite batch available", no_regular_batch: "No regular batch available", no_catchup_batch: "Catch-up batch needed", capacity_full: "Batches are full",
-  student_conflict: "Timetable clash or too many weekly hours", break_review: "Break needs compliance review", calendar_extended: "Master timetable extended", trainer_conflict: "Trainer clash", other: "Scheduler problem",
+  student_conflict: "Timetable clash or too many weekly hours", break_review: "Break needs compliance review", calendar_extended: "Master calendar extended", trainer_conflict: "Trainer clash", other: "Scheduler problem",
 };
 
 /** LMS > Enrolments: courses | enrolled students | selected student progress | units, batch allocations and personal calendar. */

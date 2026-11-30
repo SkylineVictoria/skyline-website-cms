@@ -1896,7 +1896,7 @@
   {
     "type": "technical",
     "id": "lms-restructure-ui",
-    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) and the CoE / VoE master calendar labels; owner LMS-RESTRUCTURE phases 1-2 and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
+    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) and the CoE / VoE master calendar labels; owner LMS-RESTRUCTURE phases 1-2 and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
     "fingerprints": [
       "c5c4f3bbbe8713d36a880f534bd053914a7608cc5086105bec5e99bdcf2bc298",
       "d8972f2d89e4fb796b016f9d49871a3ca9642a49affc51b7105d419a7140b557",
@@ -1980,13 +1980,45 @@
       "48766c97cd1cd93680e92d3656e0da8fd9dfbfd1d5bb77084291f59976946d4c",
       "a57344ef49ffae94004b63709692a7918b0c6bb21cfa52a32c256d1c27fe030c",
       "8ca8d3c7c9561796fe013540cddeff68716c663ac8a05f139e9905e02662f0ae",
-      "bb6fc7778283c0c24933d15428926f9cdab9402df3071b4c665089a45ba510cb"
+      "bb6fc7778283c0c24933d15428926f9cdab9402df3071b4c665089a45ba510cb",
+      "3f5b432148daa1fa7a4fce292be11e255567e7db86b1af422340844fe099a612",
+      "2c75b3138c2887ca37fcd9e1151a4236e54708446cdbca864bf345971fbc04be",
+      "196958a98c066e5d7ec99fdc15631b8a8e4288ca3535d74c7fab67d4e23097fe",
+      "f8fdd58ac3f527c7df2f335c57de27e5160916864bece6ab0ac928223a4f0323",
+      "40652dc32ea5a00aca11924ee6d891f6c1b835ba33a8eec706b066c8f5ea7275",
+      "2c45e937808bac14b86893a893679257b7a8f4008a13b25c97ea6097193832a2",
+      "611338846f1fa8dee7b70d65f4f729002ad062022e081f635b26d13c977d9a93",
+      "b369be959559a78e1bd4aa145fae293f08b3eb9e986c2951a54b76965df3609c",
+      "ed49b06cb90df9b82fd578475880dd07e0f868ca1fcabadbe69e5989928ddd87",
+      "9c41a3ee818174419489c80c47a93f83da351bc16b0416732784ca3b6337301b",
+      "97c09ee3f360aa35f8e8443f86e1b01dec7bfbbe6720e37cdfb8bf8bc746d95e",
+      "14fe1df68228f1cca7e0caf8da11110e33072a60ebd3f05d8768c6d93e851a06",
+      "b6897caaedc65301e041bdd4286e4dcaca835908eecaa71e2d8eaa75b97d6554",
+      "cc704486cabd2ade5fcaaa2b7be09fde0509fc604d294e1dc1a50bd051dc2a04",
+      "91d003c687f86445b0afc7f10e43df50b6231dba80322f2745a4691ac127904b",
+      "32803f683d577146e2ed0a6b9d12969790aedd116e31f76e0d62ebe1e283082a",
+      "3d1ef8bc150f83b474df8dde828de96fd48b00628c9e7874a6ef1ea3be462886",
+      "7f427a116d337fc1c87ff3139f34d4d5a76a505df46f1c0afd17cb31ded8ed42",
+      "e818c6b5c261e29aba2a41df46a6799cd171478ecbbf9da319e2b3a969ca4415",
+      "8c39e8cf12c31bc05342a70dd0e2aae063ba067708bd042e2ca2b68b9ee8e974",
+      "e021e1c8a4daf6d3a44afeb9bb6ece088831a4714a440a8353a607cf35bd0ef0",
+      "42dc0d4cf56114ec269ae42189a0d5482dab14c1a7decd9188618c382370f662",
+      "bbd627da046c76f7fcb7dad857f1d48b7d76ec37432db7a2f7d54f7d71f5520c",
+      "a86a9f9dccf401ed875c8a974955d8df64e9569e08f7fbd5e0191625f00e4f4c",
+      "512d6cd4f664572c8c8cdf9ef2293ab20f854f0e25696a588f016f741e25dbf0",
+      "6cfca6fbf6f36eeb846e009ae4ba0447c1d068ebd85832989c0ab728155a0a2b",
+      "0fd8dd595732b3768bda33351057ad8e7fe897b06cebb4f1e0dbc0f249f3e6be",
+      "451b0e54cf2f535e6e80b236f111bcd5fa387188c3e17a024e3bb9ba3e0fbffb",
+      "9e7cf5411fd7edc73020fe489baa4e146897554376cf4bfaa49bdd43f085a122",
+      "3275b0b5859a1d5b94ee46504eb0eaae92a404d78454569ee034a39a8ddb5992",
+      "f8f743a79643e9277e34a9ec195d5be775d888fc990a633022ced549b58e7075",
+      "3c967ea488ec1036f6f0420b310b527d2ad0b855b3fb910960094199cbcfca23"
     ]
   },
   {
     "type": "technical",
     "id": "lms-restructure-setup-data",
-    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-2 and BATCH-ADMIN-CONTROL 2026-11-30.",
+    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-2 and BATCH-ADMIN-CONTROL 2026-11-30.",
     "fingerprints": [
       "d9f3bf0398943638dcb25fe4a18db5f664b4b470a3d60405cf6e9b4766826423",
       "ce06c0f2df6bfd7114a3885c0b7b972cd63f220281aae6465c1a557ecf99259c",
@@ -2047,7 +2079,19 @@
       "f6eb83e101d085631d28a5082b60295622a01ef22835782cf5dfa34d974ce359",
       "77e925c8f7749baba1865c862c4cd373217c0007b1c04f9cd2a90920145cff71",
       "5127405ea8810487dc6903f504c53701c73055c6128e63f991f80e51d3a7d135",
-      "597ef09540965b70d4081eefaf975c2f91736bbfd30f5334eb6df550935ee2b4"
+      "597ef09540965b70d4081eefaf975c2f91736bbfd30f5334eb6df550935ee2b4",
+      "429d3d2737d2f36eb185d2378def22a6c6620cee2c3006b5675bb3c95abe5e5a",
+      "9e20529199c16a0fe192f9b517c1c7442bd29b9fbe429ef34a5f2fdca6e58b6c",
+      "4f9ff199ecbe22ca0a5a3590e3d6fcd27385c9bb2b5c57a0af43ccea6128607a",
+      "e733d7caa4bb730826d7bc045867afcd95bff12a04fd9c4390e4facbf71c7d33",
+      "936ca99e94ebc1ad46855c859d6b204e02c024f9665e2c5c039c502d8ea29013",
+      "02c1d23b4da83701406d3bd4e5e6a713e11112a03b94a37cf30c509a0422142b",
+      "08340ea1f526ff7eedf53607fb9559384bc555de032f00b2839c788730b603b1",
+      "dbc57e47f86456ed6d43d0512577a15b5eea9b12ee87a7e13e315dbe1abbf4fc",
+      "f25735315dae9eb824b9336420e79d93e1bd34060c618e987340d3b3cae49de4",
+      "b36ff3c9857e618d2fb32be03a287255da223e688e0a7f8e953c083ad8d5b0b6",
+      "dba9427b568960db20b001eb01c792619c4b8c0b597b3c7bac3f028da0bac45a",
+      "ef52e49f087c063f478b8f6fc4f76fba73dee62e912a1b8b3249be4caf2e94d9"
     ]
   }
 ]

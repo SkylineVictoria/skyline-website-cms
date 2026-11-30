@@ -1514,3 +1514,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - cohort_plan(course, 'coe'|'voe', start, slot): each course unit once at its first master start on or after the date; class days from cohort_class_days. cohort_create(...) creates cohort, unit batches (linked to their master start) and class sessions in one transaction; room clashes need p_override_reason (lms_audit_log).
 - Membership: batch_students.role; intake_enrolments.home_cohort_id (one home cohort). cohort_add_member / cohort_remove_member place or release seats through batch_move_student / batch_allocations. scheduling_run_internal returns skipped for enrolments with a home cohort.
 - Occurrence uniqueness is per cohort: unique (coe_schedule_id | voe_schedule_id, coalesce(batch_id, nil)) where not cancelled.
+
+## LMS restructure phase 3: menu counts and Enrolments workspace (20261130050000)
+- lms_me(), lms_menu_counts() (badges; trainer-only users count their own classes / attempts), enrolments_workspace(), enrolment_workspace_extra(enrolment). All read-only; enrolment actions stay on qualification_set_status / qualification_undo / qualification_document_add / qualification_task_close.

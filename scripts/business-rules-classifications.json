@@ -1896,7 +1896,7 @@
   {
     "type": "technical",
     "id": "lms-restructure-ui",
-    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) and the CoE / VoE master calendar labels; owner LMS-RESTRUCTURE phases 1-2 and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
+    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) the CoE / VoE master calendar labels, and the Timetable & attendance screens (Today list with register badges, Take register from a class, add-on / guest tags, students off the register shown greyed, unmarked students pre-filled Present on screen); owner LMS-RESTRUCTURE phases 1-4 and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
     "fingerprints": [
       "c5c4f3bbbe8713d36a880f534bd053914a7608cc5086105bec5e99bdcf2bc298",
       "d8972f2d89e4fb796b016f9d49871a3ca9642a49affc51b7105d419a7140b557",
@@ -2012,13 +2012,21 @@
       "9e7cf5411fd7edc73020fe489baa4e146897554376cf4bfaa49bdd43f085a122",
       "3275b0b5859a1d5b94ee46504eb0eaae92a404d78454569ee034a39a8ddb5992",
       "f8f743a79643e9277e34a9ec195d5be775d888fc990a633022ced549b58e7075",
-      "3c967ea488ec1036f6f0420b310b527d2ad0b855b3fb910960094199cbcfca23"
+      "3c967ea488ec1036f6f0420b310b527d2ad0b855b3fb910960094199cbcfca23",
+      "418cd2ea79c24fe38e68693e3cedb4547239d6eff3bff22bbaaabe114ab8113b",
+      "ee7f59bfb7f401438818fcd3ecee7228bd114016207768762947f0363bd7dcfe",
+      "3896cf25f491e3e5b84c2a04e2ed9bf102ea4c5a3ad7fb4005ab3fa284fd4936",
+      "fa829918ec44d8bef499f9c8a216c508763be0b5c79473df2624c40ee978c883",
+      "3571545f40b0ebf0f36efe44e665324928af0cc69b205a5c9c179f238bf51ff5",
+      "1eb5b9ab4761de0f6aaf48ab5cb6733c84faca1882304b57c717fc69efed9b89",
+      "29acc008b92205dcba58535f253c7ac474137129f766ce00b297fe97b5ccfdff",
+      "12d357aa0b22e799bee533a3d6c620da740cf4060b43eb0685ea92bde6318fb7"
     ]
   },
   {
     "type": "technical",
     "id": "lms-restructure-setup-data",
-    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-2 and BATCH-ADMIN-CONTROL 2026-11-30.",
+    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-4 and BATCH-ADMIN-CONTROL 2026-11-30.",
     "fingerprints": [
       "d9f3bf0398943638dcb25fe4a18db5f664b4b470a3d60405cf6e9b4766826423",
       "ce06c0f2df6bfd7114a3885c0b7b972cd63f220281aae6465c1a557ecf99259c",
@@ -2091,7 +2099,17 @@
       "f25735315dae9eb824b9336420e79d93e1bd34060c618e987340d3b3cae49de4",
       "b36ff3c9857e618d2fb32be03a287255da223e688e0a7f8e953c083ad8d5b0b6",
       "dba9427b568960db20b001eb01c792619c4b8c0b597b3c7bac3f028da0bac45a",
-      "ef52e49f087c063f478b8f6fc4f76fba73dee62e912a1b8b3249be4caf2e94d9"
+      "ef52e49f087c063f478b8f6fc4f76fba73dee62e912a1b8b3249be4caf2e94d9",
+      "ba85b5687dd9b7fb7f9b6d92d56cb052126121434be390882ba1d4d0decbab96",
+      "ccb92e039df68a3c21d29e919da4bf88f504b3d891d13998e1c588e2c64007a7",
+      "64b1bbbeb8abeccb0084d21ed1e63ba8cbbf98844b3b4419552164f613ad4da4",
+      "1efe1d348ab9af634efe65bf653e5fb3461d3fe20a3514100716624c0ac6fa3d",
+      "246141630eb1ece0f35259f8e02cac004e8a5fe26371a3b2011871b67f6e96b7",
+      "70575ccb6b562bd6ad899e4bbc4b6c5885cbad4c6bf7087500915c7ab63729d9",
+      "07f50f27d31bf893f0d9f4217d36e697972b2849ed46b3bc01945b9989ee71fe",
+      "cc6eac7c7b6b90bd5aaa8e7a259c65dd21752b52095d7b7cb826b43a8017d74f",
+      "cce1e593ea91bb31ac7596c0f0fc754c7261e2fb9664622c61ad4c2eabdd5edf",
+      "1eccc8315b246425ae1a306203c68763544052408252094c7e9e4206c51c2542"
     ]
   }
 ]

@@ -1517,3 +1517,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## LMS restructure phase 3: menu counts and Enrolments workspace (20261130050000)
 - lms_me(), lms_menu_counts() (badges; trainer-only users count their own classes / attempts), enrolments_workspace(), enrolment_workspace_extra(enrolment). All read-only; enrolment actions stay on qualification_set_status / qualification_undo / qualification_document_add / qualification_task_close.
+
+## LMS restructure phase 4: registers (20261130060000)
+- enrolment_paused_on(enrolment, date); class_session_roll leaves out paused days; trainer_session_attendance returns students[].role and offRegister[]. Saving stays on trainer_session_attendance_save.

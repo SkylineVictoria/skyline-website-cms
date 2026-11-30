@@ -1,5 +1,8 @@
-import { Link, Navigate, useParams } from "react-router-dom";
-import { LMS_MENU, type LmsArea } from "./lmsConfig";
+import { useEffect, useState } from "react";
+import { Link, NavLink, Navigate, useLocation, useParams } from "react-router-dom";
+import { PageHeader } from "@/pages/admin/components/ui";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { LMS_MENU, LMS_WORKSPACES, type LmsArea } from "./lmsConfig";
 import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
 import LmsResultsPage from "./LmsResultsPage";
@@ -24,12 +27,67 @@ export function OldBatchRedirect() {
   return <Navigate to="/admin/lms/unit-batches" replace />;
 }
 
-/** LMS entrypoints reuse the authoritative CRM/RTO screens. Never copy master records. */
+type Area = LmsArea | "setup" | "dashboard" | "batches" | "batch-allocation" | "assessment-allocation" | "submissions" | "unit-delivery" | "room-grid";
+
 export default function LmsPage() {
+  const { area } = useParams<{ area?: Area }>();
+  const pathname = useLocation().pathname.replace(/\/+$/, "");
+  const workspace = LMS_WORKSPACES.find((item) => item.route === pathname || item.links?.some((link) => link.route === pathname));
+  return <>
+    {workspace?.links?.length ? <WorkspaceNavigation key={workspace.id} workspace={workspace} pathname={pathname} /> : null}
+    <LmsAreaPage area={area} />
+  </>;
+}
+
+function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_WORKSPACES)[number]; pathname: string }) {
+  const [allowedRoutes, setAllowedRoutes] = useState<string[]>([]);
+  const links = workspace.links ?? [];
+  useEffect(() => {
+    const routes = workspace.links?.filter((link) => link.configured).map((link) => link.route);
+    if (!routes?.length) return;
+    const controller = new AbortController();
+    // rule-policy: security menu-read Only expose shared admin links returned by the existing permission-filtered menu.
+    void supabase.from("admin_menu_items").select("route").eq("is_enabled", true).in("route", routes)
+      .abortSignal(controller.signal).then(({ data }) => {
+        if (!controller.signal.aborted) setAllowedRoutes(data?.map((item) => item.route) ?? []);
+      });
+    return () => controller.abort();
+  }, [workspace]);
+
+  if (workspace.id === "setup") {
+    if (pathname !== workspace.route) {
+      return <Link to={workspace.route} className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-primary-700 dark:text-primary-300">
+        <i className="ri-arrow-left-line" aria-hidden="true" /> LMS Setup
+      </Link>;
+    }
+    return <>
+      <PageHeader title="LMS Setup" />
+      <nav aria-label="LMS setup tools" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {links.map(({ route, label }) => (
+          <Link key={route} to={route} className="flex items-center justify-between gap-3 rounded-xl border border-background-300 bg-background-50 p-4 text-sm font-semibold text-foreground-900 hover:border-primary-500">
+            {label}<i className="ri-arrow-right-s-line shrink-0" aria-hidden="true" />
+          </Link>
+        ))}
+      </nav>
+    </>;
+  }
+  const homeLabel = workspace.id === "courses" ? "Courses" : workspace.label;
+  return <nav aria-label={`${workspace.label} pages`} className="mb-4 flex flex-wrap gap-1 border-b border-background-300">
+    {[{ route: workspace.route, label: homeLabel }, ...links.filter((link) => !link.configured || allowedRoutes.includes(link.route))].map(({ route, label }) => (
+      <NavLink key={route} to={route} end className={({ isActive }) =>
+        `border-b-2 px-3 py-2 text-sm font-semibold ${isActive ? "border-primary-500 text-primary-700 dark:text-primary-300" : "border-transparent text-foreground-700 hover:bg-background-100"}`}>
+        {label}
+      </NavLink>
+    ))}
+  </nav>;
+}
+
+/** LMS entrypoints reuse the authoritative CRM/RTO screens. */
+function LmsAreaPage({ area }: { area: Area | undefined }) {
   // Retired areas stay in the URL space so old links redirect instead of 404ing.
-  const { area } = useParams<{ area?: LmsArea | "dashboard" | "batches" | "batch-allocation" | "assessment-allocation" | "submissions" | "unit-delivery" | "room-grid" }>();
   const selected = LMS_MENU.find(x => x.id === area);
   if (!area || area === "dashboard") return <Navigate to="/admin/lms/courses" replace />;
+  if (area === "setup") return null;
   if (area === "courses") return <LmsCoursesPage />;
   if (area === "units") return <LmsUnitsPage />;
   if (area === "master-calendar") return <LmsCourseCalendarsPage key="master" kind="master" />;

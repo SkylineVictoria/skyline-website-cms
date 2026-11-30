@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { emailSections } from "@/pages/admin/lib/emailMenu";
-import { LMS_MENU } from "@/pages/admin/lms/lmsConfig";
+import { LMS_WORKSPACES } from "@/pages/admin/lms/lmsConfig";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
@@ -15,6 +15,7 @@ type Entry = {
   external?: boolean;
   configured?: MenuNode;
   children?: Entry[];
+  related?: Entry[];
   /** LMS-RESTRUCTURE phase 3: live count of things needing action, and a separator drawn above the entry. */
   badge?: number;
   divider?: boolean;
@@ -26,12 +27,8 @@ const publicWebsite: Entry = { id: "public_website", label: "View public website
 
 // SIMPLE-MENU (owner 2026-11-29: "remove unwanted screens and calendars ... so a dumb admin can follow navigation"): the sidebar is
 // grouped by task with plain names. Each link keeps its access from the configured menu (admin_menu_items) or, for LMS screens, from
-// LMS_MENU as before. Weekly calendar, the old Master calendar address, the Sign status tabs and integration sub-pages
+// LMS workspace links. Weekly calendar, the old Master calendar address, the Sign status tabs and integration sub-pages
 // still work by URL. Unplaced links from the configured menu are listed under "Other".
-const lms = (id: string, label?: string): Entry | null => {
-  const entry = LMS_MENU.find((item) => item.id === id);
-  return entry ? { id: `lms-${entry.id}`, label: label ?? entry.label, icon: entry.icon, route: entry.route } : null;
-};
 const email: Entry = { id: "email-management", label: "Email", icon: "ri-mail-settings-line", route: "/admin/email-management" };
 
 function fromMenu(node: MenuNode): Entry {
@@ -49,24 +46,7 @@ function leaves(entries: Entry[], into = new Map<string, Entry>()): Map<string, 
 }
 
 type Slot = string | Entry | null | { route: string; label: string };
-type MenuGroup = { id: string; label: string; icon: string; items: Slot[]; single?: boolean; badge?: keyof Counts; divider?: boolean };
-
-// rule-policy: technical simple-menu Sidebar grouping for existing LMS workspaces.
-const LMS_LAYOUT: MenuGroup[] = [
-  { id: "lms-enrolments", label: "Enrolments", icon: "ri-user-follow-line", single: true, badge: "pendingEnrolments", items: [lms("enrolments")] },
-  { id: "lms-cohorts", label: "Cohorts", icon: "ri-group-line", items: [lms("cohorts", "All cohorts"), lms("unit-batches")] },
-  { id: "lms-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", badge: "classesToday", items: [
-    lms("tt-calendar", "Timetable"), lms("timetable-create", "Create classes"), lms("attendance"), "/admin/bookings",
-    lms("timetable-settings", "Timetable settings")] },
-  { id: "lms-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", badge: "toMark", items: [
-    // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
-    lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results")] },
-  { id: "lms-reports", label: "Reports", icon: "ri-bar-chart-box-line", items: [lms("completion", "Completion & certificates")] },
-  // rule-policy: technical simple-menu This group links to existing admin screens.
-  { id: "lms-setup", label: "Setup", icon: "ri-tools-line", divider: true, items: [
-    lms("courses"), lms("units"), { route: "/admin/course-fees", label: "Course fees" }, lms("master-calendar"), lms("setup-slots"), lms("setup-holidays"),
-    lms("setup-rooms"), lms("setup-compliance")] },
-];
+type MenuGroup = { id: string; label: string; icon: string; items: Slot[]; divider?: boolean };
 
 const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
@@ -99,8 +79,20 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     used.add(route);
     return label ? { ...entry, label } : entry;
   };
+  const lmsGroups: Entry[] = configured.length ? LMS_WORKSPACES.map(({ id, icon, route, label, badge, links }) => {
+    used.add(route);
+    const related = links?.flatMap((link): Entry[] => {
+      if (link.configured) {
+        const entry = take(link.route, link.label);
+        return entry ? [entry] : [];
+      }
+      used.add(link.route);
+      return [{ id: link.route, label: link.label, route: link.route, icon }];
+    });
+    return { id: `lms-${id}`, icon, route, label, related, badge: badge ? counts?.[badge] : undefined };
+  }) : [];
   const websiteNode = configured.find((item) => item.id === "website");
-  const buildGroup = ({ id, label, icon, items, single, badge, divider }: MenuGroup): Entry[] => {
+  const groups = OFFICE_LAYOUT.flatMap(({ id, label, icon, items, divider }): Entry[] => {
     const children = items.flatMap((slot): Entry[] => {
       if (!slot) return [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
@@ -109,20 +101,12 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
         if (slot === "/admin/communication") return configured.some((item) => item.id === "communications") ? [{ id: "shortcut-communication", label: "Communication Hub", icon: "ri-chat-3-line", route: slot }] : [];
         const e = take(slot); return e ? [e] : [];
       }
-      if ("id" in slot) {
-        if (!configured.length) return [];
-        if (slot.route?.startsWith("/admin/lms/")) used.add(slot.route);
-        return [slot];
-      }
+      if ("id" in slot) return configured.length ? [slot] : [];
       const e = take(slot.route, slot.label); return e ? [e] : [];
     });
-    const count = badge && counts ? counts[badge] : undefined;
     if (!children.length) return [];
-    if (single && children.length === 1) return [{ ...children[0], label, icon, badge: count, divider }];
-    return [{ id, label, icon, children, badge: count, divider }];
-  };
-  const lmsGroups = LMS_LAYOUT.flatMap(buildGroup);
-  const groups = OFFICE_LAYOUT.flatMap(buildGroup);
+    return [{ id, label, icon, children, divider }];
+  });
   if (lmsGroups.length) groups.unshift({
     id: "learning-management", label: "Learning Management System", icon: "ri-graduation-cap-line", children: lmsGroups,
   });
@@ -133,11 +117,12 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
 
 function isCurrent(entry: Entry, pathname: string, search: string): boolean {
   if (entry.children?.length) return entry.children.some((child) => isCurrent(child, pathname, search));
+  if (entry.related?.some((child) => isCurrent(child, pathname, search))) return true;
   if (entry.configured) return menuActive(entry.configured, pathname);
   const [path, query] = (entry.route ?? "").split("?");
   if (path !== pathname) return false;
   const actual = new URLSearchParams(search);
-  if (!query) return entry.id !== "lms-tt-calendar" || actual.get("view") !== "students";
+  if (!query) return true;
   const expected = new URLSearchParams(query);
   if (path === "/admin/email-management") return expected.get("section") === (actual.get("section") || "accounts");
   return Array.from(expected).every(([key, value]) => actual.get(key) === value);
@@ -172,7 +157,8 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle }: {
           </ul> : null}
         </>
       ) : entry.route ? (
-        <Link to={entry.route} className="admin-nav-item" aria-current={current ? "page" : undefined} title={entry.label} onClick={close}
+        <Link to={entry.route} className="admin-nav-item" aria-current={current ? (entry.related?.length && entry.route !== pathname ? "location" : "page") : undefined}
+          data-current-branch={current} title={entry.label} onClick={close}
           target={entry.external ? "_blank" : undefined} rel={entry.external ? "noopener noreferrer" : undefined}>
           {content}
           {entry.external ? <i className="ri-arrow-right-up-line admin-nav-chevron" aria-hidden="true" /> : null}
@@ -183,9 +169,11 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle }: {
 }
 
 function destinations(entries: Entry[], parents: string[] = []): { entry: Entry; trail: string }[] {
-  return entries.flatMap((entry) => entry.children?.length
-    ? destinations(entry.children, [...parents, entry.label])
-    : entry.route ? [{ entry, trail: parents.join(" › ") }] : []);
+  return entries.flatMap((entry) => {
+    if (entry.children?.length) return destinations(entry.children, [...parents, entry.label]);
+    if (!entry.route) return [];
+    return [{ entry, trail: parents.join(" › ") }, ...destinations(entry.related ?? [], [...parents, entry.label])];
+  });
 }
 
 export default function AdminMenu({ close, collapsed = false }: { close: () => void; collapsed?: boolean }) {
@@ -240,8 +228,8 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   const main = nodes?.filter((entry) => entry.route !== "/") ?? [dashboard];
   const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: counts?.alerts }));
   const trainerMenu: Entry[] = [
-    { id: "trainer-today", label: "Today's classes", icon: "ri-calendar-check-line", route: "/staff/timetable", badge: counts?.classesToday },
-    { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable" },
+    // rule-policy: technical simple-menu One shortcut to the existing trainer timetable and register screen.
+    { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable", badge: counts?.classesToday },
     { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
   ];
   const menu = trainerOnly ? trainerMenu : [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts) : [])];

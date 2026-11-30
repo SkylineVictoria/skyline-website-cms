@@ -54,3 +54,48 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
 export function dependencyChain(area: LmsArea): readonly LmsDependency[] {
   return LMS_MENU.find(item => item.id === area)?.dependencies ?? [];
 }
+
+type WorkspaceLink = { route: string; label: string; configured?: true };
+type Workspace = {
+  id: string;
+  label: string;
+  icon: string;
+  route: string;
+  // rule-policy: technical simple-menu Badges display the existing workspace counters.
+  badge?: "pendingEnrolments" | "classesToday" | "toMark";
+  links?: readonly WorkspaceLink[];
+};
+
+// rule-policy: technical simple-menu Links to existing LMS screens and their in-page navigation.
+export const LMS_WORKSPACES: readonly Workspace[] = [
+  { id: "enrolments", label: "Enrolments", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
+  { id: "cohorts", label: "Cohorts", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
+    { route: "/admin/lms/unit-batches", label: "Unit batches" },
+  ] },
+  // rule-policy: technical simple-menu Timetable destinations use the existing scheduling and attendance screens.
+  { id: "timetable", label: "Timetable", icon: "ri-calendar-2-line", route: "/admin/lms/timetable", badge: "classesToday", links: [
+    { route: "/admin/lms/timetable-create", label: "Create class" },
+    // rule-policy: technical simple-menu Link to the existing register screen.
+    { route: "/admin/lms/attendance", label: "Attendance registers" },
+    { route: "/admin/bookings", label: "Bookings", configured: true },
+  ] },
+  { id: "assessments", label: "Assessments", icon: "ri-file-list-3-line", route: "/admin/lms/assessments", badge: "toMark", links: [
+    { route: "/admin/assessments", label: "Assessment library", configured: true },
+    { route: "/admin/lms/results", label: "Results" },
+  ] },
+  { id: "courses", label: "Courses & Units", icon: "ri-book-open-line", route: "/admin/lms/courses", links: [
+    { route: "/admin/lms/units", label: "All units" },
+    { route: "/admin/course-fees", label: "Course fees", configured: true },
+  ] },
+  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion" },
+  { id: "setup", label: "Setup", icon: "ri-tools-line", route: "/admin/lms/setup", links: [
+    { route: "/admin/lms/master-calendar", label: "Master calendars (CoE / VoE)" },
+    { route: "/admin/lms/setup-slots", label: "Weekly class times" },
+    // rule-policy: technical simple-menu Link to the existing holiday calendar.
+    { route: "/admin/lms/term-breaks", label: "Holidays" },
+    { route: "/admin/lms/locations", label: "Rooms" },
+    // rule-policy: technical simple-menu Existing LMS settings are linked from Setup.
+    { route: "/admin/lms/timetable-settings", label: "Timetable settings" },
+    { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
+  ] },
+];

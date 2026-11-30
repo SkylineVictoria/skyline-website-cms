@@ -55,13 +55,14 @@ export default function MasterCyclesPanel({ cycles, onCycles, start, cycleEnd, p
 }
 
 /** Automatic: the Victorian school holidays become term breaks of this course only, for `from` to `to`. Breaks already there are kept. */
-export function FillSchoolBreaksButton({ courseId, from, to, disabled, onAdded }: { courseId: string; from: string; to: string | null; disabled?: boolean; onAdded: () => Promise<void> | void }) {
+/** filled: term breaks were already filled for this start date (owner, 2026-11-30): greyed out until the start date changes. */
+export function FillSchoolBreaksButton({ courseId, from, to, disabled, filled = false, onAdded }: { courseId: string; from: string; to: string | null; disabled?: boolean; filled?: boolean; onAdded: () => Promise<void> | void }) {
   // The school holidays are reviewed first (owner, 2026-11-30: change and apply): VicBreaksReview lists them, Apply saves the ticked ones.
   const [filling, setFilling] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const fill = () => { if (from && to && !filling) { setNote(null); setFilling(true); } };
   return <span className="inline-flex flex-wrap items-center gap-2">
-    <button type="button" disabled={disabled || filling || !from || !to} onClick={() => void fill()} title={`Source: ${VIC_DATES_SOURCE}; years not yet published are forecast`}
+    <button type="button" disabled={disabled || filled || filling || !from || !to} onClick={() => void fill()} title={filled ? "Term breaks are already filled for this start date. Change the start date to fill them again." : `Source: ${VIC_DATES_SOURCE}; years not yet published are forecast`}
       className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
       <i className="ri-sparkling-2-line" aria-hidden="true" />Fill term breaks with Victorian holidays</button>
     {filling && from && to ? <VicBreaksReview courseIds={[courseId]} from={from} to={to} onClose={() => setFilling(false)}

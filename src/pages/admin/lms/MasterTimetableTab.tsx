@@ -66,6 +66,8 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
   const [cycles, setCycles] = useState(10);
   const [plan, setPlan] = useState<CyclePlan | null>(null);
   const request = useRef(0);
+  // The start date the term breaks were filled for: the Fill button is greyed out until the start date changes.
+  const [filledFor, setFilledFor] = useState<string | null>(null);
 
   const apply = (data: Master) => {
     setMaster(data);
@@ -83,6 +85,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     setError("");
     try {
       const data = await call("get", { courseId }); apply(data); setStart(data.startDate ?? ""); setDirty(false);
+      setFilledFor(data.breaks.some(b => b.courseId === courseId) ? data.startDate : null);
       const cyclePlan = await cyclesCall("get", { courseId }).catch(() => null);
       if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.saved ? cyclePlan.cyclesPlanned : 10); }
       // A unit listed before one of its prerequisites is moved after it; staff save to keep the new order.
@@ -235,8 +238,8 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setDirty(true); setNotice(""); }} start={start} cycleEnd={master.endDate} plan={plan}
       canEdit={canEdit} busy={busy} />
     {canEdit ? <div className="flex flex-wrap items-center gap-1">
-      {canEdit ? <FillSchoolBreaksButton courseId={courseId} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy}
-        onAdded={async () => { setDirty(true); setNotice("Term breaks added: save to move the dates past them."); if (order.every(row => row.weeks > 0)) await preview(start, order); }} /> : null}
+      {canEdit ? <FillSchoolBreaksButton courseId={courseId} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy} filled={!!start && filledFor === start}
+        onAdded={async () => { setFilledFor(start); setDirty(true); setNotice("Term breaks added: save to move the dates past them."); if (order.every(row => row.weeks > 0)) await preview(start, order); }} /> : null}
       {!start ? <span className="ml-2 text-xs text-foreground-500">Enter the start date: every unit gets its dates. Fill the term breaks first.</span> : null}
     </div> : null}
 

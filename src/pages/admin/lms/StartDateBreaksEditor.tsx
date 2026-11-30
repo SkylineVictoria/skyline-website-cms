@@ -51,6 +51,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
   registeredWeeks?: number | null;
 }) {
   const [master, setMaster] = useState<Master | null>(null);
+  // The start date the term breaks were filled for: the Fill button is greyed out until the start date changes.
+  const [filledFor, setFilledFor] = useState<string | null>(null);
   const [start, setStart] = useState("");
   const [order, setOrder] = useState<{ unitId: string; weeks: number }[]>([]);
   const [draft, setDraft] = useState(emptyDraft);
@@ -71,6 +73,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
     call("get", { courseId: course.id }).then(data => {
       if (!live) return;
       setMaster(data); setStart(data.startDate ?? "");
+      setFilledFor(data.breaks.length ? data.startDate : null);
       // Weeks are fixed: SLIT hours ÷ 20 (CoE), to the half week; a unit without hours keeps its weeks.
       const fixed = data.rows.map(r => ({ unitId: r.unitId, weeks: fixedWeeks(r.hours, Number(r.weeks)) }));
       setOrder(fixed);
@@ -248,8 +251,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
           </div> : null}
         </div>
         {canEdit && breakMode === "auto" ? <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50/60 px-3 py-2">
-          <FillSchoolBreaksButton courseId={course.id} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy}
-            onAdded={async () => { setSaved(false); await preview(start); }} />
+          <FillSchoolBreaksButton courseId={course.id} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy} filled={!!start && filledFor === start}
+            onAdded={async () => { setFilledFor(start); setSaved(false); await preview(start); }} />
           <span className="text-xs text-foreground-600">Victorian school holidays become term breaks of {course.code} only, for every year of the plan (years not yet published are forecast).</span>
         </div> : null}
         <div className="overflow-x-auto rounded-lg border border-background-200">

@@ -102,7 +102,8 @@ export default function LmsCoursesPage() {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [addingCourse, setAddingCourse] = useState<null | "tga">(null);
   const [selectedId, setSelectedId] = useState("");
-  const savedPane = useListPane("courses");
+  // The course list starts folded on a first visit (owner, 2026-11-30: no clutter); opening it is remembered in this browser.
+  const savedPane = useListPane("courses", true);
   const [addMenu, setAddMenu] = useState(false);
   // The Master calendar is a wide table: on that tab the course list is folded unless it is opened there.
   const [masterList, setMasterList] = useState(false);

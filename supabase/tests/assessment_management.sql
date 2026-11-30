@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(541);
+select plan(597);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -645,7 +645,9 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('s3a'), 'results', pg_temp.all_marks('NYS'), 'taskResults', '[{"taskId":"1","outcome":"NYS"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'T4 the trainer marks attempt 2');
 select pg_temp.put('s3b', (public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('s3a'), 'outcome', 'NYS')))->>'nextAttemptId');
 select is((select attempt_no || '|' || state from public.asm_attempts where id = pg_temp.v('s3b')), '3|draft', 'T4 NYS opens attempt 3 (one counted so far)');
-select ok((select due_at between now() + interval '4 days 23 hours' and now() + interval '5 days 1 hour' from public.asm_attempts where id = pg_temp.v('s3b')), 'T4 the reassessment window is reassessment_days (5)');
+-- ASM-END-DATE-RESET: the reassessment window (5 days) is capped at the student's end date (Late until is tomorrow here)
+select pg_temp.as_postgres();
+select ok((select due_at = public.asm_student_end(assignment_id, student_id) and due_at < now() + interval '5 days' from public.asm_attempts where id = pg_temp.v('s3b')), 'T4 the reassessment window (5 days) is capped at the end date (Late until, tomorrow)');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
 select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3b'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T4 attempt 3 submits');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
@@ -663,12 +665,14 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
 select lives_ok(format($$select public.asm_student('reassessment_request', '{"attemptId": "%s", "reason": "please"}')$$, pg_temp.v('s3c')), 'T4 the student asks for a reassessment');
 select pg_temp.put('rr', (select id::text from public.asm_reassessments where attempt_id = pg_temp.v('s3c') and state = 'requested'));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
-select throws_ok(format($$select public.asm_admin('reassessment_decide', '{"id": "%s", "approve": true}')$$, pg_temp.v('rr')), '42501', null, 'T4 approving beyond the limit needs the override');
-select throws_ok(format($$select public.asm_admin('attempt_reopen', '{"id": "%s"}')$$, pg_temp.v('s3c')), '42501', null, 'T4 the admin reopen beyond the limit needs the override');
-select pg_temp.put('s3d', (public.asm_admin('reassessment_decide', jsonb_build_object('id', pg_temp.v('rr'), 'approve', true, 'overrideLimit', true)))->>'attemptId');
-select is((select attempt_no || '|' || state from public.asm_attempts where id = pg_temp.v('s3d')), '5|draft', 'T4 with overrideLimit the admin approves: attempt 5');
-select is((select state from public.asm_reassessments where id = pg_temp.v('rr')), 'opened', 'T4 the request is recorded as opened');
-select is((select count(*)::int from public.asm_audit_log where action = 'attempt_limit_override' and target_id = pg_temp.s('s3d')), 1, 'T4 the override is audited');
+select throws_ok(format($$select public.asm_admin('reassessment_decide', '{"id": "%s", "approve": true}')$$, pg_temp.v('rr')), '42501', null, 'T4 approving beyond the limit is refused');
+select throws_ok(format($$select public.asm_admin('attempt_reopen', '{"id": "%s"}')$$, pg_temp.v('s3c')), '42501', null, 'T4 the admin reopen beyond the limit is refused');
+-- ASM-END-DATE-RESET (owner 2026-11-30): the limit override is replaced by the administrator's reset
+select throws_like(format($$select public.asm_admin('reassessment_decide', '{"id": "%s", "approve": true, "overrideLimit": true}')$$, pg_temp.v('rr')), '%An administrator can reset the student''s attempts%', 'RESET the limit override is gone: overrideLimit is refused and points to the reset');
+select pg_temp.put('s3d', (public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', pg_temp.v('assignment'), 'studentId', 'e5000000-0000-0000-0000-000000000013', 'mode', 'keep', 'reason', 'T4 a fresh set of attempts')))->>'attemptId');
+select is((select attempt_no || '|' || state from public.asm_attempts where id = pg_temp.v('s3d')), '5|draft', 'T4 the admin resets the attempts (keep): attempt 5 opens, attempt 1 of the new round');
+select is((select state from public.asm_reassessments where id = pg_temp.v('rr')), 'opened', 'T4 the waiting request is answered by the reset (opened)');
+select is((select count(*)::int from public.asm_audit_log where action = 'attempt_reset' and target_id = pg_temp.s('assignment') and detail->>'newAttemptId' = pg_temp.s('s3d') and detail->>'mode' = 'keep'), 1, 'T4 the reset is audited');
 select throws_ok(format($$select public.asm_admin('attempt_reopen', '{"id": "%s", "overrideLimit": true}')$$, pg_temp.v('s3c')), '23505', null, 'T4 only one open attempt: a reopen beside the draft is refused');
 -- per-assessment override of max_attempts
 select lives_ok(format($$select public.asm_admin('assessment_update', '{"id": "%s", "settingsOverride": {"max_attempts": 6}}')$$, pg_temp.v('assessment')), 'T4 the assessment allows six attempts');
@@ -701,6 +705,148 @@ select is((public.asm_trainer('attempt_void', jsonb_build_object('id', pg_temp.v
 select throws_ok(format($$select public.asm_trainer('attempt_reopen', '{"id": "%s"}')$$, pg_temp.v('s3c')), '42501', null, 'T4 a closed assignment opens no attempt');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.asm_admin('assignment_update', '{"id": "%s", "status": "open"}')$$, pg_temp.v('assignment')), 'T4 fixture: reopened');
+select pg_temp.as_postgres();
+
+-- ---------------------------------------------------------------- ASM-END-DATE-RESET (owner 2026-11-30): end date, extensions, reset
+-- Intake G3 with ZZ Test Four (a test student) and Rae Real; Tara assesses G3; the assessment allows three attempts here.
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('a5000000-0000-0000-0000-000000000014', 'asm.student4@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a5000000-0000-0000-0000-000000000015', 'asm.student5@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values
+ ('d5000000-0000-0000-0000-000000000014', 'a5000000-0000-0000-0000-000000000014', 'ZZ Test Four', 'asm.student4@example.test'),
+ ('d5000000-0000-0000-0000-000000000015', 'a5000000-0000-0000-0000-000000000015', 'Rae Real', 'asm.student5@example.test');
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e5000000-0000-0000-0000-000000000014', 'c5000000-0000-0000-0000-000000000001', 'ZZ Test Four', 'asm.student4@example.test'),
+ ('e5000000-0000-0000-0000-000000000015', 'c5000000-0000-0000-0000-000000000001', 'Rae Real', 'asm.student5@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values
+ ('d5000000-0000-0000-0000-000000000014', 'c5000000-0000-0000-0000-000000000001', 'student', 'e5000000-0000-0000-0000-000000000014'),
+ ('d5000000-0000-0000-0000-000000000015', 'c5000000-0000-0000-0000-000000000001', 'student', 'e5000000-0000-0000-0000-000000000015');
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', split_part(full_name, ' ', 1), 'last_name', split_part(full_name, ' ', 2))
+    || '{"dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id in ('e5000000-0000-0000-0000-000000000014', 'e5000000-0000-0000-0000-000000000015');
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('f5000000-0000-0000-0000-000000000013', 'course-asm-test', date '2026-01-05', date '2026-12-18', 'G3');
+insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('f5000000-0000-0000-0000-000000000013', 'unit-asm-1', date '2026-01-05', date '2026-12-18');
+insert into public.intake_trainers(intake_id, staff_id) values ('f5000000-0000-0000-0000-000000000013', 'b5000000-0000-0000-0000-000000000003');
+select set_config('rto.carry_over_planning', 'on', true);
+insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values
+ ('f5000000-0000-0000-0000-000000000013', 'e5000000-0000-0000-0000-000000000014', '01'), ('f5000000-0000-0000-0000-000000000013', 'e5000000-0000-0000-0000-000000000015', '01');
+select set_config('rto.carry_over_planning', '', true);
+-- helpers: the student opens / submits, Tara marks and decides (NYS: task 1 not yet satisfactory)
+create function pg_temp.open_as(p_user uuid, p_assignment uuid) returns text language plpgsql as $$
+begin perform pg_temp.as_user(p_user); return public.asm_student('assessment_open', jsonb_build_object('assignmentId', p_assignment))->'attempt'->>'id'; end $$;
+create function pg_temp.submit_as(p_user uuid, p_attempt uuid) returns text language plpgsql as $$
+begin perform pg_temp.as_user(p_user);
+ return public.asm_student('submit', jsonb_build_object('attemptId', p_attempt, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Student", "agreed": true}'::jsonb))->>'ok'; end $$;
+create function pg_temp.decide(p_attempt uuid, p_outcome text, p_extra jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$
+begin perform pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+ perform public.asm_trainer('mark_save', jsonb_build_object('id', p_attempt, 'results', pg_temp.all_marks(case when p_outcome = 'S' then 'S' else 'NYS' end),
+  'taskResults', case when p_outcome = 'S' then '[{"taskId":"1","outcome":"S"},{"taskId":"2","outcome":"S"}]'::jsonb else '[{"taskId":"1","outcome":"NYS"},{"taskId":"2","outcome":"S"}]'::jsonb end));
+ return public.asm_trainer('mark_return', jsonb_build_object('id', p_attempt, 'outcome', p_outcome) || p_extra); end $$;
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.asm_admin('assessment_update', '{"id": "%s", "settingsOverride": {"max_attempts": 3}}')$$, pg_temp.v('assessment')), 'RESET fixture: three attempts');
+select lives_ok(format($$select public.asm_admin('assignment_create', jsonb_build_object('assessmentId', '%s', 'batchIds', '["f5000000-0000-0000-0000-000000000013"]'::jsonb, 'dueAt', (now() + interval '9 days')::text, 'lateUntil', (now() + interval '10 days')::text))$$, pg_temp.v('assessment')), 'RESET fixture: assigned to G3');
+select pg_temp.as_postgres();
+select pg_temp.put('ra', (select id::text from public.asm_assignments where intake_id = 'f5000000-0000-0000-0000-000000000013'));
+-- END: a resubmission is due by the student's end date (Late until, else the due date), not decision + 5 days
+select pg_temp.put('r4a1', pg_temp.open_as('a5000000-0000-0000-0000-000000000014', pg_temp.v('ra')));
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000014', pg_temp.v('r4a1')), 'true', 'END attempt 1 submits');
+select pg_temp.as_postgres();
+update public.asm_assignments set due_at = now() + interval '1 day', late_until = now() + interval '2 days' where id = pg_temp.v('ra');
+select pg_temp.put('r4a2', pg_temp.decide(pg_temp.v('r4a1'), 'NYS')->>'nextAttemptId');
+select pg_temp.as_postgres();
+select is((select a.due_at = g.late_until from public.asm_attempts a join public.asm_assignments g on g.id = a.assignment_id where a.id = pg_temp.v('r4a2')), true, 'END with two days left the resubmission is due on the end date (Late until), not in five days');
+select is(public.asm_student_end(pg_temp.v('ra'), 'e5000000-0000-0000-0000-000000000014') = (select late_until from public.asm_assignments where id = pg_temp.v('ra')), true, 'END the end date is the assignment''s Late until');
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000014', pg_temp.v('r4a2')), 'true', 'END attempt 2 submits');
+select throws_ok(format($$select pg_temp.decide('%s', 'NYS', jsonb_build_object('dueAt', now() + interval '3 days'))$$, pg_temp.v('r4a2')), '23514', null, 'END a trainer cannot set a resubmission date after the end date');
+-- EXT: only an administrator extends one student's end date, with a reason, audited; the assignment keeps its dates
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select throws_ok(format($$select public.asm_admin('assignment_student_set', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'dueAt', (now() + interval '30 days')::text, 'reason', 'x'))$$, pg_temp.v('ra')), '42501', null, 'EXT a trainer cannot extend');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_admin('assignment_student_set', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'dueAt', (now() + interval '30 days')::text))$$, pg_temp.v('ra')), '23514', null, 'EXT an extension past the end date needs a reason');
+select lives_ok(format($$select public.asm_admin('assignment_student_set', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'dueAt', (now() + interval '30 days')::text, 'reason', 'Medical certificate'))$$, pg_temp.v('ra')), 'EXT the admin extends ZZ Test Four by 30 days with a reason');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.asm_audit_log where action = 'student_extension' and target_id = pg_temp.s('ra') and detail->>'reason' = 'Medical certificate' and detail->>'studentId' = 'e5000000-0000-0000-0000-000000000014'
+  and (detail->>'oldEndAt')::timestamptz = (select late_until from public.asm_assignments where id = pg_temp.v('ra')) and (detail->>'newDueAt')::timestamptz > now() + interval '29 days'), 1, 'EXT the extension is audited with the old end date, the new date and the reason');
+select ok(public.asm_student_end(pg_temp.v('ra'), 'e5000000-0000-0000-0000-000000000014') > now() + interval '29 days', 'EXT the student''s end date moves');
+select ok((select late_until < now() + interval '3 days' and due_at < now() + interval '2 days' from public.asm_assignments where id = pg_temp.v('ra')), 'EXT the assignment keeps its dates');
+select ok(public.asm_student_end(pg_temp.v('ra'), 'e5000000-0000-0000-0000-000000000015') < now() + interval '3 days', 'EXT another student''s end date is unchanged');
+select pg_temp.put('r4a3', pg_temp.decide(pg_temp.v('r4a2'), 'NYS', jsonb_build_object('dueAt', now() + interval '20 days'))->>'nextAttemptId');
+select pg_temp.as_postgres();
+select ok((select due_at between now() + interval '19 days' and now() + interval '21 days' from public.asm_attempts where id = pg_temp.v('r4a3')), 'EXT within the extended end date the trainer''s resubmission date is kept');
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000014', pg_temp.v('r4a3')), 'true', 'END attempt 3 submits');
+select is(pg_temp.decide(pg_temp.v('r4a3'), 'NYS')->>'nextAttemptId', null, 'END the third NYS ends the attempts');
+-- RESET: administrators only, with a reason; Keep starts a fresh round numbered from 1, earlier attempts stay as history
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select throws_ok(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'keep', 'reason', 'try'))$$, pg_temp.v('ra')), '42501', null, 'RESET a trainer cannot reset');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000014');
+select throws_ok(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'keep', 'reason', 'try'))$$, pg_temp.v('ra')), '42501', null, 'RESET a student cannot reset');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'keep'))$$, pg_temp.v('ra')), '23514', null, 'RESET a reason is required');
+select throws_ok(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'wipe', 'reason', 'try'))$$, pg_temp.v('ra')), '22023', null, 'RESET the mode is keep or remove');
+select is((public.asm_admin('assignment_attempt_reset_preview', jsonb_build_object('id', pg_temp.v('ra'), 'studentId', 'e5000000-0000-0000-0000-000000000014'))->>'testStudent'), 'true', 'RESET the preview knows a ZZ student is a test student');
+select pg_temp.put('r4b1', (public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', pg_temp.v('ra'), 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'keep', 'reason', 'Fresh start agreed')))->>'attemptId');
+select pg_temp.as_postgres();
+select is((select attempt_no || '|' || state || '|' || public.asm_attempt_round_no(id) || '|' || public.asm_attempt_round(id) from public.asm_attempts where id = pg_temp.v('r4b1')), '4|draft|1|2', 'RESET keep opens attempt 1 of round 2 (stored as attempt 4)');
+select is((select responses->'pdf'->>'s11' from public.asm_attempts where id = pg_temp.v('r4b1')), pg_temp.responses()->'pdf'->>'s11', 'RESET keep starts from the latest answers');
+select is(public.asm_attempt_count(pg_temp.v('ra'), 'e5000000-0000-0000-0000-000000000014'), 1, 'RESET only the new round counts');
+select is((select mode || '|' || after_attempt_no || '|' || attempts || '|' || reason || '|' || (reset_by = 'a5000000-0000-0000-0000-000000000001')::text from public.asm_attempt_resets where assignment_id = pg_temp.v('ra') and student_id = 'e5000000-0000-0000-0000-000000000014'), 'keep|3|3|Fresh start agreed|true', 'RESET the reset is recorded: mode, last attempt before it, attempts, reason, who');
+select is((select count(*)::int from public.asm_audit_log where action = 'attempt_reset' and target_id = pg_temp.s('ra') and detail->>'mode' = 'keep' and detail->>'reason' = 'Fresh start agreed' and detail->>'studentId' = 'e5000000-0000-0000-0000-000000000014'), 1, 'RESET the reset is audited (who, when, student, assignment, mode, reason)');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000014');
+select is((select (o->'attempt'->>'attemptNo') || '|' || (o->'attempt'->>'round') || '|' || jsonb_array_length(o->'history') || '|' || jsonb_array_length(o->'resets') || '|' || (o->'resets'->0 ? 'reason')::text
+  from (select public.asm_student('assessment_open', jsonb_build_object('assignmentId', pg_temp.v('ra'))) o) x), '1|2|3|1|false', 'RESET keep: the student sees attempt 1, round 2, the three earlier attempts as history and the reset (without the reason)');
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000014', pg_temp.v('r4b1')), 'true', 'RESET round 2 attempt 1 submits');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select is((select (b->>'attemptNo') || '|' || jsonb_array_length(b->'attempts') || '|' || (b->'attempts'->0->>'attemptNo') from (select public.asm_pdf_attempt(pg_temp.v('r4b1')) b) x), '1|1|1', 'RESET the workbook bundle numbers the attempt 1 and carries its own round only (result columns 1-3)');
+select pg_temp.put('r4b2', pg_temp.decide(pg_temp.v('r4b1'), 'NYS')->>'nextAttemptId');
+select pg_temp.as_postgres();
+select is(public.asm_attempt_round_no(pg_temp.v('r4b2')), 2, 'RESET the next attempt is attempt 2 of round 2');
+-- RESET remove, test student: the attempts are deleted
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select pg_temp.put('r4c1', (public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', pg_temp.v('ra'), 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'remove', 'reason', 'Test data cleared')))->>'attemptId');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.asm_attempts where assignment_id = pg_temp.v('ra') and student_id = 'e5000000-0000-0000-0000-000000000014'), 1, 'RESET remove for a test student deletes the earlier attempts (only the new one is left)');
+select is((select public.asm_attempt_round_no(id) || '|' || public.asm_attempt_round(id) || '|' || coalesce(responses->'pdf'->>'s11', 'blank') from public.asm_attempts where id = pg_temp.v('r4c1')), '1|3|blank', 'RESET remove opens a blank attempt 1 of round 3');
+select is((select string_agg(mode || ':' || hard_deleted, ',' order by reset_at, after_attempt_no) from public.asm_attempt_resets where assignment_id = pg_temp.v('ra') and student_id = 'e5000000-0000-0000-0000-000000000014'), 'keep:false,remove:true', 'RESET both resets stay on record; the remove is marked as deleted');
+-- RESET remove, real student: hidden from the student and the trainer, kept on record; an NYC unit outcome does not block a reset
+select pg_temp.put('r5a1', pg_temp.open_as('a5000000-0000-0000-0000-000000000015', pg_temp.v('ra')));
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000015', pg_temp.v('r5a1')), 'true', 'RESET Rae''s attempt 1 submits');
+select pg_temp.put('r5a2', pg_temp.decide(pg_temp.v('r5a1'), 'NYS')->>'nextAttemptId');
+select lives_ok($$select public.asm_trainer('unit_outcome_record', jsonb_build_object('studentId', 'e5000000-0000-0000-0000-000000000015', 'unitId', 'unit-asm-1', 'assessmentId', pg_temp.v('assessment'), 'outcome', 'NYC', 'signOff', true))$$, 'RESET fixture: Rae has a current NYC unit outcome');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select pg_temp.put('r5b1', (public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', pg_temp.v('ra'), 'studentId', 'e5000000-0000-0000-0000-000000000015', 'mode', 'remove', 'reason', 'Wrong workbook used')))->>'attemptId');
+select ok(pg_temp.s('r5b1') is not null, 'RESET after an NYC unit outcome the reset is allowed');
+select is((select count(*)::int from public.asm_attempts where assignment_id = pg_temp.v('ra') and student_id = 'e5000000-0000-0000-0000-000000000015'), 3, 'RESET remove for a real student keeps every row (attempt 1, the voided draft, the new attempt)');
+select is(public.asm_attempt_hidden(pg_temp.v('r5a1')), true, 'RESET the removed attempt is hidden');
+select is((select jsonb_agg(t->>'removed' order by (t->>'absoluteAttemptNo')::int) from jsonb_array_elements(public.asm_admin('assignment_students', jsonb_build_object('id', pg_temp.v('ra')))) s, jsonb_array_elements(s->'attempts') t where s->>'studentId' = 'e5000000-0000-0000-0000-000000000015'),
+  '["true", "true", "false"]'::jsonb, 'RESET the admin still sees the removed attempts, marked removed');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select is((select jsonb_array_length(s->'attempts') from jsonb_array_elements(public.asm_trainer('assignment_students', jsonb_build_object('id', pg_temp.v('ra')))) s where s->>'studentId' = 'e5000000-0000-0000-0000-000000000015'), 1, 'RESET the trainer sees only the new attempt');
+select throws_ok(format($$select public.asm_pdf_attempt('%s')$$, pg_temp.v('r5a1')), '42501', null, 'RESET the trainer cannot open the removed attempt');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000015');
+select is((select jsonb_array_length(o->'history') from (select public.asm_student('assessment_open', jsonb_build_object('assignmentId', pg_temp.v('ra'))) o) x), 0, 'RESET the student''s history no longer shows the removed attempt');
+select throws_ok(format($$select public.asm_student('results', '{"attemptId": "%s"}')$$, pg_temp.v('r5a1')), 'P0002', null, 'RESET the student cannot read the removed attempt''s results');
+select is((select count(*)::int from public.asm_attempts where id = pg_temp.v('r5a1')), 0, 'RESET row-level security hides the removed attempt from the student');
+-- RESET refusals: an attempt waiting for marking, a Satisfactory attempt, a current Competent unit outcome, nothing since the last reset
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000015', pg_temp.v('r5b1')), 'true', 'RESET Rae submits the new attempt 1');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_like(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000015', 'mode', 'keep', 'reason', 'again'))$$, pg_temp.v('ra')), '%waiting for marking%', 'RESET refused while an attempt waits for marking');
+select is(pg_temp.decide(pg_temp.v('r5b1'), 'S')->>'outcome', 'S', 'RESET fixture: Rae''s attempt is Satisfactory');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_like(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000015', 'mode', 'keep', 'reason', 'again'))$$, pg_temp.v('ra')), '%Satisfactory%', 'RESET refused on a Satisfactory final attempt');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select is((public.asm_trainer('attempt_void', jsonb_build_object('id', pg_temp.v('r4c1'), 'reason', 'opened in error')))->>'ok', 'true', 'RESET fixture: ZZ Test Four''s new draft is voided');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_like(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'keep', 'reason', 'again'))$$, pg_temp.v('ra')), '%no attempt since the last reset%', 'RESET refused when there is no attempt since the last reset');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select lives_ok($$select public.asm_trainer('unit_outcome_record', jsonb_build_object('studentId', 'e5000000-0000-0000-0000-000000000014', 'unitId', 'unit-asm-1', 'assessmentId', pg_temp.v('assessment'), 'outcome', 'C', 'signOff', true))$$, 'RESET fixture: ZZ Test Four is Competent in the unit');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_like(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'keep', 'reason', 'again'))$$, pg_temp.v('ra')), '%Competent unit outcome%', 'RESET refused on a current Competent unit outcome');
+select pg_temp.as_postgres();
+select ok(position('asm_round_start' in pg_get_functiondef('public.asm_outcome_to_avetmiss()'::regprocedure)) > 0, 'AVETMISS an NYC sign-off counts the current round''s attempts (30 on its last allowed attempt, else 70)');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.asm_admin('assessment_update', '{"id": "%s", "settingsOverride": {"max_attempts": 6}}')$$, pg_temp.v('assessment')), 'RESET fixture: back to six attempts');
 select pg_temp.as_postgres();
 
 -- ---------------------------------------------------------------- hardening T5 (20261113480000): acknowledgment and idempotent submit

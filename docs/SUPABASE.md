@@ -1538,3 +1538,9 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## LMS restructure phase 4: registers (20261130060000)
 - enrolment_paused_on(enrolment, date); class_session_roll leaves out paused days; trainer_session_attendance returns students[].role and offRegister[]. Saving stays on trainer_session_attendance_save.
+
+## ASM-END-DATE-RESET: end date, extensions, attempt reset (20261130230000, APPLIED hosted 2026-11-30)
+- asm_student_end(assignment, student) = Late until, else due date, moved later only by the student's extension (asm_assignment_students.due_at). asm_next_attempt caps every new attempt's due date at it; a trainer / admin date after it is refused (asm_due_within_end, 23514).
+- asm_admin assignment_student_set: a later end date needs `reason`; audited as student_extension (oldEndAt, oldDueAt, newDueAt, reason). Student list carries endAt, extensionNeeded, resets.
+- asm_admin assignment_attempt_reset_preview / assignment_attempt_reset ({id: assignment, studentId, mode keep|remove, reason}): table asm_attempt_resets; attempts count after the latest reset and are numbered within their round (asm_attempt_round_no / asm_attempt_round, JSON attemptNo; absoluteAttemptNo = stored). Remove hides earlier attempts (asm_attempt_hidden: RLS, student / trainer helpers, bundle, history); deletes them only for a test student (ZZ / @blackhole.postmarkapp.com) under asm.reset_delete_ids, files queued in storage_cleanup_queue. Refused while an attempt waits for marking, on a final S, on a current C unit outcome, or with no attempt since the last reset. Audited as attempt_reset.
+- The limit override is gone: asm_next_attempt ignores p_override (old attempt_limit_override audit rows remain). asm_outcome_to_avetmiss counts the current round for 30 / 70.

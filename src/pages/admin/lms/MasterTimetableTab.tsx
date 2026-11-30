@@ -7,6 +7,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { LOAD_HOURS, shortDate } from "@/pages/admin/lib/rto";
 import MasterCyclesPanel, { FillSchoolBreaksButton } from "./MasterCyclesPanel";
 import CourseHolidaysPanel from "./CourseHolidaysPanel";
+import VicBreaksReview from "./VicBreaksReview";
 import { COE_HOURS, CyclesUnavailable, MAX_WEEKS, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
 
 interface Row {
@@ -65,6 +66,8 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
   const [cycles, setCycles] = useState(1);
   const [plan, setPlan] = useState<CyclePlan | null>(null);
   const [breakDraft, setBreakDraft] = useState<{ label: string; startDate: string; endDate: string } | null>(null);
+  // Add term break › Import from the Victorian school calendar (owner, 2026-11-30): review, change, apply.
+  const [vicOpen, setVicOpen] = useState(false);
   const request = useRef(0);
 
   const apply = (data: Master) => {
@@ -263,9 +266,13 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
       <label className="text-xs font-medium text-foreground-700">Last day<input type="date" className={input + " mt-1 block"} value={breakDraft.endDate} min={breakDraft.startDate || undefined} onChange={e => setBreakDraft({ ...breakDraft, endDate: e.target.value })} /></label>
       <button type="button" disabled={busy || !!breakProblem} onClick={() => void addBreak()} className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Add for {courseCode}</button>
       <button type="button" disabled={busy} onClick={() => setBreakDraft(null)} className="rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
+      <button type="button" disabled={busy || !start} title={start ? undefined : "Enter the start date first"} onClick={() => setVicOpen(true)}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50"><i className="ri-government-line" aria-hidden="true" />Import from the Victorian school calendar</button>
       {breakProblem && (breakDraft.startDate || breakDraft.endDate) ? <span className="text-xs text-red-700">{breakProblem}</span> : null}
     </div> : null}
 
+    {vicOpen && start ? <VicBreaksReview courseIds={[courseId]} from={start} to={planTill(start, master.endDate, cycles, plan).till ?? start} onClose={() => setVicOpen(false)}
+      onApplied={async added => { setBreakDraft(null); setDirty(true); setNotice(added ? `${added} term break${added === 1 ? "" : "s"} added from the Victorian school calendar: save to move the dates past them.` : "Term breaks already match the Victorian school calendar."); if (order.every(row => row.weeks > 0)) await preview(start, order); }} /> : null}
     <CourseHolidaysPanel courseId={courseId} courseCode={courseCode} from={start} to={planTill(start, master.endDate, cycles, plan).till} canEdit={canEdit} />
 
     {!order.length ? <p className="py-10 text-center text-sm text-foreground-500">This course has no active units. Add units first.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">

@@ -5,7 +5,8 @@
 import { useState } from "react";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { VIC_DATES_SOURCE } from "@/pages/admin/lib/schoolTerms";
-import { ALERT_MONTHS, LOCK_MONTHS, MAX_YEARS, cyclesUntil, fillSchoolBreaks, maxCyclesFor, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
+import { ALERT_MONTHS, LOCK_MONTHS, MAX_YEARS, cyclesUntil, maxCyclesFor, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
+import VicBreaksReview from "./VicBreaksReview";
 
 const DAY = 86400000;
 const addDays = (iso: string, days: number) => new Date(Date.parse(iso + "T00:00:00Z") + days * DAY).toISOString().slice(0, 10);
@@ -53,22 +54,16 @@ export default function MasterCyclesPanel({ cycles, onCycles, start, cycleEnd, p
 
 /** Automatic: the Victorian school holidays become term breaks of this course only, for `from` to `to`. Breaks already there are kept. */
 export function FillSchoolBreaksButton({ courseId, from, to, disabled, onAdded }: { courseId: string; from: string; to: string | null; disabled?: boolean; onAdded: () => Promise<void> | void }) {
+  // The school holidays are reviewed first (owner, 2026-11-30: change and apply): VicBreaksReview lists them, Apply saves the ticked ones.
   const [filling, setFilling] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const fill = async () => {
-    if (!from || !to || filling) return;
-    setFilling(true); setNote(null);
-    try {
-      const b = await fillSchoolBreaks(courseId, from, to);
-      setNote({ ok: true, text: b.added ? `${b.added} term break${b.added === 1 ? "" : "s"} added to this course${b.predicted ? ` (${b.predicted} forecast)` : ""}.` : "Term breaks are up to date." });
-      await onAdded();
-    } catch (e) { setNote({ ok: false, text: e instanceof Error ? e.message : "The school calendar could not be read." }); }
-    finally { setFilling(false); }
-  };
+  const fill = () => { if (from && to && !filling) { setNote(null); setFilling(true); } };
   return <span className="inline-flex flex-wrap items-center gap-2">
     <button type="button" disabled={disabled || filling || !from || !to} onClick={() => void fill()} title={`Source: ${VIC_DATES_SOURCE}; years not yet published are forecast`}
       className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-      <i className={filling ? "ri-loader-4-line animate-spin" : "ri-sparkling-2-line"} aria-hidden="true" />{filling ? "Reading the school calendar…" : "Fill school holidays"}</button>
+      <i className="ri-sparkling-2-line" aria-hidden="true" />Fill school holidays</button>
+    {filling && from && to ? <VicBreaksReview courseIds={[courseId]} from={from} to={to} onClose={() => setFilling(false)}
+      onApplied={async added => { setNote({ ok: true, text: added ? `${added} term break${added === 1 ? "" : "s"} added to this course.` : "Term breaks are up to date." }); await onAdded(); }} /> : null}
     {note ? <span role={note.ok ? "status" : "alert"} className={"text-xs " + (note.ok ? "text-green-800" : "text-red-700")}>{note.text}</span> : null}
   </span>;
 }

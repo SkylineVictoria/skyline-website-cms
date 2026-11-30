@@ -3,7 +3,7 @@ import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButt
 import { supabase } from "@/pages/admin/lib/supabase";
 import { generateClassSessions, loadClassSessions, rto, type RtoCourse, type RtoIntake } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
-import { fillSchoolBreaks } from "@/pages/admin/lib/masterCycles";
+import VicBreaksReview from "./VicBreaksReview";
 
 /** Every break belongs to one course (owner, 2026-11-26; migration 20261127040517). courseId null only on a database without course_id. */
 interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null }
@@ -27,6 +27,7 @@ export default function LmsTermBreaksPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [showPast, setShowPast] = useState(false);
   // Import from the Victorian school calendar (owner, 2026-11-30): the school holidays become term breaks of one course or every course.
+  // The course comes from the page filter (Every course = all courses); VicBreaksReview lists the holidays to change and apply.
   const [vic, setVic] = useState<{ courseId: string; from: string; to: string } | null>(null);
 
   const [courses, setCourses] = useState<RtoCourse[]>([]);
@@ -99,22 +100,6 @@ export default function LmsTermBreaksPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to save the break"); }
     finally { setBusy(false); }
   };
-  const vicProblem = !vic ? "" : !vic.from || !vic.to ? "Enter the first and last day." : vic.to < vic.from ? "The last day must be on or after the first day." : !courses.length ? "Add a course first." : "";
-  const importVic = async () => {
-    if (!vic || vicProblem || busy) return;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const targets = vic.courseId ? courses.filter(c => c.id === vic.courseId) : courses;
-      let added = 0, predicted = 0;
-      for (const c of targets) { const r = await fillSchoolBreaks(c.id, vic.from, vic.to); added += r.added; predicted += r.predicted; }
-      await load();
-      const n = added ? await replanClasses() : 0;
-      setNotice(added ? `${added} school holiday break${added === 1 ? "" : "s"} added from the Victorian school calendar${predicted ? ` (${predicted} forecast: the dates are not published yet, check them later)` : ""}.${replanNote(n)}`
-        : "The term breaks already match the Victorian school calendar for these dates.");
-      setVic(null);
-    } catch (e) { setError(e instanceof Error ? e.message : "The Victorian school calendar could not be read."); }
-    finally { setBusy(false); }
-  };
   const remove = async (r: BreakRow) => {
     if (busy || !window.confirm(`Delete "${r.label}" (${fmt(r.startDate)} – ${fmt(r.endDate)})?`)) return;
     setBusy(true); setError(""); setNotice("");
@@ -150,23 +135,8 @@ export default function LmsTermBreaksPage() {
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
     {notice && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
 
-    {vic && <section className={card + " p-5"} aria-label="Import Victorian school holidays">
-      <h2 className="font-heading text-lg font-bold text-foreground-950">Import Victorian school holidays</h2>
-      <p className="mt-1 text-sm text-foreground-600">The school holidays between the Victorian school terms (Department of Education calendar) become term breaks. Breaks already there are kept; years not published yet are forecast.</p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <label className="text-sm font-medium text-foreground-800">Course
-          <SearchableSelect className="mt-1 w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm" value={vic.courseId} onChange={e => setVic({ ...vic, courseId: e.target.value })}>
-            <option value="">Every course</option>{courses.map(c => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}
-          </SearchableSelect></label>
-        <label className="text-sm font-medium text-foreground-800">From<input type="date" className="mt-1 block w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm" value={vic.from} onChange={e => setVic({ ...vic, from: e.target.value })} /></label>
-        <label className="text-sm font-medium text-foreground-800">To<input type="date" className="mt-1 block w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm" value={vic.to} min={vic.from || undefined} onChange={e => setVic({ ...vic, to: e.target.value })} /></label>
-      </div>
-      {vicProblem ? <p className="mt-2 text-sm text-red-700">{vicProblem}</p> : null}
-      <div className="mt-4 flex gap-2">
-        <button type="button" disabled={busy || !!vicProblem} onClick={() => void importVic()} className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Reading the school calendar…" : "Import holidays"}</button>
-        <button type="button" disabled={busy} onClick={() => setVic(null)} className="rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Cancel</button>
-      </div>
-    </section>}
+    {vic && courses.length ? <VicBreaksReview courseIds={vic.courseId ? [vic.courseId] : courses.map(c => c.id)} from={vic.from} to={vic.to} onClose={() => setVic(null)}
+      onApplied={async added => { await load(); const n = added ? await replanClasses() : 0; setNotice(added ? `${added} school holiday break${added === 1 ? "" : "s"} added from the Victorian school calendar.${replanNote(n)}` : "The term breaks already match the Victorian school calendar."); }} /> : null}
     {draft && <section className={card + " p-5"} aria-label={draft.id ? "Edit break" : "Add break"}>
       <h2 className="font-heading text-lg font-bold text-foreground-950">{draft.id ? "Edit break" : "Add break"}</h2>
       {perCourse && <label className="mt-3 block text-sm font-medium text-foreground-800">Applies to

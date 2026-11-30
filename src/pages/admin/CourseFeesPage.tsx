@@ -197,7 +197,7 @@ export default function CourseFeesPage({ courseId }: { courseId?: string } = {})
               return list.map((p, index) => <tr key={c.id + ":" + p.label} className={"align-top " + (index ? "bg-background-100/50" : "")} data-testid="course-fee-row">
                 <td>{index === 0 ? <>
                   <span className="font-medium text-foreground-900">{c.code} {c.name}</span>
-                  {!c.isActive ? <Badge className="ml-2">Inactive</Badge> : null}
+                  {!c.isActive ? <Badge>Inactive</Badge> : null}
                 </> : <span className="pl-3 text-xs font-medium text-foreground-600">↳ {p.label}</span>}</td>
                 <td className="whitespace-nowrap text-right font-semibold tabular-nums">{p.items.length ? money(feeTotal(p.items)) : <span className="font-normal text-foreground-400">Not set</span>}</td>
                 <td className="whitespace-nowrap text-right tabular-nums">{cell(sum(p.items, ["enrolment", "application"]))}</td>

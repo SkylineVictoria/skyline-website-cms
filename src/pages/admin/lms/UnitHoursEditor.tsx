@@ -1,7 +1,7 @@
 // Every selected unit's SLIT hours in one table: SLIT hours split into theory, practical and assessment (40 / 40 / 20 suggested
 // from the nominal hours), with the weeks they take. Saving accepts the hours of every row and sets each unit's duration.
 // Used from Courses > Units ("Edit all hours") and as step 3 of the new course wizard.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { HOURS_PER_WEEK, loadUnitHours, roundWeeks, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
 
@@ -9,7 +9,16 @@ type Row = HoursSplit & { unit: RtoUnit; accepted: boolean; touched: boolean };
 const PARTS = [["theoryHours", "Theory"], ["practicalHours", "Practical"], ["assessmentHours", "Assessment"]] as const;
 const num = (v: string) => (v.trim() === "" ? 0 : Math.max(0, Math.round(Number(v) || 0)));
 
-export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, nextStep, backStep }: {
+/** The editor in a popup, or inline in the page (a course's Units tab, owner 2026-11-30): the same table, checks and Save. */
+function Frame({ inline, footer, children, ...modal }: ComponentProps<typeof Modal> & { inline: boolean }) {
+  if (!inline) return <Modal {...modal} footer={footer}>{children}</Modal>;
+  return <section aria-label={modal.title} className="mt-3 rounded-lg border border-primary-200 bg-background-50">
+    <div className="px-4 py-3">{children}</div>
+    <div className="sticky bottom-0 flex justify-end border-t border-background-200 bg-background-50 px-4 py-3">{footer}</div>
+  </section>;
+}
+
+export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, nextStep, backStep, inline = false }: {
   course: Pick<RtoCourse, "id" | "code" | "name">;
   onClose: () => void;
   onSaved: () => void;
@@ -19,6 +28,8 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
   nextStep?: { label: string; onClick: () => void };
   /** New course wizard: the step before this one. */
   backStep?: { label: string; onClick: () => void };
+  /** In the page instead of a popup (Cancel leaves the edit view). */
+  inline?: boolean;
 }) {
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -74,7 +85,7 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
   };
 
   const cell = "w-20 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-right text-sm";
-  return <Modal open keepOpen={!!stepLabel} closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Unit hours · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy && !stepLabel) onClose(); }}
+  return <Frame inline={inline} open keepOpen={!!stepLabel} closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Unit hours · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy && !stepLabel) onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700"><b>{total.toLocaleString()} SLIT hours</b> · about {weeks} weeks at {HOURS_PER_WEEK} hours a week (CoE)</span>
       <div className="flex gap-2">
@@ -117,5 +128,5 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
         {!rows.length ? <p className="p-4 text-center text-sm text-foreground-500">No units are selected on this course yet. Add units first.</p> : null}
       </div>
     </div> : null}
-  </Modal>;
+  </Frame>;
 }

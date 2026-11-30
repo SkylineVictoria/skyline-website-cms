@@ -360,8 +360,6 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     units={rows.flatMap(({ course, unit }) => unit.id ? [{ id: unit.id, code: unit.code, name: unit.name, course_id: course.id }] : [])}
     unitHint={bulk.hint} initialFiles={bulk.files} onClose={() => setBulk(null)} />;
   const dialogs = <>
-    {editingHours && selectedCourse && <UnitHoursEditor course={selectedCourse} onClose={() => setEditingHours(false)}
-      onSaved={() => { void refreshHours(selectedCourse.id); void reloadCourse(selectedCourse.id); }} />}
     {picking && selectedCourse && <AddUnitsFromTga course={selectedCourse} units={details.find(d => d.course.id === selectedCourse.id)?.units ?? []}
       onClose={() => setPicking(false)} onDone={() => void reloadCourse(selectedCourse.id)} />}
   </>;
@@ -457,7 +455,8 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         <label className="flex items-center gap-1.5 text-foreground-600"><input type="checkbox" checked={showDocs} onChange={event => setShowDocs(event.target.checked)} />Show document names</label>
       </div>
       {hoursError ? <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{hoursError}</p> : null}
-      {(() => {
+      {editingHours && selectedCourse ? <UnitHoursEditor inline course={selectedCourse} onClose={() => setEditingHours(false)}
+        onSaved={() => { setEditingHours(false); void refreshHours(selectedCourse.id); void reloadCourse(selectedCourse.id); }} /> : (() => {
         // Columns with nothing to show are left out (prerequisites, documents), so the table fits beside the course list.
         const showNeeds = paged.some(r => r.unit.id && needs[r.unit.id]?.length);
         const showDocCol = showDocs || paged.some(r => { const d = r.unit.id ? docs[r.unit.id] : undefined; return !!d && d.learning.length + d.resources.length + d.assessments.length + d.pending.length > 0; });

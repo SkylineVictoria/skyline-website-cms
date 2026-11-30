@@ -3,6 +3,7 @@ import ListPane from "@/pages/admin/components/ListPane";
 import { paneGrid, useListPane, type Pane } from "@/pages/admin/lib/listPane";
 import { courseWeeksLabel, generateClassSessions, HOURS_PER_WEEK, intakeDefaultName, registeredWeeks, loadIntakeLoads, loadUnitHours, rto, rtoFlow, setIntakeLoad, shownHours, type CourseDetail, type IntakeDetail, type RtoCourse, type StudyLoad, type UnitHours } from "@/pages/admin/lib/rto";
 import TrainingGovCourseImport, { TrainingGovOverview } from "./TrainingGovCourseImport";
+import CricosOverview from "./CricosOverview";
 import { CourseFacts } from "@/pages/admin/components/rto/CourseSteps";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { DangerDialog } from "@/pages/admin/components/ui";
@@ -386,7 +387,7 @@ export default function LmsCoursesPage() {
     }).catch(() => undefined);
   };
   const facts: [string, string][] = selected ? [
-    ["Duration", detailLoading ? "…" : slitDuration || "—"], ["Delivery", selected.mode || "—"], ["Campus", selected.campus || "—"],
+    ["Duration", detailLoading ? "…" : slitDuration || "—"], ["Delivery", selected.mode || "—"],
     ["Units", detail ? String(units.length) : "…"],
     ["SLIT hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"],
   ] : [];
@@ -551,8 +552,8 @@ export default function LmsCoursesPage() {
                   <i className="ri-refresh-line" aria-hidden="true" />Sync with Training.gov.au and CRICOS</button>
                 {wizardUnfinished ? <button type="button" className={menuItem} disabled={!detail} title="Resume the course setup at its next unfinished step" onClick={() => { setMenuOpen(false); continueSetup(); }}>
                   <i className="ri-magic-line" aria-hidden="true" />Continue setup</button> : null}
-                <button type="button" className={menuItem} disabled={saving || !detail || (!selected.isActive && setupStep !== "done")}
-                  title={!selected.isActive && setupStep !== "done" ? "Finish the new course wizard first." : undefined}
+                <button type="button" className={menuItem} disabled={saving || !detail}
+                  title={!selected.isActive && setupStep !== "done" ? "Setup is not finished yet: the course can still be made active." : undefined}
                   onClick={() => { setMenuOpen(false); void save("course_save", { isActive: !selected.isActive }); }}>
                   <i className={selected.isActive ? "ri-pause-circle-line" : "ri-play-circle-line"} aria-hidden="true" />Mark as {selected.isActive ? "inactive" : "active"}</button>
                 <button type="button" className={menuItem + " text-red-700"} disabled={saving} onClick={() => { setMenuOpen(false); void remove(); }}>
@@ -586,6 +587,7 @@ export default function LmsCoursesPage() {
             </div>
             <div role="tabpanel" className="pt-4">
               {shownTab === "overview" && detail && selected ? <TrainingGovOverview key={selectedId + ":" + reloadKey} courseId={selectedId} courseCode={selected.code} units={detail.units} /> : null}
+              {shownTab === "overview" && detail && selected ? <div className="mt-4"><CricosOverview key={selectedId + ":cricos:" + reloadKey} courseId={selectedId} cricosCode={selected.cricos ?? ""} /></div> : null}
               {shownTab === "units" && selectedId ? <LmsUnitsPage key={selectedId + ":" + reloadKey} embeddedCourseId={selectedId} /> : null}
             </div>
           </>}

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/pages/admin/lib/supabase';
 import { Button } from '@/pages/admin/components/ui';
 import { inputClass } from './state';
+import { PhoneInput } from '@/components/feature/applicationInputs';
+import { phoneProblem } from '../../../../supabase/functions/_shared/validation/phone';
 import { checkGoogleMapsConnection } from '@/lib/signingApi';
 import { omaraCheckConnection } from '@/lib/omaraApi';
 
@@ -234,8 +236,11 @@ function TestSend({ channel, busy }: { channel: 'sms' | 'whatsapp'; busy: boolea
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap gap-2">
-        <input className={inputClass + ' min-w-0 flex-1'} type="tel" value={to} onChange={e => setTo(e.target.value)} placeholder="Your mobile, e.g. 0412 345 678" aria-label="Test phone number" />
-        <Button variant="outline" disabled={busy || running || !to.trim()} onClick={() => void run()}>Send test</Button>
+        {/* The shared phone field: a mobile, sent as E.164. */}
+        <div className="min-w-0 flex-1" aria-label="Test phone number">
+          <PhoneInput id={`comm-test-phone-${channel}`} name="test_phone" kind="mobile" value={to} onChange={setTo} />
+        </div>
+        <Button variant="outline" disabled={busy || running || !to.trim() || Boolean(phoneProblem(to, 'mobile'))} onClick={() => void run()}>Send test</Button>
       </div>
       {state && <p className="text-xs" role="status">{state}</p>}
     </div>

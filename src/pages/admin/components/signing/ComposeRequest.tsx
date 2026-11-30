@@ -15,6 +15,7 @@ import OfferLetterDrawer from "@/components/shared/application-status/OfferLette
 import { getStudent, type ApplicationRow } from "@/pages/admin/lib/businessData";
 import { LETTER_CATEGORY } from "@/lib/offerLetters";
 import { putPdfOnLetterhead } from "@/lib/letterheadDesigner";
+import { formatPhoneValues } from "../../../../../supabase/functions/_shared/validation/phone";
 
 export interface SubjectPreset { type: "student" | "employee" | "agent" | "agency"; id: string; name?: string }
 interface Person { role: string; label: string; name: string; email: string; order: number; required: boolean }
@@ -95,6 +96,8 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
       if (subjectType === "employee") {
         try { const letter = templateValues(await templatePerson(subjectId)); s = { ...s, values: { ...Object.fromEntries(Object.entries(letter).filter(([, v]) => String(v ?? "").trim())), ...s.values } }; } catch { /* the signing names still fill */ }
       }
+      // PHONE-AU follow-up: the record's phones (stored as E.164) prefill formatted, as the document prints them.
+      s = { ...s, values: formatPhoneValues(s.values ?? {}) };
       if (!live) return; setSubject(s);
       setPeople((rows) => rows.map((r, i) => i === 0 && !r.name && !r.email ? { ...r, name: s.name, email: s.email } : r));
     }).catch((e: Error) => { if (live) setError(e.message); });

@@ -29,7 +29,8 @@ interface FullCalendar {
   intake: { id: string; name: string; calendar: "coe" | "voe"; imported: boolean; start: string;
     batches: { id: string; type: "regular" | "prerequisite" | "catch_up"; name: string; status: string; start: string | null; end: string | null; units: number; classes: number; mine: number }[] } | null;
   units: { unitId: string; code: string; name: string; order: number; state: "finished" | "placed" | "missing"; label: string; nyc: boolean;
-    batchType: string | null; batch: string | null; start: string | null; end: string | null; nextStart: string | null; nextEnd: string | null }[];
+    batchType: string | null; batch: string | null; start: string | null; end: string | null; nextStart: string | null; nextEnd: string | null;
+    regularStart?: string | null; regularEnd?: string | null }[];
 }
 /** OUTSIDE-UNITS (owner, 2026-12-01): a unit aXcelerate sent that is not in the course, waiting for a decision. */
 interface OutsideUnit { id: string; code: string; name: string | null; outcome: string | null; start: string | null; end: string | null; decision: "pending" | "credit_transfer" | "added_to_course" | "ignored";
@@ -686,6 +687,15 @@ function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: strin
   const catchUp = cal.intake?.batches.find((b) => b.type === "catch_up");
   const count = (k: string) => cal.units.filter((u) => u.state === k).length;
   const TONE: Record<string, string> = { finished: "bg-green-100 text-green-800", placed: "bg-primary-100 text-primary-800", missing: "bg-red-100 text-red-800" };
+  // REGULAR-ASSIGN (owner, 2026-12-01): a unit in catch-up (or missing) goes back to the intake's Regular batch while it still runs it.
+  const toRegular = async (unitId: string, code: string, start: string | null | undefined, end: string | null | undefined) => {
+    if (!cal.intake || !window.confirm(`Move ${code} to the Regular batch (${fmtD(start)} – ${fmtD(end)})? Its place in the catch-up batch is released.`)) return;
+    setBusy(true); setError("");
+    const { error: e } = await supabase.rpc("regular_assign", { p_group: cal.intake.id, p_enrolment: enrolmentId, p_unit: unitId });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    onChanged(`${code} moved to the Regular batch (${fmtD(start)} – ${fmtD(end)}).`);
+  };
   const move = async (unitId: string, code: string) => {
     if (!cal.intake) return;
     setBusy(true); setError("");
@@ -712,7 +722,9 @@ function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: strin
           {u.nyc ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">NYC</span> : null}</td>
         <td className="px-3 py-2 text-xs">{u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
-        <td className="px-3 py-2 text-right">{u.state !== "finished" && catchUp && u.batchType !== "catch_up" ? <button type="button" className={btn} disabled={busy}
+        <td className="space-y-1 px-3 py-2 text-right">{u.state !== "finished" && u.regularStart && u.label !== "Regular" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
+          title={`Regular batch: ${fmtD(u.regularStart)} – ${fmtD(u.regularEnd)}`} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>Move to regular</button> : null}
+          {u.state !== "finished" && catchUp && u.batchType !== "catch_up" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
           onClick={() => { setMoving(moving === u.unitId ? null : u.unitId); setError("");
             const s0 = u.nextStart && u.nextStart >= today ? u.nextStart : today; setF({ start: s0, end: u.nextEnd && u.nextEnd >= s0 ? u.nextEnd : s0, weekday: 1, from: "09:00", to: "13:00" }); }}>Move to catch-up…</button> : null}
           {!catchUp && u.state !== "finished" ? <span className="text-xs text-foreground-400">No catch-up batch</span> : null}</td>

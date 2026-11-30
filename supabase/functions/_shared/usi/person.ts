@@ -1,6 +1,7 @@
 // From the application's answers (student details merged with the application's own values) to the USI fields (2026-11-23).
-// Pure: no imports, no runtime APIs. The answers come from the database (usi_access), never from the caller, so the form cannot be used
-// to check a USI against made-up details.
+// Pure: no runtime APIs (only the shared phone rules). The answers come from the database (usi_access), never from the caller, so the form
+// cannot be used to check a USI against made-up details.
+import { auMobileNational } from "../validation/phone.ts";
 
 export type Values = Record<string, unknown>;
 const s = (v: unknown) => String(v ?? "").trim();
@@ -41,9 +42,7 @@ export const usiTownOfBirth = (v: Values) => s(v.place_of_birth).split(",")[0].r
 
 /** Australian mobile as 04xxxxxxxx (the only form Locate accepts); null for any other number. */
 export function usiAustralianMobile(raw: unknown): string | null {
-  const d = s(raw).replace(/\D/g, "");
-  const national = d.startsWith("61") && d.length === 11 ? "0" + d.slice(2) : d;
-  return /^04\d{8}$/.test(national) ? national : null;
+  return auMobileNational(s(raw));
 }
 /** Mobile for CreateUSI: 10 to 12 characters, "+" allowed first. */
 export function usiCreateMobile(raw: unknown): string | null {

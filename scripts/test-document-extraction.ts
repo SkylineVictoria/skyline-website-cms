@@ -253,28 +253,72 @@ test("USI service: identity documents and the application's answers", async () =
   assert.deepEqual(person.usiVerifyInput({ first_name: "A", last_name: "", dob: "" }).problems, ["the date of birth"]);
 });
 
-test("phone: Australian normalisation, validation and display", async () => {
-  const { normalizePhoneInput, validatePhone, formatPhone, formatNational, parseStoredPhone, AU_PHONE_MESSAGE } = await import("../supabase/functions/_shared/validation/identifiers.ts");
-  const check = (dial: string, typed: string) => { const n = normalizePhoneInput(dial, typed); return { e164: n.e164, message: validatePhone(n.dial, n.national) }; };
-  assert.deepEqual(check("61", "0412345678"), { e164: "+61412345678", message: "" });
-  assert.deepEqual(check("61", "+61412345678"), { e164: "+61412345678", message: "" });
-  assert.deepEqual(check("61", "412345678"), { e164: "+61412345678", message: "" });
-  assert.deepEqual(check("61", "0412 345 678"), { e164: "+61412345678", message: "" });
-  assert.deepEqual(check("61", "0291234567"), { e164: "+61291234567", message: "" });
-  assert.equal(check("61", "12345").message, AU_PHONE_MESSAGE);
-  assert.deepEqual(check("61", "0505345678"), { e164: "+61505345678", message: "" });
-  assert.equal(check("61", "05053456").message, AU_PHONE_MESSAGE);
-  assert.deepEqual(check("61", ""), { e164: "", message: "" });
-  assert.equal(check("91", "9876543210").message, "");
-  assert.equal(check("91", "+441234567890").e164, "+441234567890");
-  assert.equal(formatPhone("+61412345678"), "041 234 5678");
-  assert.equal(formatPhone("0412345678"), "041 234 5678");
-  assert.deepEqual(check("61", "041 234 5678"), { e164: "+61412345678", message: "" });
-  assert.equal(formatPhone("+919876543210"), "+91 987 654 321 0");
-  assert.equal(formatPhone("(03) 9123 4567"), "(03) 9123 4567");
-  assert.equal(parseStoredPhone("(03) 9123 4567"), null);
-  // Australian digits format live with the trunk 0 added, grouped 3-3-4.
-  assert.equal(formatNational("61", "4"), "04");
-  assert.equal(formatNational("61", "4123"), "041 23");
-  assert.equal(formatNational("61", "291234567"), "029 123 4567");
+test("phone (PHONE-AU): normalizePhone accepts every way of writing an Australian or foreign number", async () => {
+  const phone = await import("../supabase/functions/_shared/validation/phone.ts");
+  const mobile = "+61451957542";
+  for (const typed of ["0451957542", "0451 957 542", "+61 451 957 542", "61451957542", "+61 0451 957 542", "+610451957542", "+61 (0) 451 957 542", "0061 451 957 542", "0451-957-542"]) {
+    assert.equal(phone.normalizePhone(typed), mobile, typed);
+    assert.equal(phone.isValidPhone(typed), true, typed);
+  }
+  // Landlines, 1300 / 1800 and 13 numbers.
+  assert.equal(phone.normalizePhone("02 9876 5432"), "+61298765432");
+  assert.equal(phone.normalizePhone("+61 2 9876 5432"), "+61298765432");
+  assert.equal(phone.normalizePhone("(03) 9123 4567"), "+61391234567");
+  assert.equal(phone.normalizePhone("1300 123 456"), "+611300123456");
+  assert.equal(phone.normalizePhone("1800123456"), "+611800123456");
+  assert.equal(phone.normalizePhone("13 14 50"), "+61131450");
+  // Other countries need their code; Indian, UK, NZ, US.
+  assert.equal(phone.normalizePhone("+91 98765 43210"), "+919876543210");
+  assert.equal(phone.normalizePhone("919876543210"), "+919876543210");
+  assert.equal(phone.normalizePhone("+44 7911 123456"), "+447911123456");
+  assert.equal(phone.normalizePhone("0064 21 123 4567"), "+64211234567");
+  assert.equal(phone.normalizePhone("+1 415 555 2671"), "+14155552671");
+  assert.equal(phone.normalizePhone("98765 43210", "IN"), "+919876543210", "another default country");
+  // Garbage.
+  for (const bad of ["", "   ", "abc", "12345", "0412 345 6789", "04123456", "+0412345678", "0412345678; DROP", "+61 412 345 678 ext", "+61+412345678", "x".repeat(50), null, undefined]) {
+    assert.equal(phone.normalizePhone(bad), null, String(bad));
+    assert.equal(phone.isValidPhone(bad), false, String(bad));
+  }
+});
+
+test("phone (PHONE-AU): formatPhone shows Australian numbers 4-3-3 / 2-4-4 nationally and others internationally", async () => {
+  const phone = await import("../supabase/functions/_shared/validation/phone.ts");
+  assert.equal(phone.formatPhone("+61451957542"), "0451 957 542");
+  assert.equal(phone.formatPhone("0451957542"), "0451 957 542");
+  assert.equal(phone.formatPhone("+61 0451 957 542"), "0451 957 542", "the 0 and +61 never together");
+  assert.equal(phone.formatPhone("+61298765432"), "02 9876 5432");
+  assert.equal(phone.formatPhone("+61391234567"), "03 9123 4567");
+  assert.equal(phone.formatPhone("+611300123456"), "1300 123 456");
+  assert.equal(phone.formatPhone("+611800123456"), "1800 123 456");
+  assert.equal(phone.formatPhone("+61131450"), "13 14 50");
+  assert.equal(phone.formatPhone("+919876543210"), "+91 98765 43210");
+  assert.equal(phone.formatPhone("+447911123456"), "+44 7911 123456");
+  // Unparseable values come back exactly as stored.
+  for (const raw of ["", "abc", "12345", "03 9xxx; 0412", "call reception"]) assert.equal(phone.formatPhone(raw), raw);
+  assert.equal(phone.formatPhone(null), "");
+  assert.equal(phone.phoneHref("0451 957 542"), "tel:+61451957542");
+  assert.equal(phone.phoneHref("abc"), "");
+  // Shared by the review screen / PDF.
+  const { formatStoredValue, formatPhone } = await import("../supabase/functions/_shared/validation/identifiers.ts");
+  assert.equal(formatPhone, phone.formatPhone);
+  assert.equal(formatStoredValue("mobile", "+61412345678"), "0412 345 678");
+  assert.equal(formatStoredValue("ec_phone", "+919876543210"), "+91 98765 43210");
+});
+
+test("phone (PHONE-AU): mobile-only checks and messages", async () => {
+  const phone = await import("../supabase/functions/_shared/validation/phone.ts");
+  assert.equal(phone.isMobilePhone("0451 957 542"), true);
+  assert.equal(phone.isMobilePhone("+91 98765 43210"), true);
+  assert.equal(phone.isMobilePhone("+1 415 555 2671"), true, "US numbers cannot be told apart: fixed-or-mobile counts");
+  for (const notMobile of ["02 9876 5432", "1300 123 456", "13 14 50", "abc", ""]) assert.equal(phone.isMobilePhone(notMobile), false, notMobile);
+  assert.equal(phone.normalizeMobile("0451957542"), "+61451957542");
+  assert.equal(phone.normalizeMobile("1300 123 456"), null);
+  assert.equal(phone.phoneProblem(""), "");
+  assert.equal(phone.phoneProblem("1300 123 456"), "");
+  assert.equal(phone.phoneProblem("12345"), phone.PHONE_MESSAGE);
+  assert.equal(phone.phoneProblem("02 9876 5432", "mobile"), phone.MOBILE_MESSAGE);
+  assert.ok(phone.PHONE_MESSAGE.includes("0412 345 678") && !phone.PHONE_MESSAGE.includes("041 234 5678"), "messages show the 4-3-3 form");
+  assert.equal(phone.auMobileNational("+61 451 957 542"), "0451957542");
+  assert.equal(phone.auMobileNational("02 9876 5432"), null);
+  assert.equal(phone.auMobileNational("+919876543210"), null);
 });

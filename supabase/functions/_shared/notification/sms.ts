@@ -5,6 +5,7 @@
 // standards only, and messages and errors are fixed strings, never phone numbers, bodies, credentials or provider text.
 
 import type { SendOutcome } from "./delivery.ts";
+import { normalizeMobile } from "../validation/phone.ts";
 
 export const CLICKSEND_API = "https://rest.clicksend.com/v3";
 /** Four concatenated GSM-7 segments; longer bodies are cut, never split into separate sends. The live limit is the Business Rule
@@ -14,27 +15,9 @@ export const MAX_SMS_BODY_CHARS = 612;
 export interface SmsMessage { deliveryId: string; to: string; body: string; from?: string }
 export interface SmsProvider { readonly id: string; send(message: SmsMessage): Promise<SendOutcome> }
 
-const E164 = /^\+[1-9]\d{7,14}$/;
 /** ClickSend sender: an alphanumeric ID (1-11 characters, starting with a letter) or an E.164 number. */
 const SENDER_ID = /^(?:[A-Za-z][A-Za-z0-9 ]{0,10}|\+[1-9]\d{7,14})$/;
 const MESSAGE_ID = /^[A-Za-z0-9-]{8,64}$/;
-
-/**
- * An E.164 number, or null when it is not a plausible mobile number. Spaces, dashes, dots and brackets are ignored.
- * Without a leading + the number is read as Australian: 04XXXXXXXX or 4XXXXXXXX become +614XXXXXXXX, and 61... gains its +.
- */
-export function normalizePhoneNumber(input: string): string | null {
-  const raw = (input ?? "").trim();
-  if (!raw || raw.length > 32 || /[^\d\s+().-]/.test(raw)) return null;
-  let digits = raw.replace(/[\s().-]/g, "");
-  if (digits.startsWith("+")) return E164.test(digits) ? digits : null;
-  if (digits.startsWith("00")) digits = `+${digits.slice(2)}`;
-  else if (/^04\d{8}$/.test(digits)) digits = `+61${digits.slice(1)}`;
-  else if (/^4\d{8}$/.test(digits)) digits = `+61${digits}`;
-  else if (/^61\d{9}$/.test(digits)) digits = `+${digits}`;
-  else return null;
-  return E164.test(digits) ? digits : null;
-}
 
 /** Plain single-line-safe text: control characters other than newline become spaces, runs collapse, and the body is capped. */
 export function cleanSmsBody(body: string, maxChars: number = MAX_SMS_BODY_CHARS): string {
@@ -49,7 +32,7 @@ export function createClickSendProvider(options: { username: string; apiKey: str
   return {
     id: "clicksend",
     async send(message) {
-      const to = normalizePhoneNumber(message.to);
+      const to = normalizeMobile(message.to);
       if (!to) return { kind: "failed", code: "invalid_recipient" };
       const body = cleanSmsBody(message.body, options.maxChars);
       if (!body) return { kind: "failed", code: "empty_body" };

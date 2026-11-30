@@ -12,7 +12,7 @@
 import type { CaptchaVerifier } from "../_shared/captcha.ts";
 import { cleanEmail } from "../_shared/user-input.ts";
 import { publicEmailTakenBody } from "../_shared/identity-email.ts";
-import { toE164 } from "../_shared/staff-phone.ts";
+import { normalizePhone } from "../_shared/validation/phone.ts";
 import { MAX_RESUME_BYTES, RESUME_TYPES, detectResume, safeFilename } from "../_shared/resume-file.ts";
 
 export { MAX_RESUME_BYTES, RESUME_TYPES, detectResume, safeFilename };
@@ -69,7 +69,7 @@ export async function handleApply(form: FormData, meta: { ip: string | null }, d
   if (!last.ok) return fieldError("lastName", last.error);
   const email = cleanEmail(form.get("email"));
   if (!email.ok) return fieldError("email", email.error);
-  const phone = toE164(form.get("phone"));
+  const phone = normalizePhone(form.get("phone"));
   if (!phone) return fieldError("phone", "Enter your mobile number with its country code.");
   if (String(form.get("agreed") ?? "") !== "true") return fieldError("agreed", "Please agree to the terms and privacy policy.");
 

@@ -4,11 +4,11 @@
  */
 
 import { validateAbn } from "../../supabase/functions/_shared/validation/abn";
-import { CONTROL, dateOfBirthProblem, emailProblem, mobileProblem, nameProblem, parseDateOfBirth, type AgeRange } from "../../supabase/functions/_shared/validation/person";
+import { CONTROL, dateOfBirthProblem, emailProblem, mobileProblem, nameProblem, parseDateOfBirth, phoneProblem, type AgeRange } from "../../supabase/functions/_shared/validation/person";
 import { passwordProblem } from "./passwords";
 
 // Email, name, mobile and date-of-birth rules are the shared ones (also used by the staff onboarding wizard).
-export { dateOfBirthProblem, dateOfBirthRange, emailProblem, mobileProblem, parseDateOfBirth, validEmail } from "../../supabase/functions/_shared/validation/person";
+export { dateOfBirthProblem, dateOfBirthRange, emailProblem, mobileProblem, parseDateOfBirth, phoneProblem, validEmail } from "../../supabase/functions/_shared/validation/person";
 
 export type EnrolKind = "student" | "agent" | "staff";
 
@@ -69,9 +69,9 @@ export function validateAgentEnrol(form: AgentEnrolForm): EnrolErrors<AgentEnrol
   const abn = abnProblem(form.abn); if (abn) errors.abn = abn;
   const contact = nameProblem(form.contactName, "contact person's name"); if (contact) errors.contactName = contact;
   const email = emailProblem(form.email); if (email) errors.email = email.replace("your email address", "your work email address");
-  // The country-code phone field gives +61… (Australian numbers: 10 digits starting with 0) or another country's number.
-  const phone = mobileProblem(form.phone);
-  if (phone) errors.phone = phone.replace("mobile number", "phone number");
+  // The phone field stores E.164: an Australian number (mobile, landline, 1300 / 1800 / 13) or another country's number.
+  const phone = phoneProblem(form.phone, "Enter your phone number.");
+  if (phone) errors.phone = phone;
   if (!form.agreed) errors.agreed = "Please agree to the terms and privacy policy.";
   return errors;
 }

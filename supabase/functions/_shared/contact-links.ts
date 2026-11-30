@@ -3,7 +3,8 @@
 // setting a password or submitting (migration 20261126170517_contact_verify_everyone). This file: the text side, shared by
 // document-signing, staff-admin / staff-onboarding and cms-admin-users. Texts go through the organisation's ClickSend connection
 // (Integrations › Connections, public.invite_sms_settings); not connected = no text, never an error, the email is never blocked.
-import { createClickSendProvider, normalizePhoneNumber } from "./notification/sms.ts";
+import { createClickSendProvider } from "./notification/sms.ts";
+import { normalizeMobile } from "./validation/phone.ts";
 import { simpleEmailHtml } from "./email-html.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -35,7 +36,7 @@ export async function sendText(service: Service, input: { mobile: string; body: 
   try {
     const { data: settings } = await service.rpc("invite_sms_settings");
     if (!settings?.username || !settings?.apiKey) return { state: "skipped", code: "not_connected", to: "" };
-    const to = normalizePhoneNumber(String(input.mobile ?? ""));
+    const to = normalizeMobile(String(input.mobile ?? ""));
     if (!to) return { state: "skipped", code: "no_mobile", to: "" };
     const provider = createClickSendProvider({ username: settings.username, apiKey: settings.apiKey, senderId: settings.from ?? undefined, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
     const outcome = await provider.send({ deliveryId: input.deliveryId, to, body: input.body });

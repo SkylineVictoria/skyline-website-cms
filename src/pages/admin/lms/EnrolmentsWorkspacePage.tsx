@@ -24,6 +24,12 @@ interface Extra {
   outside?: OutsideUnit[];
 }
 /** ENROLMENT-CALENDAR (owner, 2026-12-01): the student's intake with its batches and every unit in master calendar order. */
+type Missed = {
+  pauses: { id: string; kind: string; start: string; expectedReturn: string | null; actualReturn: string | null; until: string; open: boolean; reason: string | null }[];
+  units: { unitId: string; code: string; name: string; unitHours: number | null; batch: string | null; start: string | null; end: string | null; classes: number; hours: number;
+    missedClasses: number; missedHours: number; missedFrom: string | null; missedTo: string | null; gap: "full" | "part" | "none" }[];
+  missedClasses: number; missedHours: number; unitsMissed: number;
+};
 interface FullCalendar {
   calendar: "coe" | "voe";
   intake: { id: string; name: string; calendar: "coe" | "voe"; imported: boolean; start: string;
@@ -59,6 +65,15 @@ const KIND: Record<string, string> = {
 };
 const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", deferred: "Defer", suspended: "Suspend", withdrawn: "Withdraw", completed: "Mark completed" };
 const fmt = formatQualificationDate;
+// MISSED-HOURS (owner, 2026-12-01): a catch-up is sized from the hours missed: one weekly class of from-to, weeks until the hours are made up.
+const classHours = (from: string, to: string) => { const [a, b] = [from, to].map((t) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); }); return Math.max(0, (b - a) / 60); };
+const catchUpEnd = (start: string, hours: number, from: string, to: string) => {
+  const per = classHours(from, to);
+  if (!start || !per || !hours) return start;
+  const d = new Date(`${start}T00:00:00`); d.setDate(d.getDate() + Math.ceil(hours / per) * 7 - 1);
+  return d.toISOString().slice(0, 10);
+};
+const hrs = (n: number | string | null | undefined) => `${Math.round(Number(n ?? 0) * 10) / 10} h`;
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");
 const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const btn = "rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100 disabled:opacity-50";
@@ -480,13 +495,13 @@ function EnrolmentUnits({ qualification, extra }: { qualification: Qualification
 
 /** Return wizard (phase 5): 1 return date, 2 gap check, 3 a catch-up plan per missed unit, 4 the rejoin unit in the home cohort. One server call at the end. */
 interface ReturnOption { batchId: string; cohort: string; cohortType: string | null; start: string; end: string; seatsLeft: number | null; clashes: number }
-interface ReturnUnit { unitId: string; code: string; name: string; status: string; cohort: string | null; sessions: number; missed: number; gap: "full" | "part" | "none"; options: ReturnOption[] }
+interface ReturnUnit { unitId: string; code: string; name: string; status: string; cohort: string | null; sessions: number; missed: number; hours?: number; missedHours?: number; unitHours?: number | null; gap: "full" | "part" | "none"; options: ReturnOption[] }
 interface ReturnPlan {
   pause: { kind: string; start: string; expectedReturn: string | null; reason: string | null } | null; homeCohort: string | null;
   catchUpCohort: { groupId: string; batchId: string; name: string } | null; units: ReturnUnit[];
   nextUnit: { batchId: string; code: string; start: string } | null; rejoinOptions: { batchId: string; code: string; name: string; start: string; end: string }[]; expectedEnd: string | null;
 }
-type Choice = { action: "join" | "catchup" | "later" | "none"; batchId: string; start: string; end: string; weekday: number; from: string; to: string };
+type Choice = { action: "join" | "catchup" | "later" | "none"; batchId: string; start: string; end: string; weekday: number; from: string; to: string; hours: number };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDone }: { enrolmentId: string; studentName: string; expectedReturn: string | null; onClose: () => void; onDone: (msg: string) => void }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -507,11 +522,17 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
     const p = data as ReturnPlan; setPlan(p);
     // Default per missed unit: the first batch already running it from the return date, else arrange later.
     setChoices(Object.fromEntries(p.units.filter((u) => u.gap !== "none").map((u) => [u.unitId, {
-      action: u.options[0] ? "join" : "later", batchId: u.options[0]?.batchId ?? "", start: date, end: date, weekday: 1, from: "09:00", to: "13:00" } as Choice])));
+      action: u.options[0] ? "join" : "later", batchId: u.options[0]?.batchId ?? "", start: date, end: catchUpEnd(date, Number(u.missedHours ?? 0), "09:00", "13:00"),
+      weekday: 1, from: "09:00", to: "13:00", hours: Number(u.missedHours ?? 0) } as Choice])));
     setRejoin(p.nextUnit?.batchId ?? "");
     setStep(2);
   };
-  const set = (unit: string, patch: Partial<Choice>) => setChoices((c) => ({ ...c, [unit]: { ...c[unit], ...patch } }));
+  // a change of start, hours or class time moves the end date so the catch-up covers the hours (the end can still be changed by hand)
+  const set = (unit: string, patch: Partial<Choice>) => setChoices((c) => {
+    const n = { ...c[unit], ...patch };
+    if (!("end" in patch) && ("start" in patch || "hours" in patch || "from" in patch || "to" in patch)) n.end = catchUpEnd(n.start, n.hours, n.from, n.to);
+    return { ...c, [unit]: n };
+  });
   const problems = missed.flatMap((u) => {
     const c = choices[u.unitId];
     if (!c) return [];
@@ -552,7 +573,7 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
             {plan.pause ? <p>{plan.pause.kind === "suspension" ? "Suspended" : "Deferred"} {fmt(plan.pause.start)} – {fmt(date)}{plan.pause.reason ? ` · ${plan.pause.reason}` : ""}. Home cohort: <b>{plan.homeCohort ?? "none"}</b>.</p> : null}
             {missed.length ? <ul className="divide-y divide-background-200 rounded-lg border border-background-200">{missed.map((u) => <li key={u.unitId} className="flex flex-wrap justify-between gap-2 p-2">
               <span><b>{u.code}</b> <span className="text-foreground-600">{u.name}</span>{u.cohort ? <span className="text-xs text-foreground-500"> · {u.cohort}</span> : null}</span>
-              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${u.gap === "full" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>{u.gap === "full" ? "Missed fully" : `Missed ${u.missed} of ${u.sessions} classes`}</span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${u.gap === "full" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>{u.gap === "full" ? `Missed fully: ${u.missed} classes, ${hrs(u.missedHours)}` : `Missed ${u.missed} of ${u.sessions} classes · ${hrs(u.missedHours)} of ${hrs(u.hours)}`}</span>
             </li>)}</ul> : <p className="rounded-lg bg-green-50 p-2 text-green-800">No classes were missed during the pause.</p>}
             <p>Next unit of the home cohort: {plan.nextUnit ? <b>{plan.nextUnit.code} from {fmt(plan.nextUnit.start)}</b> : "none planned after this date"}.</p>
           </> : null}
@@ -560,7 +581,7 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
             {!missed.length ? <p className="text-foreground-600">Nothing to catch up.</p> : missed.map((u) => {
               const c = choices[u.unitId];
               return <fieldset key={u.unitId} className="space-y-2 rounded-lg border border-background-200 p-3">
-                <legend className="px-1 font-semibold">{u.code} <span className="font-normal text-foreground-500">({u.gap === "full" ? "missed fully" : `${u.missed} classes missed`})</span></legend>
+                <legend className="px-1 font-semibold">{u.code} <span className="font-normal text-foreground-500">({u.gap === "full" ? "missed fully" : `${u.missed} classes missed`} · {hrs(u.missedHours)} to make up{u.unitHours ? ` of the unit's ${hrs(u.unitHours)}` : ""})</span></legend>
                 <select aria-label={`Catch-up for ${u.code}`} className={input} value={c.action === "join" ? `join:${c.batchId}` : c.action}
                   onChange={(e) => { const v = e.target.value; if (v.startsWith("join:")) set(u.unitId, { action: "join", batchId: v.slice(5) }); else set(u.unitId, { action: v as Choice["action"] }); }}>
                   {u.options.map((o) => <option key={o.batchId} value={`join:${o.batchId}`}>Join {o.cohort} · {fmt(o.start)} – {fmt(o.end)}{o.seatsLeft != null ? ` · ${o.seatsLeft} seats left` : ""}{o.clashes ? ` · ${o.clashes} clash(es) with home classes` : ""}</option>)}
@@ -568,12 +589,14 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
                   <option value="later">Arrange later (opens a scheduling problem)</option>
                   <option value="none">No catch-up needed</option>
                 </select>
-                {c.action === "catchup" ? <div className="grid gap-2 sm:grid-cols-5">
+                {c.action === "catchup" ? <div className="grid gap-2 sm:grid-cols-6">
+                  <label className="text-xs">Hours to make up<input type="number" min={0} step={0.5} className={input} value={c.hours} onChange={(e) => set(u.unitId, { hours: Number(e.target.value) })} /></label>
                   <label className="text-xs">From<input type="date" min={today} className={input} value={c.start} onChange={(e) => set(u.unitId, { start: e.target.value })} /></label>
                   <label className="text-xs">To<input type="date" min={c.start} className={input} value={c.end} onChange={(e) => set(u.unitId, { end: e.target.value })} /></label>
                   <label className="text-xs">Day<select className={input} value={c.weekday} onChange={(e) => set(u.unitId, { weekday: Number(e.target.value) })}>{WEEKDAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)}</select></label>
                   <label className="text-xs">Starts<input type="time" className={input} value={c.from} onChange={(e) => set(u.unitId, { from: e.target.value })} /></label>
                   <label className="text-xs">Ends<input type="time" className={input} value={c.to} onChange={(e) => set(u.unitId, { to: e.target.value })} /></label>
+                  <p className="text-xs text-foreground-600 sm:col-span-6">One class a week of {hrs(classHours(c.from, c.to))}: about {Math.ceil(c.hours / (classHours(c.from, c.to) || 1))} week(s) to make up {hrs(c.hours)}; the end date follows (change it if needed). Public holidays and breaks are skipped, so check the classes made.</p>
                 </div> : null}
               </fieldset>;
             })}
@@ -680,7 +703,29 @@ function IntakeView({ intake }: { intake: NonNullable<FullCalendar["intake"]> })
  * run, and Move to catch-up (the unit into the intake's Catch-up batch on its own dates and weekly class; ENROLMENT-CALENDAR, owner 2026-12-01). */
 function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: string; cal: FullCalendar; onChanged: (msg: string) => void }) {
   const [moving, setMoving] = useState<string | null>(null);
-  const [f, setF] = useState({ start: "", end: "", weekday: 1, from: "09:00", to: "13:00" });
+  const [f, setF] = useState({ start: "", end: "", weekday: 1, from: "09:00", to: "13:00", hours: 0 });
+  // MISSED-HOURS (owner, 2026-12-01): what a deferral / suspension made the student miss, per unit, in classes and hours.
+  const [missed, setMissed] = useState<Missed | null>(null);
+  useEffect(() => {
+    let live = true;
+    supabase.rpc("enrolment_missed", { p_enrolment: enrolmentId }).then(({ data }) => { if (live) setMissed((data ?? null) as Missed | null); });
+    return () => { live = false; };
+  }, [enrolmentId, cal]);
+  const missOf = (unitId: string) => missed?.units.find((m) => m.unitId === unitId && m.missedClasses > 0);
+  // the form keeps the end date covering the hours: start, hours or class time moved -> end moved
+  const setForm = (patch: Partial<typeof f>) => setF((x) => {
+    const n = { ...x, ...patch };
+    if (!("end" in patch) && ("start" in patch || "hours" in patch || "from" in patch || "to" in patch)) n.end = catchUpEnd(n.start, n.hours, n.from, n.to);
+    return n;
+  });
+  const openMove = (u: FullCalendar["units"][number]) => {
+    setMoving(moving === u.unitId ? null : u.unitId); setError("");
+    const m = missOf(u.unitId);
+    const back = missed?.pauses[0]?.until ?? "";
+    const s0 = [u.nextStart && u.nextStart >= today ? u.nextStart : today, m && back > today ? back : ""].filter(Boolean).sort().reverse()[0] as string;
+    const h = m ? Number(m.missedHours) : Number(missed?.units.find((x) => x.unitId === u.unitId)?.unitHours ?? 0);
+    setF({ start: s0, end: catchUpEnd(s0, h, "09:00", "13:00"), weekday: 1, from: "09:00", to: "13:00", hours: h });
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const today = new Date().toISOString().slice(0, 10);
@@ -733,6 +778,20 @@ function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: strin
         <div className="h-full bg-green-600" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
       </div>
     </div>
+    {missed && missed.pauses.length ? <div className="border-b border-background-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="enrolment-missed">
+      <p className="font-semibold">Missed while {missed.pauses[0].kind === "deferral" ? "deferred" : "suspended"}: {missed.unitsMissed} unit{missed.unitsMissed === 1 ? "" : "s"} · {missed.missedClasses} classes · {hrs(missed.missedHours)}</p>
+      <ul className="mt-0.5 text-xs">{missed.pauses.map((p) => <li key={p.id}>{p.kind === "deferral" ? "Deferred" : "Suspended"} {fmtD(p.start)} – {p.actualReturn ? `returned ${fmtD(p.actualReturn)}` : p.expectedReturn ? `expected back ${fmtD(p.expectedReturn)}` : "no return date yet (counted to today)"}{p.reason ? ` · ${p.reason}` : ""}</li>)}</ul>
+      {missed.units.some((m) => m.missedClasses > 0) ? <table className="mt-2 w-full text-left text-xs"><thead className="text-[10px] uppercase text-amber-900/70"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Its classes</th><th className="py-1 pr-2">Missed</th><th className="py-1 pr-2">Hours missed</th><th className="py-1 pr-2">Still in class</th><th /></tr></thead>
+        <tbody>{missed.units.filter((m) => m.missedClasses > 0).map((m) => { const u = cal.units.find((x) => x.unitId === m.unitId); return <tr key={m.unitId} className="border-t border-amber-200">
+          <td className="py-1 pr-2"><b>{m.code}</b>{m.batch ? <span className="text-amber-900/70"> · {m.batch} {fmtD(m.start)} – {fmtD(m.end)}</span> : null}</td>
+          <td className="py-1 pr-2">{m.classes} · {hrs(m.hours)}</td>
+          <td className="py-1 pr-2">{m.gap === "full" ? <b className="text-red-700">All {m.missedClasses}</b> : <>{m.missedClasses} ({fmtD(m.missedFrom)} – {fmtD(m.missedTo)})</>}</td>
+          <td className="py-1 pr-2 font-semibold">{hrs(m.missedHours)}{m.unitHours ? <span className="font-normal text-amber-900/70"> of {hrs(m.unitHours)}</span> : null}</td>
+          <td className="py-1 pr-2">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
+          <td className="py-1 text-right">{u && u.state !== "finished" && catchUp && u.batchType !== "catch_up" ? <button type="button" className={btn} disabled={busy} onClick={() => openMove(u)}>Allocate to catch-up</button>
+            : u?.batchType === "catch_up" ? <span className="text-green-800">In catch-up</span> : null}</td>
+        </tr>; })}</tbody></table> : <p className="mt-1 text-xs">No class of a remaining unit falls in the pause.</p>}
+    </div> : null}
     {error ? <p role="alert" className="m-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm">
       <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
@@ -753,18 +812,19 @@ function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: strin
         <td className="space-y-1 px-3 py-2 text-right">{u.state !== "finished" && u.regularStart && u.label !== "Regular" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
           title={`Regular batch: ${fmtD(u.regularStart)} – ${fmtD(u.regularEnd)}`} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>Move to regular</button> : null}
           {u.state !== "finished" && catchUp && u.batchType !== "catch_up" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
-          onClick={() => { setMoving(moving === u.unitId ? null : u.unitId); setError("");
-            const s0 = u.nextStart && u.nextStart >= today ? u.nextStart : today; setF({ start: s0, end: u.nextEnd && u.nextEnd >= s0 ? u.nextEnd : s0, weekday: 1, from: "09:00", to: "13:00" }); }}>Move to catch-up…</button> : null}
+          onClick={() => openMove(u)}>{missOf(u.unitId) ? "Catch up missed hours…" : "Move to catch-up…"}</button> : null}
           {!catchUp && u.state !== "finished" ? <span className="text-xs text-foreground-400">No catch-up batch</span> : null}</td>
       </tr>
       {moving === u.unitId ? <tr className="bg-primary-50"><td colSpan={6} className="px-3 py-2">
         <div className="flex flex-wrap items-end gap-2 text-xs">
-          <span className="w-full font-semibold text-foreground-800">Move {u.code} to {catchUp?.name}{u.nextStart ? " (dates from the master calendar's next run; change them if needed)" : ""}</span>
-          <label>From<input type="date" min={today} className={input} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
-          <label>To<input type="date" min={f.start} className={input} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
-          <label>Day<select className={input} value={f.weekday} onChange={(e) => setF({ ...f, weekday: Number(e.target.value) })}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => <option key={d} value={i + 1}>{d}</option>)}</select></label>
-          <label>Starts<input type="time" className={input} value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
-          <label>Ends<input type="time" className={input} value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+          <span className="w-full font-semibold text-foreground-800">Move {u.code} to {catchUp?.name}{missOf(u.unitId) ? ` · ${hrs(missOf(u.unitId)!.missedHours)} missed (${missOf(u.unitId)!.missedClasses} classes, ${fmtD(missOf(u.unitId)!.missedFrom)} – ${fmtD(missOf(u.unitId)!.missedTo)})` : ""}</span>
+          <label>Hours to make up<input type="number" min={0} step={0.5} className={`${input} w-24`} value={f.hours} onChange={(e) => setForm({ hours: Number(e.target.value) })} /></label>
+          <label>From<input type="date" min={today} className={input} value={f.start} onChange={(e) => setForm({ start: e.target.value })} /></label>
+          <label>To<input type="date" min={f.start} className={input} value={f.end} onChange={(e) => setForm({ end: e.target.value })} /></label>
+          <label>Day<select className={input} value={f.weekday} onChange={(e) => setForm({ weekday: Number(e.target.value) })}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => <option key={d} value={i + 1}>{d}</option>)}</select></label>
+          <label>Starts<input type="time" className={input} value={f.from} onChange={(e) => setForm({ from: e.target.value })} /></label>
+          <label>Ends<input type="time" className={input} value={f.to} onChange={(e) => setForm({ to: e.target.value })} /></label>
+          <span className="w-full text-[11px] text-foreground-700">One class a week of {hrs(classHours(f.from, f.to))}: about {Math.ceil(f.hours / (classHours(f.from, f.to) || 1))} week(s) to make up {hrs(f.hours)}; the end date follows (change it if needed).</span>
           <button type="button" className={btn} onClick={() => setMoving(null)}>Cancel</button>
           <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !f.start || !f.end || f.end < f.start || f.to <= f.from}
             onClick={() => void move(u.unitId, u.code)}>{busy ? "Moving…" : "Move to catch-up"}</button>

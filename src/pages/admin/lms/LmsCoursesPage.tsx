@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ListPane from "@/pages/admin/components/ListPane";
 import { paneGrid, useListPane, type Pane } from "@/pages/admin/lib/listPane";
 import { courseWeeksLabel, generateClassSessions, HOURS_PER_WEEK, intakeDefaultName, registeredWeeks, loadIntakeLoads, loadUnitHours, rto, rtoFlow, setIntakeLoad, shownHours, type CourseDetail, type IntakeDetail, type RtoCourse, type StudyLoad, type UnitHours } from "@/pages/admin/lib/rto";
-import TrainingGovCourseImport, { SavedTrainingGovDetails } from "./TrainingGovCourseImport";
+import TrainingGovCourseImport, { TrainingGovOverview } from "./TrainingGovCourseImport";
 import { CourseFacts } from "@/pages/admin/components/rto/CourseSteps";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { DangerDialog } from "@/pages/admin/components/ui";
@@ -534,7 +534,7 @@ export default function LmsCoursesPage() {
               <h2 className="line-clamp-2 font-heading text-lg font-bold leading-snug text-foreground-950" title={selected.name}>{selected.name}</h2>
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
                 <span className={"rounded-full px-2 py-0.5 " + (selected.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{selected.isActive ? "Active" : "Inactive"}</span>
-                <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS " + selected.cricos : "No CRICOS code"}</span>
+                <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS Code " + selected.cricos : "No CRICOS Code"}</span>
                 {!selected.isActive && setupStep && setupStep !== "done" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900" title={`Next: ${SETUP_TEXT[setupStep]}. Use ⋯ › Continue setup; the course can be made active once it is finished.`}>Setup not finished</span> : null}
               </div>
             </div>
@@ -585,34 +585,7 @@ export default function LmsCoursesPage() {
                 className={"-mb-px border-b-2 px-1 py-2 text-sm font-semibold " + (shownTab === t.id ? "border-primary-600 text-primary-700" : "border-transparent text-foreground-500 hover:text-foreground-800")}>{t.label}</button>)}
             </div>
             <div role="tabpanel" className="pt-4">
-              {shownTab === "overview" ? <div className="space-y-4">
-                {/* Organised in groups; the summary strip above already shows duration, delivery, campus, units and hours. */}
-                {(() => { const rows = ([["Variant", selected.variantLabel ?? ""],
-                    ["Category", selected.category], ["Training package", selected.trainingPackage], ["CRICOS registered duration", selected.duration],
-                    ["training.gov.au", selected.tgaUrl ?? ""]] as [string, string][]).filter(([, value]) => value && value.trim());
-                  return <section className="rounded-xl border border-background-200 bg-background-50">
-                    <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
-                      <i className="ri-graduation-cap-line text-primary-600" aria-hidden="true" />Qualification</h3>
-                    {!rows.length ? <p className="px-4 py-3 text-sm text-foreground-500">No category, training package or CRICOS details yet: use ⋯ › Sync with Training.gov.au and CRICOS, or Edit.</p> : null}
-                    {rows.length ? <dl className="grid gap-x-8 gap-y-4 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">{rows.map(([label, value]) => <div key={label} className="min-w-0">
-                      <dt className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}</dt>
-                      <dd className="break-words font-medium text-foreground-950">{label === "training.gov.au" ? <a className="text-primary-700 underline" href={value} target="_blank" rel="noreferrer">{value}</a> : value}</dd>
-                    </div>)}</dl> : null}
-                    {slitDuration ? <p className="border-t border-background-200 px-4 py-2.5 text-xs text-foreground-500">Duration: {slitHours.toLocaleString()} SLIT hours ÷ {HOURS_PER_WEEK} hours a week = {slitDuration}.</p> : null}
-                  </section>; })()}
-                {detail ? <details className="group rounded-xl border border-background-200 bg-background-50">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-heading text-sm font-semibold text-foreground-900 hover:bg-background-100 [&::-webkit-details-marker]:hidden">
-                    <i className="ri-earth-line text-primary-600" aria-hidden="true" />CRICOS
-                    <i className="ri-arrow-down-s-line ml-auto text-lg text-foreground-400 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
-                  <div className="border-t border-background-200 p-4"><CricosCourseSection key={selectedId + ":view:" + reloadKey} courseId={selectedId} readOnly /></div>
-                </details> : null}
-                {detail ? <details className="group rounded-xl border border-background-200 bg-background-50">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-heading text-sm font-semibold text-foreground-900 hover:bg-background-100 [&::-webkit-details-marker]:hidden">
-                    <i className="ri-government-line text-primary-600" aria-hidden="true" />Training.gov.au
-                    <i className="ri-arrow-down-s-line ml-auto text-lg text-foreground-400 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
-                  <div className="border-t border-background-200 p-4"><SavedTrainingGovDetails key={selectedId + ":" + reloadKey} courseId={selectedId} units={detail.units} onSync={canEdit ? () => void sync() : undefined} syncing={syncing} /></div>
-                </details> : null}
-              </div> : null}
+              {shownTab === "overview" && detail && selected ? <TrainingGovOverview key={selectedId + ":" + reloadKey} courseId={selectedId} courseCode={selected.code} units={detail.units} /> : null}
               {shownTab === "units" && selectedId ? <LmsUnitsPage key={selectedId + ":" + reloadKey} embeddedCourseId={selectedId} /> : null}
             </div>
           </>}

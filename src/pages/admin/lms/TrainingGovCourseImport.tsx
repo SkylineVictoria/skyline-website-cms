@@ -75,6 +75,91 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
+/** A qualification as Training.gov.au has it now (action details: read only, nothing is saved). An older import service returns
+ * no register data; empty fields are shown rather than failing. */
+async function loadReview(code: string): Promise<Review> {
+  const data = await request<Review>({ action: "details", code });
+  return {
+    ...data, core: data.core ?? [], electives: data.electives ?? [], groups: data.groups ?? {},
+    specialisations: data.specialisations ?? [], sources: data.sources ?? [], cricos: data.cricos ?? null,
+    government: {
+      anzscoCode: "", anzscoTitle: "", fieldOfEducationCode: "", fieldOfEducation: "", qualificationLevel: "", developer: "",
+      developerUrl: "", usageRecommendation: "", supersedesCode: "", supersedesTitle: "", supersedesEquivalent: null,
+      occupations: [], industrySectors: [], foundationSkills: "", documents: [], companionUrl: "", ...data.government,
+    },
+  };
+}
+/** Read once per qualification while the page is open, so moving between courses does not call Training.gov.au again. */
+const liveReviews = new Map<string, Promise<Review>>();
+
+/**
+ * Course Overview (owner, 2026-11-30: "call Training.gov.au and display all data, so we don't ask the user to click"): everything
+ * Training.gov.au returns for the course's qualification, read live (nothing is saved). If it cannot be read, the details saved on
+ * the course by an earlier sync are shown instead.
+ */
+export function TrainingGovOverview({ courseId, courseCode, units }: { courseId: string; courseCode: string; units: RtoUnit[] }) {
+  const code = courseCode.trim().toUpperCase();
+  const [state, setState] = useState<{ code: string; review?: Review; error?: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (!/^[A-Z]{3}\d{5}$/.test(code)) { setState({ code, error: "This course code is not a Training.gov.au qualification code." }); return; }
+    setState(null);
+    let pending = liveReviews.get(code);
+    if (!pending) { pending = loadReview(code); liveReviews.set(code, pending); }
+    pending.then(review => { if (live) setState({ code, review }); })
+      .catch((cause: unknown) => { liveReviews.delete(code); if (live) setState({ code, error: cause instanceof Error ? cause.message : "Training.gov.au could not be read." }); });
+    return () => { live = false; };
+  }, [code]);
+
+  const card = "rounded-xl border border-background-200 bg-background-50";
+  const heading = (icon: string, text: string, extra?: ReactNode) => <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
+    <i className={icon + " text-primary-600"} aria-hidden="true" />{text}{extra}</h3>;
+  if (!state || state.code !== code) return <p role="status" className="rounded-xl border border-background-200 bg-background-50 px-4 py-6 text-center text-sm text-foreground-500">Reading {code} from Training.gov.au…</p>;
+  if (!state.review) return <div className="space-y-3">
+    <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Training.gov.au could not be read just now ({state.error}). Showing the details saved on the course.</p>
+    <section className={card}>{heading("ri-government-line", "Training.gov.au (saved)")}<div className="p-4"><SavedTrainingGovDetails courseId={courseId} units={units} /></div></section>
+  </div>;
+
+  const r = state.review, g = r.government;
+  const failed = r.sources.filter(source => !source.ok);
+  const facts: [string, ReactNode][] = ([
+    ["Qualification", `${r.code} ${r.name}`],
+    ["AQF level", r.aqf], ["Qualification level", g.qualificationLevel],
+    ["National status", r.status], ["Usage recommendation", g.usageRecommendation],
+    ["Release", [r.releaseNumber && `Release ${r.releaseNumber}`, r.releaseDate].filter(Boolean).join(" · ")],
+    ["Training package", [r.packageCode, r.packageName].filter(Boolean).join(" · ")],
+    ["Training package developer", g.developer ? g.developerUrl ? <a className="text-primary-700 underline" href={g.developerUrl} target="_blank" rel="noreferrer">{g.developer}</a> : g.developer : ""],
+    ["ANZSCO occupation", [g.anzscoCode, g.anzscoTitle].filter(Boolean).join(" · ")],
+    ["Field of education (ASCED)", [g.fieldOfEducationCode, g.fieldOfEducation].filter(Boolean).join(" · ")],
+    ["Units required", r.core.length || r.requiredElectives !== null ? `${r.core.length} core + ${r.requiredElectives ?? "?"} electives (from ${r.electives.length} offered)` : ""],
+    ["Supersedes", g.supersedesCode ? `${g.supersedesCode} ${g.supersedesTitle}${g.supersedesEquivalent === null ? "" : g.supersedesEquivalent ? " (equivalent)" : " (not equivalent)"}` : ""],
+    ["Occupations", g.occupations.join(", ")], ["Industry sectors", g.industrySectors.join(", ")],
+    ["Specialisations", r.specialisations.map(item => `${item.title} (${item.core} core + ${item.elective} electives)`).join("; ")],
+    ["Documents", g.documents.length || g.companionUrl ? <>{g.documents.map((doc, index) => <span key={doc.url}>{index > 0 && " · "}
+      <a className="text-primary-700 underline" href={doc.url} target="_blank" rel="noreferrer">{doc.name}</a></span>)}
+      {g.companionUrl && <>{g.documents.length ? " · " : ""}<a className="text-primary-700 underline" href={g.companionUrl} target="_blank" rel="noreferrer">Companion volume</a></>}</> : ""],
+  ] as [string, ReactNode][]).filter(([, value]) => value !== "" && value !== null && value !== undefined);
+  const text = (title: string, icon: string, value: string) => value.trim() ? <section className={card}>{heading(icon, title)}
+    <p className="whitespace-pre-line px-4 py-3 text-sm text-foreground-800">{value}</p></section> : null;
+  return <div className="space-y-4">
+    {failed.length > 0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      Not loaded: {failed.map(source => `${source.name}${source.detail ? ` (${source.detail})` : ""}`).join("; ")}</p>}
+    <section className={card}>
+      {heading("ri-government-line", "Training.gov.au", <a href={`https://training.gov.au/training/details/${encodeURIComponent(r.code)}`} target="_blank" rel="noreferrer"
+        className="ml-auto text-xs font-medium text-primary-700 underline">View on Training.gov.au</a>)}
+      <dl className="grid gap-x-8 gap-y-4 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">{facts.map(([label, value]) => <div key={label} className="min-w-0">
+        <dt className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}</dt>
+        <dd className="break-words font-medium text-foreground-950">{value}</dd></div>)}</dl>
+    </section>
+    {text("Description", "ri-file-text-line", r.description)}
+    {text("Entry requirements", "ri-door-open-line", r.entryRequirements)}
+    {text("Foundation skills", "ri-tools-line", g.foundationSkills)}
+    {r.packagingRules.trim() ? <section className={card}>{heading("ri-list-check-2", "Packaging rules")}
+      <p className="max-h-96 overflow-auto whitespace-pre-line px-4 py-3 text-sm text-foreground-800">{r.packagingRules}</p></section> : null}
+    <section className={card + " p-4 text-sm"}><UnitTgaList units={units} /></section>
+  </div>;
+}
+
 export default function TrainingGovCourseImport({ onClose, onSaved }: {
   onClose: () => void;
   /** addUnits: open the new course on its Units tab with the Add units picker. */
@@ -109,16 +194,7 @@ export default function TrainingGovCourseImport({ onClose, onSaved }: {
 
   function open(code: string) {
     void run("Loading qualification details…", async () => {
-      const data = await request<Review>({ action: "details", code });
-      // An older import service returns no register data; show empty fields rather than failing.
-      setReview({
-        ...data, specialisations: data.specialisations ?? [], sources: data.sources ?? [], cricos: data.cricos ?? null,
-        government: {
-          anzscoCode: "", anzscoTitle: "", fieldOfEducationCode: "", fieldOfEducation: "", qualificationLevel: "", developer: "",
-          developerUrl: "", usageRecommendation: "", supersedesCode: "", supersedesTitle: "", supersedesEquivalent: null,
-          occupations: [], industrySectors: [], foundationSkills: "", documents: [], companionUrl: "", ...data.government,
-        },
-      });
+      setReview(await loadReview(code));
     });
   }
 

@@ -1580,3 +1580,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 ## Imported students wait for the course setup (20261201009000) and the import asks before building setup (20261201010000)
 - course_import_setup(course, calendar), imported_setup_status(); imported_place waits (waiting 'setup') until the setup matches the master calendar.
 - axcelerate_import_setup_choice(yes / no) before an import; tables axcelerate_import_choices, axcelerate_new_courses. Master calendars and weekly class times come from aXcelerate only for a course the import created with Yes; a course already in Skyline is never changed (no units, hours, calendars or class times).
+
+## The import's CoE / VoE (20261201011000, 20261201012000)
+- axcelerate_import_setup_choice(p_import, p_calendars text[]) replaces the one-argument version. Only the ticked master calendars are built for a course the import creates; axcelerate_student_calendar decides a student's CoE / VoE; tables axcelerate_run_students, columns calendars on axcelerate_import_choices / axcelerate_new_courses.

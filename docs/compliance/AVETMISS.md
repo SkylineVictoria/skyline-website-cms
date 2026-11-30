@@ -73,3 +73,4 @@ Status: DONE = enforced in the database and tested; PARTIAL = enforced but not a
 - 2026-11-30 LMS-RESTRUCTURE PHASE 2 (20261130040000): intake_enrolments.home_cohort_id, intake_batches cohort fields (type, CoE / VoE calendar,
   class time, campus, status), intake_batch_units.sessions / manual_override, batch_students role / joined_on / left_on: planning data, no NAT field.
   Cohort class sessions are made on the course's ongoing intake, so the AVETMISS delivery location triggers still apply. Case in avetmiss_no_junk.sql. Status: DONE.
+- 2026-11-30 QUALIFICATION / ENROLMENT: the unified LMS screen continues to use the existing qualification status, date, import and outcome workflows. No new NAT fields or changes to export logic or database guards.

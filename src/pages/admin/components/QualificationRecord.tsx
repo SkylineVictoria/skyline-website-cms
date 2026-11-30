@@ -1,162 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { Link, useParams } from "react-router-dom";
-import { Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
-import { useToast } from "@/pages/admin/components/toastContext";
+import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
-  addQualificationDocument, closeQualificationTask, copyPendingDocuments, DOCUMENT_KIND_LABELS, formatQualificationDate, getQualification,
-  openQualificationDocument, qualificationTone, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification, type QualificationDetail, type QualificationTask,
+  addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
+  setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** Admissions › Qualifications › one Qualification: status and reason, dates, units with results, documents, history and tasks. */
-export default function QualificationDetailPage() {
-  const { id = "" } = useParams();
-  const { push } = useToast();
-  const [q, setQ] = useState<QualificationDetail | null>(null);
-  const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
-  const [changing, setChanging] = useState(false);
-  const [undoing, setUndoing] = useState(false);
-  const [closing, setClosing] = useState<QualificationTask | null>(null);
-  const [uploading, setUploading] = useState(false);
-  const [editingDates, setEditingDates] = useState(false);
-  const copied = useRef(false);
-
-  const refresh = useCallback(() => setReload((n) => n + 1), []);
-  useEffect(() => {
-    let live = true;
-    getQualification(id).then((data) => { if (live) { setQ(data); setError(""); } }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
-    return () => { live = false; };
-  }, [id, reload]);
-
-  // The application's files waiting to be copied onto the Qualification are copied once when staff open it.
-  useEffect(() => {
-    if (!q || copied.current || !q.documents.some((d) => d.copyState === "pending")) return;
-    copied.current = true;
-    void copyPendingDocuments(q.documents).then((n) => { if (n) refresh(); }, () => undefined);
-  }, [q, refresh]);
-
-  if (error) return <div><PageHeader title="Qualification" /><p role="alert" className="text-sm text-red-700">{error}</p><Link to="/admin/qualifications" className="text-sm font-semibold text-primary-700 underline">Back to Qualifications</Link></div>;
-  if (!q) return <p className="p-6 text-sm text-foreground-600">Loading Qualification…</p>;
-
-  const open = (docId: string) => { void openQualificationDocument(docId).catch((e) => push(e instanceof Error ? e.message : String(e), "error")); };
-  const missing = q.units.filter((u) => !u.hasResult).length;
-
-  return (
-    <div data-testid="qualification-detail">
-      <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap gap-1.5 text-sm text-foreground-600">
-        <Link to="/admin/qualifications" className="hover:text-foreground-900">Qualifications</Link><span aria-hidden="true">/</span>
-        <Link to={`/admin/students/${q.studentId}`} className="hover:text-foreground-900">{q.studentName || "Student"}</Link>
-      </nav>
-      <PageHeader title={`Qualification: ${[q.courseCode, q.courseName].filter(Boolean).join(" ")}`}
-        titleSuffix={<span className={`ml-3 inline-block rounded-full border px-2.5 py-0.5 align-middle text-sm font-semibold ${qualificationTone(q.status)}`} data-testid="qualification-status">{q.label}</span>}
-        description={`${q.studentName ?? ""}${q.studentNumber ? ` (${q.studentNumber})` : ""} · ${q.intakeName ?? ""} · ${q.type}`}
-        actions={<>
-          {q.canChange && q.moves.length ? <Button icon="ri-loop-right-line" onClick={() => setChanging(true)} data-testid="qualification-change">Change status</Button> : null}
-          {q.canUndo ? <Button variant="outline" icon="ri-arrow-go-back-line" onClick={() => setUndoing(true)}>Undo {q.label}</Button> : null}
-        </>} />
-
-      <div className="flex flex-wrap items-start gap-5">
-        <Card className="min-w-0 flex-[1_1_320px] p-5">
-          <h2 className="mb-3 font-heading text-[15px] font-semibold text-foreground-900">Status and dates</h2>
-          <dl className="grid grid-cols-2 gap-3 text-sm">
-            <Row label="Status" value={q.label} />
-            <Row label="Reason" value={q.reason ?? ""} />
-            <Row label="Commencement" value={formatQualificationDate(q.startDate)} />
-            <Row label="Expected completion" value={formatQualificationDate(q.endDate)} />
-            {q.actualCompletionDate ? <Row label="Actual completion" value={formatQualificationDate(q.actualCompletionDate)} /> : null}
-            {q.awardIssuedDate ? <Row label="Award issued" value={formatQualificationDate(q.awardIssuedDate)} /> : null}
-            <Row label="Joined on" value={formatQualificationDate(q.enrolledOn)} />
-            {q.resumeDate ? <Row label="Resumes" value={formatQualificationDate(q.resumeDate)} /> : null}
-            {q.withdrawnOn ? <Row label="Cancelled on" value={formatQualificationDate(q.withdrawnOn)} /> : null}
-            <Row label={q.voeNumber ? "VoE number" : "CoE number"} value={q.voeNumber ?? q.coeNumber ?? ""} />
-            <div className="col-span-2"><dt className="text-xs text-foreground-500">Internal note</dt><dd className="whitespace-pre-wrap text-foreground-900">{q.note || <span className="text-foreground-500">None</span>}</dd></div>
-            <div className="col-span-2"><dt className="text-xs text-foreground-500">Application</dt><dd>{q.applicationId
-              ? <Link to={`/admin/applications/${q.applicationId}`} className="text-primary-700 hover:underline">{q.applicationReference || "Open application"}</Link>
-              : <span className="text-foreground-500">Placed by hand</span>}</dd></div>
-          </dl>
-          {q.canEditDates ? <div className="mt-3"><Button size="sm" variant="outline" icon="ri-calendar-line" onClick={() => setEditingDates(true)} data-testid="qualification-edit-dates">Edit dates</Button></div> : null}
-        </Card>
-        <Card className="min-w-0 flex-[2_1_480px]">
-          <div className="flex items-center justify-between border-b border-background-200 px-4 py-3">
-            <h2 className="font-heading text-[15px] font-semibold text-foreground-900">Units <span className="font-normal text-foreground-500">{q.units.length}</span></h2>
-            <span className="text-xs text-foreground-600">{missing ? `${missing} without a result` : "Every unit has a result"}</span>
-          </div>
-          <table className="w-full text-left text-sm">
-            <thead className="text-xs text-foreground-500"><tr><th className="px-4 py-2 font-medium">Unit</th><th className="px-4 py-2 font-medium">Dates</th><th className="px-4 py-2 font-medium">Result</th></tr></thead>
-            <tbody>{q.units.map((u) => (
-              <tr key={u.unitId} className="border-t border-background-100">
-                <td className="px-4 py-2"><span className="font-mono text-xs">{u.code}</span> {u.name}</td>
-                <td className="px-4 py-2 text-xs text-foreground-600">{formatQualificationDate(u.startDate)} – {formatQualificationDate(u.endDate)}</td>
-                <td className="px-4 py-2 text-xs">{u.hasResult
-                  ? <span className="text-foreground-900">{u.assessment ? `${u.assessment}${u.assessmentOn ? ` (${formatQualificationDate(u.assessmentOn)})` : ""}` : ""}{u.avetmissOutcome ? ` · AVETMISS ${u.avetmissOutcome}` : ""}</span>
-                  : <span className="text-foreground-500">No result yet</span>}</td>
-              </tr>))}
-            </tbody>
-          </table>
-        </Card>
-      </div>
-
-      <TasksCard tasks={q.tasks} onClose={setClosing} />
-
-      <Card className="mt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-4 py-3">
-          <h2 className="font-heading text-[15px] font-semibold text-foreground-900">Documents <span className="font-normal text-foreground-500">{q.documents.length}</span></h2>
-          {q.canChange ? <Button size="sm" variant="outline" icon="ri-upload-2-line" onClick={() => setUploading(true)}>Add document</Button> : null}
-        </div>
-        {q.documents.length ? (
-          <ul className="divide-y divide-background-100">{q.documents.map((d) => (
-            <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
-              <span><b className="font-medium text-foreground-900">{d.title}</b> <span className="text-xs text-foreground-500">{DOCUMENT_KIND_LABELS[d.kind] ?? d.kind}{d.studentVisible ? "" : " · staff only"} · {formatQualificationDate(d.createdAt)}</span></span>
-              {d.copyState === "copied" ? <Button size="sm" variant="ghost" icon="ri-download-line" onClick={() => open(d.id)}>Open</Button>
-                : <span className="text-xs text-amber-800">{d.copyState === "pending" ? "Copying from the application…" : "Copy failed: open the application and add it again"}</span>}
-            </li>))}
-          </ul>
-        ) : <p className="px-4 py-3 text-sm text-foreground-500">No documents yet.</p>}
-      </Card>
-
-      {/* QUALIFICATION-BRIEF: personal documents are the student record's (linked here, not copied); replaced ones stay as earlier versions */}
-      <Card className="mt-4">
-        <div className="border-b border-background-200 px-4 py-3"><h2 className="font-heading text-[15px] font-semibold text-foreground-900">Personal documents <span className="font-normal text-foreground-500">{q.personalDocuments?.length ?? 0}</span></h2>
-          <p className="text-xs text-foreground-600">From the <Link className="underline" to={`/admin/students/${q.studentId}`}>student's record</Link>: passport, visa, English test… (not copied onto the Qualification).</p></div>
-        {q.personalDocuments?.length ? <ul className="divide-y divide-background-100" data-testid="qualification-personal-documents">{q.personalDocuments.map((d) => (
-          <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm" data-current={d.isCurrent}>
-            <span><b className="font-medium text-foreground-900">{d.category}</b> <span className="text-xs text-foreground-500">{d.fileName}{d.isCurrent ? "" : " · earlier version"} · {formatQualificationDate(d.createdAt)}</span></span>
-            <Button size="sm" variant="ghost" icon="ri-external-link-line" onClick={() => void openPersonal(d.bucket, d.path).catch((e) => push(e instanceof Error ? e.message : String(e), "error"))}>Open</Button>
-          </li>))}</ul> : <p className="px-4 py-3 text-sm text-foreground-500">None on the student record.</p>}
-      </Card>
-
-      <Card className="mt-4">
-        <h2 className="border-b border-background-200 px-4 py-3 font-heading text-[15px] font-semibold text-foreground-900">History</h2>
-        <ol className="divide-y divide-background-100" data-testid="qualification-history">{q.history.map((h) => (
-          <li key={h.id} className="px-4 py-2.5 text-sm">
-            <p className="text-foreground-900">{h.from ? <>{h.fromLabel} <i className="ri-arrow-right-line" aria-hidden="true" /> </> : null}<b>{h.toLabel}</b>
-              <span className="ml-2 text-xs text-foreground-500">effective {formatQualificationDate(h.effectiveOn)} · {h.by || "System"} · {new Date(h.at).toLocaleString("en-AU")}</span></p>
-            {h.reason ? <p className="text-xs text-foreground-700">{h.reason}</p> : null}
-            {h.note ? <p className="whitespace-pre-wrap text-xs text-foreground-600">{h.note}</p> : null}
-            {h.evidenceId ? <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => open(h.evidenceId!)}>Evidence</button> : null}
-          </li>))}
-        </ol>
-      </Card>
-
-      {changing ? <ChangeStatusDialog q={q} onClose={() => setChanging(false)} onDone={(msg) => { setChanging(false); push(msg); refresh(); }} /> : null}
-      {undoing ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); push("Undone."); refresh(); }} /> : null}
-      {editingDates ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); push("Dates saved."); refresh(); }} /> : null}
-      {closing ? <CloseTaskDialog task={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); push("Task closed."); refresh(); }} /> : null}
-      {uploading ? <UploadDialog id={q.id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); push("Document added."); refresh(); }} /> : null}
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-xs text-foreground-500">{label}</dt><dd className={value ? "text-foreground-900" : "text-foreground-500"}>{value || "Not recorded"}</dd></div>;
-}
-
-function TasksCard({ tasks, onClose }: { tasks: QualificationTask[]; onClose: (t: QualificationTask) => void }) {
+export function TasksCard({ tasks, onClose }: { tasks: QualificationTask[]; onClose: (t: QualificationTask) => void }) {
   if (!tasks.length) return null;
   return (
     <Card className="mt-4">
@@ -176,7 +31,38 @@ function TasksCard({ tasks, onClose }: { tasks: QualificationTask[]; onClose: (t
   );
 }
 
-/** Exported for the LMS Enrolments workspace (LMS-RESTRUCTURE phase 3), which opens it on the move a button names. */
+export function PersonalDocuments({ q, onError }: { q: QualificationDetail; onError: (message: string) => void }) {
+  return (
+    <Card className="mt-4">
+      <div className="border-b border-background-200 px-4 py-3"><h2 className="font-heading text-[15px] font-semibold text-foreground-900">Personal documents <span className="font-normal text-foreground-500">{q.personalDocuments?.length ?? 0}</span></h2>
+        <p className="text-xs text-foreground-600">From the <Link className="underline" to={`/admin/students/${q.studentId}`}>student's record</Link>: passport, visa, English test… (not copied onto the Qualification).</p></div>
+      {q.personalDocuments?.length ? <ul className="divide-y divide-background-100" data-testid="qualification-personal-documents">{q.personalDocuments.map((d) => (
+        <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm" data-current={d.isCurrent}>
+          <span><b className="font-medium text-foreground-900">{d.category}</b> <span className="text-xs text-foreground-500">{d.fileName}{d.isCurrent ? "" : " · earlier version"} · {formatQualificationDate(d.createdAt)}</span></span>
+          <Button size="sm" variant="ghost" icon="ri-external-link-line" onClick={() => void openPersonal(d.bucket, d.path).catch((e) => onError(e instanceof Error ? e.message : String(e)))}>Open</Button>
+        </li>))}</ul> : <p className="px-4 py-3 text-sm text-foreground-500">None on the student record.</p>}
+    </Card>
+  );
+}
+
+export function QualificationHistory({ q, open }: { q: QualificationDetail; open: (id: string) => void }) {
+  return (
+    <Card className="mt-4">
+      <h2 className="border-b border-background-200 px-4 py-3 font-heading text-[15px] font-semibold text-foreground-900">History</h2>
+      <ol className="divide-y divide-background-100" data-testid="qualification-history">{q.history.map((h) => (
+        <li key={h.id} className="px-4 py-2.5 text-sm">
+          <p className="text-foreground-900">{h.from ? <>{h.fromLabel} <i className="ri-arrow-right-line" aria-hidden="true" /> </> : null}<b>{h.toLabel}</b>
+            <span className="ml-2 text-xs text-foreground-500">effective {formatQualificationDate(h.effectiveOn)} · {h.by || "System"} · {new Date(h.at).toLocaleString("en-AU")}</span></p>
+          {h.reason ? <p className="text-xs text-foreground-700">{h.reason}</p> : null}
+          {h.note ? <p className="whitespace-pre-wrap text-xs text-foreground-600">{h.note}</p> : null}
+          {h.evidenceId ? <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => open(h.evidenceId!)}>Evidence</button> : null}
+        </li>))}
+      </ol>
+    </Card>
+  );
+}
+
+/** Opens on the status move selected in the workspace. */
 export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void; initial?: string }) {
   const [to, setTo] = useState(initial && q.moves.some((m) => m.status === initial) ? initial : q.moves[0]?.status ?? "");
   const [reasonId, setReasonId] = useState("");
@@ -256,7 +142,7 @@ export function UndoDialog({ q, onClose, onDone }: { q: QualificationDetail; onC
 }
 
 /** QUALIFICATION-BRIEF: an Admin changes commencement and expected completion; the change is kept in the history. */
-function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {
+export function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {
   const [start, setStart] = useState(q.startDate ?? "");
   const [end, setEnd] = useState(q.endDate ?? "");
   const [note, setNote] = useState("");
@@ -281,7 +167,8 @@ function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: 
 }
 
 /** A personal document on the student record (its own bucket), opened for a short time. */
-async function openPersonal(bucket: string | null, path: string) {
+async function openPersonal(bucket: string | null, path: string | null) {
+  if (!path) throw new Error("The document has no file path.");
   const tab = window.open("", "_blank");
   // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
   const { data, error } = await supabase.storage.from(bucket || "enrollment-documents").createSignedUrl(path, 300);

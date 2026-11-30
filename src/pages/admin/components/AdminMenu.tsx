@@ -50,7 +50,7 @@ type MenuGroup = { id: string; label: string; icon: string; items: Slot[]; divid
 
 const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
-    "/admin/applications", "/admin/students", "/admin/qualifications", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
+    "/admin/applications", "/admin/students", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }, "/admin/signing/templates"] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
@@ -68,7 +68,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
 const LATER = new Set(["/admin/settings/application-statuses"]);
 /** Not in the sidebar on purpose (see SIMPLE-MENU above); never listed under "Other". */
 const HIDDEN = new Set(["/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
-  "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes"]);
+  "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications"]);
 
 function groupedModules(configured: Entry[], counts: Counts | null = null): Entry[] {
   const byRoute = leaves(configured);

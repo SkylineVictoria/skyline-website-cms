@@ -35,7 +35,7 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // LMS-RESTRUCTURE phase 2: cohorts (home cohort per student; regular cohorts follow the CoE / VoE master calendar).
   { id: "cohorts", label: "Cohorts", route: "/admin/lms/cohorts", icon: "ri-group-line", dependencies: ["course"] },
   { id: "unit-batches", label: "Unit batches", route: "/admin/lms/unit-batches", icon: "ri-stack-line", dependencies: ["course"] },
-  { id: "enrolments", label: "Enrolments", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
+  { id: "enrolments", label: "Qualification / Enrolment", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
   // Timetable: three links (TIMETABLE-TIDY, owner 2026-11-28: "remove all garbage calendars"): one calendar of every class, Create
   // timetable, Settings (term breaks, locations and rooms). Trainers', rooms' and students' availability live in Bookings.
   { id: "tt-calendar", label: "Calendar", route: "/admin/lms/timetable", icon: "ri-calendar-2-line", dependencies: [], parent: "timetable" },
@@ -68,7 +68,7 @@ type Workspace = {
 
 // rule-policy: technical simple-menu Links to existing LMS screens and their in-page navigation.
 export const LMS_WORKSPACES: readonly Workspace[] = [
-  { id: "enrolments", label: "Enrolments", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
+  { id: "enrolments", label: "Qualification / Enrolment", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
   { id: "cohorts", label: "Cohorts", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
     { route: "/admin/lms/unit-batches", label: "Unit batches" },
   ] },

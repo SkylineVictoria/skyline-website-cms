@@ -6,6 +6,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-11-30
 
+- Merged Qualifications and Enrolments into Qualification / Enrolment under LMS. The workspace includes the placement and PRISMS queues, date edits, documents, tasks, history, aXcelerate import, and study progress. Existing Qualifications URLs redirect to the corresponding record or filtered list.
+
 - Moved the Courses & Units workspace into LMS Setup, with a link in both the sidebar submenu and the Setup page.
 
 - Made Setup expandable inside the LMS sidebar so its configuration pages can be opened directly.

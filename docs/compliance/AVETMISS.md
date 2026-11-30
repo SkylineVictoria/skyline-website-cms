@@ -66,3 +66,7 @@ Status: DONE = enforced in the database and tested; PARTIAL = enforced but not a
   _street_name / _needs_review, split from the street by avetmiss_split_street, length checks) and 20261125123147 (residency_status from
   the passport, check of the four kinds, intake enrolment type from it) restored into the repo byte for byte; no change on hosted.
   Cases in avetmiss_no_junk.sql (18/18). Status: DONE.
+- 2026-11-30 LMS-RESTRUCTURE PHASE 1 (20261130020000): cms_course_units.default_sessions (planning number for cohort dates, not a NAT field;
+  check 1-500); academic_breaks course optional and campus; timetable_slots, lms_audit_log, compliance_settings are not NAT sources. The setting
+  avetmiss.release records 8.1 for the phase 7 NAT export; today's builder is unchanged (release 8.0). Case in avetmiss_no_junk.sql
+  (no guard gap on cms_course_units; hosted 0). Status: DONE.

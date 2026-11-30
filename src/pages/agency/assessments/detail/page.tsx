@@ -25,6 +25,8 @@ interface Opened {
   version: { id: string; versionNo: number };
   settings: { maxAttempts: number };
   attempt: Attempt; history: Attempt[];
+  /** ASM-END-DATE-RESET: the administrator's resets of this student's attempts (no reason shown to the student). */
+  resets?: { id: string; at: string; mode: "keep" | "remove"; afterAttemptNo: number }[];
 }
 
 export default function StudentAssessmentPage() {
@@ -93,7 +95,8 @@ export default function StudentAssessmentPage() {
 
   const attempt = data?.attempt;
   const editable = attempt?.state === "draft" && data?.assignment.status === "open";
-  const prevReturned = useMemo(() => (data?.history ?? []).filter((h) => h.state === "returned").sort((x, y) => x.attemptNo - y.attemptNo).pop()?.id ?? null, [data?.history]);
+  // the previous attempt of the same round (after a reset, round 2's attempt 1 has none)
+  const prevReturned = useMemo(() => (data?.history ?? []).filter((h) => h.state === "returned" && (h.round ?? 1) === (data?.attempt.round ?? 1)).sort((x, y) => x.attemptNo - y.attemptNo).pop()?.id ?? null, [data?.history, data?.attempt.round]);
   useEffect(() => {
     if (!pdfTpl || !prevReturned) { setPrevPdf(null); return; }
     let off = false;
@@ -142,7 +145,7 @@ export default function StudentAssessmentPage() {
       {topBar}
       {error ? <div className="mb-3"><PortalError message={error} /></div> : null}
       <PdfResults attemptId={shown.id} unit={`${unitCode} ${unitName}`.trim()} receipt={shown.id === attempt.id ? receipt ?? shown.receiptNo ?? null : shown.receiptNo ?? null}
-        otherAttempts={all.filter((x) => x.id !== shown.id && x.state !== "draft" && x.state !== "void").map((x) => ({ id: x.id, attemptNo: x.attemptNo, state: x.state }))}
+        otherAttempts={all.filter((x) => x.id !== shown.id && x.state !== "draft" && x.state !== "void").map((x) => ({ id: x.id, attemptNo: x.attemptNo, state: x.state, round: x.round }))}
         nextOpen={attempt.state === "draft" && attempt.id !== shown.id} />
     </div>;
     if (!editable) return <div className="mx-auto max-w-3xl px-0 sm:px-2">{topBar}<PortalError message="This assessment is closed." /></div>;
@@ -162,9 +165,13 @@ export default function StudentAssessmentPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Not submitted."); }
     finally { setBusy(false); }
   };
+  const lastReset = data.resets?.length ? data.resets[data.resets.length - 1] : null;
   return <div className="px-0 sm:px-2">
     {guard}
     {error ? <div className="mb-3"><PortalError message={error} /></div> : null}
+    {/* // rule-policy: technical asm-reset-note ASM-END-DATE-RESET (owner 2026-11-30): shows the round's attempt number and the max_attempts setting; no value of its own. */}
+    {lastReset && (attempt.round ?? 1) > 1 ? <p className="mb-3 rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-800" data-testid="reset-note">
+      Your attempts were reset on {fmtDate(lastReset.at)}: this is attempt {attempt.attemptNo} of {data.settings.maxAttempts}.{lastReset.mode === "keep" ? " Your earlier attempts stay in your history." : ""}</p> : null}
     <PdfWizard previous={prevPdf ? previousOf(prevPdf) : null} template={pdfTpl.template} pdfBytes={pdfTpl.bytes} responses={responses} onChange={change}
       saveClass={saveTone(autosave.status)} saveAction={signInAgain} savedLabel={autosave.status.state === "idle" ? "" : savedLabel}
       dueLabel={`Due ${fmtDate(due)}`} signatures={pdfSigs} busy={busy} serverErrors={pdfErrors} onSubmit={submitPdf}

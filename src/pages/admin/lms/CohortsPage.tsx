@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
@@ -104,8 +105,12 @@ export default function CohortsPage() {
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
-      {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
-      {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
+      {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
+      <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
+        title={creating?.type === "regular" ? "New regular cohort" : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
+        {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
+        {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
+      </Modal>
       <div className="space-y-3">
         {groups.map((g) => {
           const has = g.rows.length > 0;
@@ -122,7 +127,7 @@ export default function CohortsPage() {
                 return <div key={t.id} className={`rounded-lg p-3 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground-900">{t.label} <span className="font-normal text-foreground-500">({list.length})</span></p>
-                    {canManage ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                    {canManage ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
                       className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">+ {t.id === "regular" ? "Cohort" : "Batch"}</button> : null}
                   </div>
                   <p className="mb-2 text-[11px] text-foreground-500">{t.id === "regular" ? "Master calendar + weekly class times" : "Own dates and classes, one unit"}</p>
@@ -134,7 +139,10 @@ export default function CohortsPage() {
         })}
         {!groups.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No courses yet.</p> : null}
       </div>
-      {current ? <CohortDetail cohort={current} canManage={canManage} onChanged={load} /> : null}
+      {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
+      <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.type === "regular" ? (current.intakeName ?? current.name) : current.name}` : ""}>
+        {current ? <CohortDetail cohort={current} canManage={canManage} onChanged={load} /> : null}
+      </Modal>
     </div>
   );
 }
@@ -179,17 +187,29 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
     onCreated(`${r.name} created with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
   };
   const cell = "rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm";
+  // Date and class checks (owner, 2026-11-30), shown before anything is sent.
+  const maxEnd = f.start ? new Date(Date.parse(f.start + "T00:00:00Z") + 366 * 86400000).toISOString().slice(0, 10) : "";
+  const problems: string[] = [];
+  if (!f.start || !f.end) problems.push("Pick the start and end dates.");
+  else {
+    if (f.start < today) problems.push("The start date can't be in the past.");
+    if (f.end < f.start) problems.push("The end date must be on or after the start date.");
+    if (f.end > maxEnd) problems.push("A batch runs for a year at most.");
+  }
+  const seats = Number(f.capacity);
+  if (f.capacity && (!Number.isInteger(seats) || seats < 1 || seats > 1000)) problems.push("Seats must be a whole number from 1 to 1000.");
+  week.forEach((w, i) => { if (!w.start || !w.end || w.end <= w.start) problems.push(`Class ${i + 1} (${DAYS[w.weekday - 1]}): the end time must be after the start time.`); });
+  week.forEach((w, i) => week.forEach((o, k) => { if (k > i && o.weekday === w.weekday && o.start < w.end && w.start < o.end) problems.push(`Classes ${i + 1} and ${k + 1} overlap on ${DAYS[w.weekday - 1]}.`); }));
   return (
-    <section aria-label={`New ${label} batch`} className="space-y-4 rounded-xl border border-violet-200 bg-violet-50 p-4">
-      <div><h2 className="font-heading text-lg font-semibold text-foreground-950">New {label} batch</h2>
-        <p className="text-sm text-foreground-600">Made on the fly for one unit: its own dates and class times. It does not follow the master calendar.</p></div>
+    <section aria-label={`New ${label} batch`} className="space-y-4">
+      <p className="text-sm text-foreground-600">Made on the fly for one unit: its own dates and class times. It does not follow the master calendar.</p>
       <div className="grid gap-3 md:grid-cols-4">
         <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
           {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>
         <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
           {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>
-        <label className="text-sm font-medium text-foreground-700">Starts<input type="date" className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
-        <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Starts<input type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
         <label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
         <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label>
       </div>
@@ -207,9 +227,10 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
           </tr>)}</tbody></table>
         <button type="button" className="m-2 text-sm font-semibold text-primary-700 hover:underline" onClick={() => setWeek((x) => [...x, { ...x[x.length - 1], weekday: Math.min(7, x[x.length - 1].weekday + 1) }])}>+ Add a class</button>
       </div>
+      {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      <div className="flex gap-2"><button disabled={busy || !f.course || !f.unit || !f.start || !f.end} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Creating…" : `Create ${label} batch`}</button>
-        <button className={btn} onClick={onCancel}>Cancel</button></div>
+      <div className="flex justify-end gap-2 border-t border-background-200 pt-3"><button className={btn} onClick={onCancel}>Cancel</button>
+        <button disabled={busy || !f.course || !f.unit || problems.length > 0} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Creating…" : `Create ${label} batch`}</button></div>
     </section>
   );
 }
@@ -257,6 +278,26 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
     return () => { live = false; };
   }, [f.course, f.calendar]);
   useEffect(() => { setPlan(null); }, [f.course, f.calendar, f.start]);
+  // The master calendar's span (first unit start, last unit start and end), so the start date is checked against it.
+  const [span, setSpan] = useState<{ first: string; lastStart: string; end: string } | null>(null);
+  useEffect(() => {
+    if (!f.course) return;
+    let live = true;
+    setSpan(null);
+    void supabase.from(f.calendar === "coe" ? "course_coe_units" : "course_voe_units").select("start_date, end_date").eq("course_id", f.course).then(({ data }) => {
+      if (!live) return;
+      const rows = (data ?? []) as { start_date: string; end_date: string }[];
+      if (!rows.length) { setSpan(null); return; }
+      const starts = rows.map((r) => r.start_date).sort();
+      setSpan({ first: starts[0], lastStart: starts[starts.length - 1], end: rows.map((r) => r.end_date).sort().at(-1) ?? "" });
+    });
+    return () => { live = false; };
+  }, [f.course, f.calendar]);
+  const today = new Date().toISOString().slice(0, 10);
+  const dateProblem = !f.start ? "Pick the date the cohort starts on or after."
+    : f.start < today ? "The start date can't be in the past."
+    : span && f.start > span.lastStart ? `The ${f.calendar.toUpperCase()} master calendar has no unit starting after ${fmt(span.lastStart)}. Pick a date on or before it, or plan more cycles.`
+    : "";
   const course = courses.find((c) => c.id === f.course);
   const preview = async () => {
     setBusy(true); setError("");
@@ -277,8 +318,8 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   };
   const clashes = plan?.roomClashes.length ?? 0;
   return (
-    <section aria-label="New cohort" className="space-y-4 rounded-xl border border-primary-200 bg-primary-50 p-4">
-      <h2 className="font-heading text-lg font-semibold text-foreground-950">New regular cohort</h2>
+    <section aria-label="New cohort" className="space-y-4">
+      <p className="text-sm text-foreground-600">Follows the course's CoE or VoE master calendar unit by unit, with its classes from the week booked in Weekly class times.</p>
       {ready === null ? <p className="text-sm text-foreground-500">Checking which courses are ready…</p> : !readyCourses.length ? <div className="rounded-lg border border-background-200 bg-background-50 p-4 text-sm text-foreground-700">
         <p className="font-semibold text-foreground-900">No course is ready for a regular cohort yet</p>
         <p className="mt-1">A course is ready once its CoE or VoE master calendar is saved and that week is booked in Weekly class times.</p>
@@ -292,7 +333,10 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
           {(["voe", "coe"] as const).map((c) => <button key={c} type="button" aria-pressed={f.calendar === c} onClick={() => setF({ ...f, calendar: c })}
             disabled={!ready?.[f.course]?.[c]} title={ready?.[f.course]?.[c] ? undefined : `The ${c.toUpperCase()} master calendar or its weekly class times are not finished for this course`}
             className={`flex-1 rounded-md border px-3 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${f.calendar === c ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-background-50"}`}>{c.toUpperCase()}</button>)}</div></fieldset>
-        <label className="text-sm font-medium text-foreground-700">Starts on or after<input id="cohort-start" type="date" className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Starts on or after<input id="cohort-start" type="date" min={today} max={span?.lastStart} aria-invalid={!!dateProblem}
+          className={`${input} mt-1 ${dateProblem ? "border-red-400" : ""}`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} />
+          {dateProblem ? <span className="mt-1 block text-xs font-normal text-red-700">{dateProblem}</span>
+            : span ? <span className="mt-1 block text-xs font-normal text-foreground-500">Master calendar: {fmt(span.first)} – {fmt(span.end)}</span> : null}</label>
         <div className="text-sm font-medium text-foreground-700 md:col-span-2">Weekly class times <span className="font-normal text-foreground-500">(from Setup › Weekly class times)</span>
           <div className="mt-1 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm font-normal">
             {week === null ? <span className="text-foreground-500">Loading…</span>
@@ -303,7 +347,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
         <label className="text-sm font-medium text-foreground-700">Seats<input id="cohort-seats" type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
       </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      <div className="flex gap-2"><button disabled={busy || !f.course || !f.start} className={btn} onClick={() => void preview()}>Preview</button><button className={btn} onClick={onCancel}>Cancel</button></div>
+      <div className="flex justify-end gap-2"><button className={btn} onClick={onCancel}>Cancel</button><button disabled={busy || !f.course || !!dateProblem} className={plan ? btn : `${btnPrimary} px-4 py-2`} onClick={() => void preview()}>{plan ? "Preview again" : "Preview"}</button></div>
       {plan ? <div className="space-y-3 rounded-lg border border-background-200 bg-background-50 p-3">
         <p className="text-sm"><b>{plan.units.length} units</b> from the {f.calendar.toUpperCase()} master calendar · {fmt(plan.start)} – {fmt(plan.end)}</p>
         {plan.missingUnits.length ? <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">No {f.calendar.toUpperCase()} master start after this date for: {plan.missingUnits.map((u) => u.code).join(", ")}.</p> : null}
@@ -314,7 +358,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
             <td className="py-1.5 text-xs text-foreground-600">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")}. ` : ""}{u.holidays.length ? `Holiday: ${u.holidays.map((h) => h.label).join(", ")}.` : ""}</td></tr>)}</tbody></table></div>
         {clashes ? <div className="space-y-2 rounded bg-red-50 p-2 text-sm text-red-800"><p>The room is already booked on {clashes} class day(s), for example {fmt(plan.roomClashes[0].date)}. Change the week under Weekly class times, or give a reason to go ahead (recorded in the audit log).</p>
           <input aria-label="Reason to go ahead despite the room clash" className={input} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="Reason" /></div> : null}
-        <button disabled={busy || !plan.units.length || !f.name.trim() || (clashes > 0 && !f.reason.trim())} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>Create cohort</button>
+        <div className="flex justify-end"><button disabled={busy || !!dateProblem || !plan.units.length || !f.name.trim() || (clashes > 0 && !f.reason.trim())} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Creating…" : "Create cohort"}</button></div>
       </div> : null}
       </> : null}
     </section>
@@ -343,8 +387,8 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
   const noTrainer = d?.units.filter((u) => !u.trainer && !u.done).length ?? 0;
   const onCatchUp = d?.students.filter((s) => Object.values(s.units).includes("not_scheduled") || Object.values(s.units).includes("not_yet_competent")).length ?? 0;
   return (
-    <section aria-label={`Cohort ${cohort.name}`} className="space-y-4 rounded-xl border border-background-200 bg-background-50 p-4">
-      <div><h2 className="font-heading text-xl font-semibold text-foreground-950">{cohort.name}</h2>
+    <section aria-label={`Cohort ${cohort.name}`} className="space-y-4">
+      <div>
         <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
       <div className="grid gap-2 sm:grid-cols-4">
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Dates</p><p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p></div>

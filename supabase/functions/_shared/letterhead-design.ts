@@ -4,6 +4,8 @@
 // engine; the renderer and the rule checks below are the only way a design becomes HTML, so every design passes the same rules.
 // Runtime-neutral (browser, Edge Function, Node tests).
 
+import { formatPhone } from "./validation/phone.ts";
+
 export type LetterheadStyle = "classic" | "modern" | "minimal" | "bold" | "formal";
 export const LETTERHEAD_STYLES: ReadonlyArray<{ style: LetterheadStyle; label: string; brief: string }> = [
   { style: "classic", label: "Classic", brief: "Centred logo, a thin rule under it, details centred in small type." },
@@ -88,7 +90,7 @@ function fields(brand: Brand, mode: RenderOptions["mode"]) {
     logo: (h: number) => `{{institute.logo|h${Math.round(h)}}}`,
   };
   return {
-    name: esc(brand.name), legal: esc(brand.legalName || brand.name), address: esc(brand.address), phone: esc(brand.phone), email: esc(brand.email), website: esc(site),
+    name: esc(brand.name), legal: esc(brand.legalName || brand.name), address: esc(brand.address), phone: esc(formatPhone(brand.phone)), email: esc(brand.email), website: esc(site),
     rto: esc(brand.rto), cricos: esc(brand.cricos), abn: esc(brand.abn),
     logo: (h: number) => (brand.logoSrc ? `<img src="${esc(brand.logoSrc)}" height="${Math.round(h)}">` : ""),
   };

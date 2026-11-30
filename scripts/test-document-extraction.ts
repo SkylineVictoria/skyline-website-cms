@@ -315,7 +315,20 @@ test("phone (PHONE-AU): mobile-only checks and messages", async () => {
   assert.equal(phone.normalizeMobile("1300 123 456"), null);
   assert.equal(phone.phoneProblem(""), "");
   assert.equal(phone.phoneProblem("1300 123 456"), "");
-  assert.equal(phone.phoneProblem("12345"), phone.PHONE_MESSAGE);
+  // PHONE-AU follow-up: not a valid Australian number and no country code: ask for the code.
+  assert.equal(phone.phoneProblem("12345"), phone.COUNTRY_CODE_MESSAGE);
+  assert.equal(phone.phoneProblem("98765 43210"), phone.COUNTRY_CODE_MESSAGE);
+  assert.equal(phone.phoneProblem("98765 43210", "mobile"), phone.COUNTRY_CODE_MESSAGE);
+  assert.equal(phone.COUNTRY_CODE_MESSAGE, "Include the country code for non-Australian numbers (e.g. +91…)");
+  assert.equal(phone.phoneProblem("+91 98765 43210"), "");
+  assert.equal(phone.phoneProblem("+91 987"), phone.PHONE_MESSAGE, "a number with its code but invalid keeps the general message");
+  assert.equal(phone.phoneProblem("0412 345 67"), phone.COUNTRY_CODE_MESSAGE);
+  assert.ok(phone.PHONE_PLACEHOLDER.includes("0412 345 678") && phone.PHONE_PLACEHOLDER.includes("+"), "the placeholder hints at the country code");
+  // Prefill / letter values print phones formatted; other keys and unparseable phones stay.
+  assert.deepEqual(phone.formatPhoneValues({ "student.phone": "+61451957542", company_phone: "+61391251661", "agent.mobile": "+919876543210", "student.name": "+61451957542", "employee.phone": "n/a" }),
+    { "student.phone": "0451 957 542", company_phone: "03 9125 1661", "agent.mobile": "+91 98765 43210", "student.name": "+61451957542", "employee.phone": "n/a" });
+  assert.equal(phone.isPhoneKey("institute.phone"), true);
+  assert.equal(phone.isPhoneKey("phone_type"), false);
   assert.equal(phone.phoneProblem("02 9876 5432", "mobile"), phone.MOBILE_MESSAGE);
   assert.ok(phone.PHONE_MESSAGE.includes("0412 345 678") && !phone.PHONE_MESSAGE.includes("041 234 5678"), "messages show the 4-3-3 form");
   assert.equal(phone.auMobileNational("+61 451 957 542"), "0451957542");

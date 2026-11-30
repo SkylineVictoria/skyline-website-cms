@@ -7,6 +7,7 @@
 
 import { buildSubmissionModel, type SubmissionPdfInput } from "./submission-pdf.ts";
 import type { SignedParts } from "./signed-page.ts";
+import { formatPhone } from "../validation/phone.ts";
 
 export const APPLICATION_FORM_CATEGORY = "application_form";
 
@@ -148,13 +149,13 @@ export function applicationFormValues(data: ApplicationFormData): Record<string,
     "institute.name": data.institute?.name || data.institution,
     "institute.legal_name": data.institute?.legalName || data.institution,
     "institute.address": data.institute?.address || "",
-    "institute.phone": data.institute?.phone || "",
+    "institute.phone": formatPhone(data.institute?.phone || ""),
     "institute.email": data.institute?.email || "",
     "institute.website": (data.institute?.website || "").replace(/^https?:\/\//, "").replace(/\/$/, ""),
     "institute.rto": data.institute?.rto || "",
     "institute.cricos": data.institute?.cricos || "",
     "institute.abn": data.institute?.abn || "",
-    "institute.contact_line": [data.institute?.phone, data.institute?.email, (data.institute?.website || "").replace(/^https?:\/\//, "").replace(/\/$/, "")].filter((x) => x && x.trim()).join("  |  "),
+    "institute.contact_line": [formatPhone(data.institute?.phone || ""), data.institute?.email, (data.institute?.website || "").replace(/^https?:\/\//, "").replace(/\/$/, "")].filter((x) => x && x.trim()).join("  |  "),
     "institute.registration_line": [data.institute?.rto ? `RTO ${data.institute.rto}` : "", data.institute?.cricos ? `CRICOS ${data.institute.cricos}` : ""].filter(Boolean).join("  |  "),
     "signed.by": student?.name || data.signed?.signedBy || declared?.name || fullName,
     "signed.on": day(student?.signedAt || data.signed?.signedAt || declared?.at || data.submittedAt, data.timezone),

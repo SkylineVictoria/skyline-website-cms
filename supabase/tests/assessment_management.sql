@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(597);
+select plan(613);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -847,6 +847,55 @@ select pg_temp.as_postgres();
 select ok(position('asm_round_start' in pg_get_functiondef('public.asm_outcome_to_avetmiss()'::regprocedure)) > 0, 'AVETMISS an NYC sign-off counts the current round''s attempts (30 on its last allowed attempt, else 70)');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.asm_admin('assessment_update', '{"id": "%s", "settingsOverride": {"max_attempts": 6}}')$$, pg_temp.v('assessment')), 'RESET fixture: back to six attempts');
+select pg_temp.as_postgres();
+
+-- ---------------------------------------------------------------- ASM-MARKING-CONSISTENCY (owner 2026-11-30): the overall result follows the marks
+-- Kai Check (G3): the decision must agree with the question marks, both ways; the checklist rule on a workbook with Evidence Outcome rows.
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('a5000000-0000-0000-0000-000000000016', 'asm.student6@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('d5000000-0000-0000-0000-000000000016', 'a5000000-0000-0000-0000-000000000016', 'Kai Check', 'asm.student6@example.test');
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('e5000000-0000-0000-0000-000000000016', 'c5000000-0000-0000-0000-000000000001', 'Kai Check', 'asm.student6@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('d5000000-0000-0000-0000-000000000016', 'c5000000-0000-0000-0000-000000000001', 'student', 'e5000000-0000-0000-0000-000000000016');
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || '{"first_name": "Kai", "last_name": "Check", "dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id = 'e5000000-0000-0000-0000-000000000016';
+select set_config('rto.carry_over_planning', 'on', true);
+insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values ('f5000000-0000-0000-0000-000000000013', 'e5000000-0000-0000-0000-000000000016', '01');
+select set_config('rto.carry_over_planning', '', true);
+select pg_temp.put('k1', pg_temp.open_as('a5000000-0000-0000-0000-000000000016', pg_temp.v('ra')));
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000016', pg_temp.v('k1')), 'true', 'CONSIST Kai''s attempt 1 submits');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('k1'), 'results', pg_temp.all_marks('NYS'), 'taskResults', '[{"taskId":"1","outcome":"NYS"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'CONSIST fixture: Q2 marked Not Satisfactory');
+select is((select (r->>'ok') || '|' || (r->'errors'->0->>'code') || '|' || ((r->'errors'->0->>'message') like '%Q2 is Not Satisfactory%')::text from (select public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('k1'), 'outcome', 'S')) r) x),
+  'false|outcome_mismatch|true', 'CONSIST Satisfactory is refused while a question is Not Satisfactory, with the reason');
+select is((select state from public.asm_attempts where id = pg_temp.v('k1')), 'marking', 'CONSIST nothing was released');
+select pg_temp.put('k2', (public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('k1'), 'outcome', 'NYS')))->>'nextAttemptId');
+select ok(pg_temp.s('k2') is not null, 'CONSIST Not Yet Satisfactory agrees with the marks and is released');
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000016', pg_temp.v('k2')), 'true', 'CONSIST Kai''s attempt 2 submits');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('k2'), 'results', pg_temp.all_marks('S'), 'taskResults', '[{"taskId":"1","outcome":"S"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'CONSIST fixture: every question Satisfactory');
+select is((select (r->>'ok') || '|' || (r->'errors'->0->>'code') || '|' || ((r->'errors'->0->>'message') like '%Every question is Satisfactory%')::text from (select public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('k2'), 'outcome', 'NYS')) r) x),
+  'false|outcome_mismatch|true', 'CONSIST Not Yet Satisfactory is refused when every question is Satisfactory (strict both ways)');
+-- the checklist: the same attempt read against a workbook with Evidence Outcome rows (pdfChoice saved through mark_save)
+create function pg_temp.tplev() returns jsonb language sql as $$
+ select jsonb_set(pg_temp.tplmain('x/' || repeat('c', 64) || '.pdf'), '{fields}', pg_temp.tplmain('x/' || repeat('c', 64) || '.pdf')->'fields' || '[
+  {"id":"e1y","page":3,"x":0.8,"y":0.70,"w":0.02,"h":0.015,"role":"trainer","kind":"yes_no","questionKey":null,"label":"Submitted works are identified as free from plagiarism, collusion, and cheating.","option":"yes","group":"ev1","checklist":"evidence"},
+  {"id":"e1n","page":3,"x":0.85,"y":0.70,"w":0.02,"h":0.015,"role":"trainer","kind":"yes_no","questionKey":null,"label":"Submitted works are identified as free from plagiarism, collusion, and cheating.","option":"no","group":"ev1","checklist":"evidence"},
+  {"id":"e2y","page":3,"x":0.8,"y":0.75,"w":0.02,"h":0.015,"role":"trainer","kind":"yes_no","questionKey":null,"label":"Submitted all materials within the agreed timeframe.","option":"yes","group":"ev2","checklist":"evidence"},
+  {"id":"e2n","page":3,"x":0.85,"y":0.75,"w":0.02,"h":0.015,"role":"trainer","kind":"yes_no","questionKey":null,"label":"Submitted all materials within the agreed timeframe.","option":"no","group":"ev2","checklist":"evidence"}]'::jsonb) $$;
+select is(public.asm_marking_outcome(pg_temp.tplev(), pg_temp.v('k2'))->>'outcome', null, 'CONSIST checklist rows not answered yet: no result yet');
+select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('k2'), 'assessorResponses', '{"pdfChoice": {"ev1": "no", "ev2": "yes"}}'::jsonb)))->>'state', 'marking', 'CONSIST fixture: plagiarism row No');
+select is((select (o->>'outcome') || '|' || ((o->>'message') like '%free from plagiarism, collusion, and cheating.%is No%')::text from (select public.asm_marking_outcome(pg_temp.tplev(), pg_temp.v('k2')) o) x), 'NYS|true', 'CONSIST a required row answered No makes the result Not Yet Satisfactory, with the reason');
+select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('k2'), 'assessorResponses', '{"pdfChoice": {"ev1": "yes", "ev2": "no"}}'::jsonb)))->>'state', 'marking', 'CONSIST fixture: timeframe row No');
+select is(public.asm_marking_outcome(pg_temp.tplev(), pg_temp.v('k2'))->>'outcome', 'S', 'CONSIST a record-only row answered No does not block Satisfactory');
+select is(public.asm_marking_outcome(jsonb_set(pg_temp.tplev(), '{fields}', (select jsonb_agg(case when f->>'group' = 'ev2' then f || '{"outcomeRole": "required"}' else f end) from jsonb_array_elements(pg_temp.tplev()->'fields') f)), pg_temp.v('k2'))->>'outcome', 'NYS',
+  'CONSIST the admin''s per-row role wins over the wording (timeframe made required)');
+select is((select string_agg(public.asm_checklist_role(jsonb_build_object('label', l)), ',' order by n) from unnest(array[
+  'Submitted answers are identified as free from plagiarism, collusion, and cheating.', 'Submitted written answers covering all the questions.', 'Completed and submitted all the templates including a written report.',
+  'Participated in the role-play and performed role-play tasks.', 'Answers are within the range of specified length and depth (Sufficient).', 'Submitted solutions to written activities covering required length and format.',
+  'Completed the task and submitted answers within the agreed timeframe.', 'Use of AI tools have been detected and cross checked by verbal questioning.', 'Satisfactory responses were provided for verbal questioning to confirm answer authenticity.']) with ordinality u(l, n)),
+  'required,required,required,required,required,required,record,record,record', 'CONSIST the wording rule matches the owner''s list (decision A)');
+select is((public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('k2'), 'outcome', 'S')))->>'ok', 'true', 'CONSIST Satisfactory agrees with the marks and is released');
 select pg_temp.as_postgres();
 
 -- ---------------------------------------------------------------- hardening T5 (20261113480000): acknowledgment and idempotent submit

@@ -229,7 +229,8 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
       <p className="text-xs text-foreground-500">Allowed: one unit up to {VOE_MAX_HOURS} h a week, or {VOE_MAX_UNITS} units together up to {VOE_MAX_HOURS} h. A unit starts once its prerequisites have ended. The VoE calendar is kept with the course; intakes still follow the CoE calendar.</p>
     </div> : null}
   </>;
-  if (inline) return <div className="space-y-4">{body}<div className="border-t border-background-200 pt-3">{footer}</div></div>;
+  // Save at the top, like the CoE calendar (owner, 2026-11-30).
+  if (inline) return <div className="space-y-4"><div className="border-b border-background-200 pb-3">{footer}</div>{body}</div>;
   return <Modal open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}VoE weekly calendar · ${course.code}`} width="max-w-5xl" onClose={onClose} footer={footer}>
     {body}
   </Modal>;

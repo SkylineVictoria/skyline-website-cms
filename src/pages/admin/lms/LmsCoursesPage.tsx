@@ -520,9 +520,9 @@ export default function LmsCoursesPage() {
         {canEdit ? <div className="mx-auto mt-8 grid max-w-5xl gap-4 md:grid-cols-3">
           {addWays.map((way, index) => <button key={way.label} type="button" onClick={way.run}
             className={"group flex flex-col rounded-xl border p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 "
-              + (index === 0 ? "border-primary-300 bg-primary-50/60 hover:border-primary-400" : "border-background-200 bg-background-50 hover:border-primary-300")}>
-            <span className={"flex h-11 w-11 items-center justify-center rounded-xl text-xl " + (index === 0 ? "bg-primary-600 text-white" : "bg-primary-100 text-primary-700")}><i className={way.icon} aria-hidden="true" /></span>
-            <span className="mt-4 flex flex-wrap items-center gap-2 font-heading text-base font-semibold text-foreground-950">{way.label}{index === 0 ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-2xs font-semibold text-white">Recommended</span> : null}</span>
+              + (index === 1 ? "border-primary-300 bg-primary-50/60 hover:border-primary-400" : "border-background-200 bg-background-50 hover:border-primary-300")}>
+            <span className={"flex h-11 w-11 items-center justify-center rounded-xl text-xl " + (index === 1 ? "bg-primary-600 text-white" : "bg-primary-100 text-primary-700")}><i className={way.icon} aria-hidden="true" /></span>
+            <span className="mt-4 flex flex-wrap items-center gap-2 font-heading text-base font-semibold text-foreground-950">{way.label}{index === 1 ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-2xs font-semibold text-white">Recommended</span> : null}</span>
             <span className="mt-1 text-sm text-foreground-600">{way.detail}</span>
             <span className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-semibold text-primary-700">Start<i className="ri-arrow-right-line transition-transform group-hover:translate-x-1" aria-hidden="true" /></span>
           </button>)}

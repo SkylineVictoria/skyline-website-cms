@@ -64,7 +64,8 @@ export default function AllApplicationsPage() {
         eyebrow="All Applications"
         title="All applications"
         action={<div className="flex flex-wrap items-center gap-2"><AxcelerateRecordImport kind="students" label="Import from aXcelerate" /><Link to={paths.create} className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"><i className="ri-add-line" aria-hidden="true" />+ New Application</Link></div>}
-        description="Every application across every agency — search, filter by agency, agent, course, intake and status, and open any application for review."
+        /* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): wording only, intake becomes start date; fixed, no configurable value. */
+        description="Every application across every agency — search, filter by agency, agent, course, start date and status, and open any application for review."
       />
 
       <div className="mt-6">

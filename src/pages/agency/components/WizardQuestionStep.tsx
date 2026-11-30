@@ -100,7 +100,7 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
         <div className="space-y-3" data-testid="wizard-course-locked">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
             <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{answers.course || "—"}</dd>
-            <dt className="text-foreground-500">Intake</dt><dd className="font-medium text-foreground-900">{answers.preferred_intake || "—"}</dd>
+            <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900">{answers.preferred_intake || "—"}</dd>
           </dl>
           <p className="text-xs text-foreground-600"><i className="ri-lock-line" aria-hidden="true" /> Your agent set the agency, course, intake and fees. {lockedNote}</p>
         </div>
@@ -117,7 +117,7 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
             <FieldError text={errors.course} />
           </div>
           <div>
-            <Label htmlFor="wizard-preferred_intake">Intake</Label>
+            <Label htmlFor="wizard-preferred_intake">Start date</Label>
             <IntakeSelect id="wizard-preferred_intake" courseId={answers.course ? courseIdOf(answers.course) : null} value={intakeKey(answers.intake_id, answers.preferred_intake, answers.intake_join_date)} error={errors.preferred_intake}
               className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad} />
             <FieldError text={errors.preferred_intake} />

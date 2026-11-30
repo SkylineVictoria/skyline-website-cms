@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { sendUnitDocument, unitDocuments, type UnitDocumentTemplate } from "@/lib/unitDocuments";
+import { sendUnitDocument, unitDocuments, type UnitDocumentTarget, type UnitDocumentTemplate } from "@/lib/unitDocuments";
 import type { BatchStudent } from "@/pages/admin/lib/rto";
 
 // hr.sign_status: draft, sent, viewed, partial, signed, declined, expired, void. A closed request can be sent again.
 const SIGNED = new Set(["signed"]);
 const CLOSED = new Set(["declined", "void", "expired"]);
 
-/** UNIT-DOCS: the selected unit's document templates (Sign › Templates › Units), sent to each active student of the intake to sign (batchId / batchName are the intake's). */
-export default function UnitDocumentsPanel({ batchId, batchName, unitId, students, disabled }: {
-  batchId: string; batchName: string; unitId: string; students: BatchStudent[]; disabled?: boolean;
+/**
+ * UNIT-DOCS: the unit's document templates (Sign › Templates › Units), sent to each student to sign. CONTINUOUS-ENROLMENT 6.3: given a
+ * unitBatchId, the students are those allocated to that unit batch (loaded here) and the unit is the batch's; otherwise batchId / batchName
+ * are an intake's and students are passed in (older courses).
+ */
+export default function UnitDocumentsPanel({ unitBatchId, batchId, batchName, unitId, students: given, disabled }: {
+  unitBatchId?: string; batchId?: string; batchName: string; unitId?: string; students?: BatchStudent[]; disabled?: boolean;
 }) {
+  const target: UnitDocumentTarget = unitBatchId ? { unitBatchId } : { batchId: batchId ?? "" };
+  const [loaded, setLoaded] = useState<BatchStudent[] | null>(null);
+  const students = unitBatchId ? loaded ?? [] : given ?? [];
   const [templates, setTemplates] = useState<UnitDocumentTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState<string | null>(null);
@@ -19,10 +26,14 @@ export default function UnitDocumentsPanel({ batchId, batchName, unitId, student
   const [notice, setNotice] = useState("");
   const load = useCallback(async () => {
     setLoading(true);
-    try { setTemplates(await unitDocuments<UnitDocumentTemplate[]>("batch_status", { batchId, unitId })); setError(""); }
+    try {
+      if (unitBatchId) setLoaded(await unitDocuments<BatchStudent[]>("batch_students", { unitBatchId }));
+      // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): unit documents go to the students of a unit batch; fixed, no configurable value.
+      setTemplates(await unitDocuments<UnitDocumentTemplate[]>("batch_status", { ...(unitBatchId ? { unitBatchId } : { batchId }), unitId })); setError("");
+    }
     catch (e) { setTemplates([]); setError(e instanceof Error ? e.message : "Unable to load unit documents"); }
     finally { setLoading(false); }
-  }, [batchId, unitId]);
+  }, [unitBatchId, batchId, unitId]);
   useEffect(() => { setNotice(""); void load(); }, [load]);
   const active = students.filter((s) => s.status === "active");
 
@@ -38,7 +49,7 @@ export default function UnitDocumentsPanel({ batchId, batchName, unitId, student
     const failed: string[] = [];
     for (const [i, s] of targets.entries()) {
       setProgress(`Sending ${i + 1} of ${targets.length}…`);
-      try { await sendUnitDocument(template, batchId, s); }
+      try { await sendUnitDocument(template, target, s); }
       catch (e) { failed.push(`${s.name}: ${e instanceof Error ? e.message : "not sent"}`); if (failed.length === 1 && /signers/.test(String((e as Error)?.message))) break; }
     }
     setProgress(""); setSending(null);

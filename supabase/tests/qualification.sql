@@ -100,7 +100,7 @@ select ok(pg_temp.try($$update public.enrollment_applications set status = 'acti
 update public.enrollment_applications set status = 'enrolled' where id = 'a7000000-0000-0000-0000-000000000002';
 select is((select status from public.enrollment_applications where id = 'a7000000-0000-0000-0000-000000000002'), 'enrolled', 'Enrolled goes through when the student cannot be placed');
 select is((select count(*)::int from public.intake_enrolments where application_id = 'a7000000-0000-0000-0000-000000000002'), 0, 'no Qualification without an intake');
-select ok((select detail from public.qualification_tasks where application_id = 'a7000000-0000-0000-0000-000000000002' and kind = 'place_manually' and status = 'open') like '%no intake%', 'a Place student manually task says why');
+select ok((select detail from public.qualification_tasks where application_id = 'a7000000-0000-0000-0000-000000000002' and kind = 'place_manually' and status = 'open') like '%could not be placed: This student cannot be enrolled yet. AVETMISS details missing%', 'a Place student manually task says why (CONTINUOUS-ENROLMENT 6.3: no intake -> the ongoing intake, then the AVETMISS check)');
 
 -- ---------------------------------------------------------------- moves, resume date, reasons, tasks
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');

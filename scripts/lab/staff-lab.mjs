@@ -96,6 +96,18 @@ const EXCLUDE = "studio,imgproxy,logflare,vector,supavisor,realtime,postgres-met
 
 // LAB ONLY stand-ins for hosted state the repo cannot replay (file name = position in the migration order). Never shipped.
 const LAB_SHIMS = {
+  // public.student_documents exists on hosted (a student's own uploads: empty, nothing in the app reads it) but no repo migration
+  // creates it; 20261129210200 (student breaks) references it. Same columns, RLS and own-row policies as hosted (lab 2026-11-29).
+  "20261129210199_lab_shim_student_documents.sql": `create table if not exists public.student_documents (
+ id uuid primary key default gen_random_uuid(), auth_user_id uuid not null, name text not null, category text not null default 'Other',
+ bucket_name text not null default 'student-documents', storage_path text not null, mime_type text, file_size bigint,
+ created_at timestamptz not null default now());
+alter table public.student_documents enable row level security;
+create policy student_documents_select_own on public.student_documents for select using (auth.uid() = auth_user_id);
+create policy student_documents_insert_own on public.student_documents for insert with check (auth.uid() = auth_user_id);
+create policy student_documents_update_own on public.student_documents for update using (auth.uid() = auth_user_id) with check (auth.uid() = auth_user_id);
+create policy student_documents_delete_own on public.student_documents for delete using (auth.uid() = auth_user_id);
+`,
   // intake_group_name / intake_has_group exist on hosted (made while batches became intakes, 2026-11-19) but no repo migration
   // defines them, and 20261119223000 uses them in SQL functions (checked at creation). LAB STAND-INS, not the hosted bodies:
   // the group's name is the intake's label, else its start date; an active intake is a group.
@@ -246,6 +258,9 @@ async function up() {
     // (20261113140000) adds; hosted applied them after it.
     "20261113025808_business_onboarding.sql": "20261113140001_business_onboarding.sql",
     "20261113031341_staff_signed_documents.sql": "20261113140002_staff_signed_documents.sql",
+    // The CRICOS-tuition letter patch: hosted applied it after the offer-letter rewrite (20261116150000), which redefines
+    // application_letter_course; replayed in version order the rewrite drops it and 20261128161517's anchor is missing (lab 2026-11-29).
+    "20261116111454_letter_fees_cricos_tuition_and_face_to_face.sql": "20261116150001_letter_fees_cricos_tuition_and_face_to_face.sql",
     // Hosted-only AVETMISS files (pulled into the repo 2026-11-25) that read the LMS-BATCHES tables (batch_students, 20261125030517+).
     "20261125024946_avetmiss_rto_hours_and_batch_location.sql": "20261125050518_avetmiss_rto_hours_and_batch_location.sql",
     "20261125025533_avetmiss_results_withdrawals_enrolment_rules.sql": "20261125050519_avetmiss_results_withdrawals_enrolment_rules.sql",
@@ -255,6 +270,9 @@ async function up() {
     "20261120021703_support_attachment_count.sql": "20261121001517_support_attachment_count.sql",
     "20261123030147_lms_bulk_resources.sql": "20261123081000_lms_bulk_resources.sql",
     "20261123093839_student_practice.sql": "20261123173000_student_practice.sql",
+    // Stage 6.1 (2026-11-29): an MCP apply stamped 121521 that reads the unified batch columns (20261129220000); hosted ran it after
+    // 20261129320000, before 20261129330000.
+    "20261129121521_stage61_autolink_regular_batches.sql": "20261129320001_stage61_autolink_regular_batches.sql",  // rule-policy: technical lab-replay-order 2026-11-29 owner (MIGRATION-SYNC): maps a migration file name to the version the lab replays it under.
   };
   // Lab copy only: the CLI replays every migration in ONE session, where a pg_temp function made by an earlier file still exists.
   // Hosted applied these files one by one, so the repo files stay as they are.

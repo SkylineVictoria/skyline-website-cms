@@ -22,7 +22,8 @@ export default function MyQualificationPage() {
   const open = (id: string) => { void openQualificationDocument(id).catch((e) => setError(e instanceof Error ? e.message : String(e))); };
   return (
     <div data-testid="my-qualification">
-      <PageHeading eyebrow="Study" title="My qualification" description="The course you are enrolled in, its intake, your status and dates, and your documents." />
+      {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): wording only, intake becomes start date; fixed, no configurable value. */}
+      <PageHeading eyebrow="Study" title="My qualification" description="The course you are enrolled in, your status and dates, and your documents." />
       <div className="mt-5 space-y-4">
         {error ? <PortalError message={error} onRetry={() => setReload((n) => n + 1)} /> : null}
         {rows === null ? <PortalLoading label="Loading your qualification…" />

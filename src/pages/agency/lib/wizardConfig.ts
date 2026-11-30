@@ -117,7 +117,8 @@ export const WIZARD_QUESTIONS: WizardQuestion[] = [
   { id: "identifier", title: "About the student", short: "About", subtitle: "Required for government reporting (AVETMISS). Check each answer.", icon: "ri-survey-line" },
   { id: "usi", title: "Unique Student Identifier (USI)", short: "USI", subtitle: "Required. The student's 10-character USI from usi.gov.au.", icon: "ri-fingerprint-line" },
   { id: "emergency", title: "Emergency contact", short: "Emergency", subtitle: "Required. Who to contact in an emergency.", icon: "ri-phone-line" },
-  { id: "course", title: "Course and intake", short: "Course", subtitle: "Required. The course the student is applying for and when they want to start.", icon: "ri-book-open-line" },
+  // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): wording only, intake becomes start date; fixed, no configurable value.
+  { id: "course", title: "Course and start date", short: "Course", subtitle: "Required. The course the student is applying for and when they want to start.", icon: "ri-book-open-line" },
   { id: "study", title: "Study details", short: "Study", subtitle: "Why the student is studying, course credit, health cover and how they heard about SLIT.", icon: "ri-booklet-line" },
   { id: "declare", title: "Declaration and submit", short: "Submit", subtitle: "Check the summary, sign the declaration and submit the application.", icon: "ri-quill-pen-line" },
 ];

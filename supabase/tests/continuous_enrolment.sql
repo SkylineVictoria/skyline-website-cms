@@ -182,6 +182,13 @@ begin
  exception when others then perform pg_temp.chk('6', 'fixture: not-yet-competent outcome refused: ' || sqlerrm, false); end;
  perform pg_temp.chk('6', 'after a failed prerequisite the dependent unit is no longer allocated', not exists (select 1 from public.batch_allocations where enrolment_id = eB and unit_id = bq and allocation_status = 'active'), 'dependent still allocated');
  perform pg_temp.chk('6', 'the failed prerequisite raises an exception for staff (needs another attempt)', exists (select 1 from public.scheduling_exceptions where enrolment_id = eB and unit_id = bp and status = 'open'));
+ -- 6.4 (20261129460000): Create timetable's ongoing intakes; a bridge made beside another bridge keeps one suffix.
+ perform pg_temp.chk('6.4', 'course_timetable_intakes is not open to anonymous callers', not has_function_privilege('anon', 'public.course_timetable_intakes()', 'execute'));
+ perform public.course_bridge_intake(cC, 'voe');
+ v_brk := public.course_bridge_intake(cC, 'coe');  -- made in its own statement: a select in the same statement would not see the new row
+ select name into t from public.course_intakes where id = v_brk;
+ perform pg_temp.chk('6.4', 'a CoE bridge beside a VoE bridge is named "<course> (CoE)", not "(VoE) (CoE)"',
+  t !~ '\(VoE\) \(CoE\)$' and t ~ '\(CoE\)$', t);
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

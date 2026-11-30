@@ -66,6 +66,8 @@ export interface RtoUnit {
 export type IntakeStatus = "draft" | "open" | "full" | "closed";
 export interface RtoIntake {
   id: string; courseId: string; courseCode: string; courseName: string; name: string; customName: string | null; startDate: string; endDate: string | null;
+  /** CONTINUOUS-ENROLMENT 6 F2: the study load and whether this is the course's ongoing intake of that load. */
+  studyLoad?: "coe" | "voe" | null; ongoing?: boolean;
   campus: string | null; capacity: number | null; status: IntakeStatus; enrolled: number; batches: number; units: number; trainers: string[]; hasFeeOverride: boolean;
   /** Teaching hours (sum of the units'), the course's registered duration ("52 Weeks") and the batches, for the intake cards. */
   hours?: number | null; courseDuration?: string | null; batchList?: IntakeBatchChip[];

@@ -1,13 +1,10 @@
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
-import IntakesPage from "../IntakesPage";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { LMS_MENU, type LmsArea } from "./lmsConfig";
 import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
 import LmsResultsPage from "./LmsResultsPage";
-import LmsBatchesPage from "./LmsBatchesPage";
 import LmsUnitBatchesPage from "./LmsUnitBatchesPage";
 import LmsEnrolmentsPage from "./LmsEnrolmentsPage";
-import LmsMasterTimetablePage from "./LmsMasterTimetablePage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
 import LmsCoursesPage from "./LmsCoursesPage";
 import LmsUnitsPage from "./LmsUnitsPage";
@@ -18,34 +15,33 @@ import LmsLocationsPage from "./LmsLocationsPage";
 import CreateTimetablePage from "./timetable/CreateTimetablePage";
 import TimetableSettingsPage from "./timetable/TimetableSettingsPage";
 
-/** /admin/batches/:id (old links): a batch id is its intake id, so the intake list opens that intake in its sheet. */
+/** /admin/batches/:id (old links): intakes are retired (CONTINUOUS-ENROLMENT 6 F1), so old batch links open Unit batches. */
 export function OldBatchRedirect() {
-  const { id = "" } = useParams();
-  return <Navigate to={`/admin/lms/intakes${id ? `#${id}` : ""}`} replace />;
+  return <Navigate to="/admin/lms/unit-batches" replace />;
 }
 
 /** LMS entrypoints reuse the authoritative CRM/RTO screens. Never copy master records. */
 export default function LmsPage() {
   // Retired areas stay in the URL space so old links redirect instead of 404ing.
   const { area } = useParams<{ area?: LmsArea | "dashboard" | "batches" | "batch-allocation" | "assessment-allocation" | "submissions" | "unit-delivery" | "room-grid" }>();
-  const [query] = useSearchParams();
   const selected = LMS_MENU.find(x => x.id === area);
-  if (!area || area === "dashboard") return <Navigate to="/admin/lms/courses" replace />;
+  if (!area || area === "dashboard") return <Navigate to="/admin/course-fees" replace />;
   if (area === "courses") return <LmsCoursesPage />;
   if (area === "units") return <LmsUnitsPage />;
   if (area === "master-calendar") return <LmsCourseCalendarsPage key="master" kind="master" />;
-  if (area === "weekly-calendar") return <LmsCourseCalendarsPage key="weekly" kind="weekly" />;
+  // SIMPLE-MENU (owner 2026-11-29): the Weekly calendar (the old intake week) opens the Timetable; the Master timetable opens the Course calendar.
+  if (area === "weekly-calendar") return <Navigate to="/admin/lms/timetable" replace />;
   // The intake list is the same screen as Courses › Intakes; old ?intake= links open that intake in its sheet.
-  if (area === "intakes") return query.get("intake") ? <Navigate to={`/admin/lms/intakes#${query.get("intake")}`} replace /> : <IntakesPage />;
+  // CONTINUOUS-ENROLMENT 6 F1: the old Intakes and intake Batches screens open Unit batches.
+  // rule-policy: technical continuous-enrolment-6-f1 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F1): the old Intakes and Batches screens are hidden; their addresses open Unit batches; fixed, no configurable value.
+  if (area === "intakes" || area === "batches" || area === "batch-allocation" || area === "unit-delivery") return <Navigate to="/admin/lms/unit-batches" replace />;
   if (area === "assessments") return <LmsAssessmentsPage />;
   if (area === "assessment-allocation") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "submissions") return <Navigate to="/admin/lms/courses" replace />;
   // An intake is the class group; the old batch screens redirect to Intakes.
-  if (area === "batches") return <LmsBatchesPage />;
-  if (area === "master-timetable") return <LmsMasterTimetablePage />;
+  if (area === "master-timetable") return <Navigate to="/admin/lms/master-calendar" replace />;
   if (area === "unit-batches") return <LmsUnitBatchesPage />;
   if (area === "enrolments") return <LmsEnrolmentsPage />;
-  if (area === "batch-allocation" || area === "unit-delivery") return <Navigate to="/admin/lms/intakes" replace />;
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;
   if (area === "timetable-settings") return <TimetableSettingsPage />;

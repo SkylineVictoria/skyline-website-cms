@@ -22,10 +22,8 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // Owner 2026-11-28: each course's master calendar (cycles and unit dates) and weekly calendar (its intakes' week) as their own screens.
   { id: "master-calendar", label: "Master calendar", route: "/admin/lms/master-calendar", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
   { id: "weekly-calendar", label: "Weekly calendar", route: "/admin/lms/weekly-calendar", icon: "ri-calendar-line", dependencies: ["course"] },
-  // An intake is the class group (room, trainer, class times, students).
-  { id: "intakes", label: "Intakes", route: "/admin/lms/intakes", icon: "ri-calendar-event-line", dependencies: ["course"], primaryAction: "Add Intake" },
-  // LMS-BATCHES (owner 2026-11-25): the class batches B1 / B2 / B3 of an intake on their own page.
-  { id: "batches", label: "Batches", route: "/admin/lms/batches", icon: "ri-group-2-line", dependencies: ["course", "intake"] },
+  // CONTINUOUS-ENROLMENT 6 F1 (owner 2026-11-29: "hide completely now"): the Intakes and intake Batches screens are gone from the menu;
+  // their addresses open Unit batches (LmsPage).
   // Continuous enrolment (phase 4): batches of one unit each (prerequisite, regular, catch-up) and each student's units, batches and scheduling exceptions.
   { id: "master-timetable", label: "Master timetable", route: "/admin/lms/master-timetable", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
   { id: "unit-batches", label: "Unit batches", route: "/admin/lms/unit-batches", icon: "ri-stack-line", dependencies: ["course"] },

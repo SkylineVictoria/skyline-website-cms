@@ -19,79 +19,89 @@ type Entry = {
 
 const dashboard: Entry = { id: "dashboard", label: "Dashboard", icon: "ri-dashboard-3-line", route: "/admin" };
 const publicWebsite: Entry = { id: "public_website", label: "View public website", icon: "ri-global-line", route: "/" };
-const communicationHub: Entry = { id: "shortcut-communication", label: "Communication Hub", icon: "ri-chat-3-line", route: "/admin/communication" };
 
-const timetableEntries = LMS_MENU.filter((entry) => entry.parent === "timetable");
-const timetable: Entry = {
-  id: "timetable", label: "Timetable", icon: "ri-calendar-2-line",
-  children: timetableEntries.map((entry) => ({ ...entry, id: `lms-${entry.id}` })),
+// SIMPLE-MENU (owner 2026-11-29: "remove unwanted screens and calendars ... so a dumb admin can follow navigation"): the sidebar is
+// grouped by task with plain names. Each link keeps its access from the configured menu (admin_menu_items) or, for LMS screens, from
+// LMS_MENU as before. Hidden from the sidebar (their addresses still work): LMS › Courses (Courses is the one course list), Units (inside
+// each course), Weekly calendar and Master timetable (Course calendar and Timetable cover them), the Sign status tabs and the integration
+// sub-pages (tabs on their own page). Anything the layout below does not place is listed under "Other", so no page disappears.
+const lms = (id: string, label?: string): Entry | null => {
+  const entry = LMS_MENU.find((item) => item.id === id);
+  return entry ? { id: `lms-${entry.id}`, label: label ?? entry.label, icon: entry.icon, route: entry.route } : null;
 };
-const learning: Entry = {
-  id: "learning-management", label: "Learning Management System", icon: "ri-graduation-cap-line",
-  children: LMS_MENU.flatMap((entry) => {
-    if (!entry.parent) return [{ ...entry, id: `lms-${entry.id}` }];
-    return entry === timetableEntries[0] ? [timetable] : [];
-  }),
-};
-const email: Entry = {
-  id: "email-management", label: "Email Management", icon: "ri-mail-settings-line",
-  children: emailSections.map((section) => ({ ...section, id: `email-${section.id}`, route: `/admin/email-management?section=${section.id}` })),
-};
+const email: Entry = { id: "email-management", label: "Email", icon: "ri-mail-settings-line", route: "/admin/email-management" };
 
 function fromMenu(node: MenuNode): Entry {
-  const children = node.children.map(fromMenu);
-  if (node.id === "communications" && children.length && !children.some(({ route }) => route === communicationHub.route)) {
-    children.push(communicationHub);
-  }
-  return { id: node.id, label: node.label, icon: menuIcon(node.icon_key), route: node.route ?? undefined, external: node.open_in_new_tab, configured: node, children };
+  return { id: node.id, label: node.label, icon: menuIcon(node.icon_key), route: node.route ?? undefined, external: node.open_in_new_tab, configured: node,
+    children: node.children.map(fromMenu) };
 }
 
-// Group the visible menu for browsing. The configured tree still supplies destinations and permissions.
-const moduleGroups = [
-  { id: "admissions-records", label: "Admissions & Records", icon: "ri-team-line", members: ["admissions", "students", "agencies", "courses", "document_signing"] },
-  { id: "communications-support", label: "Communications & Support", icon: "ri-chat-3-line", members: ["communications", "email-management", "support_tickets"] },
-  // rule-policy: technical sidebar-system-group Organizes existing system links in the sidebar.
-  { id: "system-integrations", label: "Settings & Integrations", icon: "ri-settings-3-line", members: ["administration", "external_integrations", "audit", "automation"] },
+/** Every link of the configured menu (leaves only), by route; a group's own route counts when it has no children. */
+function leaves(entries: Entry[], into = new Map<string, Entry>()): Map<string, Entry> {
+  for (const entry of entries) {
+    if (entry.children?.length) leaves(entry.children, into);
+    else if (entry.route && !into.has(entry.route)) into.set(entry.route, entry);
+  }
+  return into;
+}
+
+type Slot = string | Entry | null | { route: string; label: string };
+const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
+  { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", items: [
+    "/admin/applications", "/admin/students", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
+  { id: "learning-management", label: "Courses & Classes", icon: "ri-graduation-cap-line", items: [
+    { route: "/admin/course-fees", label: "Courses" }, lms("master-calendar", "Course calendar"), lms("tt-calendar", "Timetable"),
+    lms("timetable-create", "Create classes"), lms("unit-batches"), lms("enrolments"), "/admin/qualifications", "/admin/bookings"] },
+  { id: "teaching", label: "Teaching", icon: "ri-presentation-line", items: [
+    // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
+    lms("attendance"), lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results"),
+    lms("completion", "Completion & certificates")] },
+  { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices"] },
+  { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }, "/admin/signing/templates"] },
+  { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
+    "/admin/communication", email, "/admin/notifications", "/admin/tickets"] },
+  { id: "staff", label: "HR", icon: "ri-user-star-line", items: [
+    "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/timesheets", "/admin/staff/leave", "/admin/staff/pay-schedules",
+    "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export", "/admin/staff/templates"] },
+  { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
+  { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
+    "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses", lms("timetable-settings", "Timetable settings"),
+    { route: "/admin/integrations", label: "Integrations" }, "/admin/activity", "/agency/audit-log", "/admin/knowledge"] },
 ];
+/** Website links shown under Settings instead. */
+// rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
+const LATER = new Set(["/admin/settings/application-statuses"]);
+/** Not in the sidebar on purpose (see SIMPLE-MENU above); never listed under "Other". */
+const HIDDEN = new Set(["/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
+  "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes"]);
 
-/** Takes the entry with this route out of the tree (wherever the configured menu put it) and returns it. */
-function pluck(entries: Entry[], route: string): Entry | null {
-  for (let i = 0; i < entries.length; i++) {
-    if (entries[i].route === route) return entries.splice(i, 1)[0];
-    const kids = entries[i].children;
-    if (kids?.length) {
-      const found = pluck(kids, route);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-function groupedModules(input: Entry[]): Entry[] {
-  // Qualifications live under Learning Management, after Batches (owner 2026-11-29); its access still comes from the configured menu.
-  const modules = input.map((m) => ({ ...m, children: m.children ? [...m.children] : m.children }));
-  const qualifications = pluck(modules, "/admin/qualifications");
-  const groups = moduleGroups.flatMap(({ id, label, icon, members }) => {
-    const children = members.flatMap((member) => {
-      const entry = modules.find((item) => item.id === member);
-      if (!entry) return [];
-      // rule-policy: technical sidebar-container-display Shows existing destinations directly in their combined group.
-      const mergeContents = member === "admissions" || member === "communications" || member === "administration";
-      return mergeContents && !entry.route && entry.children?.length ? entry.children : [entry];
+function groupedModules(configured: Entry[]): Entry[] {
+  const byRoute = leaves(configured);
+  const used = new Set<string>();
+  const take = (route: string, label?: string): Entry | null => {
+    const entry = byRoute.get(route);
+    if (!entry || used.has(route)) return null;
+    used.add(route);
+    return label ? { ...entry, label } : entry;
+  };
+  const websiteNode = configured.find((item) => item.id === "website");
+  const groups = LAYOUT.map(({ id, label, icon, items }) => {
+    const children = items.flatMap((slot): Entry[] => {
+      if (!slot) return [];
+      if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
+      if (typeof slot === "string") {
+        // The Communication Hub is shown wherever the configured menu shows Communications.
+        if (slot === "/admin/communication") return configured.some((item) => item.id === "communications") ? [{ id: "shortcut-communication", label: "Communication Hub", icon: "ri-chat-3-line", route: slot }] : [];
+        const e = take(slot); return e ? [e] : [];
+      }
+      if ("id" in slot) return configured.length ? [slot] : [];
+      const e = take(slot.route, slot.label); return e ? [e] : [];
     });
     return children.length ? [{ id, label, icon, children }] : [];
-  });
-  const bookings = modules.find((item) => item.id === "bookings");
-  const lmsChildren = [...(learning.children ?? [])];
-  if (qualifications) lmsChildren.splice(Math.max(0, lmsChildren.findIndex((c) => c.id === "lms-batches") + 1) || lmsChildren.length, 0, qualifications);
-  const learningGroup = { ...learning, children: bookings ? [...lmsChildren, bookings] : lmsChildren };
-  const website = modules.find((item) => item.id === "website");
-  const standalone = modules.filter((item) => item.id === "staff" || item.id === "finance");
-  const other = modules.filter((item) => item.id !== learning.id && item.id !== "website" && item.id !== "bookings"
-    && !standalone.includes(item) && !moduleGroups.some((group) => group.members.includes(item.id)));
-  return [learningGroup, ...groups, ...standalone.map((item) => item.id === "staff" ? { ...item, label: "HRMS" } : item), ...(website ? [website] : []), ...(other.length ? [
-    { id: "other-modules", label: "Other modules", icon: "ri-more-2-line", children: other },
-  ] : [])];
+  }).flat();
+  const other = [...byRoute.values()].filter((entry) => entry.route && !used.has(entry.route) && !HIDDEN.has(entry.route)
+    && entry.route !== "/admin" && entry.route !== "/");
+  return other.length ? [...groups, { id: "other-modules", label: "Other", icon: "ri-more-2-line", children: other }] : groups;
 }
 
 function isCurrent(entry: Entry, pathname: string, search: string): boolean {
@@ -185,11 +195,10 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   const nodes = result?.identity === identity ? menuTree(result.rows).map(fromMenu) : null;
   const main = nodes?.filter((entry) => entry.route !== "/") ?? [dashboard];
   const dashboardEntries = main.filter((entry) => entry.route === "/admin");
-  const modules = [learning, ...main.filter((entry) => entry.route !== "/admin"), ...(nodes ? [email] : [])];
-  const menu = [...dashboardEntries, ...groupedModules(modules)];
+  const menu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin")) : [])];
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const matches = terms.length ? destinations([...dashboardEntries, ...modules.map((item) => item.id === "staff" ? { ...item, label: "HRMS / Staff" } : item), ...footer]).filter(({ entry, trail }) =>
+  const matches = terms.length ? destinations([...menu, ...footer]).filter(({ entry, trail }) =>
     terms.every((term) => `${entry.label} ${trail}`.toLowerCase().includes(term))) : [];
   // Owner 2026-11-25: clicking a page keeps its menu group open (it used to fold away after every click).
   const open = () => { setQuery(""); close(); };

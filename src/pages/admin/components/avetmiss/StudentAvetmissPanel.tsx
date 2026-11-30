@@ -71,7 +71,8 @@ export default function StudentAvetmissPanel({ studentId }: { studentId: string 
       supabase.from("student_disabilities").select("disability_type_code").eq("student_id", studentId),
       supabase.from("student_prior_education").select("prior_education_code, recognition_code, qualification_name").eq("student_id", studentId).order("created_at"),
       supabase.from("intake_enrolments").select("id, status, study_reason_code, funding_source_code, intake:course_intakes(name, label, start_date, course:cms_courses(code, name))").eq("student_id", studentId),
-      supabase.from("enrollment_applications").select("id, reference, data").eq("student_id", studentId).order("updated_at", { ascending: false }).limit(1),
+      // rule-policy: technical student-page-fixes 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.4): only the columns the browser may read; fixed, no configurable value.
+      supabase.from("enrollment_applications").select("id, reference").eq("student_id", studentId).order("updated_at", { ascending: false }).limit(1),
       // STUDENT-OWNS-ANSWERS: the student's own answers live on the student record (details); the application keeps only its own.
       supabase.from("enrollment_students").select("details").eq("id", studentId).maybeSingle(),
     ]);
@@ -86,8 +87,9 @@ export default function StudentAvetmissPanel({ studentId }: { studentId: string 
       id: r.id, status: r.status, study_reason_code: r.study_reason_code, funding_source_code: r.funding_source_code,
       intakeName: r.intake?.name || r.intake?.label || r.intake?.start_date || "Intake", course: r.intake?.course ? `${r.intake.course.code} ${r.intake.course.name}` : "",
     })));
-    const latest = ((a.data ?? []) as { id: string; reference: string | null; data: { values?: AppValues } | null }[])[0];
-    setApp(latest ? { id: latest.id, reference: latest.reference, values: { ...(latest.data?.values ?? {}), ...(((sd.data as { details?: AppValues } | null)?.details) ?? {}) } } : null);
+    // The application's data column is not readable from the browser (20261123165817); the answers are the student record's details.
+    const latest = ((a.data ?? []) as { id: string; reference: string | null }[])[0];
+    setApp(latest ? { id: latest.id, reference: latest.reference, values: { ...(((sd.data as { details?: AppValues } | null)?.details) ?? {}) } } : null);
     setUsi(latest ? await usiState(latest.id).catch(() => null) : null);
   }, [studentId]);
   useEffect(() => { void load(); }, [load]);

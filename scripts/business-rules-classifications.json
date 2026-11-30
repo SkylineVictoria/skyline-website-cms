@@ -2096,13 +2096,19 @@
       "97a5c1f2bfdcad9fd417b6b9c8c33d4c2dd832d7815d206fcc8602094ce0f09f",
       "bd870c1667763f868caf96a0710dd10147faf0011e2d600fd81d625e30739ca6",
       "de78af8a238004d106c9e17c4bd9a26be87e51901e4644861d6a7498eede3aa3",
-      "e802dbd9b4a2920d237fab7380380f03d626bc1b227c306fbba8dcef4e8c8ee0"
+      "e802dbd9b4a2920d237fab7380380f03d626bc1b227c306fbba8dcef4e8c8ee0",
+      "497980cd76109015c08586ca265a15c0c8ca3308b133d5235491ad312c2ab618",
+      "662e40a5f2e481c22e78db38740cf73fc70609fe85b627e7af70e15c954e08f9",
+      "2373442e3872662d998637a5f32322cddf1c29d4e11b47367ac0bc0af0c0156e",
+      "49064c47df24f843f576081f02ba05d9b807eb279ffd9f7d81f9f4cd659a8e63",
+      "0ff86810c7ea6296fce19bac91b542ee07c5719b2016d7baef4173b4e4ad0988",
+      "07f8387a1bd0dc9cc17840de2cc6e041f2302d209b1a4f42898525159b28867f"
     ]
   },
   {
     "type": "technical",
     "id": "lms-restructure-setup-data",
-    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, prerequisite batches with every prerequisite unit back to back for its weeks (only for courses with prerequisite units), the Imported cohort / intake for students imported from aXcelerate (finished units kept, a unit running in the aXcelerate class kept, the rest placed in the Imported intake in master calendar order, missed units flagged for catch-up), the CoE / VoE of an enrolment from its own type, moving a unit back to the intake Regular batch while it still runs it, the student full calendar and intake view, units from aXcelerate outside the course kept for a decision (credit transfer records outcome 60 with activity dates through the unit result; added to the course once the unit exists; ignored with a note) and counted under needs attention, one home membership per student in a cohort / intake (the aXcelerate import keeps it), the intake calendar, catch-up assignment to an intake Catch-up batch (the unit with its own dates and classes, the student placed, the unit problems resolved), VoE cohorts sharing the booked week between units running on the same day (repeated or overlapping booked classes made once), cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), pause records from the status history, the return gap check and catch-up plan (expected completion only moves later), add-on batches closing when every placed student has finished, the cohort exceptions lists, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30.",
+    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, prerequisite batches with every prerequisite unit back to back for its weeks (only for courses with prerequisite units), the Imported cohort / intake for students imported from aXcelerate (finished units kept, a unit running in the aXcelerate class kept, the rest placed in the Imported intake in master calendar order, missed units flagged for catch-up), the CoE / VoE of an enrolment from its own type, moving a unit back to the intake Regular batch while it still runs it, the student full calendar and intake view, units from aXcelerate outside the course kept for a decision (credit transfer records outcome 60 with activity dates through the unit result; added to the course once the unit exists; ignored with a note) and counted under needs attention, one home membership per student in a cohort / intake (the aXcelerate import keeps it), the intake calendar, catch-up assignment to an intake Catch-up batch (the unit with its own dates and classes, the student placed, the unit problems resolved), VoE cohorts sharing the booked week between units running on the same day (repeated or overlapping booked classes made once), cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), pause records from the status history, the return gap check and catch-up plan (expected completion only moves later), add-on batches closing when every placed student has finished, the cohort exceptions lists, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30. IMPORT-SETUP-GATE / AXCELERATE-SETUP-CHOICE (owner 2026-12-01): an imported student joins an intake only once the course setup matches its master calendar; the import builds master calendars and weekly class times only for a course it creates and only when the user answers Yes; a course already in Skyline is never changed.",
     "fingerprints": [
       "d9f3bf0398943638dcb25fe4a18db5f664b4b470a3d60405cf6e9b4766826423",
       "ce06c0f2df6bfd7114a3885c0b7b972cd63f220281aae6465c1a557ecf99259c",
@@ -2423,7 +2429,28 @@
       "a69d559aac6fa2120d9b5530d0c66b1864d9f14a2ec0c4c5f55297c753b725cf",
       "6835522d7511ae6a935a93b2dde2a9e19d0258e490b2bc48f14de066d50d5452",
       "08431c3de9a4a31f6133845e70c2f1bfd8c9e63dd4cdfb97b7cd418691642109",
-      "930904bd04191b0c1b9b60d559431612ac796ea555af37b26f1e7f3f205978d2"
+      "930904bd04191b0c1b9b60d559431612ac796ea555af37b26f1e7f3f205978d2",
+      "0851f01e58870caf6d750b92ac0cbcc7274a573e0cd0aa9af18fbec19702e9e0",
+      "8067e56f80fb0046caf825f526f396ca1ee0b638d440e62391f65f197d674f2d",
+      "7f1fdd41f7e30e8175b92787d6deebd6fcc03b005ee6aab33cf9bac8c1177598",
+      "59131223a94deb39789ec937e143befd1d60b7166a1226b73212710d75a47f7e",
+      "481b5cb96e0982c250c1c3204e6f6c6ca93b59824a9f57fcffb942c2e5d194a2",
+      "2063c27c947c089724eb62891d6fc82cf3e480d24679d8af54729ecd36cb1a35",
+      "b8444b156f261ed20bbbe1d273332bdc1caacfacddf490653822e7f6d9e37c0e",
+      "1f5eed123272e480d9cdda75d4ac2fe322d52bc86d4d42213e579ed53f7a60de",
+      "8ed2f3b7c5fddf1a9bcf2c9b6a30d5cdf460b4029ad66fd2dfe3bb59dc7db2f2",
+      "4ae45ac0b9c342a317671dcda06d87e4ba85ab16969c5e26cdfa5e70a428abbc",
+      "88544f09efa0ea01e997a92da71f7626497a279977988b788afe467460d94196",
+      "f2d8c119f71ce798be7e01a94224258ea2dced06176d4849474b9bf2fc8f66c1",
+      "bc0e9c77c2effd5a99c3d712ba1fc711b59e8ae24685a126556264f531d329e1",
+      "c2c272fc41fd9527f9b3004997736c171f55d220930a473d43785868476747ce",
+      "cf3a563e6a1af092cc9c874e4f9dea06a5d162c2cfc1193ea0b4b964fe54feda",
+      "3eae0423af3bef3fec667b4344f13b31f6097c7e66927e21814b59a170527f11",
+      "350a311aa5bedea945eda69b737c345ad4d61ef949f68cb43029dce7f4c3e095",
+      "ed4a3d8d5d2dcb352ec567ffb921efa5012384818c58405a2a1ad6f5f5b51539",
+      "2985604a372ff9dccbb8acdc78fc7ac564cf9e04b282a4907f3f8e0659609db7",
+      "831e143ba7e42b2408bb575fde9ff246514ded9914ff1ac5fc89359daa1c50b8",
+      "6e870cee36cef294d09f9d72f5b893e1861de63dce7b33821005d000d3130025"
     ]
   },
   {

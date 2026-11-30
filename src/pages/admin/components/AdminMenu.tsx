@@ -84,8 +84,9 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     const related = links?.flatMap((link): Entry[] => {
       if (link.configured) {
         const entry = take(link.route, link.label);
-        return entry ? [entry] : [];
+        return entry && !link.hidden ? [entry] : [];
       }
+      if (link.hidden) { used.add(link.route); return []; }
       used.add(link.route);
       return [{ id: link.route, label: link.label, route: link.route, icon }];
     });
@@ -134,8 +135,10 @@ function isCurrent(entry: Entry, pathname: string, search: string): boolean {
   return Array.from(expected).every(([key, value]) => actual.get(key) === value);
 }
 
-function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelated }: {
+function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelated, nestRelated }: {
   entry: Entry; close: () => void; trail?: string; expanded?: boolean; onToggle?: () => void; expandRelated?: boolean;
+  /** A link that also lists its related pages under it (Courses › Units). */
+  nestRelated?: boolean;
 }) {
   const { pathname, search } = useLocation();
   const current = isCurrent(entry, pathname, search);
@@ -163,7 +166,7 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
             <div className="admin-nav-item admin-nav-group" data-current-branch={current} title={entry.label}>{content}</div>
           )}
           {open ? <ul className="admin-nav-children" aria-label={entry.label}>
-            {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} expandRelated={child.id === "lms-setup"} />)}
+            {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} expandRelated={child.id === "lms-setup"} nestRelated={child.id === "lms-courses"} />)}
           </ul> : null}
         </>
       ) : entry.route ? (
@@ -174,6 +177,9 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
           {entry.external ? <i className="ri-arrow-right-up-line admin-nav-chevron" aria-hidden="true" /> : null}
         </Link>
       ) : null}
+      {nestRelated && entry.related?.length ? <ul className="admin-nav-children" aria-label={entry.label}>
+        {entry.related.map((child) => <MenuEntry entry={{ ...child, related: undefined }} key={child.id} close={close} />)}
+      </ul> : null}
     </li>
   </>);
 }

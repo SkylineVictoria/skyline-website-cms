@@ -55,7 +55,8 @@ export function dependencyChain(area: LmsArea): readonly LmsDependency[] {
   return LMS_MENU.find(item => item.id === area)?.dependencies ?? [];
 }
 
-type WorkspaceLink = { route: string; label: string; configured?: true };
+/** hidden: still owns its menu entry (so it is not listed elsewhere) but is not shown in the sidebar. */
+type WorkspaceLink = { route: string; label: string; configured?: true; hidden?: true };
 type Workspace = {
   id: string;
   label: string;
@@ -83,13 +84,14 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/assessments", label: "Assessment library", configured: true },
     { route: "/admin/lms/results", label: "Results" },
   ] },
-  { id: "courses", label: "Courses & Units", icon: "ri-book-open-line", route: "/admin/lms/courses", links: [
-    { route: "/admin/lms/units", label: "All units" },
-    { route: "/admin/course-fees", label: "Course fees", configured: true },
+  // Units sit under Courses in the sidebar (owner, 2026-11-30); fees are shown inside each course, so Course fees is not listed.
+  { id: "courses", label: "Courses", icon: "ri-book-open-line", route: "/admin/lms/courses", links: [
+    { route: "/admin/lms/units", label: "Units" },
+    { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
   ] },
   { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion" },
   { id: "setup", label: "Setup", icon: "ri-tools-line", route: "/admin/lms/setup", links: [
-    { route: "/admin/lms/courses", label: "Courses & Units" },
+    { route: "/admin/lms/courses", label: "Courses" },
     { route: "/admin/lms/master-calendar", label: "Master calendars (CoE / VoE)" },
     { route: "/admin/lms/setup-slots", label: "Weekly class times" },
     // rule-policy: technical simple-menu Link to the existing holiday calendar.

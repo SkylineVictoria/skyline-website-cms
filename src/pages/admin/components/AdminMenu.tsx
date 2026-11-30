@@ -128,11 +128,15 @@ function isCurrent(entry: Entry, pathname: string, search: string): boolean {
   return Array.from(expected).every(([key, value]) => actual.get(key) === value);
 }
 
-function MenuEntry({ entry, close, trail, expanded = true, onToggle }: {
-  entry: Entry; close: () => void; trail?: string; expanded?: boolean; onToggle?: () => void;
+function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelated }: {
+  entry: Entry; close: () => void; trail?: string; expanded?: boolean; onToggle?: () => void; expandRelated?: boolean;
 }) {
   const { pathname, search } = useLocation();
   const current = isCurrent(entry, pathname, search);
+  const [submenu, setSubmenu] = useState<{ pathname: string; open: boolean } | null>(null);
+  const children = expandRelated ? entry.related : entry.children;
+  const open = expandRelated ? (submenu?.pathname === pathname ? submenu.open : current) : expanded;
+  const toggle = expandRelated ? () => setSubmenu({ pathname, open: !open }) : onToggle;
   const content = <>
     <i className={`${entry.icon} admin-nav-icon`} aria-hidden="true" />
     <span className="admin-nav-label">{entry.label}{trail ? <small>{trail}</small> : null}</span>
@@ -141,19 +145,19 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle }: {
   return (<>
     {entry.divider ? <li className="admin-nav-divider" role="separator" aria-hidden="true" /> : null}
     <li>
-      {entry.children?.length ? (
+      {children?.length ? (
         <>
-          {onToggle ? (
-            <button type="button" className="admin-nav-item admin-nav-module" aria-expanded={expanded}
-              data-current-branch={current} title={entry.label} onClick={onToggle}>
+          {toggle ? (
+            <button type="button" className="admin-nav-item admin-nav-module" aria-expanded={open}
+              data-current-branch={current} title={entry.label} onClick={toggle}>
               {content}
               <i className="ri-arrow-right-s-line admin-nav-chevron" aria-hidden="true" />
             </button>
           ) : (
             <div className="admin-nav-item admin-nav-group" data-current-branch={current} title={entry.label}>{content}</div>
           )}
-          {expanded ? <ul className="admin-nav-children" aria-label={entry.label}>
-            {entry.children.map((child) => <MenuEntry entry={child} key={child.id} close={close} />)}
+          {open ? <ul className="admin-nav-children" aria-label={entry.label}>
+            {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} expandRelated={child.id === "lms-setup"} />)}
           </ul> : null}
         </>
       ) : entry.route ? (

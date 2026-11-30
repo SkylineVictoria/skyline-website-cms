@@ -1896,7 +1896,7 @@
   {
     "type": "technical",
     "id": "lms-restructure-ui",
-    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) the CoE / VoE master calendar labels, and the cohort containers on Cohorts (Regular, Prerequisite and Catch-up side by side, + Cohort with a start date from the master calendar, + Unit, Remove cohort), the Return wizard (return date, gap check, catch-up choice per missed unit, rejoin unit), pause and On catch-up tags, the cohort Exceptions tab and Students needing attention block, the Cohort / Intake labels, the Timetable & attendance screens (Today list with register badges, Take register from a class, add-on / guest tags, students off the register shown greyed, unmarked students pre-filled Present on screen); owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
+    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) the CoE / VoE master calendar labels, and the prerequisite batch dialog (course from context, all prerequisite units, start date only, end date and name worked out) and the Prerequisite column only for courses with prerequisite units, the cohort containers on Cohorts (Regular, Prerequisite and Catch-up side by side, + Cohort with a start date from the master calendar, + Unit, Remove cohort), the Return wizard (return date, gap check, catch-up choice per missed unit, rejoin unit), pause and On catch-up tags, the cohort Exceptions tab and Students needing attention block, the Cohort / Intake labels, the Timetable & attendance screens (Today list with register badges, Take register from a class, add-on / guest tags, students off the register shown greyed, unmarked students pre-filled Present on screen); owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
     "fingerprints": [
       "c5c4f3bbbe8713d36a880f534bd053914a7608cc5086105bec5e99bdcf2bc298",
       "d8972f2d89e4fb796b016f9d49871a3ca9642a49affc51b7105d419a7140b557",
@@ -2040,13 +2040,17 @@
       "99a7ee14138583a41d76a55add3366d640f77016fb641ab78ceadc7037f2a6c4",
       "1e5ee2a0b7deb526f759b018a3b495332844bf8c49a0ba6cf21725d1309ed5d7",
       "e66cc47131279ceb6432eeb724f0434e08c87ce3b827ff9104e8d49654f90d5e",
-      "6bfa2a4e38e0b3f1598a2019a8f7eadf5e19b78c67928e29713a76738e63139d"
+      "6bfa2a4e38e0b3f1598a2019a8f7eadf5e19b78c67928e29713a76738e63139d",
+      "5b99cbbc4e7af51ab7709edd64449a85097df39b3a870ff9eff3d38ac1c7838a",
+      "902f13121a6fe3be853af7ebb04998900ca89876884a58081bd5654769901268",
+      "1a463be6b164fc6bbc557049bca4aae51680eaef9673e7906a19cabfb5acb971",
+      "af4da9df0e21d25bde653e9397f0e0b1babc4e0a6d9c83f284444e09f39f496c"
     ]
   },
   {
     "type": "technical",
     "id": "lms-restructure-setup-data",
-    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), pause records from the status history, the return gap check and catch-up plan (expected completion only moves later), add-on batches closing when every placed student has finished, the cohort exceptions lists, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30.",
+    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, prerequisite batches with every prerequisite unit back to back for its weeks (only for courses with prerequisite units), cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), pause records from the status history, the return gap check and catch-up plan (expected completion only moves later), add-on batches closing when every placed student has finished, the cohort exceptions lists, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30.",
     "fingerprints": [
       "d9f3bf0398943638dcb25fe4a18db5f664b4b470a3d60405cf6e9b4766826423",
       "ce06c0f2df6bfd7114a3885c0b7b972cd63f220281aae6465c1a557ecf99259c",
@@ -2198,7 +2202,20 @@
       "43835b73a1e28dc312f3dbe56aa8d9f5a24722ff4f812906c664d2159f4d78b1",
       "aee329406d514cac90b078416e7d249b9f7748b140c5b046defb12b139d69998",
       "8b7733ca73431cc80a001bc1499bde559456647641ad2fb8af3553f40516bcf9",
-      "c02932c484037e90bf5587ec7fda251aeb2be2e55e355ce8109c281e9f340939"
+      "c02932c484037e90bf5587ec7fda251aeb2be2e55e355ce8109c281e9f340939",
+      "15d4154fdaad03ed9e476cdc9a5b45932292d734b06f145509db8ac146557cd3",
+      "643e5f02fb7dcc51fd66347816ff8c2d431a016a38bfb608d1deaefa69938fea",
+      "02c7be557cc2a9ba6c75ed1082c0d6240a7fb69f45c60ab757cf627c83e22db7",
+      "21fc32bf2af9795d6cfaa32c46a8ab373ece8393007d6649fc40e1af0996322d",
+      "baa376d19c4f504835f2b3652e25452445433c437bd42a87e5bbae6f060179cb",
+      "50c4b00a46e6d74f24babf9b9d7306c1388616907c80dfe6a47a6586a44f14f8",
+      "0304de75998c5b6e6ec0d365757cfaff148e7eec8a6dd95521870f490832318b",
+      "cf45bf2aa8da75941185e66197d0f564ce068c1e4c2ca74225e930b496bfe5d3",
+      "444aa6b75268911220bf05111afe85c11fa002134e8db3c1361dad1ae6c87f45",
+      "5fc1248aa5b11c435f86f56c2c652dcedc20c79c9c121fa96288e8976fa9b3a9",
+      "2a93177ef5aa2887b9e44c2520717017539cfe6895ed6f112118d2d850390aa5",
+      "42596384f5c9b4bc1f6372648bcd2700f08ea8601a0add88b43d066e3f6a5b58",
+      "19cbf1361c37a94af9905ba71d5b1ef2d61971f67ac99457d365a86c9452f918"
     ]
   },
   {

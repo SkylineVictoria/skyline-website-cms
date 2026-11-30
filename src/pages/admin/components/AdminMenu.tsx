@@ -49,13 +49,15 @@ function leaves(entries: Entry[], into = new Map<string, Entry>()): Map<string, 
 }
 
 type Slot = string | Entry | null | { route: string; label: string };
-// LMS-RESTRUCTURE phase 3 (owner build prompt section 1): the six LMS workspaces in work order, each with a live count, then Setup below a
-// divider, then the office modules. Overview is the dashboard entry (badge: alerts). "single" groups show as one top-level link.
-const LAYOUT: { id: string; label: string; icon: string; items: Slot[]; single?: boolean; badge?: keyof Counts; divider?: boolean }[] = [
+type MenuGroup = { id: string; label: string; icon: string; items: Slot[]; single?: boolean; badge?: keyof Counts; divider?: boolean };
+
+// rule-policy: technical simple-menu Sidebar grouping for existing LMS workspaces.
+const LMS_LAYOUT: MenuGroup[] = [
   { id: "lms-enrolments", label: "Enrolments", icon: "ri-user-follow-line", single: true, badge: "pendingEnrolments", items: [lms("enrolments")] },
   { id: "lms-cohorts", label: "Cohorts", icon: "ri-group-line", items: [lms("cohorts", "All cohorts"), lms("unit-batches")] },
   { id: "lms-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", badge: "classesToday", items: [
-    lms("tt-calendar", "Timetable"), lms("timetable-create", "Create classes"), lms("attendance"), "/admin/bookings"] },
+    lms("tt-calendar", "Timetable"), lms("timetable-create", "Create classes"), lms("attendance"), "/admin/bookings",
+    lms("timetable-settings", "Timetable settings")] },
   { id: "lms-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", badge: "toMark", items: [
     // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
     lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results")] },
@@ -64,6 +66,9 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[]; single?:
   { id: "lms-setup", label: "Setup", icon: "ri-tools-line", divider: true, items: [
     lms("courses"), lms("units"), { route: "/admin/course-fees", label: "Course fees" }, lms("master-calendar"), lms("setup-slots"), lms("setup-holidays"),
     lms("setup-rooms"), lms("setup-compliance")] },
+];
+
+const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
     "/admin/applications", "/admin/students", "/admin/qualifications", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices"] },
@@ -75,7 +80,7 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[]; single?:
     "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export", "/admin/staff/templates"] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
-    "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses", lms("timetable-settings", "Timetable settings"),
+    "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
     { route: "/admin/integrations", label: "Integrations" }, "/admin/activity", "/agency/audit-log", "/admin/knowledge"] },
 ];
 /** Website links shown under Settings instead. */
@@ -95,7 +100,7 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     return label ? { ...entry, label } : entry;
   };
   const websiteNode = configured.find((item) => item.id === "website");
-  const groups = LAYOUT.map(({ id, label, icon, items, single, badge, divider }) => {
+  const buildGroup = ({ id, label, icon, items, single, badge, divider }: MenuGroup): Entry[] => {
     const children = items.flatMap((slot): Entry[] => {
       if (!slot) return [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
@@ -104,14 +109,23 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
         if (slot === "/admin/communication") return configured.some((item) => item.id === "communications") ? [{ id: "shortcut-communication", label: "Communication Hub", icon: "ri-chat-3-line", route: slot }] : [];
         const e = take(slot); return e ? [e] : [];
       }
-      if ("id" in slot) return configured.length ? [slot] : [];
+      if ("id" in slot) {
+        if (!configured.length) return [];
+        if (slot.route?.startsWith("/admin/lms/")) used.add(slot.route);
+        return [slot];
+      }
       const e = take(slot.route, slot.label); return e ? [e] : [];
     });
     const count = badge && counts ? counts[badge] : undefined;
     if (!children.length) return [];
     if (single && children.length === 1) return [{ ...children[0], label, icon, badge: count, divider }];
     return [{ id, label, icon, children, badge: count, divider }];
-  }).flat();
+  };
+  const lmsGroups = LMS_LAYOUT.flatMap(buildGroup);
+  const groups = OFFICE_LAYOUT.flatMap(buildGroup);
+  if (lmsGroups.length) groups.unshift({
+    id: "learning-management", label: "Learning Management System", icon: "ri-graduation-cap-line", children: lmsGroups,
+  });
   const other = [...byRoute.values()].filter((entry) => entry.route && !used.has(entry.route) && !HIDDEN.has(entry.route)
     && entry.route !== "/admin" && entry.route !== "/");
   return other.length ? [...groups, { id: "other-modules", label: "Other", icon: "ri-more-2-line", children: other }] : groups;

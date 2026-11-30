@@ -165,7 +165,7 @@ export default function CohortsPage() {
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
-        title={creating?.type === "regular" ? "New cohort / intake" : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
+        title={creating?.type === "regular" ? `New cohort / intake${(() => { const code = courses.find((x) => x.id === creating.course)?.code; return code ? ` · ${code}` : ""; })()}` : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
         {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
       </Modal>
@@ -429,6 +429,8 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // COHORT-DIALOG (owner, 2026-11-30): the name is made from course, calendar and start date and follows them until the admin edits it.
+  const [nameEdited, setNameEdited] = useState(false);
   // READY-ONLY (owner, 2026-11-30): only courses whose master calendar is saved and whose week is booked (Weekly class times), per CoE / VoE.
   const [ready, setReady] = useState<Record<string, { coe: boolean; voe: boolean }> | null>(null);
   useEffect(() => {
@@ -448,13 +450,15 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
       }));
       setReady(out);
       const first = (id: string) => out[id] && (out[id].coe || out[id].voe);
+      // COHORT-DIALOG (owner, 2026-11-30): opened from a course's "+ Cohort / Intake", the course stays the one it was opened for.
       setF((x) => {
-        const course = first(x.course) ? x.course : c.find((y) => first(y.id))?.id ?? "";
-        const calendar = course && !out[course][x.calendar] ? (out[course].coe ? "coe" : "voe") : x.calendar;
+        const course = initialCourse ? initialCourse : first(x.course) ? x.course : c.find((y) => first(y.id))?.id ?? "";
+        const r = out[course];
+        const calendar = r && !r[x.calendar] ? (r.coe ? "coe" : "voe") : x.calendar;
         return { ...x, course, calendar };
       });
     }).catch((e: Error) => setError(e.message));
-  }, []);
+  }, [initialCourse]);
   const readyCourses = courses.filter((c) => ready?.[c.id] && (ready[c.id].coe || ready[c.id].voe));
   useEffect(() => {
     if (!f.course) return;
@@ -491,13 +495,15 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
     : span && f.start > span.lastStart ? `The ${f.calendar.toUpperCase()} master calendar has no unit starting after ${fmt(span.lastStart)}. Pick a date on or before it, or plan more cycles.`
     : "";
   const course = courses.find((c) => c.id === f.course);
+  const autoName = course && f.start
+    ? `${course.code} ${f.calendar.toUpperCase()} ${new Date(f.start + "T00:00:00Z").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}` : "";
+  useEffect(() => { if (!nameEdited) setF((x) => (x.name === autoName ? x : { ...x, name: autoName })); }, [autoName, nameEdited]);
   const preview = async () => {
     setBusy(true); setError("");
     const { data, error: e } = await supabase.rpc("cohort_plan", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_slot: null });
     setBusy(false);
     if (e) { setError(e.message); return; }
-    const p = data as Plan; setPlan(p);
-    if (!f.name && course && p.start) setF((x) => ({ ...x, name: `${course.code} ${f.calendar.toUpperCase()} ${new Date(p.start + "T00:00:00Z").toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" })}` }));
+    setPlan(data as Plan);
   };
   const create = async () => {
     setBusy(true); setError("");
@@ -519,8 +525,8 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
       </div> : null}
       {ready && readyCourses.length ? <>
       <div className="grid gap-3 md:grid-cols-4">
-        <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
-          {readyCourses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>
+        {!initialCourse ? <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
+          {readyCourses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label> : null}
         <fieldset className="text-sm font-medium text-foreground-700"><legend>Master calendar</legend><div className="mt-1 flex gap-1">
           {(["voe", "coe"] as const).map((c) => <button key={c} type="button" aria-pressed={f.calendar === c} onClick={() => setF({ ...f, calendar: c })}
             disabled={!ready?.[f.course]?.[c]} title={ready?.[f.course]?.[c] ? undefined : `The ${c.toUpperCase()} master calendar or its weekly class times are not finished for this course`}
@@ -536,7 +542,9 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
               : week.length ? <ul className="space-y-0.5">{week.map((w, i) => <li key={i}><b>{DAYS[w.weekday - 1]}</b> {w.start.slice(0, 5)}–{w.end.slice(0, 5)} · <span className="capitalize">{w.type}</span>{w.room ? ` · ${w.room}` : ""}{w.trainer ? ` · ${w.trainer}` : ""}</li>)}</ul>
               : <span className="text-amber-800">No week booked for {course?.code ?? "this course"} {f.calendar.toUpperCase()} yet. <Link className="font-semibold text-primary-700 underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(f.course)}&load=${f.calendar}`}>Book it in Weekly class times</Link>; until then the cohort gets no classes.</span>}
           </div></div>
-        <label className="text-sm font-medium text-foreground-700">Name<input id="cohort-name" className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Filled in by the preview" /></label>
+        <label className="text-sm font-medium text-foreground-700">Name<input id="cohort-name" className={`${input} mt-1`} value={f.name} onChange={(e) => { setNameEdited(true); setF({ ...f, name: e.target.value }); }} placeholder={autoName || "Cohort name"} />
+          {nameEdited && f.name !== autoName ? <button type="button" className="mt-1 block text-xs font-semibold text-primary-700 hover:underline" onClick={() => setNameEdited(false)}>Use the automatic name</button>
+            : <span className="mt-1 block text-xs font-normal text-foreground-500">Made automatically; you can edit it.</span>}</label>
         <label className="text-sm font-medium text-foreground-700">Seats<input id="cohort-seats" type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
       </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}

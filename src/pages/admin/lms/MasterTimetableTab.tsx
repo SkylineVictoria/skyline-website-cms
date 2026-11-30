@@ -65,7 +65,6 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
   // A course without a saved plan starts at 10 cycles (owner, 2026-11-30); a saved plan keeps its own.
   const [cycles, setCycles] = useState(10);
   const [plan, setPlan] = useState<CyclePlan | null>(null);
-  const [breakDraft, setBreakDraft] = useState<{ label: string; startDate: string; endDate: string } | null>(null);
   const request = useRef(0);
 
   const apply = (data: Master) => {
@@ -176,17 +175,6 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
 
 
 
-  const breakProblem = !breakDraft ? "" : !breakDraft.label.trim() ? "Enter a name." : !breakDraft.startDate || !breakDraft.endDate ? "Enter the first and last day."
-    : breakDraft.endDate < breakDraft.startDate ? "The last day must be on or after the first day." : "";
-  const addBreak = async () => {
-    if (!breakDraft || breakProblem || busy) return;
-    setBusy(true); setError("");
-    const { error: e } = await supabase.from("academic_breaks").insert({ label: breakDraft.label.trim(), start_date: breakDraft.startDate, end_date: breakDraft.endDate, course_id: courseId });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    setBreakDraft(null); setDirty(true);
-    await preview(start, order);
-  };
   const removeBreak = async (item: Break) => {
     if (busy || !window.confirm(`Remove the term break "${item.label}" (${shortDate(item.startDate)} to ${shortDate(item.endDate)})? The unit dates will move.`)) return;
     setBusy(true); setError("");
@@ -244,11 +232,9 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
       </div> : null}
     </div>
     {canEdit ? <div className="flex flex-wrap items-center gap-1">
-      <button type="button" disabled={busy} onClick={() => setBreakDraft({ label: "Term break", startDate: "", endDate: "" })} className={small}>
-        <i className="ri-calendar-close-line" aria-hidden="true" />Add term break</button>
       {canEdit ? <FillSchoolBreaksButton courseId={courseId} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy}
         onAdded={async () => { setDirty(true); setNotice("Term breaks added: save to move the dates past them."); if (order.every(row => row.weeks > 0)) await preview(start, order); }} /> : null}
-      {!start ? <span className="ml-2 text-xs text-foreground-500">Enter the start date: every unit gets its dates. Add term breaks first.</span> : null}
+      {!start ? <span className="ml-2 text-xs text-foreground-500">Enter the start date: every unit gets its dates. Fill the term breaks first.</span> : null}
     </div> : null}
 
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
@@ -258,14 +244,6 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     {master.rows.some(row => !row.inMaster) && master.saved ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
       Units added to the course since the last save are at the end of the list. Move them if needed, then save.</p> : null}
 
-    {breakDraft ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-background-200 bg-background-100 p-3">
-      <label className="text-xs font-medium text-foreground-700">Name<input className={input + " mt-1 block w-44"} value={breakDraft.label} maxLength={80} onChange={e => setBreakDraft({ ...breakDraft, label: e.target.value })} /></label>
-      <label className="text-xs font-medium text-foreground-700">First day<input type="date" className={input + " mt-1 block"} value={breakDraft.startDate} onChange={e => setBreakDraft({ ...breakDraft, startDate: e.target.value })} /></label>
-      <label className="text-xs font-medium text-foreground-700">Last day<input type="date" className={input + " mt-1 block"} value={breakDraft.endDate} min={breakDraft.startDate || undefined} onChange={e => setBreakDraft({ ...breakDraft, endDate: e.target.value })} /></label>
-      <button type="button" disabled={busy || !!breakProblem} onClick={() => void addBreak()} className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Add for {courseCode}</button>
-      <button type="button" disabled={busy} onClick={() => setBreakDraft(null)} className="rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
-      {breakProblem && (breakDraft.startDate || breakDraft.endDate) ? <span className="text-xs text-red-700">{breakProblem}</span> : null}
-    </div> : null}
 
     <CourseHolidaysPanel courseId={courseId} courseCode={courseCode} from={start} to={planTill(start, master.endDate, cycles, plan).till} canEdit={canEdit} />
 

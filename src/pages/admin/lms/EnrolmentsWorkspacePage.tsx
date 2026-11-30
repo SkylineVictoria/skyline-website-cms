@@ -30,7 +30,7 @@ interface FullCalendar {
     batches: { id: string; type: "regular" | "prerequisite" | "catch_up"; name: string; status: string; start: string | null; end: string | null; units: number; classes: number; mine: number }[] } | null;
   units: { unitId: string; code: string; name: string; order: number; state: "finished" | "placed" | "missing"; label: string; nyc: boolean;
     batchType: string | null; batch: string | null; start: string | null; end: string | null; nextStart: string | null; nextEnd: string | null;
-    regularStart?: string | null; regularEnd?: string | null }[];
+    regularStart?: string | null; regularEnd?: string | null; resultDate?: string | null; outcomeCode?: string | null }[];
 }
 /** OUTSIDE-UNITS (owner, 2026-12-01): a unit aXcelerate sent that is not in the course, waiting for a decision. */
 interface OutsideUnit { id: string; code: string; name: string | null; outcome: string | null; start: string | null; end: string | null; decision: "pending" | "credit_transfer" | "added_to_course" | "ignored";
@@ -707,20 +707,48 @@ function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: strin
     setMoving(null);
     onChanged(`${code} moved to the catch-up batch (${fmtD(r.start)} – ${fmtD(r.end)}).`);
   };
+  // PROGRESS-TRACKING (owner, 2026-12-01: "not able to track finished units and remaining"): finished units first, then the remaining
+  // ones in the student's own date order (placed dates, else the master calendar's next run), with what each one is now.
+  const total = cal.units.length;
+  const done = count("finished");
+  const remaining = cal.units.filter((u) => u.state !== "finished")
+    .sort((a, b) => (a.start ?? a.nextStart ?? "9999").localeCompare(b.start ?? b.nextStart ?? "9999") || a.order - b.order);
+  const finished = cal.units.filter((u) => u.state === "finished").sort((a, b) => (a.resultDate ?? "").localeCompare(b.resultDate ?? "") || a.order - b.order);
+  const nyc = remaining.filter((u) => u.nyc).length;
+  const next = remaining.find((u) => u.state === "placed" && (u.end ?? "") >= today);
+  const stage = (u: FullCalendar["units"][number]) => u.state === "missing" ? { t: "Missing: no class", c: "bg-red-100 text-red-800" }
+    : u.start && u.start <= today && (u.end ?? "") >= today ? { t: "In progress", c: "bg-amber-100 text-amber-900" }
+    : u === next ? { t: "Next", c: "bg-primary-600 text-white" }
+    : u.nyc ? { t: "Redo (NYC)", c: "bg-amber-100 text-amber-800" } : { t: "Not started", c: "bg-background-200 text-foreground-700" };
+  const ordered = [...finished, ...remaining];
   return <section className="mb-4 overflow-hidden rounded-lg border border-background-200" aria-label="Full calendar">
-    <div className="flex flex-wrap items-center gap-2 border-b border-background-200 bg-background-100 px-3 py-2">
-      <h3 className="text-sm font-semibold text-foreground-900">Full calendar</h3>
-      <span className="text-xs text-foreground-600">{cal.calendar.toUpperCase()} master calendar order · <b className="text-green-800">{count("finished")}</b> finished · <b className="text-primary-800">{count("placed")}</b> placed · <b className="text-red-700">{count("missing")}</b> missing</span>
+    <div className="space-y-2 border-b border-background-200 bg-background-100 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-foreground-900">Progress</h3>
+        <span className="text-sm text-foreground-800"><b className="text-green-800">{done} of {total}</b> units finished · <b className="text-primary-800">{total - done}</b> remaining
+          {nyc ? <> ({nyc} to redo after NYC)</> : null}{count("missing") ? <> · <b className="text-red-700">{count("missing")}</b> without a class</> : null}</span>
+        <span className="ml-auto text-xs text-foreground-600">{cal.calendar.toUpperCase()} calendar{next ? <> · next: <b>{next.code}</b> from {fmtD(next.start)}</> : null}</span>
+      </div>
+      <div className="h-2 w-full overflow-hidden rounded-full bg-background-200" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Units finished">
+        <div className="h-full bg-green-600" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
+      </div>
     </div>
     {error ? <p role="alert" className="m-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm">
-      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Dates now</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
-      <tbody>{cal.units.map((u) => <Fragment key={u.unitId}><tr className="border-t border-background-100 align-top">
-        <td className="px-3 py-2 tabular-nums text-foreground-500">{u.order}</td>
+      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
+      <tbody>{ordered.map((u, i) => <Fragment key={u.unitId}>
+        {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={6} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
+        {i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={6} className="px-3 py-1.5 text-xs font-semibold text-primary-800">Remaining ({remaining.length}), in date order</td></tr> : null}
+        <tr className="border-t border-background-100 align-top">
+        <td className="px-3 py-2 tabular-nums text-foreground-500">{u.state === "finished" ? <i className="ri-check-line text-green-700" aria-label="Finished" /> : i - finished.length + 1}</td>
         <td className="px-3 py-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
-        <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONE[u.state]}`}>{u.state === "finished" ? `Finished · ${u.label}` : u.label}</span>
-          {u.nyc ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">NYC</span> : null}</td>
-        <td className="px-3 py-2 text-xs">{u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
+        <td className="px-3 py-2">{u.state === "finished"
+          ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONE.finished}`}>{u.label}</span>
+          : <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${stage(u).c}`}>{stage(u).t}</span>
+            {u.nyc && stage(u).t !== "Redo (NYC)" ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">NYC</span> : null}
+            {u.state === "placed" ? <div className="mt-0.5 text-[11px] text-foreground-500">{u.label}</div> : null}</>}</td>
+        <td className="px-3 py-2 text-xs">{u.state === "finished" ? (u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—")
+          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
         <td className="space-y-1 px-3 py-2 text-right">{u.state !== "finished" && u.regularStart && u.label !== "Regular" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
           title={`Regular batch: ${fmtD(u.regularStart)} – ${fmtD(u.regularEnd)}`} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>Move to regular</button> : null}

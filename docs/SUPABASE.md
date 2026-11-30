@@ -1549,3 +1549,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - asm_checklist_role(field): an Evidence Outcome row's role, the template field's outcomeRole ("required" / "record", set per row on the PDF template tab) else its wording (plagiarism / collusion / cheating, covering all the questions, all the templates / report, role-play, length / depth / format = required; timeframe, AI tools, verbal-questioning authenticity = record). Same rule as output.ts checklistRole.
 - asm_marking_outcome(template, attempt) -> {outcome S | NYS | null, reasons, message}: NYS when a question is Not Satisfactory or a required row is No; S when every question is S and every ticked row is answered with the required ones Yes.
 - asm_trainer mark_return refuses a contradicting decision (ok false, code outcome_mismatch), both ways. Marking screen: side-panel checklist card with progress, clickable "Before the result can be released" items, the contradicting button disabled with the reason.
+
+## Cohort containers (20261130235500)
+- cohort_groups + intake_batches.group_id; cohort_group_create(course, calendar, start, name, capacity, override_reason), cohort_group_unit_add(group, type, unit, start, end, week), cohort_group_delete(group), cohort_groups_overview(); cohort_change_start keeps the container.

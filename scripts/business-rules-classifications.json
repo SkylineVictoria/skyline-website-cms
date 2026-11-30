@@ -1896,7 +1896,7 @@
   {
     "type": "technical",
     "id": "lms-restructure-ui",
-    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) the CoE / VoE master calendar labels, and the Timetable & attendance screens (Today list with register badges, Take register from a class, add-on / guest tags, students off the register shown greyed, unmarked students pre-filled Present on screen); owner LMS-RESTRUCTURE phases 1-4 and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
+    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) the CoE / VoE master calendar labels, and the cohort containers on Cohorts (Regular, Prerequisite and Catch-up side by side, + Cohort with a start date from the master calendar, + Unit, Remove cohort), the Timetable & attendance screens (Today list with register badges, Take register from a class, add-on / guest tags, students off the register shown greyed, unmarked students pre-filled Present on screen); owner LMS-RESTRUCTURE phases 1-4, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
     "fingerprints": [
       "c5c4f3bbbe8713d36a880f534bd053914a7608cc5086105bec5e99bdcf2bc298",
       "d8972f2d89e4fb796b016f9d49871a3ca9642a49affc51b7105d419a7140b557",
@@ -2020,13 +2020,18 @@
       "3571545f40b0ebf0f36efe44e665324928af0cc69b205a5c9c179f238bf51ff5",
       "1eb5b9ab4761de0f6aaf48ab5cb6733c84faca1882304b57c717fc69efed9b89",
       "29acc008b92205dcba58535f253c7ac474137129f766ce00b297fe97b5ccfdff",
-      "12d357aa0b22e799bee533a3d6c620da740cf4060b43eb0685ea92bde6318fb7"
+      "12d357aa0b22e799bee533a3d6c620da740cf4060b43eb0685ea92bde6318fb7",
+      "accefe47c101854ff2a8156455c752b0e20edb9c1009ae746ed6608058fd374f",
+      "34597fccfbad958b430963b5bddf4438d4f58086e4f705517e744796c782a562",
+      "1108ae10db59d6e74a79bff9ab920d8561c9f7a1f127674fc5ad8910d263e9ff",
+      "84b619f8490bd75a74f8b308fd0667ab3e7ac2c2b3f2ed913d61671285450c4f",
+      "5b6afb863a2baef40359173dfe306b07778d2585383556e561ba48541c76a7cb"
     ]
   },
   {
     "type": "technical",
     "id": "lms-restructure-setup-data",
-    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-4 and BATCH-ADMIN-CONTROL 2026-11-30.",
+    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-4, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30.",
     "fingerprints": [
       "d9f3bf0398943638dcb25fe4a18db5f664b4b470a3d60405cf6e9b4766826423",
       "ce06c0f2df6bfd7114a3885c0b7b972cd63f220281aae6465c1a557ecf99259c",
@@ -2109,7 +2114,16 @@
       "07f50f27d31bf893f0d9f4217d36e697972b2849ed46b3bc01945b9989ee71fe",
       "cc6eac7c7b6b90bd5aaa8e7a259c65dd21752b52095d7b7cb826b43a8017d74f",
       "cce1e593ea91bb31ac7596c0f0fc754c7261e2fb9664622c61ad4c2eabdd5edf",
-      "1eccc8315b246425ae1a306203c68763544052408252094c7e9e4206c51c2542"
+      "1eccc8315b246425ae1a306203c68763544052408252094c7e9e4206c51c2542",
+      "989c1502e755579f5778ba2e80c86151d73a71fea08eee5951eb35ec251981b4",
+      "9afc0405a5e0a40427ba08645ee96ca8dddf54c89ee62395d73b1725337b954c",
+      "edffa9bc33ff70a882d2403398d120b707b00598857a861d4b7ab42aca82c44c",
+      "caca43c609131d4fe50655907c3f4194577206923e401d11116b21b40ee2ac4e",
+      "622fde96b570c2bbb88108bacd14707370272be9ef741e73fa15464eca4aa1af",
+      "09116b6192ad1c82b9490fb01a1d160c549123ef3fe91b9fb9a0a319c742d8a0",
+      "1beb9f208a44937fc6416fa4e0621d314a8071541b89fd2d8cb780771aa49ba0",
+      "e430e48610f2863ec5e9dc0c0fdd398535e49b656a212a9a368a3751993e08ad",
+      "9398da9cf60766ea4b6257921a287fb677633f7218c01372a98d32c06d94584c"
     ]
   },
   {

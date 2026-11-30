@@ -127,31 +127,39 @@ export default function CohortsPage() {
     await load();
   };
   /** A cohort: its three batches side by side; units are added to its Prerequisite and Catch-up batches. */
+  // INTAKE-CARDS (owner, 2026-12-01: "two intakes, one regular and one imported, each with its 3 batches inside, and make them shrinkable"):
+  // an intake is a card that folds; open, it always shows its Regular, Prerequisite and Catch-up batches side by side.
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
   const groupCard = (g: CohortGroup) => {
     const byType = (t: CohortType) => rows.find((r) => r.id === g.batches[t]);
     const members = TYPES.reduce((n, t) => n + (byType(t.id)?.members ?? 0), 0);
-    return <div key={g.id} className="rounded-lg border border-background-200 bg-white p-3" data-testid="cohort-group">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{g.calendar === "coe" ? "CoE" : "VoE"}</span>
-        {g.imported ? <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Imported</span> : null}
-        <span className="font-semibold text-foreground-950">{g.name}</span>
-        <span className="text-xs text-foreground-600">Starts <b>{fmt(g.start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
-        {g.imported && g.unitsTotal ? <span className="text-xs text-foreground-600">· <b>{g.unitsFinished ?? 0}</b> of {g.unitsTotal} units finished{g.catchUp ? <> · <b className="text-red-700">{g.catchUp}</b> to catch up</> : ""}</span> : null}
-        {canManage && !members ? <button type="button" className="ml-auto text-xs font-semibold text-red-700 hover:underline"
-          onClick={() => { if (window.confirm(`Remove the cohort ${g.name} with its three batches? Nobody is in it; their classes are removed with them.`)) void removeGroup(g); }}>Remove cohort</button> : null}
+    const open = !folded[g.id];
+    return <div key={g.id} className={`overflow-hidden rounded-lg border bg-white ${g.imported ? "border-amber-300" : "border-primary-200"}`} data-testid="cohort-group">
+      <div className={`flex flex-wrap items-center gap-2 px-3 py-2 ${g.imported ? "bg-amber-50" : "bg-primary-50/70"}`}>
+        <button type="button" aria-expanded={open} aria-label={`${open ? "Fold" : "Open"} ${g.name}`} onClick={() => setFolded((f) => ({ ...f, [g.id]: open }))}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
+          <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${open ? "rotate-90" : ""}`} aria-hidden="true" />
+          <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{g.calendar === "coe" ? "CoE" : "VoE"}</span>
+          {g.imported ? <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Imported</span> : null}
+          <span className="font-semibold text-foreground-950">{g.name}</span>
+          <span className="text-xs text-foreground-600">Starts <b>{fmt(g.start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
+          {g.unitsTotal ? <span className="text-xs text-foreground-600">· <b>{g.unitsFinished ?? 0}</b> of {g.unitsTotal} units finished{g.catchUp ? <> · <b className="text-red-700">{g.catchUp}</b> to catch up</> : ""}</span> : null}
+        </button>
+        {canManage && !members ? <button type="button" className="text-xs font-semibold text-red-700 hover:underline"
+          onClick={() => { if (window.confirm(`Remove the intake ${g.name} with its batches? Nobody is in it; their classes are removed with them.`)) void removeGroup(g); }}>Remove intake</button> : null}
       </div>
-      <div className="grid gap-2 lg:grid-cols-3">
-        {TYPES.filter((t) => t.id !== "prerequisite" || hasPrereq[g.courseId] || byType(t.id)).map((t) => {
+      {open ? <div className="grid gap-2 p-3 lg:grid-cols-3">
+        {TYPES.map((t) => {
           const b = byType(t.id);
-          return <div key={t.id} className={`rounded-md p-2 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
+          return <div key={t.id} className={`rounded-md p-2 ${t.id === "regular" ? "bg-primary-50/60" : t.id === "prerequisite" ? "bg-violet-50/60" : "bg-sky-50/70"}`}>
             <div className="mb-1 flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground-800">{t.label}</p>
               {canManage && b && (t.id === "catch_up" || (t.id === "prerequisite" && hasPrereq[g.courseId] && !b.units)) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.courseId, group: g }); setNotice(""); }}
                 className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">{t.id === "prerequisite" ? "+ Units" : "+ Unit"}</button> : null}</div>
-            {b ? card(b) : <p className="text-xs text-foreground-500">None.</p>}
-            {b && t.id !== "regular" && !b.units ? <p className="mt-1 text-[11px] text-foreground-500">{t.id === "catch_up" ? "Empty until a student needs catch-up." : "Empty: + Units adds all the course's prerequisite units from the cohort's start."}</p> : null}
+            {b ? card(b) : <p className="rounded border border-dashed border-background-300 bg-white/60 p-2 text-[11px] text-foreground-500">{t.id === "prerequisite" ? "Not needed: this course has no prerequisite units." : "None."}</p>}
+            {b && t.id !== "regular" && !b.units ? <p className="mt-1 text-[11px] text-foreground-500">{t.id === "catch_up" ? "Empty until a student needs catch-up." : "Empty: + Units adds all the course's prerequisite units from the intake's start."}</p> : null}
           </div>;
         })}
-      </div>
+      </div> : null}
     </div>;
   };
 
@@ -183,7 +191,7 @@ export default function CohortsPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohort / Intake</h1>
-          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each course has three kinds of batch. <b>Regular</b> follows the CoE or VoE master calendar and the weekly class times. <b>Prerequisite</b> and <b>Catch-up</b> are made by hand for one unit, with their own dates and weekly classes. Students join any of them.</p></div>
+          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each course has its <b>Regular intakes</b> and an <b>Imported intake</b> for students brought in from aXcelerate. Every intake holds three batches: <b>Regular</b> (master calendar and weekly class times), <b>Prerequisite</b> and <b>Catch-up</b>. Fold an intake with its arrow.</p></div>
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
@@ -195,51 +203,66 @@ export default function CohortsPage() {
       </Modal>
       <div className="space-y-3">
         {groups.map((g) => {
-          const has = g.rows.length > 0;
+          const has = g.rows.length > 0 || cohortGroups.some((x) => x.courseId === g.id) || !!importWaiting[g.id];
           return <section key={g.id} className="rounded-xl border border-background-200 bg-background-50 shadow-sm">
             <button type="button" aria-expanded={isOpen(g.id, has)} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen(g.id, has) }))} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">
               <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
               <span className="font-semibold text-foreground-950">{g.name}</span>
               {ready && !ready[g.id] ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Setup not finished</span> : null}
-              <span className="ml-auto text-xs text-foreground-600">{TYPES.map((t) => `${g.rows.filter((r) => r.type === t.id).length} ${t.label.toLowerCase()}`).join(" · ")}</span>
+              <span className="ml-auto text-xs text-foreground-600">{(() => { const r = cohortGroups.filter((x) => x.courseId === g.id && !x.imported).length, i = cohortGroups.filter((x) => x.courseId === g.id && x.imported).length;
+                return `${r} regular intake${r === 1 ? "" : "s"} · ${i} imported${importWaiting[g.id] ? ` · ${importWaiting[g.id]} to place` : ""}`; })()}</span>
               <i className={`ri-arrow-down-s-line text-lg text-foreground-500 transition ${isOpen(g.id, has) ? "rotate-180" : ""}`} aria-hidden="true" />
             </button>
-            {isOpen(g.id, has) ? <div className="border-t border-background-200 p-4">
+            {isOpen(g.id, has) ? <div className="space-y-4 border-t border-background-200 p-4">
               {(() => {
-                const mine = cohortGroups.filter((x) => x.courseId === g.id);
-                return <div className="mb-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Cohort / Intake <span className="font-normal text-foreground-500">({mine.length}) · Regular, Prerequisite and Catch-up together</span></p>
-                    {canManage && ready?.[g.id] ? <button type="button" onClick={() => { setCreating({ type: "regular", course: g.id }); setNotice(""); }}
-                      className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600">+ Cohort / Intake</button> : null}</div>
-                  {importWaiting[g.id] ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
-                    <span><b>{importWaiting[g.id]}</b> student{importWaiting[g.id] === 1 ? "" : "s"} imported from aXcelerate {importWaiting[g.id] === 1 ? "is" : "are"} not in a cohort / intake yet. They go to the Imported cohort / intake: finished units stay, the rest follow the master calendar, missed units go to catch-up.</span>
-                    {canManage ? <button type="button" disabled={placing === g.id} onClick={() => void placeImported(g.id)} className="ml-auto rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{placing === g.id ? "Placing…" : "Place imported students"}</button> : null}
-                  </div> : null}
-                  {mine.map(groupCard)}
-                  {!mine.length ? <p className="text-xs text-foreground-500">No cohort / intake yet.{ready && !ready[g.id] ? " Finish the course setup first (below)." : ""}</p> : null}
-                </div>;
-              })()}
-              <p className="mb-2 text-sm font-semibold text-foreground-900">Other batches <span className="font-normal text-foreground-500">(made before cohorts, or on their own)</span></p>
-              <div className="grid gap-3 lg:grid-cols-3">
-              {TYPES.filter((t) => t.id !== "prerequisite" || hasPrereq[g.id] || g.rows.some((r) => r.type === "prerequisite" && !grouped.has(r.id))).map((t) => {
-                const list = g.rows.filter((r) => r.type === t.id && !grouped.has(r.id));
-                return <div key={t.id} className={`rounded-lg p-3 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-foreground-900">{t.label} <span className="font-normal text-foreground-500">({list.length})</span></p>
-                    {canManage && (t.id === "catch_up" || (t.id === "prerequisite" && hasPrereq[g.id])) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
-                      className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">+ Batch</button> : null}
+                const regular = cohortGroups.filter((x) => x.courseId === g.id && !x.imported);
+                const imported = cohortGroups.filter((x) => x.courseId === g.id && x.imported);
+                const older = g.rows.filter((r) => !grouped.has(r.id));
+                const olderOpen = !!open[`older:${g.id}`];
+                return <>
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Regular intakes <span className="font-normal text-foreground-500">({regular.length})</span></p>
+                      {canManage && ready?.[g.id] ? <button type="button" onClick={() => { setCreating({ type: "regular", course: g.id }); setNotice(""); }}
+                        className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600">+ Cohort / Intake</button> : null}</div>
+                    {ready && !ready[g.id] ? <div className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                      <p className="font-semibold">Setup not finished</p>
+                      <p className="mt-0.5">A regular intake needs the course's master calendar and its weekly and daily timetables. Finish the setup first.</p>
+                      {canManage ? <Link to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link> : null}
+                    </div> : null}
+                    {regular.map(groupCard)}
+                    {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No regular intake yet. Press + Cohort / Intake and pick its start date.</p> : null}
                   </div>
-                  <p className="mb-2 text-[11px] text-foreground-500">{t.id === "regular" ? "Master calendar + weekly class times" : t.id === "prerequisite" ? "All prerequisite units, back to back from a start date" : "Own dates and classes, one unit"}</p>
-                  {/* A course whose master calendar, weekly or daily timetable is not finished: no regular cohort; finish the setup first. */}
-                  {t.id === "regular" && ready && !ready[g.id] ? <div className="mb-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
-                    <p className="font-semibold">Setup not finished</p>
-                    <p className="mt-0.5">A regular cohort needs the course's master calendar and its weekly and daily timetables. Finish the setup first.</p>
-                    {canManage ? <Link to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link> : null}
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold text-foreground-900">Imported intake <span className="font-normal text-foreground-500">(students imported from aXcelerate)</span></p>
+                    {importWaiting[g.id] ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                      <span><b>{importWaiting[g.id]}</b> imported student{importWaiting[g.id] === 1 ? " is" : "s are"} not in an intake yet. Finished units stay, the rest follow the master calendar, missed units go to catch-up.</span>
+                      {canManage ? <button type="button" disabled={placing === g.id} onClick={() => void placeImported(g.id)} className="ml-auto rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{placing === g.id ? "Placing…" : "Place imported students"}</button> : null}
+                    </div> : null}
+                    {imported.map(groupCard)}
+                    {!imported.length && !importWaiting[g.id] ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No imported students for this course.</p> : null}
+                  </div>
+                  {older.length || canManage ? <div className="rounded-lg border border-background-200">
+                    <button type="button" aria-expanded={olderOpen} onClick={() => setOpen((o) => ({ ...o, [`older:${g.id}`]: !olderOpen }))} className="flex w-full items-center gap-2 px-3 py-2 text-left">
+                      <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${olderOpen ? "rotate-90" : ""}`} aria-hidden="true" />
+                      <span className="text-sm font-semibold text-foreground-800">Older batches</span>
+                      <span className="text-xs text-foreground-500">({older.length}) · made before intakes (e.g. aXcelerate classes) or on their own</span>
+                    </button>
+                    {olderOpen ? <div className="grid gap-3 border-t border-background-200 p-3 lg:grid-cols-3">
+                      {TYPES.map((t) => {
+                        const list = older.filter((r) => r.type === t.id);
+                        return <div key={t.id} className={`rounded-lg p-3 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <p className="text-sm font-semibold text-foreground-900">{t.label} <span className="font-normal text-foreground-500">({list.length})</span></p>
+                            {canManage && (t.id === "catch_up" || (t.id === "prerequisite" && hasPrereq[g.id])) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
+                              className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">+ Batch</button> : null}
+                          </div>
+                          <div className="space-y-2">{list.map(card)}{!list.length ? <p className="text-xs text-foreground-500">None.</p> : null}</div>
+                        </div>;
+                      })}
+                    </div> : null}
                   </div> : null}
-                  <div className="space-y-2">{list.map(card)}{!list.length ? <p className="text-xs text-foreground-500">None yet.</p> : null}</div>
-                </div>;
-              })}
-              </div>
+                </>;
+              })()}
             </div> : null}
           </section>;
         })}

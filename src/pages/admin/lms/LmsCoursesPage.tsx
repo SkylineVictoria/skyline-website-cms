@@ -4,6 +4,7 @@ import { paneGrid, useListPane, type Pane } from "@/pages/admin/lib/listPane";
 import { courseWeeksLabel, generateClassSessions, HOURS_PER_WEEK, intakeDefaultName, registeredWeeks, loadIntakeLoads, loadUnitHours, rto, rtoFlow, setIntakeLoad, shownHours, type CourseDetail, type IntakeDetail, type RtoCourse, type StudyLoad, type UnitHours } from "@/pages/admin/lib/rto";
 import TrainingGovCourseImport, { TrainingGovOverview } from "./TrainingGovCourseImport";
 import CricosOverview from "./CricosOverview";
+import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import { CourseFacts } from "@/pages/admin/components/rto/CourseSteps";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { DangerDialog } from "@/pages/admin/components/ui";
@@ -22,7 +23,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { loadCricos, lookupCricos, saveCricos } from "@/pages/admin/lib/cricos";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
-type Tab = "overview" | "units" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
+type Tab = "overview" | "units" | "fees" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
 const icon = (name: string) => <i className={name + " text-xl text-primary-600"} aria-hidden="true" />;
 
@@ -398,7 +399,7 @@ export default function LmsCoursesPage() {
   // daily calendars are on each intake (Intakes › an intake › Weekly and daily calendars); here only while the setup wizard needs them.
   // Owner 2026-11-28: the course view shows the course and its units only (no intakes, master or weekly calendars: those are their own
   // LMS screens, Intakes, Master calendar and Weekly calendar).
-  const tabs = [{ id: "overview", label: "Overview" }, { id: "units", label: "Units" }] as const;
+  const tabs = [{ id: "overview", label: "Overview" }, { id: "units", label: "Units" }, { id: "fees", label: "Fees" }] as const;
   const shownTab = tabs.some(t => t.id === tab) ? tab : "overview";
   const menuItem = "flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-background-100 disabled:opacity-50";
 
@@ -641,6 +642,7 @@ export default function LmsCoursesPage() {
             <div role="tabpanel" className="pt-4">
               {shownTab === "overview" && detail && selected ? <TrainingGovOverview key={selectedId + ":" + reloadKey} courseId={selectedId} courseCode={selected.code} units={detail.units} /> : null}
               {shownTab === "overview" && detail && selected ? <div className="mt-4"><CricosOverview key={selectedId + ":cricos:" + reloadKey} courseId={selectedId} cricosCode={selected.cricos ?? ""} /></div> : null}
+              {shownTab === "fees" && selectedId ? <CourseFeesPage key={selectedId + ":fees:" + reloadKey} courseId={selectedId} /> : null}
               {shownTab === "units" && selectedId ? <LmsUnitsPage key={selectedId + ":" + reloadKey} embeddedCourseId={selectedId} /> : null}
             </div>
           </>}

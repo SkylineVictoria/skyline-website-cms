@@ -23,7 +23,7 @@ const cell = (cents: number | null, discount = false) => cents === null
  * Monthly fee, Discount and Administrative fee; a CoE / VoE price of its own shows under the course. Fees are edited on the course's
  * Fees step.
  */
-export default function CourseFeesPage() {
+export default function CourseFeesPage({ courseId }: { courseId?: string } = {}) {
   const [courses, setCourses] = useState<RtoCourse[] | null>(null);
   const [prices, setPrices] = useState<Map<string, Price[]>>(new Map());
   const [error, setError] = useState("");
@@ -61,16 +61,16 @@ export default function CourseFeesPage() {
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (courses ?? []).filter(c => !q || `${c.code} ${c.name} ${c.label}`.toLowerCase().includes(q));
-  }, [courses, search]);
+    return (courses ?? []).filter(c => (!courseId || c.id === courseId) && (!q || `${c.code} ${c.name} ${c.label}`.toLowerCase().includes(q)));
+  }, [courses, search, courseId]);
 
   const head = "whitespace-nowrap text-right";
   return <div data-testid="course-fees-page" className="space-y-4">
-    <div>
+    {courseId ? null : <><div>
       <h1 className="font-heading text-2xl font-bold text-foreground-950">Course fees</h1>
       <p className="text-sm text-foreground-500">Total, enrolment, monthly, discount and administrative fees of every course. Change them on the course's Fees step.</p>
     </div>
-    <SearchBox label="Search courses" value={search} onSearch={setSearch} placeholder="Search course code or name" />
+    <SearchBox label="Search courses" value={search} onSearch={setSearch} placeholder="Search course code or name" /></>}
     <Card>
       {error ? <ListMessage icon="ri-error-warning-line" title="Course fees did not load" text={error} action={<Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>} />
         : courses && shown.length === 0 ? <ListMessage icon="ri-money-dollar-circle-line" title={courses.length ? "No courses match" : "No courses yet"} text={courses.length ? "Check the spelling." : "Add a course first; its fees show here."} />

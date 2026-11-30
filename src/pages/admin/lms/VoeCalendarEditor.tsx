@@ -36,6 +36,9 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   const [dirty, setDirty] = useState(false);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
+  // The VoE calendar has its own start date (owner, 2026-11-30: no dependency on the CoE calendar): the saved VoE date, else the
+  // CoE date as a suggestion, else empty until staff pick one.
+  const [voeStart, setVoeStart] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -51,20 +54,22 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
       if (!live) return;
       if (v.error?.code === "PGRST202") setMissing(true);
       else if (!v.error) {
-        const saved = v.data as { saved: boolean; method: VoeMethod | null; updatedAt: string | null; rows: { unitId: string; rates: number[] }[] };
+        const saved = v.data as { saved: boolean; method: VoeMethod | null; updatedAt: string | null; startDate?: string | null; rows: { unitId: string; rates: number[] }[] };
+        if (saved.startDate) setVoeStart(saved.startDate);
         if (saved.saved && saved.method) {
           setMethod(saved.method); setSavedAt(saved.updatedAt);
           if (saved.method === "manual") setRates(Object.fromEntries(saved.rows.map(r => [r.unitId, Number(r.rates[0]) || defaultRate()])));
         }
       }
       setMaster(m.data as Master);
+      setVoeStart(current => current || (m.data as Master | null)?.startDate || "");
       setBreaks(((b.data ?? []) as { start_date: string; end_date: string }[]).map(x => ({ startDate: x.start_date, endDate: x.end_date })));
     })();
     return () => { live = false; };
   }, [course.id]);
 
   const isBreak = useMemo(() => (d: string) => breaks.some(b => d >= b.startDate && d <= b.endDate), [breaks]);
-  const start = master?.startDate ?? "";
+  const start = voeStart;
   const units = useMemo(() => (master?.rows ?? []).filter(r => (r.hours ?? 0) > 0)
     .map(r => ({ unitId: r.unitId, code: r.code, hours: r.hours ?? 0, rate: rates[r.unitId] ?? defaultRate(), prerequisites: r.prerequisites })), [master, rates]);
   const plan = useMemo(() => (start ? voeLayout(units, start, isBreak, method) : null), [units, start, isBreak, method]);
@@ -89,7 +94,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   const setAll = (rate: number) => setRates(Object.fromEntries((master?.rows ?? []).map(r => [r.unitId, rate])));
 
   const footer = <div className="flex flex-wrap items-center justify-between gap-3">
-      <span className="text-sm text-foreground-700">{voeEnd ? <><b>VoE ends {shortDate(voeEnd)}</b> · CoE ends {master?.endDate ? shortDate(master.endDate) : "—"}{bad.length ? <span className="ml-2 font-semibold text-red-700">{bad.length} week{bad.length === 1 ? "" : "s"} over the limit</span> : null}</> : "Save the CoE calendar first."}</span>
+      <span className="text-sm text-foreground-700">{voeEnd ? <><b>VoE ends {shortDate(voeEnd)}</b> · CoE ends {master?.endDate ? shortDate(master.endDate) : "—"}{bad.length ? <span className="ml-2 font-semibold text-red-700">{bad.length} week{bad.length === 1 ? "" : "s"} over the limit</span> : null}</> : "Pick the VoE start date."}</span>
       <div className="flex gap-2">
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {missing && nextStep ? <Button variant="outline" onClick={nextStep.onClick}>Finish without saving VoE</Button> : null}
@@ -107,9 +112,12 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {missing ? <p role="alert" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">The VoE calendar cannot be saved on this database yet (migration 20261121021000 is not installed). The dates below are worked out but not kept.</p> : null}
     {savedAt && !dirty && !missing ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-2 text-sm text-green-800">VoE calendar saved {new Date(savedAt).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}.</p> : null}
-    {!master && !error ? <p className="text-sm text-foreground-500">Loading the CoE calendar…</p> : master ? <div className="space-y-4">
+    {!master && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : master ? <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <p className="text-sm text-foreground-700">Starts <b>{start ? shortDate(start) : "—"}</b> (as the CoE calendar) · same units, order and term breaks</p>
+        <label className="flex items-center gap-2 text-sm font-semibold text-foreground-700">VoE starts
+          <input type="date" aria-label="VoE start date" disabled={busy} value={start} onChange={e => { setVoeStart(e.target.value); setDirty(true); }}
+            className="rounded-lg border-2 border-primary-300 bg-background-50 px-2 py-1 text-sm font-normal" /></label>
+        <span className="text-sm text-foreground-600">Same units, order and term breaks as the course; set separately from the CoE calendar.</span>
         <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800">VoE · up to {VOE_MAX_HOURS} h a week · {VOE_MAX_UNITS} units at once</span>
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2">
@@ -125,7 +133,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
           <SearchableSelect className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs" value="" onChange={e => { if (e.target.value) { setAll(Number(e.target.value)); setDirty(true); } }}>
             <option value="">h a week…</option>{rateChoices().map(r => <option key={r} value={r}>{r} h</option>)}</SearchableSelect></label> : null}
       </div>
-      {!start ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">The CoE calendar has no start date yet: go back and save it first.</p> : null}
+      {!start ? <p className="text-sm text-foreground-500">Pick the VoE start date: every unit gets its VoE dates.</p> : null}
 
       {start ? <div className="max-h-[42vh] overflow-auto rounded-lg border border-background-200">
         <table className="w-full min-w-[860px] text-sm">

@@ -4,6 +4,8 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { Modal } from "@/pages/admin/components/ui";
+import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, PersonalDocuments, QualificationHistory, TasksCard, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, DOCUMENT_KIND_LABELS, formatQualificationDate, getQualification, listQualifications, openQualificationDocument,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -701,6 +703,121 @@ function IntakeView({ intake }: { intake: NonNullable<FullCalendar["intake"]> })
 
 /** The student's full calendar: every unit in master calendar order; finished units; for the rest, where and when, the master calendar's next
  * run, and Move to catch-up (the unit into the intake's Catch-up batch on its own dates and weekly class; ENROLMENT-CALENDAR, owner 2026-12-01). */
+/**
+ * CATCH-UP-PREVIEW (owner, 2026-12-01: "for deferred it must ask the admin the proper hours, unit, start and end date, class, trainer and the
+ * data needed to allocate in the catch-up batch"): the unit and what was missed, the hours to make up, start and end dates (the end follows the
+ * hours until changed by hand), the classes each week with room and trainer, and a preview of what will be made (classes, hours, clashes)
+ * before the student is placed in the intake's Catch-up batch (catch_up_assign).
+ */
+type WeekClass = { weekday: number; start: string; end: string; type: string; roomId: string; trainerId: string };
+type CatchUpPreview = { classes: number; hours: number; first: string | null; last: string | null; suggestedEnd: string | null; trainerClashes: number; roomClashes: number;
+  studentClashes: number; dates: { date: string; start: string; end: string; hours: number }[] };
+function CatchUpDialog({ enrolmentId, groupId, catchUpName, unit, missed, start, hours, onClose, onDone }: {
+  enrolmentId: string; groupId: string; catchUpName: string; unit: FullCalendar["units"][number]; missed: Missed["units"][number] | null;
+  start: string; hours: number; onClose: () => void; onDone: (msg: string) => void;
+}) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [h, setH] = useState(hours);
+  const [from, setFrom] = useState(start);
+  const [to, setTo] = useState("");
+  const [toByHand, setToByHand] = useState(false);
+  const [week, setWeek] = useState<WeekClass[]>([{ weekday: 2, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }]);
+  const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
+  const [staff, setStaff] = useState<StaffOption[]>([]);
+  const [pv, setPv] = useState<CatchUpPreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}` }))))).catch(() => undefined);
+    rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined);
+  }, []);
+  // the preview follows every change; the end date follows the hours until it is changed by hand
+  useEffect(() => {
+    if (!from || !week.length) { setPv(null); return; }
+    let live = true;
+    const t = window.setTimeout(async () => {
+      const ask = (end: string | null) => supabase.rpc("catch_up_preview", { p_group: groupId, p_enrolment: enrolmentId, p_unit: unit.unitId, p_start: from, p_end: end, p_week: week, p_hours: h || null });
+      let end = toByHand ? to : "";
+      if (!toByHand) {
+        const r = await ask(null);
+        if (!live) return;
+        if (r.error) { setError(r.error.message); setPv(null); return; }
+        end = (r.data as CatchUpPreview).suggestedEnd ?? "";
+        setTo(end);
+      }
+      const r = await ask(end || null);
+      if (!live) return;
+      if (r.error) { setError(r.error.message); setPv(null); return; }
+      setError(""); setPv(r.data as CatchUpPreview);
+    }, 350);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [from, to, toByHand, week, h, groupId, enrolmentId, unit.unitId]);
+  const setRow = (i: number, patch: Partial<WeekClass>) => setWeek((w) => w.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  const short = pv ? Math.max(0, Math.round((h - Number(pv.hours)) * 10) / 10) : 0;
+  const problems = [
+    !from ? "Choose the start date." : "",
+    !to ? "Choose the end date (or set the hours so it is worked out)." : "",
+    to && from && to < from ? "The end date is before the start date." : "",
+    week.some((w) => classHours(w.start, w.end) <= 0) ? "Each class needs an end time after its start time." : "",
+    pv && pv.classes === 0 ? "No class falls on those days between the dates." : "",
+  ].filter(Boolean);
+  const assign = async () => {
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("catch_up_assign", { p_group: groupId, p_enrolment: enrolmentId, p_unit: unit.unitId, p_start: from, p_end: to,
+      p_week: week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null })) });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { start?: string; end?: string };
+    onDone(`${unit.code} placed in ${catchUpName}${r.start ? ` (${fmtD(r.start)} – ${fmtD(r.end)})` : ""}: ${pv ? `${pv.classes} classes, ${hrs(pv.hours)}` : ""}.`);
+  };
+  const sel = `${input} w-full`;
+  return <Modal open keepOpen title={`Catch-up for ${unit.code}`} width="max-w-3xl" onClose={onClose}
+    footer={<><button type="button" className={btn} onClick={onClose}>Cancel</button>
+      <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || problems.length > 0} onClick={() => void assign()}>{busy ? "Placing…" : `Place in ${catchUpName}`}</button></>}>
+    <div className="space-y-4 text-sm" data-testid="catch-up-dialog">
+      <section className="rounded-md bg-background-100 p-3">
+        <p className="font-semibold">{unit.code} <span className="font-normal text-foreground-600">{unit.name}</span></p>
+        {missed ? <p className="mt-1">Missed {missed.gap === "full" ? "fully" : ""}: <b>{missed.missedClasses} classes · {hrs(missed.missedHours)}</b> ({fmtD(missed.missedFrom)} – {fmtD(missed.missedTo)}) of {missed.classes} classes · {hrs(missed.hours)} in {missed.batch ?? "its batch"}{missed.unitHours ? `; the unit is ${hrs(missed.unitHours)}` : ""}.</p>
+          : <p className="mt-1 text-foreground-600">Placed now: {unit.label}{unit.start ? ` ${fmtD(unit.start)} – ${fmtD(unit.end)}` : ""}.</p>}
+      </section>
+      <section className="grid gap-3 sm:grid-cols-3">
+        <label className="font-medium">Hours to make up<input type="number" min={0} step={0.5} className={sel} value={h} onChange={(e) => { setH(Number(e.target.value)); setToByHand(false); }} /></label>
+        <label className="font-medium">Start date<input type="date" min={today} className={sel} value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="font-medium">End date<input type="date" min={from} className={sel} value={to} onChange={(e) => { setTo(e.target.value); setToByHand(true); }} />
+          <span className="text-[11px] font-normal text-foreground-500">{toByHand ? <button type="button" className="underline" onClick={() => setToByHand(false)}>Work it out from the hours again</button> : "Worked out from the hours"}</span></label>
+      </section>
+      <section>
+        <p className="mb-1 font-medium">Classes each week</p>
+        <div className="space-y-2">{week.map((w, i) => <div key={i} className="grid items-end gap-2 rounded-md border border-background-200 p-2 sm:grid-cols-[repeat(6,minmax(0,1fr))_auto]">
+          <label className="text-xs">Day<select className={sel} value={w.weekday} onChange={(e) => setRow(i, { weekday: Number(e.target.value) })}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, k) => <option key={d} value={k + 1}>{d}</option>)}</select></label>
+          <label className="text-xs">Starts<input type="time" className={sel} value={w.start} onChange={(e) => setRow(i, { start: e.target.value })} /></label>
+          <label className="text-xs">Ends<input type="time" className={sel} value={w.end} onChange={(e) => setRow(i, { end: e.target.value })} /></label>
+          <label className="text-xs">Type<select className={sel} value={w.type} onChange={(e) => setRow(i, { type: e.target.value })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select></label>
+          <label className="text-xs">Room<select className={sel} value={w.roomId} onChange={(e) => setRow(i, { roomId: e.target.value })}><option value="">Not set</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+          <label className="text-xs">Trainer<select className={sel} value={w.trainerId} onChange={(e) => setRow(i, { trainerId: e.target.value })}><option value="">Not set</option>{staff.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+          <button type="button" className={btn} disabled={week.length === 1} onClick={() => setWeek((x) => x.filter((_, k) => k !== i))} aria-label="Remove this class">Remove</button>
+        </div>)}</div>
+        <button type="button" className={`${btn} mt-2`} disabled={week.length >= 7} onClick={() => setWeek((x) => [...x, { ...x[x.length - 1], weekday: Math.min(7, x[x.length - 1].weekday + 1) }])}>Add a class</button>
+      </section>
+      <section className={`rounded-md p-3 ${pv && short === 0 && !pv.trainerClashes && !pv.roomClashes && !pv.studentClashes ? "bg-green-50" : "bg-amber-50"}`} role="status" data-testid="catch-up-preview">
+        {!pv ? <p>Working out the classes…</p> : <>
+          <p className="font-semibold">{pv.classes} classes · {hrs(pv.hours)}{pv.first ? ` · ${fmtD(pv.first)} – ${fmtD(pv.last)}` : ""}{h ? (short > 0 ? <span className="text-red-700"> · {hrs(short)} short of {hrs(h)}</span> : <span className="text-green-800"> · covers the {hrs(h)}</span>) : null}</p>
+          <ul className="mt-1 text-xs">
+            <li className={pv.studentClashes ? "text-red-700" : ""}>Student's other classes at the same time: {pv.studentClashes}</li>
+            <li className={pv.trainerClashes ? "text-red-700" : ""}>Trainer already teaching then: {week.some((w) => w.trainerId) ? pv.trainerClashes : "no trainer chosen"}</li>
+            <li className={pv.roomClashes ? "text-red-700" : ""}>Room already booked then: {week.some((w) => w.roomId) ? pv.roomClashes : "no room chosen"}</li>
+          </ul>
+          {pv.dates.length ? <details className="mt-1 text-xs"><summary className="cursor-pointer">The classes</summary>
+            <p className="mt-1">{pv.dates.map((d) => `${fmtD(d.date)} ${d.start.slice(0, 5)}–${d.end.slice(0, 5)}`).join(" · ")}{pv.classes > pv.dates.length ? " …" : ""}</p></details> : null}
+          <p className="mt-1 text-[11px] text-foreground-600">Term breaks are skipped. If {catchUpName} already runs {unit.code}, the student joins that class and these dates are not used.</p>
+        </>}
+      </section>
+      {problems.length ? <ul className="list-disc rounded-md bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+      {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
+    </div>
+  </Modal>;
+}
+
 type BatchOption = { unitBatchId: string; batch: string; type: string; intake: string | null; ownIntake: boolean; start: string; end: string; classes: number; hours: number;
   seatsLeft: number | null; current: boolean; clashes: number };
 function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentId: string; cal: FullCalendar; status?: string; onChanged: (msg: string) => void }) {
@@ -739,12 +856,6 @@ function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentI
     return () => { live = false; };
   }, [enrolmentId, cal]);
   const missOf = (unitId: string) => missed?.units.find((m) => m.unitId === unitId && m.missedClasses > 0);
-  // the form keeps the end date covering the hours: start, hours or class time moved -> end moved
-  const setForm = (patch: Partial<typeof f>) => setF((x) => {
-    const n = { ...x, ...patch };
-    if (!("end" in patch) && ("start" in patch || "hours" in patch || "from" in patch || "to" in patch)) n.end = catchUpEnd(n.start, n.hours, n.from, n.to);
-    return n;
-  });
   const openMove = (u: FullCalendar["units"][number]) => {
     setMoving(moving === u.unitId ? null : u.unitId); setError("");
     const m = missOf(u.unitId);
@@ -767,17 +878,6 @@ function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentI
     setBusy(false);
     if (e) { setError(e.message); return; }
     onChanged(`${code} moved to the Regular batch (${fmtD(start)} – ${fmtD(end)}).`);
-  };
-  const move = async (unitId: string, code: string) => {
-    if (!cal.intake) return;
-    setBusy(true); setError("");
-    const { data, error: e } = await supabase.rpc("catch_up_assign", { p_group: cal.intake.id, p_enrolment: enrolmentId, p_unit: unitId, p_start: f.start, p_end: f.end,
-      p_week: [{ weekday: f.weekday, start: f.from, end: f.to, type: "theory" }] });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    const r = data as { start: string; end: string };
-    setMoving(null);
-    onChanged(`${code} moved to the catch-up batch (${fmtD(r.start)} – ${fmtD(r.end)}).`);
   };
   // PROGRESS-TRACKING (owner, 2026-12-01: "not able to track finished units and remaining"): finished units first, then the remaining
   // ones in the student's own date order (placed dates, else the master calendar's next run), with what each one is now.
@@ -812,24 +912,6 @@ function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentI
         <div className="h-full bg-green-600" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
       </div>
     </div>
-    {away ? <div className={`border-b border-background-200 px-3 py-2 text-sm ${ended ? "bg-background-100 text-foreground-800" : "bg-red-50 text-red-900"}`} role="status" data-testid="enrolment-status-banner">
-      <b className="capitalize">{status}</b>{openPause ? <> since {fmtD(openPause.start)} · {openPause.expectedReturn ? `expected back ${fmtD(openPause.expectedReturn)}` : "no return date yet"}{openPause.reason ? ` · ${openPause.reason}` : ""}</> : null}
-      {ended ? ". The remaining units are not attended." : ". Classes in this time are missed: each unit below shows what was missed; use Move to batch… or Catch up missed hours… to place it again."}
-    </div> : null}
-    {missed && missed.pauses.length ? <div className="border-b border-background-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="enrolment-missed">
-      <p className="font-semibold">Missed while {missed.pauses[0].kind === "deferral" ? "deferred" : "suspended"}: {missed.unitsMissed} unit{missed.unitsMissed === 1 ? "" : "s"} · {missed.missedClasses} classes · {hrs(missed.missedHours)}</p>
-      <ul className="mt-0.5 text-xs">{missed.pauses.map((p) => <li key={p.id}>{p.kind === "deferral" ? "Deferred" : "Suspended"} {fmtD(p.start)} – {p.actualReturn ? `returned ${fmtD(p.actualReturn)}` : p.expectedReturn ? `expected back ${fmtD(p.expectedReturn)}` : "no return date yet (counted to today)"}{p.reason ? ` · ${p.reason}` : ""}</li>)}</ul>
-      {missed.units.some((m) => m.missedClasses > 0) ? <table className="mt-2 w-full text-left text-xs"><thead className="text-[10px] uppercase text-amber-900/70"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Its classes</th><th className="py-1 pr-2">Missed</th><th className="py-1 pr-2">Hours missed</th><th className="py-1 pr-2">Still in class</th><th /></tr></thead>
-        <tbody>{missed.units.filter((m) => m.missedClasses > 0).map((m) => { const u = cal.units.find((x) => x.unitId === m.unitId); return <tr key={m.unitId} className="border-t border-amber-200">
-          <td className="py-1 pr-2"><b>{m.code}</b>{m.batch ? <span className="text-amber-900/70"> · {m.batch} {fmtD(m.start)} – {fmtD(m.end)}</span> : null}</td>
-          <td className="py-1 pr-2">{m.classes} · {hrs(m.hours)}</td>
-          <td className="py-1 pr-2">{m.gap === "full" ? <b className="text-red-700">All {m.missedClasses}</b> : <>{m.missedClasses} ({fmtD(m.missedFrom)} – {fmtD(m.missedTo)})</>}</td>
-          <td className="py-1 pr-2 font-semibold">{hrs(m.missedHours)}{m.unitHours ? <span className="font-normal text-amber-900/70"> of {hrs(m.unitHours)}</span> : null}</td>
-          <td className="py-1 pr-2">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
-          <td className="py-1 text-right">{u && u.state !== "finished" && catchUp && u.batchType !== "catch_up" ? <button type="button" className={btn} disabled={busy} onClick={() => openMove(u)}>Allocate to catch-up</button>
-            : u?.batchType === "catch_up" ? <span className="text-green-800">In catch-up</span> : null}</td>
-        </tr>; })}</tbody></table> : <p className="mt-1 text-xs">No class of a remaining unit falls in the pause.</p>}
-    </div> : null}
     {error ? <p role="alert" className="m-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm">
       <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
@@ -871,21 +953,28 @@ function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentI
               <td className="py-1 text-right">{o.current ? <span className="text-green-800">Current</span> : <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy} onClick={() => void moveTo(u.code, o)}>Move here</button>}</td>
             </tr>)}</tbody></table>}
       </td></tr> : null}
-      {moving === u.unitId ? <tr className="bg-primary-50"><td colSpan={6} className="px-3 py-2">
-        <div className="flex flex-wrap items-end gap-2 text-xs">
-          <span className="w-full font-semibold text-foreground-800">Move {u.code} to {catchUp?.name}{missOf(u.unitId) ? ` · ${hrs(missOf(u.unitId)!.missedHours)} missed (${missOf(u.unitId)!.missedClasses} classes, ${fmtD(missOf(u.unitId)!.missedFrom)} – ${fmtD(missOf(u.unitId)!.missedTo)})` : ""}</span>
-          <label>Hours to make up<input type="number" min={0} step={0.5} className={`${input} w-24`} value={f.hours} onChange={(e) => setForm({ hours: Number(e.target.value) })} /></label>
-          <label>From<input type="date" min={today} className={input} value={f.start} onChange={(e) => setForm({ start: e.target.value })} /></label>
-          <label>To<input type="date" min={f.start} className={input} value={f.end} onChange={(e) => setForm({ end: e.target.value })} /></label>
-          <label>Day<select className={input} value={f.weekday} onChange={(e) => setForm({ weekday: Number(e.target.value) })}>{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d, i) => <option key={d} value={i + 1}>{d}</option>)}</select></label>
-          <label>Starts<input type="time" className={input} value={f.from} onChange={(e) => setForm({ from: e.target.value })} /></label>
-          <label>Ends<input type="time" className={input} value={f.to} onChange={(e) => setForm({ to: e.target.value })} /></label>
-          <span className="w-full text-[11px] text-foreground-700">One class a week of {hrs(classHours(f.from, f.to))}: about {Math.ceil(f.hours / (classHours(f.from, f.to) || 1))} week(s) to make up {hrs(f.hours)}; the end date follows (change it if needed).</span>
-          <button type="button" className={btn} onClick={() => setMoving(null)}>Cancel</button>
-          <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !f.start || !f.end || f.end < f.start || f.to <= f.from}
-            onClick={() => void move(u.unitId, u.code)}>{busy ? "Moving…" : "Move to catch-up"}</button>
-          <span className="w-full text-[11px] text-foreground-500">If the catch-up batch already runs {u.code}, the student joins that class and these dates are not used. The unit's place in its current batch is released.</span>
-        </div></td></tr> : null}</Fragment>)}</tbody>
+</Fragment>)}</tbody>
     </table></div>
+    {away ? <div className={`border-t border-background-200 px-3 py-2 text-sm ${ended ? "bg-background-100 text-foreground-800" : "bg-red-50 text-red-900"}`} role="status" data-testid="enrolment-status-banner">
+      <b className="capitalize">{status}</b>{openPause ? <> since {fmtD(openPause.start)} · {openPause.expectedReturn ? `expected back ${fmtD(openPause.expectedReturn)}` : "no return date yet"}{openPause.reason ? ` · ${openPause.reason}` : ""}</> : null}
+      {ended ? ". The remaining units are not attended." : ". Classes in this time are missed: each unit below shows what was missed; use Move to batch… or Catch up missed hours… to place it again."}
+    </div> : null}
+    {missed && missed.pauses.length ? <div className="border-t border-background-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="enrolment-missed">
+      <p className="font-semibold">Missed while {missed.pauses[0].kind === "deferral" ? "deferred" : "suspended"}: {missed.unitsMissed} unit{missed.unitsMissed === 1 ? "" : "s"} · {missed.missedClasses} classes · {hrs(missed.missedHours)}</p>
+      <ul className="mt-0.5 text-xs">{missed.pauses.map((p) => <li key={p.id}>{p.kind === "deferral" ? "Deferred" : "Suspended"} {fmtD(p.start)} – {p.actualReturn ? `returned ${fmtD(p.actualReturn)}` : p.expectedReturn ? `expected back ${fmtD(p.expectedReturn)}` : "no return date yet (counted to today)"}{p.reason ? ` · ${p.reason}` : ""}</li>)}</ul>
+      {missed.units.some((m) => m.missedClasses > 0) ? <table className="mt-2 w-full text-left text-xs"><thead className="text-[10px] uppercase text-amber-900/70"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Its classes</th><th className="py-1 pr-2">Missed</th><th className="py-1 pr-2">Hours missed</th><th className="py-1 pr-2">Still in class</th><th /></tr></thead>
+        <tbody>{missed.units.filter((m) => m.missedClasses > 0).map((m) => { const u = cal.units.find((x) => x.unitId === m.unitId); return <tr key={m.unitId} className="border-t border-amber-200">
+          <td className="py-1 pr-2"><b>{m.code}</b>{m.batch ? <span className="text-amber-900/70"> · {m.batch} {fmtD(m.start)} – {fmtD(m.end)}</span> : null}</td>
+          <td className="py-1 pr-2">{m.classes} · {hrs(m.hours)}</td>
+          <td className="py-1 pr-2">{m.gap === "full" ? <b className="text-red-700">All {m.missedClasses}</b> : <>{m.missedClasses} ({fmtD(m.missedFrom)} – {fmtD(m.missedTo)})</>}</td>
+          <td className="py-1 pr-2 font-semibold">{hrs(m.missedHours)}{m.unitHours ? <span className="font-normal text-amber-900/70"> of {hrs(m.unitHours)}</span> : null}</td>
+          <td className="py-1 pr-2">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
+          <td className="py-1 text-right">{u && u.state !== "finished" && catchUp && u.batchType !== "catch_up" ? <button type="button" className={btn} disabled={busy} onClick={() => openMove(u)}>Allocate to catch-up</button>
+            : u?.batchType === "catch_up" ? <span className="text-green-800">In catch-up</span> : null}</td>
+        </tr>; })}</tbody></table> : <p className="mt-1 text-xs">No class of a remaining unit falls in the pause.</p>}
+    </div> : null}
+    {moving && cal.intake && catchUp ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName={catchUp.name}
+      unit={cal.units.find((x) => x.unitId === moving)!} missed={missOf(moving) ?? null} start={f.start} hours={f.hours}
+      onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); onChanged(msg); }} /> : null}
   </section>;
 }

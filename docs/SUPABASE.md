@@ -1573,3 +1573,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## Units outside the course, enrolment calendar, CoE / VoE from the enrolment (20261201006000, 20261201007000)
 - enrolment_outside_units + outside_unit_decide(id, decision, course unit, note, start, end); axcelerate_import_unit_results keeps units not in the course; enrolment_full_calendar(enrolment); enrolment_calendar uses enrolment_type first.
+
+## Move a unit back to the Regular batch (20261201008000)
+- regular_assign(group, enrolment, unit); enrolment_full_calendar returns regularStart / regularEnd.

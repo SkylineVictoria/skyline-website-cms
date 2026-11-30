@@ -401,7 +401,7 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
         {tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => selectTab(item.id)}
           className={`-mb-px border-b-2 px-3 py-1.5 text-sm font-semibold ${tab === item.id ? "border-primary-500 text-primary-800" : "border-transparent text-foreground-600 hover:bg-background-100"}`}>{item.label}</button>)}
       </div>
-      {!q ? (error ? null : <p className="text-sm text-foreground-500">Loading…</p>) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} onChanged={(msg) => void refresh(msg)} /> : null}<EnrolmentUnits qualification={q} extra={extra} />{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
+      {!q ? (error ? null : <p className="text-sm text-foreground-500">Loading…</p>) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} onChanged={(msg) => void refresh(msg)} /> : null}<EnrolmentUnits qualification={q} extra={extra} />{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
         : tab === "details" ? <div className="space-y-3">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             {([
@@ -701,7 +701,34 @@ function IntakeView({ intake }: { intake: NonNullable<FullCalendar["intake"]> })
 
 /** The student's full calendar: every unit in master calendar order; finished units; for the rest, where and when, the master calendar's next
  * run, and Move to catch-up (the unit into the intake's Catch-up batch on its own dates and weekly class; ENROLMENT-CALENDAR, owner 2026-12-01). */
-function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: string; cal: FullCalendar; onChanged: (msg: string) => void }) {
+type BatchOption = { unitBatchId: string; batch: string; type: string; intake: string | null; ownIntake: boolean; start: string; end: string; classes: number; hours: number;
+  seatsLeft: number | null; current: boolean; clashes: number };
+function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentId: string; cal: FullCalendar; status?: string; onChanged: (msg: string) => void }) {
+  // UNIT-BATCH-OPTIONS (owner, 2026-12-01): "Move to batch…" lists every batch still running the unit from a date (the return date for a paused
+  // student), with hours, seats and clashes, and moves the student there.
+  const [picking, setPicking] = useState<string | null>(null);
+  const [pickFrom, setPickFrom] = useState("");
+  const [opts, setOpts] = useState<BatchOption[] | null>(null);
+  const loadOptions = async (unitId: string, from: string) => {
+    setOpts(null); setError("");
+    const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: unitId, p_from: from || null });
+    if (e) { setError(e.message); setOpts([]); return; }
+    const r = data as { from: string; options: BatchOption[] };
+    setPickFrom(r.from); setOpts(r.options);
+  };
+  const openPick = (unitId: string) => {
+    if (picking === unitId) { setPicking(null); return; }
+    setPicking(unitId); setMoving(null); void loadOptions(unitId, "");
+  };
+  const moveTo = async (code: string, o: BatchOption) => {
+    if (!window.confirm(`Move ${code} to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)})? The current place for ${code} is released.`)) return;
+    setBusy(true); setError("");
+    const { error: e } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: o.unitBatchId, p_reason: `Moved to ${o.batch} from the enrolment calendar`, p_override: false });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    setPicking(null);
+    onChanged(`${code} moved to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)}).`);
+  };
   const [moving, setMoving] = useState<string | null>(null);
   const [f, setF] = useState({ start: "", end: "", weekday: 1, from: "09:00", to: "13:00", hours: 0 });
   // MISSED-HOURS (owner, 2026-12-01): what a deferral / suspension made the student miss, per unit, in classes and hours.
@@ -760,8 +787,15 @@ function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: strin
     .sort((a, b) => (a.start ?? a.nextStart ?? "9999").localeCompare(b.start ?? b.nextStart ?? "9999") || a.order - b.order);
   const finished = cal.units.filter((u) => u.state === "finished").sort((a, b) => (a.resultDate ?? "").localeCompare(b.resultDate ?? "") || a.order - b.order);
   const nyc = remaining.filter((u) => u.nyc).length;
-  const next = remaining.find((u) => u.state === "placed" && (u.end ?? "") >= today);
+  const openPause = missed?.pauses.find((p) => p.open);
+  const away = !!status && !["active", "tentative"].includes(status);
+  const ended = !!status && ["withdrawn", "cancelled", "completed", "transferred"].includes(status);
+  const back = openPause?.until ?? today;
+  const next = ended ? undefined : remaining.find((u) => u.state === "placed" && (u.end ?? "") >= back && !(missOf(u.unitId)?.gap === "full"));
   const stage = (u: FullCalendar["units"][number]) => u.state === "missing" ? { t: "Missing: no class", c: "bg-red-100 text-red-800" }
+    : ended ? { t: `Not attending (${status})`, c: "bg-background-200 text-foreground-700" }
+    : missOf(u.unitId) ? { t: missOf(u.unitId)!.gap === "full" ? `Missed fully · ${hrs(missOf(u.unitId)!.missedHours)}` : `Missed ${missOf(u.unitId)!.missedClasses} classes · ${hrs(missOf(u.unitId)!.missedHours)}`, c: "bg-red-100 text-red-800" }
+    : away && u.start && u.start <= today && (u.end ?? "") >= today ? { t: "Paused", c: "bg-amber-100 text-amber-900" }
     : u.start && u.start <= today && (u.end ?? "") >= today ? { t: "In progress", c: "bg-amber-100 text-amber-900" }
     : u === next ? { t: "Next", c: "bg-primary-600 text-white" }
     : u.nyc ? { t: "Redo (NYC)", c: "bg-amber-100 text-amber-800" } : { t: "Not started", c: "bg-background-200 text-foreground-700" };
@@ -778,6 +812,10 @@ function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: strin
         <div className="h-full bg-green-600" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
       </div>
     </div>
+    {away ? <div className={`border-b border-background-200 px-3 py-2 text-sm ${ended ? "bg-background-100 text-foreground-800" : "bg-red-50 text-red-900"}`} role="status" data-testid="enrolment-status-banner">
+      <b className="capitalize">{status}</b>{openPause ? <> since {fmtD(openPause.start)} · {openPause.expectedReturn ? `expected back ${fmtD(openPause.expectedReturn)}` : "no return date yet"}{openPause.reason ? ` · ${openPause.reason}` : ""}</> : null}
+      {ended ? ". The remaining units are not attended." : ". Classes in this time are missed: each unit below shows what was missed; use Move to batch… or Catch up missed hours… to place it again."}
+    </div> : null}
     {missed && missed.pauses.length ? <div className="border-b border-background-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="enrolment-missed">
       <p className="font-semibold">Missed while {missed.pauses[0].kind === "deferral" ? "deferred" : "suspended"}: {missed.unitsMissed} unit{missed.unitsMissed === 1 ? "" : "s"} · {missed.missedClasses} classes · {hrs(missed.missedHours)}</p>
       <ul className="mt-0.5 text-xs">{missed.pauses.map((p) => <li key={p.id}>{p.kind === "deferral" ? "Deferred" : "Suspended"} {fmtD(p.start)} – {p.actualReturn ? `returned ${fmtD(p.actualReturn)}` : p.expectedReturn ? `expected back ${fmtD(p.expectedReturn)}` : "no return date yet (counted to today)"}{p.reason ? ` · ${p.reason}` : ""}</li>)}</ul>
@@ -809,12 +847,30 @@ function EnrolmentCalendar({ enrolmentId, cal, onChanged }: { enrolmentId: strin
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? (u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—")
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
-        <td className="space-y-1 px-3 py-2 text-right">{u.state !== "finished" && u.regularStart && u.label !== "Regular" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
+        <td className="space-y-1 px-3 py-2 text-right">{u.state !== "finished" && !ended ? <button type="button" className={`${btn} block w-full`} disabled={busy} onClick={() => openPick(u.unitId)}>Move to batch…</button> : null}
+          {u.state !== "finished" && u.regularStart && u.label !== "Regular" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
           title={`Regular batch: ${fmtD(u.regularStart)} – ${fmtD(u.regularEnd)}`} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>Move to regular</button> : null}
           {u.state !== "finished" && catchUp && u.batchType !== "catch_up" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
           onClick={() => openMove(u)}>{missOf(u.unitId) ? "Catch up missed hours…" : "Move to catch-up…"}</button> : null}
           {!catchUp && u.state !== "finished" ? <span className="text-xs text-foreground-400">No catch-up batch</span> : null}</td>
       </tr>
+      {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={6} className="px-3 py-2 text-xs" data-testid="unit-batch-options">
+        <div className="mb-2 flex flex-wrap items-end gap-2">
+          <span className="font-semibold text-foreground-800">Batches running {u.code}{missOf(u.unitId) ? ` · ${hrs(missOf(u.unitId)!.missedHours)} missed` : ""}</span>
+          <label>From<input type="date" className={input} value={pickFrom} onChange={(e) => { setPickFrom(e.target.value); void loadOptions(u.unitId, e.target.value); }} /></label>
+          <button type="button" className={btn} onClick={() => setPicking(null)}>Close</button>
+        </div>
+        {opts === null ? <p>Loading…</p> : !opts.length ? <p>No batch runs {u.code} from {fmtD(pickFrom)}.{catchUp ? " Use Catch up missed hours… / Move to catch-up… to give it its own dates in the catch-up batch." : ""}</p>
+          : <table className="w-full text-left"><thead className="text-[10px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Batch</th><th className="py-1 pr-2">Dates</th><th className="py-1 pr-2">From {fmtD(pickFrom)}</th><th className="py-1 pr-2">Seats</th><th className="py-1 pr-2">Clashes</th><th /></tr></thead>
+            <tbody>{opts.map((o) => <tr key={o.unitBatchId} className="border-t border-background-200">
+              <td className="py-1 pr-2"><b>{o.batch}</b> <span className="text-foreground-500">· {o.type === "catch_up" ? "Catch-up" : o.type === "prerequisite" ? "Prerequisite" : "Regular"}{o.ownIntake ? " · own intake" : o.intake ? ` · ${o.intake}` : ""}</span></td>
+              <td className="py-1 pr-2">{fmtD(o.start)} – {fmtD(o.end)}</td>
+              <td className="py-1 pr-2">{o.classes} classes · {hrs(o.hours)}{missOf(u.unitId) && Number(o.hours) < Number(missOf(u.unitId)!.missedHours) ? <span className="text-amber-700"> (less than missed)</span> : null}</td>
+              <td className="py-1 pr-2">{o.seatsLeft == null ? "no limit" : o.seatsLeft}</td>
+              <td className="py-1 pr-2">{o.clashes ? <span className="text-red-700">{o.clashes}</span> : 0}</td>
+              <td className="py-1 text-right">{o.current ? <span className="text-green-800">Current</span> : <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy} onClick={() => void moveTo(u.code, o)}>Move here</button>}</td>
+            </tr>)}</tbody></table>}
+      </td></tr> : null}
       {moving === u.unitId ? <tr className="bg-primary-50"><td colSpan={6} className="px-3 py-2">
         <div className="flex flex-wrap items-end gap-2 text-xs">
           <span className="w-full font-semibold text-foreground-800">Move {u.code} to {catchUp?.name}{missOf(u.unitId) ? ` · ${hrs(missOf(u.unitId)!.missedHours)} missed (${missOf(u.unitId)!.missedClasses} classes, ${fmtD(missOf(u.unitId)!.missedFrom)} – ${fmtD(missOf(u.unitId)!.missedTo)})` : ""}</span>

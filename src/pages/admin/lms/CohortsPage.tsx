@@ -207,13 +207,18 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
   useEffect(() => {
     if (!f.course) return;
     let live = true;
-    void supabase.from("cms_course_units").select("id, code, name").eq("course_id", f.course).is("archived_at", null).order("sort").then(({ data }) => {
+    void Promise.all([
+      supabase.from("cms_course_units").select("id, code, name").eq("course_id", f.course).is("archived_at", null).order("sort"),
+      supabase.from("unit_prerequisite_links").select("prerequisite_unit_id"),
+    ]).then(([{ data }, links]) => {
       if (!live) return;
-      const list = (data ?? []) as { id: string; code: string; name: string }[];
+      // A prerequisite batch is only for a prerequisite unit: one another unit needs first (owner, 2026-11-30).
+      const prereq = new Set(((links.data ?? []) as { prerequisite_unit_id: string }[]).map((l) => l.prerequisite_unit_id));
+      const list = ((data ?? []) as { id: string; code: string; name: string }[]).filter((u) => type !== "prerequisite" || prereq.has(u.id));
       setUnits(list); setF((x) => ({ ...x, unit: list.some((u) => u.id === x.unit) ? x.unit : list[0]?.id ?? "" }));
     });
     return () => { live = false; };
-  }, [f.course]);
+  }, [f.course, type]);
   const setRow = (i: number, patch: Partial<WeekRow>) => setWeek((w) => w.map((r, k) => (k === i ? { ...r, ...patch } : r)));
 
   // AVAILABILITY (owner, 2026-11-30): only free times, rooms and trainers are offered, from Bookings (room open hours, trainer
@@ -306,7 +311,8 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
         <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
           {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>
         <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
-          {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>
+          {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect>
+          {!units.length && type === "prerequisite" ? <span className="mt-1 block text-xs font-normal text-amber-800">This course has no prerequisite units. Set prerequisites on its units first (Setup › Units).</span> : null}</label>
         <label className="text-sm font-medium text-foreground-700">Starts<input type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
         <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
         <label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>

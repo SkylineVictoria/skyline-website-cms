@@ -16,7 +16,8 @@ import { downloadWorkbook, loadPdfAttempt, loadStudentTemplate, pdfSign, pdfSign
 import type { PdfBundle } from "@/lib/assessment/pdfTemplate/output";
 import type { PdfTemplate } from "@/lib/assessment/pdfTemplate/model";
 import PdfResults from "./PdfResults";
-import PdfWizard from "./PdfWizard";
+import PdfWizard, { type CarryLocks } from "./PdfWizard";
+import type { AttemptCarry } from "@/lib/assessment/types";
 import { asmStudent, attemptHistory, fmtDate, keepSignature, type AttemptHistory } from "@/lib/assessment/api";
 import type { Attempt, Responses, ValidationError } from "@/lib/assessment/types";
 
@@ -172,13 +173,19 @@ export default function StudentAssessmentPage() {
     {/* // rule-policy: technical asm-reset-note ASM-END-DATE-RESET (owner 2026-11-30): shows the round's attempt number and the max_attempts setting; no value of its own. */}
     {lastReset && (attempt.round ?? 1) > 1 ? <p className="mb-3 rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-800" data-testid="reset-note">
       Your attempts were reset on {fmtDate(lastReset.at)}: this is attempt {attempt.attemptNo} of {data.settings.maxAttempts}.{lastReset.mode === "keep" ? " Your earlier attempts stay in your history." : ""}</p> : null}
-    <PdfWizard previous={prevPdf ? previousOf(prevPdf) : null} template={pdfTpl.template} pdfBytes={pdfTpl.bytes} responses={responses} onChange={change}
+    <PdfWizard previous={prevPdf ? previousOf(prevPdf) : null} locks={locksOf(attempt.carry)} template={pdfTpl.template} pdfBytes={pdfTpl.bytes} responses={responses} onChange={change}
       saveClass={saveTone(autosave.status)} saveAction={signInAgain} savedLabel={autosave.status.state === "idle" ? "" : savedLabel}
       dueLabel={`Due ${fmtDate(due)}`} signatures={pdfSigs} busy={busy} serverErrors={pdfErrors} onSubmit={submitPdf}
       onSign={async (slot, v, statement) => { await pdfSign(attempt.id, slot, v ? (v.method === "saved" ? "saved" : v.method) : "saved", v?.png ?? null, statement); if (v) await keepSignature({ ...v, keep: true }); setPdfSigs(await pdfSignatures(attempt.id)); }}
       record={{ studentName, studentRef: history?.student?.ref ?? "", studentEmail: history?.student?.email ?? "", trainer: (history?.trainers ?? []).join(", "),
         unitCode, unitName, qualificationCode: history?.assessment?.qualification?.code ?? "", qualificationName: history?.assessment?.qualification?.name ?? "" }} />
   </div>;
+}
+
+/** ASM-RESUBMISSION-CARRY: what this attempt carried forward (locked) from the previous attempt of the round. */
+function locksOf(c: AttemptCarry | null | undefined): CarryLocks | null {
+  if (!c) return null;
+  return { sourceAttemptNo: c.sourceAttemptNo, evaluation: c.evaluationLocked, questions: Object.fromEntries(c.questions.map((q) => [q.questionId, { attemptNo: q.attemptNo, feedback: q.feedback }])) };
 }
 
 /** The marks of the returned attempt, shown inside the next attempt's wizard. */

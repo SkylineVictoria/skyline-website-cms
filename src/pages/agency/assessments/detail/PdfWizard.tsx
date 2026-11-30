@@ -28,6 +28,11 @@ import type { Responses } from "@/lib/assessment/types";
  */
 /** The returned attempt this one follows: its marks and comments, shown next to the questions. */
 export interface PreviousAttempt { attemptNo: number; overallFeedback: string; marks: Record<string, { outcome: "S" | "NYS" | null; feedback: string }> }
+/** ASM-RESUBMISSION-CARRY (owner 2026-11-30): what this resubmission carried, locked: the questions Satisfactory in an earlier attempt of the round, and the learner evaluation when it was completed. The database refuses a change to them. */
+/** A carried (locked) answer: its inputs read-only and greyed. */
+// rule-policy: technical asm-resubmission-carry ASM-RESUBMISSION-CARRY (owner 2026-11-30): implements the approved resubmission rule (Satisfactory carried and locked, Not Satisfactory open, a reset round fresh); no configurable value.
+const LOCKED = "[&_input]:cursor-not-allowed [&_input]:bg-background-100 [&_input]:text-foreground-700 [&_textarea]:cursor-not-allowed [&_textarea]:bg-background-100 [&_textarea]:text-foreground-700 [&_label]:cursor-not-allowed";
+export interface CarryLocks { sourceAttemptNo: number; questions: Record<string, { attemptNo: number; feedback: string }>; evaluation: boolean }
 export interface PdfRecord { studentName: string; studentRef: string; studentEmail: string; trainer: string; unitCode: string; unitName: string; qualificationCode: string; qualificationName: string }
 
 const INPUT = "w-full rounded-xl border border-background-300 bg-white px-3.5 py-2.5 text-base leading-7 text-foreground-900 shadow-[inset_0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] placeholder:text-foreground-400 hover:border-background-400 focus:border-primary-500 focus:outline-none focus:ring-4 focus:ring-primary-100";
@@ -46,7 +51,7 @@ function groupSteps(steps: WizardStep[]): Group[] {
   return groups;
 }
 
-export default function PdfWizard({ template, pdfBytes, responses, onChange, savedLabel, saveClass, saveAction = null, record, signatures, onSign, onSubmit, busy, serverErrors, dueLabel, previous = null }: {
+export default function PdfWizard({ template, pdfBytes, responses, onChange, savedLabel, saveClass, saveAction = null, record, signatures, onSign, onSubmit, busy, serverErrors, dueLabel, previous = null, locks = null }: {
   template: PdfTemplate; pdfBytes: Uint8Array | null; responses: Responses; onChange: (r: Responses) => void; savedLabel: string;
   /** The save indicator's colour (green saved, amber offline, red not saved) and, when signed out, its Sign in again button. */
   saveClass: string; saveAction?: ReactNode;
@@ -54,6 +59,7 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
   /** Signs one declaration: v null = with the saved signature (one tap). */
   onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void>;
   previous?: PreviousAttempt | null;
+  locks?: CarryLocks | null;
   onSubmit: () => Promise<void>; busy: boolean; serverErrors: string[]; dueLabel: string;
 }) {
   const { pdf, error } = usePdf(pdfBytes);
@@ -86,8 +92,10 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
   };
 
   const set = (patch: PdfAnswers) => onChange({ ...responses, ...patch } as Responses);
-  const setValue = (f: TemplateField, v: string) => set({ pdf: { ...(a.pdf ?? {}), [f.id]: v } });
-  const setChoice = (group: string, option: string) => set({ pdfChoice: { ...(a.pdfChoice ?? {}), [group]: option } });
+  // a carried (locked) answer or evaluation is never changed from here (the database refuses it too)
+  const lockedField = (f: TemplateField | undefined) => !!f && f.role === "student" && (f.questionKey ? !!locks?.questions[f.questionKey] : !!locks?.evaluation);
+  const setValue = (f: TemplateField, v: string) => { if (!lockedField(f)) set({ pdf: { ...(a.pdf ?? {}), [f.id]: v } }); };
+  const setChoice = (group: string, option: string) => { if (!lockedField(template.fields.find((f) => f.group === group && f.role === "student"))) set({ pdfChoice: { ...(a.pdfChoice ?? {}), [group]: option } }); };
   const recordValue = (f: TemplateField): string => {
     const k = f.dataKey as AutoKey | undefined;
     const today = new Date().toLocaleDateString("en-AU", { day: "2-digit", month: "short", year: "numeric" });
@@ -153,8 +161,9 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
           {!pdf && !error ? <div role="status" className={`${CARD} space-y-3`} aria-label="Opening your workbook"><p className="text-base text-foreground-600">Opening your workbook…</p>
             <div className="h-4 w-10/12 animate-pulse rounded-full bg-background-200" /><div className="h-4 w-7/12 animate-pulse rounded-full bg-background-200" /></div> : null}
           {pdf ? <div key={step.id} className={STEP_IN}>
+            {/* // rule-policy: technical asm-resubmission-carry ASM-RESUBMISSION-CARRY (owner 2026-11-30): implements the approved resubmission rule (Satisfactory carried and locked, Not Satisfactory open, a reset round fresh); no configurable value. */}
             <StepView step={step} template={template} pdf={pdf} a={a} record={record} recordValue={recordValue} setValue={setValue} setChoice={setChoice}
-              signatures={signatures} onSign={onSign} previous={previous} saveStatus={<div className="flex items-center gap-2">{saveStatus}{saveAction}</div>}
+              signatures={signatures} onSign={onSign} previous={previous} locks={locks} saveStatus={<div className="flex items-center gap-2">{saveStatus}{saveAction}</div>}
               missing={missing} goMissing={(m) => go(stepOfMissing(m))} onSubmit={onSubmit} busy={busy} serverErrors={serverErrors}
               status={statusOf(step)} position={positionOf(steps, template, step)} groups={groups} statusOf={statusOf} go={go} />
           </div> : null}
@@ -241,10 +250,10 @@ function AnswerText({ id, label, value, onChange, required, boxes, minRows }: { 
   </div>;
 }
 
-function StepView({ step, template, pdf, a, record, recordValue, setValue, setChoice, signatures, onSign, missing, goMissing, onSubmit, busy, serverErrors, previous, saveStatus, status, position, groups, statusOf, go }: {
+function StepView({ step, template, pdf, a, record, recordValue, setValue, setChoice, signatures, onSign, missing, goMissing, onSubmit, busy, serverErrors, previous, locks, saveStatus, status, position, groups, statusOf, go }: {
   step: WizardStep; template: PdfTemplate; pdf: PdfHandle; a: PdfAnswers; record: PdfRecord; recordValue: (f: TemplateField) => string;
   setValue: (f: TemplateField, v: string) => void; setChoice: (g: string, o: string) => void;
-  signatures: PdfSignature[]; onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void>; previous: PreviousAttempt | null;
+  signatures: PdfSignature[]; onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void>; previous: PreviousAttempt | null; locks: CarryLocks | null;
   missing: Missing[]; goMissing: (m: Missing) => void; onSubmit: () => Promise<void>; busy: boolean; serverErrors: string[]; saveStatus: ReactNode;
   status: StepStatus; position: string; groups: Group[]; statusOf: (s: WizardStep) => StepStatus; go: (i: number) => void;
 }) {
@@ -284,13 +293,17 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
     const texts = inputs.filter((x) => x.kind === "text").length;
     let tableNo = 0;
     const prev = previous?.marks[q.key];
+    const lock = locks?.questions[q.key];
     return <section className="space-y-5" data-testid="step-question" data-question-key={q.key}>
       <QuestionView pdf={pdf} template={template} question={q}
         eyebrow={<p className={EYEBROW}>{taskTitle(step.task).replace(/ · .*/, "")}{position ? ` · ${position}` : ""}</p>} status={<StatusChip status={status} />}>
-        {prev?.outcome ? <p className={`rounded-xl px-3 py-2 text-base ${prev.outcome === "NYS" ? "border border-amber-300 bg-amber-50 text-amber-900" : "border border-green-200 bg-green-50 text-green-800"}`} data-testid="previous-mark">
+        {lock ? <p className="flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-base text-green-800" data-testid="locked-question" data-attempt={lock.attemptNo}>
+          <i className="ri-lock-fill mt-1" aria-hidden="true" /><span>Satisfactory in attempt {lock.attemptNo}{lock.feedback ? `: ${lock.feedback}` : "."} Your answer is carried over and locked; nothing to change here.</span></p>
+        : prev?.outcome ? <p className={`rounded-xl px-3 py-2 text-base ${prev.outcome === "NYS" ? "border border-amber-300 bg-amber-50 text-amber-900" : "border border-green-200 bg-green-50 text-green-800"}`} data-testid="previous-mark">
           {prev.outcome === "NYS" ? `Not yet satisfactory in attempt ${previous!.attemptNo}` : `Satisfactory in attempt ${previous!.attemptNo}`}{prev.feedback ? `: ${prev.feedback}` : "."}</p> : null}
       </QuestionView>
       <div className={`${CARD} space-y-6`} data-testid="answer-card">
+        <fieldset disabled={!!lock} className={`min-w-0 space-y-6 ${lock ? LOCKED : ""}`} data-testid={lock ? "answer-locked" : undefined}>
         {inputs.map((inp) => {
           if (inp.kind === "table") return <TableInput key={inp.table.id} heading={tableCount > 1 ? `Table ${++tableNo} of ${tableCount}` : null} table={inp.table} a={a} setValue={setValue} boxesOf={boxesOf} />;
           const f = inp.field;
@@ -321,6 +334,7 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
         {!inputs.length ? <div className="flex items-start gap-3 rounded-xl bg-background-50 p-4" data-testid="nothing-to-answer">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-xl text-primary-600 ring-1 ring-foreground-950/[0.06]"><i className="ri-book-read-line" aria-hidden="true" /></span>
           <div><p className="font-semibold text-foreground-900">Nothing to write for this one</p><p className="text-sm text-foreground-600">Read the question, then continue with Next.</p></div></div> : null}
+        </fieldset>
         <div className="flex justify-end border-t border-background-100 pt-3">{saveStatus}</div>
       </div>
     </section>;
@@ -342,7 +356,7 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
     </section>;
   }
 
-  if (step.kind === "evaluation") return <Evaluation template={template} pdf={pdf} pages={step.pages} a={a} setValue={setValue} setChoice={setChoice} recordValue={recordValue} />;
+  if (step.kind === "evaluation") return <Evaluation template={template} pdf={pdf} pages={step.pages} a={a} setValue={setValue} setChoice={setChoice} recordValue={recordValue} lockedIn={locks?.evaluation ? locks.sourceAttemptNo : null} />;
 
   // review & submit
   const total = template.questions.filter((q) => studentFields(template).some((f) => f.questionKey === q.key && f.role === "student")).length;
@@ -478,8 +492,8 @@ function TableInput({ table, heading, a, setValue, boxesOf }: { table: Table; he
 }
 
 /** Appendix B: the learner evaluation, optional: the student's details on the form, five-point ratings per statement, comments. */
-function Evaluation({ template, pdf, pages, a, setValue, setChoice, recordValue }: { template: PdfTemplate; pdf: PdfHandle; pages: number[]; a: PdfAnswers;
-  setValue: (f: TemplateField, v: string) => void; setChoice: (g: string, o: string) => void; recordValue: (f: TemplateField) => string }) {
+function Evaluation({ template, pdf, pages, a, setValue, setChoice, recordValue, lockedIn }: { template: PdfTemplate; pdf: PdfHandle; pages: number[]; a: PdfAnswers;
+  setValue: (f: TemplateField, v: string) => void; setChoice: (g: string, o: string) => void; recordValue: (f: TemplateField) => string; lockedIn: number | null }) {
   const fields = studentFields(template).filter((f) => pages.includes(f.page)).sort((x, y) => x.page - y.page || x.y - y.y || x.x - y.x);
   const groups: { group: string; label: string; options: TemplateField[] }[] = [];
   const items: ReactNode[] = [];
@@ -499,9 +513,10 @@ function Evaluation({ template, pdf, pages, a, setValue, setChoice, recordValue 
   return <section className="space-y-4" data-testid="step-evaluation">
     <div className={CARD}><p className={EYEBROW}>Appendix B · optional</p>
       <h1 className="mt-1 font-heading text-2xl font-bold text-foreground-950">Learner evaluation</h1>
-      <p className="mt-1 text-sm text-foreground-600">Optional. Tell us how the training went; you can submit without it.</p></div>
+      <p className="mt-1 text-sm text-foreground-600">Optional. Tell us how the training went; you can submit without it.</p>
+      {lockedIn ? <p className="mt-2 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800" data-testid="evaluation-locked"><i className="ri-lock-fill mt-0.5" aria-hidden="true" />You completed this in attempt {lockedIn}. It is carried over and locked.</p> : null}</div>
     <PdfCrop pdf={pdf} rect={{ page: pages[0], x: 0, y: 0.15, w: 1, h: 0.25 }} label={`Appendix B as printed on page ${pages[0]}`} />
-    <div className={`${CARD} space-y-4`}>{items}</div>
+    <fieldset disabled={!!lockedIn} className={`${CARD} min-w-0 space-y-4 ${lockedIn ? LOCKED : ""}`}>{items}</fieldset>
   </section>;
 }
 

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
+import DeliveryDeleteDialog from "./DeliveryDeleteDialog";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -55,7 +58,7 @@ export default function CohortsPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohorts</h1>
-          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each student studies with one home cohort. A cohort follows the course's CoE or VoE master calendar unit by unit; prerequisite and catch-up cohorts are extra classes for one unit.</p></div>
+          <p className="mt-1 max-w-3xl text-sm text-foreground-600">A cohort is the group studying a course together. Its unit batches are the individual units those students attend. A prerequisite or catch-up unit batch can also run on its own.</p></div>
         {canManage ? <button className={`${btnPrimary} px-4 py-2`} onClick={() => { setCreating((v) => !v); setNotice(""); }} aria-expanded={creating}>New cohort</button> : null}
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
@@ -81,7 +84,8 @@ export default function CohortsPage() {
         {!shown.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500 sm:col-span-2 lg:col-span-3">
           {type === "regular" ? "No regular cohorts yet. Press New cohort to plan one from a master calendar." : "No cohorts of this type yet. Single-unit prerequisite and catch-up batches are on Unit batches."}</p> : null}
       </div>
-      {current ? <CohortDetail cohort={current} canManage={canManage} onChanged={load} /> : null}
+      {current ? <CohortDetail key={current.id} cohort={current} canManage={canManage} onChanged={load}
+        onDeleted={() => { setRows((previous) => previous.filter((item) => item.id !== current.id)); setSelected(""); setNotice("Cohort deleted."); }} /> : null}
     </div>
   );
 }
@@ -151,10 +155,12 @@ function NewCohort({ onCreated, onCancel }: { onCreated: (id: string, label: str
   );
 }
 
-function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canManage: boolean; onChanged: () => Promise<void> }) {
+function CohortDetail({ cohort, canManage, onChanged, onDeleted }: { cohort: Cohort; canManage: boolean; onChanged: () => Promise<void>; onDeleted: () => void }) {
   const [tab, setTab] = useState<"units" | "students">("units");
   const [d, setD] = useState<Detail | null>(null);
   const [add, setAdd] = useState<{ enrolment: string; role: "home" | "add_on" | "guest"; unit: string; reason: string } | null>(null);
+  const [editing, setEditing] = useState<{ name: string; capacity: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -172,10 +178,39 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
   };
   const noTrainer = d?.units.filter((u) => !u.trainer && !u.done).length ?? 0;
   const onCatchUp = d?.students.filter((s) => Object.values(s.units).includes("not_scheduled") || Object.values(s.units).includes("not_yet_competent")).length ?? 0;
+  const saveCohort = async () => {
+    if (!editing?.name.trim() || busy) return;
+    const saved = await run("Cohort saved.", () => supabase.rpc("cohort_update", {
+      p_cohort: cohort.id, p_name: editing.name, p_capacity: editing.capacity ? Number(editing.capacity) : null,
+    }));
+    if (saved) setEditing(null);
+  };
   return (
     <section aria-label={`Cohort ${cohort.name}`} className="space-y-4 rounded-xl border border-background-200 bg-background-50 p-4">
-      <div><h2 className="font-heading text-xl font-semibold text-foreground-950">{cohort.name}</h2>
-        <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div><h2 className="font-heading text-xl font-semibold text-foreground-950">{cohort.name}</h2>
+          <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
+        {canManage ? <div className="flex gap-2">
+          {/* rule-policy: security cohort-edit Menu access follows the existing batch manager role; the server rechecks it. */}
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => { setError(""); setEditing({ name: cohort.name, capacity: cohort.capacity?.toString() ?? "" }); }}>Edit cohort</Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => setDeleting(true)}>Delete cohort</Button>
+        </div> : null}
+      </div>
+      {editing ? <Modal open title="Edit cohort" keepOpen={busy} onClose={() => { if (!busy) setEditing(null); }} footer={<>
+        <Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
+        {/* rule-policy: technical cohort-edit Basic field validation mirrors the existing cohort schema. */}
+        <Button disabled={busy || !editing.name.trim() || (editing.capacity !== "" && (!Number.isInteger(Number(editing.capacity)) || Number(editing.capacity) < 1))}
+          onClick={() => void saveCohort()}>Save cohort</Button>
+      </>}>
+        <div className="space-y-3">
+          {/* rule-policy: technical cohort-edit Edits to the cohort name and capacity use the existing field types. */}
+          <label className="block text-sm">Cohort name<input maxLength={120} className={`${input} mt-1`} value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /></label>
+          <label className="block text-sm">Seats<input type="number" min={1} className={`${input} mt-1`} value={editing.capacity} onChange={(event) => setEditing({ ...editing, capacity: event.target.value })} /></label>
+          <p className="text-sm text-foreground-600">The seat limit also updates open and planned unit batches using the cohort’s previous limit.</p>
+          {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+        </div>
+      </Modal> : null}
+      {deleting ? <DeliveryDeleteDialog kind="cohort" id={cohort.id} name={cohort.name} onClose={() => setDeleting(false)} onDeleted={onDeleted} /> : null}
       <div className="grid gap-2 sm:grid-cols-4">
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Dates</p><p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Class time</p><p className="text-sm font-semibold">{slotText(cohort.slot)}</p></div>
@@ -195,7 +230,8 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
           <div className="min-w-[200px] flex-1"><div className="font-semibold">{u.code} <span className="font-normal text-foreground-600">{u.name}</span></div>
             <div className="text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.sessions} session{u.sessions === 1 ? "" : "s"} · {u.trainer ?? <span className="font-semibold text-amber-800">No trainer</span>}{u.fromMaster ? " · from the master calendar" : ""}</div>
             {u.prerequisites.length || u.holidays.length ? <div className="text-xs text-foreground-500">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")} first. ` : ""}{u.holidays.length ? `Holiday inside: ${u.holidays.join(", ")}.` : ""}</div> : null}</div>
-        </li>)}
+          {cohort.courseId ? <Link className={btn} to={`/admin/lms/unit-batches?${new URLSearchParams({ course: cohort.courseId, unit: u.unitId, batch: u.batchId })}`}>Open unit batch</Link> : null}
+          </li>)}
         {!d.units.length ? <li className="text-sm text-foreground-500">No units in this cohort.</li> : null}
       </ol> : <div className="space-y-3">
         <div className="flex flex-wrap gap-3 text-xs text-foreground-600">{Object.entries(DOT).map(([k, v]) => <span key={k} className="flex items-center gap-1"><span className={`inline-block h-3 w-3 rounded-full ${v.cls}`} />{v.label}</span>)}</div>

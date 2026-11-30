@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, CourseColumn, FourColumn, Pick } from "./FourColumn";
 import { btn, btnPrimary, fmtDate, fmtTime, inputClass, useCoursesAndRole } from "./fourColumnKit";
 import UnitDocumentsPanel from "./UnitDocumentsPanel";
+import DeliveryDeleteDialog from "./DeliveryDeleteDialog";
 
 type BType = "prerequisite" | "regular" | "catchup";
 interface Batch {
@@ -21,7 +23,11 @@ const STYLE: Record<BType, string> = { prerequisite: "bg-amber-100 text-amber-80
 
 /** LMS > Batches (one unit each): courses | units | available batches | batch details, students, trainer and delivery sessions. */
 export default function LmsUnitBatchesPage() {
-  const { courses, role, courseId, setCourseId, search, setSearch, error, setError } = useCoursesAndRole();
+  const [params, setParams] = useSearchParams();
+  const courseFromLink = params.get("course") ?? "";
+  const unitFromLink = params.get("unit") ?? "";
+  const batchFromLink = params.get("batch") ?? "";
+  const { courses, role, courseId, setCourseId, search, setSearch, error, setError } = useCoursesAndRole(courseFromLink);
   const [rows, setRows] = useState<Batch[]>([]);
   const [unitId, setUnitId] = useState("");
   const [filter, setFilter] = useState<"all" | BType>("all");
@@ -29,6 +35,7 @@ export default function LmsUnitBatchesPage() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [deleting, setDeleting] = useState<Batch | null>(null);
   const [form, setForm] = useState({ open: false, type: "catchup" as "prerequisite" | "catchup", start: "", end: "", capacity: "" });
   const [gen, setGen] = useState({ open: false, calendar: "both" as "voe" | "coe" | "both", months: "12" });
   // BATCH-ADMIN-CONTROL: Admins and RTO Managers edit a batch and place, move or remove students by hand (every change is recorded with its reason).
@@ -44,7 +51,11 @@ export default function LmsUnitBatchesPage() {
     if (e) { setError(e.message); return; }
     setRows((data ?? []) as Batch[]);
   }, [courseId, setError]);
-  useEffect(() => { setUnitId(""); setBatchId(""); void load(); }, [load]);
+  useEffect(() => {
+    setUnitId(courseId === courseFromLink ? unitFromLink : "");
+    setBatchId(courseId === courseFromLink ? batchFromLink : "");
+  }, [courseId, courseFromLink, unitFromLink, batchFromLink]);
+  useEffect(() => { void load(); }, [load]);
 
   const units = useMemo(() => {
     const m = new Map<string, { id: string; code: string; name: string; n: number }>();
@@ -122,7 +133,7 @@ export default function LmsUnitBatchesPage() {
   const setStatus = (b: Batch, status: Batch["status"]) => run(`Batch ${status}.`, () => supabase.rpc("batch_set_status", { p_batch: b.id, p_status: status }));
 
   return (
-    <FourColumn title="Batches" intro="One batch is one unit. Regular batches come from the CoE or VoE master calendar; prerequisite and catch-up batches have their own dates. Students are placed by the scheduler."
+    <FourColumn title="Unit Batches" intro="A unit batch delivers one unit. It can belong to a cohort or run separately for prerequisites or catch-up."
       actions={canManage && courseId ? <button className={`${btnPrimary} px-4 py-2 text-sm`} onClick={() => setGen((g) => ({ ...g, open: !g.open }))} aria-expanded={gen.open}>
         <i className="ri-magic-line mr-1" aria-hidden="true" />Generate batches</button> : undefined}
       banner={gen.open ? <section aria-label="Generate regular batches" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
@@ -176,6 +187,7 @@ export default function LmsUnitBatchesPage() {
             {batch.cohort ? <div className="text-xs text-foreground-500">Cohort: {batch.cohort}</div> : null}</div>
           {canManage ? <div className="flex flex-wrap gap-2">
             <button disabled={busy} className={btnPrimary} onClick={() => void openEdit(batch)}>Edit batch</button>
+            <button type="button" disabled={busy} className={btn} onClick={() => setDeleting(batch)}>Delete batch</button>
             {batch.status === "open" ? <button disabled={busy} className={btn} onClick={() => void setStatus(batch, "closed")}>Close</button> : null}
             {batch.status === "closed" || batch.status === "planned" ? <button disabled={busy} className={btn} onClick={() => void setStatus(batch, "open")}>Open</button> : null}
             {batch.status !== "cancelled" ? <button disabled={busy} className={`${btn} text-red-700`} onClick={() => { if (window.confirm(`Cancel this batch? ${batch.allocated} student(s) will be released and re-planned.`)) void setStatus(batch, "cancelled"); }}>Cancel batch</button> : null}
@@ -220,6 +232,14 @@ export default function LmsUnitBatchesPage() {
             {detail && !detail.sessions.length ? <p className="text-foreground-500">No sessions are scheduled yet.</p> : null}</div>
         </div> : <p className="p-2 text-sm text-foreground-500">Choose a batch to see its students, trainer and sessions.</p>}
       </Column>
+      {deleting ? <DeliveryDeleteDialog kind="unit_batch" id={deleting.id} name={deleting.name || `${deleting.unitCode} · ${fmtDate(deleting.start)}`}
+        onClose={() => setDeleting(null)} onDeleted={() => {
+          setRows((previous) => previous.filter((item) => item.id !== deleting.id));
+          setDeleting(null);
+          setBatchId("");
+          if (batchFromLink) setParams({ course: courseId, unit: unitId }, { replace: true });
+          setNotice("Unit batch deleted.");
+        }} /> : null}
     </FourColumn>
   );
 }

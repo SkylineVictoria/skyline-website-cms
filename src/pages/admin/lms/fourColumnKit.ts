@@ -8,10 +8,10 @@ export const btn = "rounded-md border border-background-300 px-3 py-1.5 text-xs 
 export const btnPrimary = "rounded-md bg-primary-500 px-3 py-1.5 text-xs font-semibold text-background-50 disabled:opacity-50";
 
 /** Courses (column 1) and the signed-in role. */
-export function useCoursesAndRole() {
+export function useCoursesAndRole(initialCourse = "") {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [role, setRole] = useState({ rtoManager: false, admin: false });
-  const [courseId, setCourseId] = useState("");
+  const [courseId, setCourseId] = useState(initialCourse);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {

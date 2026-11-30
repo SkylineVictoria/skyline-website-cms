@@ -2151,5 +2151,44 @@
       "f6fadad0fea8fb2a3a499e633de62cd2812af5663902cfaff2e8060bbb93199f",
       "fc24c6a9f43e8062a907bf4a9461bd4dc06095c77ceeb7a09d68e849f3dea7fa"
     ]
+  },
+  {
+    "type": "security",
+    "id": "lms-delivery-access",
+    "reason": "Enforces the existing batch-management role and the course's tenant boundary.",
+    "fingerprints": [
+      "840cba78e07e97ea007bc1122418b360aa642d3732aab38a8aeec5e4952825ea"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "lms-delivery-integrity",
+    "reason": "Validates inherited capacity and preserves class, student and assessment history and the course schedule's default group.",
+    "fingerprints": [
+      "170c22d543d69999940e47ecec2e7dc001d0899ec7af57253dd880272c4e1ece",
+      "27dfa387d52ae16a1165bb3eafc25fc86a4698012f03ea6b822417c03fb3b7b0",
+      "43b7865dbefe368a45d278407113f7e45a01c83731e8142d987afe4a3639092a",
+      "5139bd3297e26d1105b7f2afb94d28148a1869fb8534540fc235041433e43d33",
+      "7c0f315edc83edd985c32aa88ff8b797b79e6ee01d3d818d3f12e342032e8b69",
+      "97408a3d25d5bc31dad66571e2a9f7edbb0f2c9cef842fae7c65ac38ab14faa9",
+      "b41cb783b11a340d262ef605f793cae00ffde967f55195e4e0bf38441b81dc4b",
+      "c408ed4598f46584da9b7573844e08332e9f5d132b92f42179e3f8f5ea6c0caf",
+      "c76d84440435bf379dddfcb2b336f5558741b845afde44ae8499de108f4a3965",
+      "cb801e7f3ca7495869aab5f29ae365cf4b7db5a0bb3c58a08f1be154650ebf50",
+      "dd618745b86f51c587790ca3376fffc6d5157ab058883bded39a6afacff1d063"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "lms-delivery-ui",
+    "reason": "Presentation and field feedback for cohort editing and the server-computed deletion preview.",
+    "fingerprints": [
+      "244d24664020ff0bdb45301721e983ddad6af8f535931a3fbc24084722a27762",
+      "365d9dda0531a3d6e044d6f775d773aa8892dc3028eb2a85002fd9d1025869da",
+      "62e44d9c6379d27e3557a239bfe120094343fbf70882cce83a5a49b0915883af",
+      "954b2e1ea16052b3462fa25de8047e74c729bd0d03d62ff7a2a931583853e5e1",
+      "a321e9535516c0d32a227e519ba129f8a0ccd76e79b0c1e9dfe735f41bfea4d6",
+      "c39edf71905419e5ff559f17d0b25703614da3861a178951c2046f33aa6c91c6"
+    ]
   }
 ]

@@ -7,7 +7,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { LOAD_HOURS, shortDate } from "@/pages/admin/lib/rto";
 import MasterCyclesPanel, { FillSchoolBreaksButton } from "./MasterCyclesPanel";
 import CourseHolidaysPanel from "./CourseHolidaysPanel";
-import { COE_HOURS, CyclesUnavailable, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
+import { COE_HOURS, CyclesUnavailable, MAX_WEEKS, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
 
 interface Row {
   unitId: string; code: string; name: string; unitType: string; hours: number | null; weeks: number;
@@ -87,13 +87,14 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
       if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.cyclesPlanned); }
       // A unit listed before one of its prerequisites is moved after it; staff save to keep the new order.
       const current = data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) }));
-      // Weeks are fixed at SLIT hours ÷ 20 (CoE, owner 2026-11-20), and the prerequisite units come first.
-      const sorted = prerequisitesFirst(data.rows.map(row => ({ unitId: row.unitId, weeks: fixedWeeks(row.hours, Number(row.weeks)) })), new Map(data.rows.map(row => [row.unitId, row])));
+      // The prerequisite units come first. Weeks start at SLIT hours ÷ 20 (CoE) for a unit without weeks yet; weeks staff set by
+      // changing a unit's dates are kept (owner, 2026-11-30: start / end date pickers per unit).
+      const sorted = prerequisitesFirst(data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) > 0 ? Number(row.weeks) : fixedWeeks(row.hours, Number(row.weeks)) })), new Map(data.rows.map(row => [row.unitId, row])));
       const moved = sorted.some((item, i) => item.unitId !== current[i].unitId);
       const reweeked = sorted.some(item => item.weeks !== current.find(row => row.unitId === item.unitId)?.weeks);
       if (moved || reweeked) {
         setOrder(sorted); setDirty(true);
-        setNotice([moved ? "Prerequisite units were moved to the start of the course." : "", reweeked ? `Unit weeks were set to their SLIT hours ÷ ${COE_HOURS}.` : "", "Save to keep this."].filter(Boolean).join(" "));
+        setNotice([moved ? "Prerequisite units were moved to the start of the course." : "", reweeked ? `Units without weeks were given their SLIT hours ÷ ${COE_HOURS}.` : "", "Save to keep this."].filter(Boolean).join(" "));
         if (sorted.every(row => row.weeks > 0)) void preview(data.startDate ?? "", sorted);
       }
     }
@@ -113,6 +114,41 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     const self = byId.get(order[index].unitId), other = byId.get(order[to].unitId);
     const [upper, lower] = by < 0 ? [other, self] : [self, other];
     return needs(upper, lower) || (isPrereq(upper, byId.values()) && !isPrereq(lower, byId.values()));
+  };
+  /** Teaching days from `from` to `to` (both included): days inside a term break of this course are not counted, as on the server. */
+  const teachingDays = (from: string, to: string) => {
+    const breaks = master?.breaks ?? [];
+    let count = 0;
+    for (let t = Date.parse(from + "T00:00:00Z"), end = Date.parse(to + "T00:00:00Z"); t <= end; t += 86400000) {
+      const day = new Date(t).toISOString().slice(0, 10);
+      if (!breaks.some(b => day >= b.startDate && day <= b.endDate)) count++;
+    }
+    return count;
+  };
+  const dayBefore = (date: string) => new Date(Date.parse(date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+  /** Weeks (to 0.1, as stored) of a unit running on these teaching days. */
+  const weeksFor = (teaching: number) => Math.round((teaching / 7) * 10) / 10;
+  /** A new end date changes the unit's weeks; the units after it move. */
+  const changeEnd = (index: number, endDate: string) => {
+    const row = byId.get(order[index].unitId);
+    if (!row?.startDate || !endDate) return;
+    if (endDate < row.startDate) { setError(`${row.code} cannot end before it starts (${shortDate(row.startDate)}).`); return; }
+    const weeks = weeksFor(teachingDays(row.startDate, endDate));
+    if (!(weeks > 0) || weeks > MAX_WEEKS) { setError(`${row.code} must run between 1 day and ${MAX_WEEKS} weeks (term breaks not counted).`); return; }
+    setError("");
+    change(start, order.map((item, i) => i === index ? { ...item, weeks } : item));
+  };
+  /** A new start date: the first unit's is the course start; any other moves the end of the unit before it (its weeks change). */
+  const changeStart = (index: number, startDate: string) => {
+    if (!startDate) return;
+    if (index === 0) { setError(""); change(startDate, order); return; }
+    const before = byId.get(order[index - 1].unitId);
+    if (!before?.startDate) return;
+    if (startDate <= before.startDate) { setError(`The start date must be after ${before.code} starts (${shortDate(before.startDate)}). Move the unit up instead.`); return; }
+    const weeks = weeksFor(teachingDays(before.startDate, dayBefore(startDate)));
+    if (!(weeks > 0) || weeks > MAX_WEEKS) { setError(`${before.code} would run for no teaching days or more than ${MAX_WEEKS} weeks.`); return; }
+    setError("");
+    change(start, order.map((item, i) => i === index - 1 ? { ...item, weeks } : item));
   };
   const move = (index: number, by: -1 | 1) => {
     const to = index + by;
@@ -260,8 +296,15 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
           <td className="px-2 py-2.5 text-right tabular-nums">{line.row.hours ?? "—"}</td>
           <td className="px-2 py-2 text-right">{weeksLabel(order[line.index]?.weeks ?? Number(line.row.weeks))}</td>
           <td className={"px-2 py-2.5 text-right tabular-nums " + ((perWeek(line.row, line.index) ?? 0) > maxWeek ? "font-semibold text-red-700" : "text-foreground-700")}>{perWeek(line.row, line.index)?.toFixed(1).replace(/\.0$/, "") ?? "—"}</td>
-          <td className="whitespace-nowrap px-2 py-2.5 font-medium text-foreground-950">{line.row.startDate ? shortDate(line.row.startDate) : "—"}</td>
-          <td className="whitespace-nowrap px-2 py-2.5 font-medium text-foreground-950">{line.row.endDate ? shortDate(line.row.endDate) : "—"}</td>
+          {canEdit && line.row.startDate && line.row.endDate ? <>
+            <td className="whitespace-nowrap px-2 py-1.5"><input type="date" aria-label={`${line.row.code} start date`} className={input + " py-1"} value={line.row.startDate} disabled={busy}
+              title={line.index === 0 ? "The course start date" : "Moves the end of the unit before (its weeks change)"} onChange={e => changeStart(line.index, e.target.value)} /></td>
+            <td className="whitespace-nowrap px-2 py-1.5"><input type="date" aria-label={`${line.row.code} end date`} className={input + " py-1"} value={line.row.endDate} min={line.row.startDate} disabled={busy}
+              title="Changes this unit's weeks; the units after it move" onChange={e => changeEnd(line.index, e.target.value)} /></td>
+          </> : <>
+            <td className="whitespace-nowrap px-2 py-2.5 font-medium text-foreground-950">{line.row.startDate ? shortDate(line.row.startDate) : "—"}</td>
+            <td className="whitespace-nowrap px-2 py-2.5 font-medium text-foreground-950">{line.row.endDate ? shortDate(line.row.endDate) : "—"}</td>
+          </>}
           {canEdit ? <td className="whitespace-nowrap px-2 py-2 text-right">
             <button type="button" disabled={busy || moveBlocked(line.index, -1)} title={line.index > 0 && moveBlocked(line.index, -1) ? "Prerequisite units are taught first, and a unit stays after the units it needs." : undefined} onClick={() => move(line.index, -1)} aria-label={`Move ${line.row.code} up`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-up-line" aria-hidden="true" /></button>
             <button type="button" disabled={busy || moveBlocked(line.index, 1)} title={line.index < order.length - 1 && moveBlocked(line.index, 1) ? "Prerequisite units are taught first, and a unit stays after the units it needs." : undefined} onClick={() => move(line.index, 1)} aria-label={`Move ${line.row.code} down`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-down-line" aria-hidden="true" /></button>
@@ -271,7 +314,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     </div>}
     <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setDirty(true); setNotice(""); }} start={start} cycleEnd={master.endDate} plan={plan}
       canEdit={canEdit} busy={busy} />
-    <p className="text-xs text-foreground-500">Units run one after another in whole 7-day weeks, weekends included; days inside a term break are not counted. A unit marked * needs the units in the Pre-requisite column first.
+    <p className="text-xs text-foreground-500">Units run one after another, weekends included; days inside a term break are not counted. Change a unit's end date to change its weeks (the units after it move); change its start date to move the end of the unit before it. A unit marked * needs the units in the Pre-requisite column first.
       Every open intake of the course follows these dates, and an intake's class times must give at least the most hours a week shown above{need > maxWeek ? ` (more than ${maxWeek} hours a week cannot be timetabled)` : ""}.</p>
   </div>;
 }

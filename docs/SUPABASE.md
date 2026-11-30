@@ -1561,3 +1561,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## Imported cohort / intake (20261201002000)
 - cohort_groups.imported; enrolment_calendar, imported_cohort_for, imported_place, imported_place_safe, trigger imported_place_after_run on axcelerate_import_runs (status -> done), imported_place_course(course), imported_waiting(); cohort_groups_overview returns imported, unitsFinished, unitsTotal, catchUp.
+
+## VoE shared week (20261201003000)
+- cohort_create: booked-week classes are made once per day and time, overlapping ones skipped, and shared in turn by units running on the same day (VoE).

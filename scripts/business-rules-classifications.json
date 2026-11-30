@@ -2074,7 +2074,7 @@
   {
     "type": "technical",
     "id": "lms-restructure-setup-data",
-    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, prerequisite batches with every prerequisite unit back to back for its weeks (only for courses with prerequisite units), the Imported cohort / intake for students imported from aXcelerate (finished units kept, a unit running in the aXcelerate class kept, the rest placed in the Imported intake in master calendar order, missed units flagged for catch-up), cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), pause records from the status history, the return gap check and catch-up plan (expected completion only moves later), add-on batches closing when every placed student has finished, the cohort exceptions lists, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30.",
+    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, prerequisite batches with every prerequisite unit back to back for its weeks (only for courses with prerequisite units), the Imported cohort / intake for students imported from aXcelerate (finished units kept, a unit running in the aXcelerate class kept, the rest placed in the Imported intake in master calendar order, missed units flagged for catch-up), VoE cohorts sharing the booked week between units running on the same day (repeated or overlapping booked classes made once), cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), pause records from the status history, the return gap check and catch-up plan (expected completion only moves later), add-on batches closing when every placed student has finished, the cohort exceptions lists, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30.",
     "fingerprints": [
       "d9f3bf0398943638dcb25fe4a18db5f664b4b470a3d60405cf6e9b4766826423",
       "ce06c0f2df6bfd7114a3885c0b7b972cd63f220281aae6465c1a557ecf99259c",
@@ -2263,7 +2263,18 @@
       "9aa98b061838c681d241087216d324ebc2513829d929aa00af4a2032a45db801",
       "b5e494f993b6a1a301e0080ea320bc17b982035071fc3044ef5ae539819a5a11",
       "81e59699aae70e9b82997590efbdde779b7ab57551af343d194e441c85db2cf2",
-      "9afc7b10a1653a411c03c5ce2db9a0895454b88b0310d104a318a2f9a8c0c6e7"
+      "9afc7b10a1653a411c03c5ce2db9a0895454b88b0310d104a318a2f9a8c0c6e7",
+      "315b125dbfe64549be72e33f319b7f17725efb39bd1f59bbcc3509917daa6571",
+      "4b1d035fadf36a7cb64272d3bb9f968a2e34c92391dadabf72bb9437eb688a6b",
+      "8dc0b2e013398f4900e5ec75f3bcb5ef6d05287616aff5bf5ecf37b2ff30744d",
+      "1850b81c9dba15fe28474cd4b8449f742c85e93a5c2ffcd308b65ae3fadea304",
+      "772664105d3b7ecaec57e7093f1feb80c6c1f313eb226497f68b15aecb367f02",
+      "4ebaea967d7612d7626cb50a2c9655076df90aaf18c5cb1a3bc0f12cc18d19f6",
+      "375bc6c4aaa6e9893cf9fe33c2f48de5e81c1b40137f7f290555c24e92d510e4",
+      "85acc49b7efe8b506c4f93f5b567a11eaf06633b5911a730d97ddfdf81897153",
+      "8a1b93d5bd6a0a3aeeeeedaeab5d7b90dcb6e72db25b018a07f295679911698c",
+      "91838e1a4a0179ebbbaf534421f77014bb9c639a3fb518c9e601e0ad29dae431",
+      "bf943eab4d41aa4bced3a21f200db23c071fab0d26556578c179d8a9949dc316"
     ]
   },
   {

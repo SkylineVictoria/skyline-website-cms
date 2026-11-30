@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Modal } from '@/pages/admin/components/ui';
+import { supabase } from '@/pages/admin/lib/supabase';
 import {
   countsText, ENTITY_LABEL, runAxcelerateImport, searchAxcelerateAgents, searchAxcelerateCourses, searchAxcelerateStudents, STUDENT_OUTCOME,
   useImportAllowed, type ImportEntity, type ImportRun, type StudentResult,
@@ -86,6 +87,24 @@ export function StudentOutcome({ r }: { r: StudentResult }) {
   </div>;
 }
 
+/** IMPORT-SETUP-GATE (owner, 2026-12-01): imported students join an intake only once their course's setup matches its master calendar. */
+export type ImportSetup = { courseId: string; code: string; name: string; calendar: string; waiting: number; setup: { ready: boolean; steps: string[] } };
+export function ImportSetupNotice({ refreshKey, courseId }: { refreshKey?: unknown; courseId?: string }) {
+  const [rows, setRows] = useState<ImportSetup[]>([]);
+  useEffect(() => {
+    let live = true;
+    supabase.rpc('imported_setup_status').then(({ data }) => { if (live) setRows(((data ?? []) as ImportSetup[]).filter((r) => !r.setup.ready && (!courseId || r.courseId === courseId))); });
+    return () => { live = false; };
+  }, [refreshKey, courseId]);
+  if (!rows.length) return null;
+  return <div className="space-y-2" data-testid="axcelerate-finish-setup">{rows.map((r) =>
+    <div key={`${r.courseId}-${r.calendar}`} role="status" className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+      <p className="font-semibold">Finish the {r.code} {r.calendar.toUpperCase()} setup: {r.waiting} imported student{r.waiting === 1 ? ' is' : 's are'} waiting</p>
+      <p className="mt-0.5">The course and its units are in. No intake is made until the setup matches the master calendar, so nobody is placed on dates that differ from it. Still to do: {r.setup.steps.join('; ')}.</p>
+      <Link to={`/admin/lms/courses?course=${encodeURIComponent(r.courseId)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link>
+    </div>)}</div>;
+}
+
 /** The run's result in words: counts per record type, notes, the students that need attention. */
 export function RunSummary({ run }: { run: ImportRun }) {
   const keys = Object.keys(run.counts ?? {});
@@ -100,6 +119,7 @@ export function RunSummary({ run }: { run: ImportRun }) {
       <summary className="cursor-pointer font-medium">{run.cursor?.scope === 'one' ? 'Result' : `Students that need attention (${run.cursor!.results!.length})`}</summary>
       <div className="mt-2 max-h-80 space-y-2 overflow-y-auto">{run.cursor!.results!.map((r) => <StudentOutcome key={r.contactId} r={r} />)}</div>
     </details>}
+    {run.status !== 'running' && <ImportSetupNotice refreshKey={run.status} />}
     {run.status !== 'running' && <p><Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/axcelerate">Open the Import centre</Link> for possible duplicates, conflicts and errors.</p>}
   </div>;
 }
@@ -121,6 +141,10 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
   const [runs, setRuns] = useState<Record<string, ImportRun>>({});
   const [changedOnly, setChangedOnly] = useState(true);
   const [error, setError] = useState('');
+  // AXCELERATE-SETUP-CHOICE (owner, 2026-12-01): a course that is not in Skyline is created with its units; its master calendars and daily
+  // schedule come from aXcelerate only when the user says Yes. A course already in Skyline is never changed.
+  const asksSetup = kind === 'students' || kind === 'courses';
+  const [setupChoice, setSetupChoice] = useState<'' | 'yes' | 'no'>('');
 
   useEffect(() => {
     if (step !== 'one' || !cfg.one) return;
@@ -141,10 +165,15 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
   }, [query, step, kind, cfg.one]);
 
   if (!allowed) return null;
-  const reset = () => { setStep(cfg.one ? 'choose' : 'all'); setQuery(''); setHits(null); setRuns({}); setError(''); setBusy(null); };
+  const reset = () => { setSetupChoice(''); setStep(cfg.one ? 'choose' : 'all'); setQuery(''); setHits(null); setRuns({}); setError(''); setBusy(null); };
   const working = busy !== null;
   const start = async (key: string, req: Parameters<typeof runAxcelerateImport>[0]) => {
+    if (asksSetup && !setupChoice) { setError('Answer the question about master calendars and the daily schedule first.'); return; }
     setBusy(key); setError('');
+    if (asksSetup) {
+      const { error: e } = await supabase.rpc('axcelerate_import_setup_choice', { p_import: setupChoice === 'yes' });
+      if (e) { setError(e.message); setBusy(null); return; }
+    }
     try { const run = await runAxcelerateImport(req, (r) => setRuns((m) => ({ ...m, [key]: r }))); setRuns((m) => ({ ...m, [key]: run })); onDone?.(); }
     catch (e) { setError(e instanceof Error ? e.message : 'The import stopped.'); }
     finally { setBusy(null); }
@@ -167,6 +196,14 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
           {busy === 'all' ? 'Importing…' : cfg.all.button}</Button>}
       </>}>
       <div className="space-y-4" data-testid={`axcelerate-import-${kind}-dialog`}>
+        {asksSetup && <fieldset className="rounded-md border border-background-200 p-3 text-sm" data-testid="axcelerate-setup-choice">
+          <legend className="px-1 font-medium">A course that is not in Skyline yet</legend>
+          <p className="text-foreground-600">It is created with its units. Also import its CoE and VoE master calendars and daily schedule from aXcelerate? A course already in Skyline is never changed: its own units, master calendars and daily timing are used.</p>
+          <div className="mt-2 flex flex-wrap gap-4">
+            <label className="flex items-center gap-2"><input type="radio" name={`axcelerate-setup-${kind}`} checked={setupChoice === 'yes'} disabled={working} onChange={() => setSetupChoice('yes')} />Yes, import them</label>
+            <label className="flex items-center gap-2"><input type="radio" name={`axcelerate-setup-${kind}`} checked={setupChoice === 'no'} disabled={working} onChange={() => setSetupChoice('no')} />No, I will set them up myself</label>
+          </div>
+        </fieldset>}
         {step === 'choose' && cfg.one && <div className="grid gap-3 sm:grid-cols-2">
           <button type="button" className={card} onClick={() => setStep('one')} data-testid="axcelerate-import-one-card">
             <i className="ri-search-line text-2xl text-primary-600" aria-hidden="true" />
@@ -198,7 +235,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
                 </div>
                 <Button size="sm" disabled={working} onClick={() => void importOne(h.id)} data-testid="axcelerate-import-one">{busy === h.id ? 'Importing…' : cfg.one!.button}</Button>
               </div>
-              {runs[h.id] && (kind === 'students' && runs[h.id].cursor?.results?.[0] ? <StudentOutcome r={runs[h.id].cursor.results![0]} />
+              {runs[h.id] && (kind === 'students' && runs[h.id].cursor?.results?.[0] ? <><StudentOutcome r={runs[h.id].cursor.results![0]} />{runs[h.id].status !== 'running' ? <ImportSetupNotice refreshKey={runs[h.id].status} /> : null}</>
                 : kind === 'agents' && runs[h.id].cursor?.agentResult ? <p className="rounded border border-green-300 p-3" role="status">
                     Agent {runs[h.id].cursor.agentResult!.action === 'error' ? <span className="text-red-700">not imported: {runs[h.id].cursor.agentResult!.message}</span>
                       : <>{runs[h.id].cursor.agentResult!.name}{runs[h.id].cursor.agentResult!.business ? ` (${runs[h.id].cursor.agentResult!.business})` : ''}: {runs[h.id].cursor.agentResult!.action}. Inactive until their agent agreement is signed.</>}</p>

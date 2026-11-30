@@ -5,6 +5,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import { roomAvailability, trainerAvailability, type AvailabilityRow, type RoomUse } from "@/lib/bookingApi";
 import { onRules, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
@@ -130,10 +131,14 @@ export default function CohortsPage() {
     const { data, error: e } = await supabase.rpc("imported_place_course", { p_course: course });
     setPlacing("");
     if (e) { setError(e.message); return; }
-    const r = data as { students: number; results: { error?: string; placed?: number; finished?: number; catchUp?: number }[] };
+    const r = data as { students: number; results: { error?: string; waiting?: string; reason?: string; placed?: number; finished?: number; catchUp?: number }[] };
     const failed = r.results.filter((x) => x.error);
-    if (r.students - failed.length) setNotice(`${r.students - failed.length} of ${r.students} imported student${r.students === 1 ? "" : "s"} placed in the Imported cohort / intake.`);
-    if (failed.length) setError(`${failed.length} imported student${failed.length === 1 ? " was" : "s were"} not placed: ${failed[0].error}`);
+    // IMPORT-SETUP-GATE: students wait while the course setup does not match the master calendar
+    const waiting = r.results.filter((x) => x.waiting === "setup");
+    const placed = r.students - failed.length - waiting.length;
+    if (placed) setNotice(`${placed} of ${r.students} imported student${r.students === 1 ? "" : "s"} placed in the Imported cohort / intake.`);
+    if (waiting.length) setError(`${waiting.length} imported student${waiting.length === 1 ? " is" : "s are"} waiting. ${waiting[0].reason ?? "Finish the course setup first."}`);
+    else if (failed.length) setError(`${failed.length} imported student${failed.length === 1 ? " was" : "s were"} not placed: ${failed[0].error}`);
     await load();
   };
   const assignExisting = async (g: CohortGroup, n: CatchUpNeed) => {
@@ -310,6 +315,7 @@ export default function CohortsPage() {
                   </div>
                   <div className="space-y-2">
                     <p className="text-sm font-semibold text-foreground-900">Imported intake <span className="font-normal text-foreground-500">(students imported from aXcelerate)</span></p>
+                    {importWaiting[g.id] ? <ImportSetupNotice courseId={g.id} refreshKey={importWaiting[g.id]} /> : null}
                     {importWaiting[g.id] ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
                       <span><b>{importWaiting[g.id]}</b> imported student{importWaiting[g.id] === 1 ? " is" : "s are"} not in an intake yet. Finished units stay, the rest follow the master calendar, missed units go to catch-up.</span>
                       {canManage ? <button type="button" disabled={placing === g.id} onClick={() => void placeImported(g.id)} className="ml-auto rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{placing === g.id ? "Placing…" : "Place imported students"}</button> : null}

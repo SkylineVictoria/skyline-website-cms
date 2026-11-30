@@ -6,8 +6,8 @@ import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImpo
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
-import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, PersonalDocuments, QualificationHistory, TasksCard, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
-import { copyPendingDocuments, DOCUMENT_KIND_LABELS, formatQualificationDate, getQualification, listQualifications, openQualificationDocument,
+import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
+import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
 
 interface Row {
@@ -43,7 +43,7 @@ interface FullCalendar {
 /** OUTSIDE-UNITS (owner, 2026-12-01): a unit aXcelerate sent that is not in the course, waiting for a decision. */
 interface OutsideUnit { id: string; code: string; name: string | null; outcome: string | null; start: string | null; end: string | null; decision: "pending" | "credit_transfer" | "added_to_course" | "ignored";
   courseUnitId: string | null; courseUnit: string | null; note: string | null; decidedAt: string | null; inCourseNow: boolean }
-type Tab = "units" | "details" | "documents" | "cohort" | "fees" | "history";
+type Tab = "units" | "details" | "fees";
 
 // rule-policy: technical qualification-filters The workspace displays tasks and statuses raised by the server.
 const TASK_FILTERS = [
@@ -55,16 +55,6 @@ const TILES = [
   { id: "tentative", label: "Pending" }, { id: "active", label: "In progress" }, { id: "deferred", label: "Deferred" }, { id: "suspended", label: "Suspended" },
   { id: "withdrawn", label: "Withdrawn" }, { id: "completed", label: "Completed" }, { id: "problems", label: "Needs attention" },
 ] as const;
-const UNIT_STATUS: Record<string, { label: string; cls: string }> = {
-  completed: { label: "Competent", cls: "bg-green-100 text-green-800" }, recognised: { label: "CT / RPL", cls: "bg-purple-100 text-purple-800" },
-  in_progress: { label: "In progress", cls: "bg-blue-100 text-blue-800" }, scheduled: { label: "Planned", cls: "bg-primary-100 text-primary-800" },
-  not_yet_competent: { label: "NYC", cls: "bg-amber-100 text-amber-800" }, withdrawn: { label: "Withdrawn", cls: "bg-background-200 text-foreground-600" }, not_scheduled: { label: "Not placed", cls: "bg-red-100 text-red-800" },
-  paused: { label: "Paused", cls: "bg-background-200 text-foreground-700" },
-};
-const KIND: Record<string, string> = {
-  no_prerequisite_batch: "No prerequisite batch", no_regular_batch: "No batch for this unit", no_catchup_batch: "Catch-up needed", capacity_full: "Batches full",
-  student_conflict: "Timetable clash", break_review: "Break needs review", other: "Scheduling problem",
-};
 const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", deferred: "Defer", suspended: "Suspend", withdrawn: "Withdraw", completed: "Mark completed" };
 const fmt = formatQualificationDate;
 // MISSED-HOURS (owner, 2026-12-01): a catch-up is sized from the hours missed: one weekly class of from-to, weeks until the hours are made up.
@@ -319,9 +309,9 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
     setNotice(message);
     await Promise.all([load(), onChanged()]);
   };
+  // QUALIFICATION-TABS (owner, 2026-12-01: "remove documents from the qualification, also task history and cohort"): Units, Details, Fees.
   const tabs: { id: Tab; label: string }[] = [
-    { id: "units", label: "Units" }, { id: "details", label: "Details" }, { id: "documents", label: `Documents${q ? ` (${q.documents.length})` : ""}` },
-    { id: "cohort", label: "Cohort" }, { id: "fees", label: "Fees" }, { id: "history", label: "Tasks & history" },
+    { id: "units", label: "Units" }, { id: "details", label: "Details" }, { id: "fees", label: "Fees" },
   ];
   const tab = tabs.find((item) => item.id === params.get("tab"))?.id ?? "units";
   const selectTab = (value: Tab) => {
@@ -329,7 +319,6 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
     next.set("tab", value);
     setParams(next, { replace: true });
   };
-  const openDocument = (documentId: string) => void openQualificationDocument(documentId).catch((failure) => setError(errorText(failure)));
   const studentName = q?.studentName ?? row?.studentName ?? "Student";
   const courseName = [q?.courseCode ?? row?.courseCode, q?.courseName ?? row?.courseName].filter(Boolean).join(" ");
 
@@ -342,7 +331,6 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
       run: () => setChanging(m.status), danger: m.status === "withdrawn" })) : []),
     ...(q.canUndo ? [{ label: "Undo last change", run: () => setUndoing(true) }] : []),
     ...(q.canEditDates ? [{ label: "Edit dates", run: () => setEditingDates(true) }] : []),
-    { label: "Add document", run: () => setUploading(true) },
     { label: "Record CT / RPL", to: "/admin/lms/results" },
     { label: "Transfer course", disabled: true, title: "Not built yet" },
   ] : [];
@@ -367,7 +355,7 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
             {q.applicationId ? <Link className={btn} to={`/admin/applications/${q.applicationId}`}>Open application</Link> : null}
             <div className="relative">
               <button type="button" className={`${btn} inline-flex items-center gap-1`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>More actions <i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
-              {menu ? <div role="menu" className="absolute right-0 z-30 mt-1 w-56 overflow-hidden rounded-lg border border-background-200 bg-white py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
+              {menu ? <div role="menu" className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-background-200 bg-white py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
                 {moreActions.map((m) => m.to
                   ? <Link key={m.label} role="menuitem" to={m.to} className="block px-3 py-2 text-sm text-foreground-800 hover:bg-background-100">{m.label}</Link>
                   : <button key={m.label} type="button" role="menuitem" disabled={m.disabled} title={m.title} onClick={() => { setMenu(false); m.run?.(); }}
@@ -403,7 +391,7 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
         {tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => selectTab(item.id)}
           className={`-mb-px border-b-2 px-3 py-1.5 text-sm font-semibold ${tab === item.id ? "border-primary-500 text-primary-800" : "border-transparent text-foreground-600 hover:bg-background-100"}`}>{item.label}</button>)}
       </div>
-      {!q ? (error ? null : <p className="text-sm text-foreground-500">Loading…</p>) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} onChanged={(msg) => void refresh(msg)} /> : null}<EnrolmentUnits qualification={q} extra={extra} />{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
+      {!q ? (error ? null : <p className="text-sm text-foreground-500">Loading…</p>) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} qualification={q} extra={extra} onChanged={(msg) => void refresh(msg)} /> : null}{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
         : tab === "details" ? <div className="space-y-3">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             {([
@@ -418,28 +406,7 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
             ] as [string, React.ReactNode][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="whitespace-pre-wrap text-foreground-900">{value}</dd></div>)}
           </dl>
           {q.canEditDates ? <button type="button" data-testid="qualification-edit-dates" className={btn} onClick={() => setEditingDates(true)}>Edit dates</button> : null}
-        </div> : tab === "documents" ? <div className="space-y-2">
-          <ul className="divide-y divide-background-200 text-sm">{q.documents.map((document) => <li key={document.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span>{document.title} <span className="text-xs text-foreground-500">({DOCUMENT_KIND_LABELS[document.kind] ?? document.kind}{document.studentVisible ? ", student can see" : ""})</span></span>
-            <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" disabled={document.copyState !== "copied"}
-              onClick={() => openDocument(document.id)}>{document.copyState === "copied" ? "Open" : document.copyState === "pending" ? "Copying…" : "Copy failed"}</button>
-          </li>)}
-            {!q.documents.length ? <li className="py-3 text-foreground-500">No documents yet.</li> : null}
-          </ul>
-          <button type="button" className={btn} onClick={() => setUploading(true)}>Add document</button>
-          <PersonalDocuments q={q} onError={setError} />
-        </div> : tab === "cohort" ? <div className="space-y-3 text-sm">
-          {cal?.intake ? <IntakeView intake={cal.intake} /> : <p className="rounded-lg border border-dashed border-background-300 p-3 text-foreground-500">Not in a cohort / intake yet.</p>}
-          <h4 className="pt-1 text-xs font-semibold uppercase text-foreground-500">Memberships</h4>
-          {extra?.cohorts.length ? <ul className="divide-y divide-background-200">{extra.cohorts.map((cohort) => <li key={cohort.cohortId + cohort.role + (cohort.joined ?? "")} className={`flex flex-wrap justify-between gap-2 py-2 ${cohort.current ? "" : "text-foreground-500"}`}>
-            <span><b>{cohort.name}</b> <span className="text-xs capitalize">{cohort.role.replace("_", "-")}{cohort.unit ? ` · ${cohort.unit}` : ""}</span></span>
-            <span className="text-xs">{cohort.current ? `since ${fmt(cohort.joined)}` : `${fmt(cohort.joined)} – ${fmt(cohort.left)}`}</span>
-          </li>)}</ul> : <p className="text-foreground-500">No cohort memberships to show.</p>}
-          <Link className={btn} to="/admin/lms/cohorts">Open Cohort / Intake</Link>
-        </div> : tab === "fees" ? <StudentFeesPanel studentId={q.studentId} /> : <div>
-          <TasksCard tasks={q.tasks} onClose={setClosing} />
-          <QualificationHistory q={q} open={openDocument} />
-        </div>}
+        </div> : <StudentFeesPanel studentId={q.studentId} />}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
@@ -452,48 +419,6 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
   );
 }
 
-function EnrolmentUnits({ qualification, extra }: { qualification: QualificationDetail; extra: Extra | null }) {
-  const results = new Map(qualification.units.map((unit) => [unit.unitId, unit]));
-  const scheduled = extra?.units ?? [];
-  const scheduledIds = new Set(scheduled.map((unit) => unit.unitId));
-  const otherUnits = qualification.units.filter((unit) => !scheduledIds.has(unit.unitId));
-  const done = scheduled.filter((unit) => unit.status === "completed" || unit.status === "recognised").length;
-  const total = scheduled.length;
-  const resultLabel = (result?: QualificationDetail["units"][number], outcome?: string | null) =>
-    [result?.assessment, result?.assessmentOn && fmt(result.assessmentOn), result?.avetmissOutcome ?? outcome].filter(Boolean).join(" · ") || "—";
-  const dateRange = (start: string | null | undefined, end: string | null | undefined) => start || end ? `${fmt(start)} – ${fmt(end)}` : "—";
-  return <div className="space-y-3">
-    {extra ? <div>
-      <div className="h-2 rounded-full bg-background-200"><div className="h-2 rounded-full bg-primary-500" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></div>
-      <p className="mt-1 text-xs text-foreground-600">{done} of {total} units competent or recognised</p>
-    </div> : null}
-    {extra?.exceptions.length ? <ul className="space-y-1 rounded-lg bg-red-50 p-2 text-sm text-red-800">{extra.exceptions.map((item) =>
-      <li key={item.id}>{KIND[item.kind] ?? item.kind}{item.unit ? ` · ${item.unit}` : ""}</li>)}</ul> : null}
-    <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm">
-      <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
-        <th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Status</th><th className="py-1 pr-2">Class dates</th><th className="py-1 pr-2">Result</th><th className="py-1">Attempts</th>
-      </tr></thead>
-      <tbody>{scheduled.map((unit) => {
-        const status = UNIT_STATUS[unit.status] ?? UNIT_STATUS.not_scheduled;
-        const result = results.get(unit.unitId);
-        return <tr key={unit.unitId} className="border-t border-background-200 align-top">
-          <td className="py-2 pr-2"><b>{unit.code}</b><div className="text-xs text-foreground-600">{unit.name}</div></td>
-          <td className="py-2 pr-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${status.cls}`}>{status.label}</span>
-            {unit.catchUp ? <span className="ml-1 whitespace-nowrap rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800">Catch-up</span> : null}</td>
-          <td className="py-2 pr-2 text-xs">{dateRange(unit.batchStart ?? result?.startDate, unit.batchEnd ?? result?.endDate)}
-            {unit.batchStart ? <div className="text-foreground-500">{unit.cohort ?? (unit.batchType === "catchup" ? "Catch-up batch" : unit.batchType === "prerequisite" ? "Prerequisite batch" : "Batch")}</div> : null}</td>
-          <td className="py-2 pr-2 text-xs">{resultLabel(result, unit.outcome)}</td><td className="py-2 tabular-nums">{unit.attempts}</td>
-        </tr>;
-      })}
-        {otherUnits.map((unit) => <tr key={unit.unitId} className="border-t border-background-200 align-top">
-          <td className="py-2 pr-2"><b>{unit.code}</b><div className="text-xs text-foreground-600">{unit.name}</div></td>
-          <td className="py-2 pr-2">—</td><td className="py-2 pr-2 text-xs">{dateRange(unit.startDate, unit.endDate)}</td>
-          <td className="py-2 pr-2 text-xs">{resultLabel(unit)}</td><td className="py-2">—</td>
-        </tr>)}
-      </tbody>
-    </table></div>
-  </div>;
-}
 
 /** Return wizard (phase 5): 1 return date, 2 gap check, 3 a catch-up plan per missed unit, 4 the rejoin unit in the home cohort. One server call at the end. */
 interface ReturnOption { batchId: string; cohort: string; cohortType: string | null; start: string; end: string; seatsLeft: number | null; clashes: number }
@@ -675,31 +600,7 @@ function OutsideUnits({ units, courseUnits, onChanged }: { units: OutsideUnit[];
 }
 
 const fmtD = (d: string | null | undefined) => (d ? formatQualificationDate(d) : "—");
-const BATCH_LABEL: Record<string, string> = { regular: "Regular", prerequisite: "Prerequisite", catch_up: "Catch-up" };
 
-/** The student's cohort / intake and all its batches (ENROLMENT-CALENDAR, owner 2026-12-01). */
-function IntakeView({ intake }: { intake: NonNullable<FullCalendar["intake"]> }) {
-  return <section className={`overflow-hidden rounded-lg border ${intake.imported ? "border-amber-300" : "border-primary-200"}`} aria-label="Cohort / intake">
-    <div className={`flex flex-wrap items-center gap-2 px-3 py-2 ${intake.imported ? "bg-amber-50" : "bg-primary-50"}`}>
-      <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${intake.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{intake.calendar === "coe" ? "CoE" : "VoE"}</span>
-      {intake.imported ? <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Imported</span> : null}
-      <b className="text-foreground-950">{intake.name}</b><span className="text-xs text-foreground-600">starts {fmtD(intake.start)}</span>
-      <Link className="ml-auto text-xs font-semibold text-primary-700 hover:underline" to="/admin/lms/cohorts">Open in Cohort / Intake</Link>
-    </div>
-    <div className="grid gap-2 p-3 sm:grid-cols-3">
-      {(["regular", "prerequisite", "catch_up"] as const).map((t) => { const b = intake.batches.find((x) => x.type === t);
-        return <div key={t} className={`rounded-md p-2 ${t === "regular" ? "bg-primary-50/60" : t === "prerequisite" ? "bg-violet-50/60" : "bg-sky-50/70"}`}>
-          <p className="text-xs font-semibold text-foreground-800">{BATCH_LABEL[t]}</p>
-          {b ? <div className="mt-1 text-xs text-foreground-700">
-            <p className="truncate font-semibold text-foreground-900">{b.name}</p>
-            <p>{b.start ? `${fmtD(b.start)} – ${fmtD(b.end)}` : "No dates yet"} · <span className="capitalize">{b.status}</span></p>
-            <p>{b.units} unit{b.units === 1 ? "" : "s"} · {b.classes} class{b.classes === 1 ? "" : "es"}</p>
-            <p className={b.mine ? "font-semibold text-primary-800" : "text-foreground-500"}>{b.mine ? `${b.mine} of this student's units here` : "None of this student's units"}</p>
-          </div> : <p className="mt-1 text-xs text-foreground-500">{t === "prerequisite" ? "Not needed: the course has no prerequisite units." : "None."}</p>}
-        </div>; })}
-    </div>
-  </section>;
-}
 
 /** The student's full calendar: every unit in master calendar order; finished units; for the rest, where and when, the master calendar's next
  * run, and Move to catch-up (the unit into the intake's Catch-up batch on its own dates and weekly class; ENROLMENT-CALENDAR, owner 2026-12-01). */
@@ -820,7 +721,13 @@ function CatchUpDialog({ enrolmentId, groupId, catchUpName, unit, missed, start,
 
 type BatchOption = { unitBatchId: string; batch: string; type: string; intake: string | null; ownIntake: boolean; start: string; end: string; classes: number; hours: number;
   seatsLeft: number | null; current: boolean; clashes: number };
-function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentId: string; cal: FullCalendar; status?: string; onChanged: (msg: string) => void }) {
+function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onChanged }: { enrolmentId: string; cal: FullCalendar; status?: string;
+  qualification?: QualificationDetail; extra?: Extra | null; onChanged: (msg: string) => void }) {
+  // UNIT-RESULTS (owner, 2026-12-01: "no need for the second unit list; add result and attempts columns on the view above")
+  const results = new Map((qualification?.units ?? []).map((x) => [x.unitId, x]));
+  const sched = new Map((extra?.units ?? []).map((x) => [x.unitId, x]));
+  const resultOf = (unitId: string, outcome?: string | null) => { const r = results.get(unitId);
+    return [r?.assessment, r?.assessmentOn && fmt(r.assessmentOn), r?.avetmissOutcome ?? sched.get(unitId)?.outcome ?? outcome].filter(Boolean).join(" · ") || "—"; };
   // UNIT-BATCH-OPTIONS (owner, 2026-12-01): "Move to batch…" lists every batch still running the unit from a date (the return date for a paused
   // student), with hours, seats and clashes, and moves the student there.
   const [picking, setPicking] = useState<string | null>(null);
@@ -913,11 +820,11 @@ function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentI
       </div>
     </div>
     {error ? <p role="alert" className="m-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
-    <div className="overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm">
-      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
+    <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
+      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
       <tbody>{ordered.map((u, i) => <Fragment key={u.unitId}>
-        {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={6} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
-        {i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={6} className="px-3 py-1.5 text-xs font-semibold text-primary-800">Remaining ({remaining.length}), in date order</td></tr> : null}
+        {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
+        {i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-primary-800">Remaining ({remaining.length}), in date order</td></tr> : null}
         <tr className="border-t border-background-100 align-top">
         <td className="px-3 py-2 tabular-nums text-foreground-500">{u.state === "finished" ? <i className="ri-check-line text-green-700" aria-label="Finished" /> : i - finished.length + 1}</td>
         <td className="px-3 py-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
@@ -926,6 +833,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentI
           : <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${stage(u).c}`}>{stage(u).t}</span>
             {u.nyc && stage(u).t !== "Redo (NYC)" ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">NYC</span> : null}
             {u.state === "placed" ? <div className="mt-0.5 text-[11px] text-foreground-500">{u.label}</div> : null}</>}</td>
+        <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
+        <td className="px-3 py-2 tabular-nums">{sched.get(u.unitId)?.attempts ?? "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? (u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—")
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
@@ -936,7 +845,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, onChanged }: { enrolmentI
           onClick={() => openMove(u)}>{missOf(u.unitId) ? "Catch up missed hours…" : "Move to catch-up…"}</button> : null}
           {!catchUp && u.state !== "finished" ? <span className="text-xs text-foreground-400">No catch-up batch</span> : null}</td>
       </tr>
-      {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={6} className="px-3 py-2 text-xs" data-testid="unit-batch-options">
+      {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-2 text-xs" data-testid="unit-batch-options">
         <div className="mb-2 flex flex-wrap items-end gap-2">
           <span className="font-semibold text-foreground-800">Batches running {u.code}{missOf(u.unitId) ? ` · ${hrs(missOf(u.unitId)!.missedHours)} missed` : ""}</span>
           <label>From<input type="date" className={input} value={pickFrom} onChange={(e) => { setPickFrom(e.target.value); void loadOptions(u.unitId, e.target.value); }} /></label>

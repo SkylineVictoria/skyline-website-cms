@@ -1552,3 +1552,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## Cohort containers (20261130235500)
 - cohort_groups + intake_batches.group_id; cohort_group_create(course, calendar, start, name, capacity, override_reason), cohort_group_unit_add(group, type, unit, start, end, week), cohort_group_delete(group), cohort_groups_overview(); cohort_change_start keeps the container.
+
+## LMS restructure phase 5: pause and return (20261130235900)
+- enrolment_pauses (trigger on intake_enrolment_status_history), enrolment_catch_ups, enrolment_on_catch_up, enrolment_return_plan(enrolment, date), enrolment_return_complete(enrolment, date, plan, rejoin, note), cohort_close_if_finished (+ triggers on student_units / batch_allocations), cohort_exceptions(cohort); enrolments_workspace / enrolment_workspace_extra return pause and catch-up fields.

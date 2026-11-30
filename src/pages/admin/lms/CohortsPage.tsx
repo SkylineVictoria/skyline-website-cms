@@ -480,6 +480,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
 
 function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canManage: boolean; onChanged: () => Promise<void> }) {
   const [tab, setTab] = useState<"units" | "students">("units");
+  const [move, setMove] = useState<{ start: string; reason: string; clash: boolean } | null>(null);
   const [d, setD] = useState<Detail | null>(null);
   const [add, setAdd] = useState<{ enrolment: string; role: "home" | "add_on" | "guest"; unit: string; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -503,10 +504,31 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
       <div>
         <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
       <div className="grid gap-2 sm:grid-cols-3">
-        <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Dates</p><p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p></div>
+        <div className="rounded-lg bg-background-100 p-3"><p className="flex items-center justify-between text-xs text-foreground-500">Dates
+          {canManage && cohort.type === "regular" && !cohort.members && !move ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setMove({ start: cohort.start?.slice(0, 10) ?? "", reason: "", clash: false })}>Change start</button> : null}</p>
+          <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Classes</p><p className="text-sm font-semibold">{cohort.slot ? slotText(cohort.slot) : cohort.classes ? `${cohort.classes} booked` : "None yet"}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Students</p><p className="text-sm font-semibold">{cohort.members}{cohort.capacity ? ` of ${cohort.capacity} seats` : ""}</p></div>
       </div>
+      {/* COHORT-START (owner, 2026-11-30): a regular cohort nobody is in can move to another start; it is planned again from the
+          master calendar and the weekly class times (cohort_change_start). */}
+      {move ? <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50 p-3">
+        <p className="text-sm font-semibold text-foreground-900">Change the start date</p>
+        <p className="text-xs text-foreground-600">The cohort is planned again from the {cohort.calendar?.toUpperCase() ?? ""} master calendar and its weekly class times, from the first unit start on or after this date. Its current classes are replaced.</p>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-xs font-medium text-foreground-700">Starts on or after<input type="date" min={new Date().toISOString().slice(0, 10)} className={`${input} mt-1`} value={move.start} onChange={(e) => setMove({ ...move, start: e.target.value })} /></label>
+          {move.clash ? <label className="min-w-64 flex-1 text-xs font-medium text-foreground-700">Reason to go ahead despite the room clash<input className={`${input} mt-1`} value={move.reason} onChange={(e) => setMove({ ...move, reason: e.target.value })} /></label> : null}
+          <button className={btn} disabled={busy} onClick={() => setMove(null)}>Cancel</button>
+          <button className={btnPrimary} disabled={busy || !move.start || move.start < new Date().toISOString().slice(0, 10) || (move.clash && !move.reason.trim())}
+            onClick={() => void (async () => {
+              setBusy(true); setError(""); setNotice("");
+              const { error: e } = await supabase.rpc("cohort_change_start", { p_cohort: cohort.id, p_start: move.start, p_reason: move.reason.trim() || null });
+              setBusy(false);
+              if (e) { setError(e.message); if (/room is already booked on \d+ class day/i.test(e.message)) setMove({ ...move, clash: true }); return; }
+              setMove(null); await onChanged();
+            })()}>{busy ? "Moving…" : "Move the cohort"}</button>
+        </div>
+      </div> : null}
       {noTrainer ? <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{noTrainer} unit{noTrainer === 1 ? " has" : "s have"} no trainer yet. Set one on Unit batches (Edit batch).</p> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}

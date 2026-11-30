@@ -1558,3 +1558,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## Prerequisite batches with all prerequisite units (20261201001000)
 - course_prereq_units(course), prereq_batch_plan(course, start), prereq_batch_create(course, start, week, capacity, group); cohort_group_create skips the Prerequisite batch for a course without prerequisite units.
+
+## Imported cohort / intake (20261201002000)
+- cohort_groups.imported; enrolment_calendar, imported_cohort_for, imported_place, imported_place_safe, trigger imported_place_after_run on axcelerate_import_runs (status -> done), imported_place_course(course), imported_waiting(); cohort_groups_overview returns imported, unitsFinished, unitsTotal, catchUp.

@@ -47,6 +47,8 @@ export default function CohortsPage() {
   const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
+  // PREREQ-BATCH-AUTO (owner, 2026-11-30): a Prerequisite batch only for a course with prerequisite units.
+  const [hasPrereq, setHasPrereq] = useState<Record<string, boolean>>({});
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -63,18 +65,22 @@ export default function CohortsPage() {
       setCourses(list);
       // Ready for a regular cohort: a CoE or VoE master calendar saved and that week booked (weekly / daily timetable).
       const out: Record<string, boolean> = {};
+      const pres: Record<string, boolean> = {};
       await Promise.all(list.map(async (x) => {
-        const [mc, mv, wc, wv] = await Promise.all([
+        const [mc, mv, wc, wv, pre] = await Promise.all([
           supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: x.id } }),
           supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId: x.id } }),
           supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "coe" }),
           supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "voe" }),
+          supabase.rpc("course_prereq_units", { p_course: x.id }),
         ]);
         const saved = (r: { data: unknown }) => !!(r.data as { saved?: boolean } | null)?.saved;
         const booked = (r: { data: unknown }) => ((r.data as { times?: unknown[] } | null)?.times?.length ?? 0) > 0;
         out[x.id] = (saved(mc) && booked(wc)) || (saved(mv) && booked(wv));
+        pres[x.id] = ((pre.data as unknown[] | null) ?? []).length > 0;
       }));
       setReady(out);
+      setHasPrereq(pres);
     }).catch(() => undefined);
   }, [load]);
   const current = rows.find((r) => r.id === selected) ?? null;
@@ -117,14 +123,14 @@ export default function CohortsPage() {
           onClick={() => { if (window.confirm(`Remove the cohort ${g.name} with its three batches? Nobody is in it; their classes are removed with them.`)) void removeGroup(g); }}>Remove cohort</button> : null}
       </div>
       <div className="grid gap-2 lg:grid-cols-3">
-        {TYPES.map((t) => {
+        {TYPES.filter((t) => t.id !== "prerequisite" || hasPrereq[g.courseId] || byType(t.id)).map((t) => {
           const b = byType(t.id);
           return <div key={t.id} className={`rounded-md p-2 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
             <div className="mb-1 flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground-800">{t.label}</p>
-              {canManage && t.id !== "regular" && b ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.courseId, group: g }); setNotice(""); }}
-                className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">+ Unit</button> : null}</div>
+              {canManage && b && (t.id === "catch_up" || (t.id === "prerequisite" && hasPrereq[g.courseId] && !b.units)) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.courseId, group: g }); setNotice(""); }}
+                className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">{t.id === "prerequisite" ? "+ Units" : "+ Unit"}</button> : null}</div>
             {b ? card(b) : <p className="text-xs text-foreground-500">None.</p>}
-            {b && t.id !== "regular" && !b.units ? <p className="mt-1 text-[11px] text-foreground-500">{t.id === "catch_up" ? "Empty until a student needs catch-up." : "Empty: add prerequisite units to run alongside the Regular batch."}</p> : null}
+            {b && t.id !== "regular" && !b.units ? <p className="mt-1 text-[11px] text-foreground-500">{t.id === "catch_up" ? "Empty until a student needs catch-up." : "Empty: + Units adds all the course's prerequisite units from the cohort's start."}</p> : null}
           </div>;
         })}
       </div>
@@ -193,15 +199,15 @@ export default function CohortsPage() {
               })()}
               <p className="mb-2 text-sm font-semibold text-foreground-900">Other batches <span className="font-normal text-foreground-500">(made before cohorts, or on their own)</span></p>
               <div className="grid gap-3 lg:grid-cols-3">
-              {TYPES.map((t) => {
+              {TYPES.filter((t) => t.id !== "prerequisite" || hasPrereq[g.id] || g.rows.some((r) => r.type === "prerequisite" && !grouped.has(r.id))).map((t) => {
                 const list = g.rows.filter((r) => r.type === t.id && !grouped.has(r.id));
                 return <div key={t.id} className={`rounded-lg p-3 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground-900">{t.label} <span className="font-normal text-foreground-500">({list.length})</span></p>
-                    {canManage && t.id !== "regular" ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
+                    {canManage && (t.id === "catch_up" || (t.id === "prerequisite" && hasPrereq[g.id])) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
                       className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">+ Batch</button> : null}
                   </div>
-                  <p className="mb-2 text-[11px] text-foreground-500">{t.id === "regular" ? "Master calendar + weekly class times" : "Own dates and classes, one unit"}</p>
+                  <p className="mb-2 text-[11px] text-foreground-500">{t.id === "regular" ? "Master calendar + weekly class times" : t.id === "prerequisite" ? "All prerequisite units, back to back from a start date" : "Own dates and classes, one unit"}</p>
                   {/* A course whose master calendar, weekly or daily timetable is not finished: no regular cohort; finish the setup first. */}
                   {t.id === "regular" && ready && !ready[g.id] ? <div className="mb-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
                     <p className="font-semibold">Setup not finished</p>
@@ -258,6 +264,21 @@ function NewOnflyBatch({ type, initialCourse, group, onCreated, onCancel }: { ty
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const label = type === "prerequisite" ? "prerequisite" : "catch-up";
+  // PREREQ-BATCH-AUTO (owner, 2026-11-30): a prerequisite batch takes every prerequisite unit of the course back to back; only its start date
+  // is chosen, its end date and name come from the units' weeks (prereq_batch_plan).
+  const prereqMode = type === "prerequisite";
+  const [prereqPlan, setPrereqPlan] = useState<{ units: { unitId: string; code: string; name: string; weeks: number; start: string; end: string }[]; end: string | null; name: string } | null>(null);
+  useEffect(() => {
+    if (!prereqMode || !f.course || !f.start) return;
+    let live = true;
+    void supabase.rpc("prereq_batch_plan", { p_course: f.course, p_start: f.start }).then(({ data, error: e }) => {
+      if (!live) return;
+      if (e) { setError(e.message); return; }
+      const p = data as NonNullable<typeof prereqPlan>; setPrereqPlan(p);
+      setF((x) => ({ ...x, end: p.end ?? x.start, name: p.name }));
+    });
+    return () => { live = false; };
+  }, [prereqMode, f.course, f.start]);
   useEffect(() => {
     rto<RtoCourse[]>("course_list").then((c) => { setCourses(c); setF((x) => ({ ...x, course: x.course || c[0]?.id || "" })); }).catch((e: Error) => setError(e.message));
     rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}` }))))).catch(() => undefined);
@@ -334,12 +355,21 @@ function NewOnflyBatch({ type, initialCourse, group, onCreated, onCancel }: { ty
   const create = async () => {
     setBusy(true); setError("");
     const p_week = week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null }));
+    if (prereqMode) {
+      const { data, error: e } = await supabase.rpc("prereq_batch_create", { p_course: f.course, p_start: f.start, p_week,
+        p_capacity: group ? null : f.capacity ? Number(f.capacity) : null, p_group: group?.id ?? null });
+      setBusy(false);
+      if (e) { setError(e.message); return; }
+      const r = data as { name: string; units: number; classes: number };
+      onCreated(`${r.name}: ${r.units} prerequisite unit${r.units === 1 ? "" : "s"} with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
+      return;
+    }
     if (group) {
       const { data, error: e } = await supabase.rpc("cohort_group_unit_add", { p_group: group.id, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end, p_week });
       setBusy(false);
       if (e) { setError(e.message); return; }
       const r = data as { unit: string; classes: number };
-      onCreated(`${r.unit} added to the ${type === "prerequisite" ? "Prerequisite" : "Catch-up"} batch of ${group.name} with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
+      onCreated(`${r.unit} added to the Catch-up batch of ${group.name} with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
       return;
     }
     const { data, error: e } = await supabase.rpc("batch_onfly_create", { p_course: f.course, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end,
@@ -357,8 +387,9 @@ function NewOnflyBatch({ type, initialCourse, group, onCreated, onCancel }: { ty
   else {
     if (f.start < today) problems.push("The start date can't be in the past.");
     if (f.end < f.start) problems.push("The end date must be on or after the start date.");
-    if (f.end > maxEnd) problems.push("A batch runs for a year at most.");
+    if (f.end > maxEnd && !prereqMode) problems.push("A batch runs for a year at most.");
   }
+  if (prereqMode && prereqPlan && !prereqPlan.units.length) problems.push("This course has no prerequisite units, so it has no prerequisite batch.");
   const seats = Number(f.capacity);
   if (f.capacity && (!Number.isInteger(seats) || seats < 1 || seats > 1000)) problems.push("Seats must be a whole number from 1 to 1000.");
   week.forEach((w, i) => { if (!w.start || !w.end || w.end <= w.start) problems.push(`Class ${i + 1} (${DAYS[w.weekday - 1]}): the end time must be after the start time.`); });
@@ -373,17 +404,24 @@ function NewOnflyBatch({ type, initialCourse, group, onCreated, onCancel }: { ty
   });
   return (
     <section aria-label={`New ${label} batch`} className="space-y-4">
-      <p className="text-sm text-foreground-600">{group ? `The unit gets its own dates and class times inside ${group.name}'s ${type === "prerequisite" ? "Prerequisite" : "Catch-up"} batch.${type === "prerequisite" ? ` It starts with the cohort (${fmt(group.start)}) unless you change it.` : ""}` : "Made on the fly for one unit: its own dates and class times. It does not follow the master calendar."}</p>
+      <p className="text-sm text-foreground-600">{prereqMode ? `Every prerequisite unit of the course, back to back from the start date${group ? ` (the cohort starts ${fmt(group.start)})` : ""}. The end date and name are worked out from the units' weeks.` : group ? `The unit gets its own dates and class times inside ${group.name}'s Catch-up batch.` : "Made on the fly for one unit: its own dates and class times. It does not follow the master calendar."}</p>
       <div className="grid gap-3 md:grid-cols-4">
-        <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} disabled={!!group} onChange={(e) => setF({ ...f, course: e.target.value })}>
-          {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>
-        <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
-          {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect>
-          {!units.length && type === "prerequisite" ? <span className="mt-1 block text-xs font-normal text-amber-800">This course has no prerequisite units. Set prerequisites on its units first (Setup › Units).</span> : null}</label>
+        {/* The course comes from where the dialog was opened (owner, 2026-11-30); the picker is only a fallback. */}
+        {initialCourse ? <p className="text-sm font-medium text-foreground-700 md:col-span-2">Course<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{(() => { const c = courses.find((x) => x.id === f.course); return c ? `${c.code} · ${c.name}` : "…"; })()}</span></p>
+          : <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
+          {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>}
+        {prereqMode ? <div className="text-sm font-medium text-foreground-700 md:col-span-2">Units <span className="font-normal text-foreground-500">(all prerequisite units)</span>
+          <ul className="mt-1 space-y-0.5 rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">
+            {prereqPlan === null ? <li className="text-foreground-500">Loading…</li> : prereqPlan.units.length ? prereqPlan.units.map((u) => <li key={u.unitId}><b>{u.code}</b> {u.name} <span className="text-xs text-foreground-500">· {u.weeks} wk · {fmt(u.start)} – {fmt(u.end)}</span></li>)
+              : <li className="text-amber-800">This course has no prerequisite units. Set prerequisites on its units first (Setup › Units).</li>}
+          </ul></div> : <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
+          {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>}
         <label className="text-sm font-medium text-foreground-700">Starts<input type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
-        <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
+        {prereqMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{prereqPlan?.end ? fmt(prereqPlan.end) : "—"}</span><span className="mt-1 block text-xs font-normal text-foreground-500">Worked out from the units</span></p>
+          : <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>}
         {!group ? <><label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
-        <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label></> : null}
+        {prereqMode ? <p className="text-sm font-medium text-foreground-700">Name<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{f.name || "—"}</span></p>
+          : <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label>}</> : null}
       </div>
       <div className="overflow-x-auto rounded-lg border border-background-200 bg-background-50">
         <table className="w-full min-w-[760px] text-left text-sm"><thead className="text-xs uppercase text-foreground-500"><tr>
@@ -416,7 +454,7 @@ function NewOnflyBatch({ type, initialCourse, group, onCreated, onCancel }: { ty
       {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       <div className="flex justify-end gap-2 border-t border-background-200 pt-3"><button className={btn} onClick={onCancel}>Cancel</button>
-        <button disabled={busy || !f.course || !f.unit || problems.length > 0} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Saving…" : group ? "Add unit" : `Create ${label} batch`}</button></div>
+        <button disabled={busy || !f.course || (prereqMode ? !prereqPlan?.units.length : !f.unit) || problems.length > 0} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Saving…" : prereqMode ? (group ? "Add the prerequisite units" : "Create prerequisite batch") : group ? "Add unit" : `Create ${label} batch`}</button></div>
     </section>
   );
 }

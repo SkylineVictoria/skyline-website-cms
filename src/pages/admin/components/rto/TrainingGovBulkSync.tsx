@@ -70,7 +70,7 @@ export default function TrainingGovBulkSync({ open, courses, onClose, onDone, on
 
   const missing = rows.filter(r => r.item.current && !r.existing).length;
 
-  return <Modal open={open} title={`Sync courses from Training.gov.au${scope ? ` · RTO ${scope.rto}` : ""}`} width="max-w-5xl" onClose={() => { if (!running) onClose(); }}
+  return <Modal closable={!running} open={open} title={`Sync courses from Training.gov.au${scope ? ` · RTO ${scope.rto}` : ""}`} width="max-w-5xl" onClose={() => { if (!running) onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showOld} disabled={running} onChange={e => setShowOld(e.target.checked)} />Show qualifications no longer on scope</label>
       <div className="flex gap-2">

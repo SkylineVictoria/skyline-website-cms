@@ -37,7 +37,7 @@ export default function PresetsManager({ onClose, inline = false }: { onClose?: 
     void act(async () => { await deleteTemplatePart(part.id); setParts((list) => (list ?? []).filter((p) => p.id !== part.id)); }, "Preset deleted.");
   };
 
-  if (draft) return <Modal open title={draft.id ? `Edit ${draft.kind} preset` : `New ${draft.kind} preset`} width="max-w-4xl" onClose={() => { if (!busy) setDraft(null); }}
+  if (draft) return <Modal closable={!busy} open title={draft.id ? `Edit ${draft.kind} preset` : `New ${draft.kind} preset`} width="max-w-4xl" onClose={() => { if (!busy) setDraft(null); }}
     footer={<><Button variant="outline" disabled={busy} onClick={() => setDraft(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()} data-testid="preset-save">{busy ? "Saving…" : "Save preset"}</Button></>}>
     <div className="space-y-4" data-testid="preset-editor">
       {error && <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>}

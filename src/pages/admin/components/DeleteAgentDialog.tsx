@@ -41,7 +41,7 @@ export default function DeleteAgentDialog({ agent, onClose, onDeleted }: {
     }
   };
 
-  return <Modal open title={`Delete ${agent.name}?`} onClose={() => { if (!working) onClose(); }} width="max-w-xl"
+  return <Modal closable={!working} open title={`Delete ${agent.name}?`} onClose={() => { if (!working) onClose(); }} width="max-w-xl"
     footer={<div className="flex justify-end gap-2">
       <Button variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
       <Button variant="danger" icon="ri-delete-bin-line" disabled={working || blocked} onClick={() => void remove()} data-testid="delete-agent-confirm">

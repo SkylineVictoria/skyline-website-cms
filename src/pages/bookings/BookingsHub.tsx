@@ -204,12 +204,12 @@ function BookingsTab({ me, onChanged, onError }: { me: BookingMe; onChanged: (me
           <ul className="divide-y divide-background-200">{earlier.map((b) => row(b, false))}</ul>
         </Card>
       ) : null}
-      <Modal open={Boolean(cancelling)} title="Cancel this booking?" onClose={() => { if (!busy) setCancelling(null); }}
+      <Modal closable={!busy} open={Boolean(cancelling)} title="Cancel this booking?" onClose={() => { if (!busy) setCancelling(null); }}
         footer={<><Button variant="ghost" disabled={busy} onClick={() => setCancelling(null)}>Keep booking</Button><Button variant="danger" disabled={busy} onClick={() => cancelling && void run(() => cancelBooking({ id: cancelling.id }, reason), "The booking was cancelled and the other person was emailed.")}>{busy ? "Cancelling…" : "Cancel booking"}</Button></>}>
         {cancelling ? <div className="space-y-3"><p className="text-sm text-foreground-800">{cancelling.typeName}, {formatWhen(cancelling.startsAt)}. The other person is emailed.</p>
           <Field label="Reason (optional, included in the email)"><TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div> : null}
       </Modal>
-      <Modal open={Boolean(moving)} title="Choose a new time" onClose={() => { if (!busy) setMoving(null); }}
+      <Modal closable={!busy} open={Boolean(moving)} title="Choose a new time" onClose={() => { if (!busy) setMoving(null); }}
         footer={<><Button variant="ghost" disabled={busy} onClick={() => setMoving(null)}>Keep current time</Button><Button disabled={busy || !slot} onClick={() => moving && void run(() => rescheduleBooking({ id: moving.id }, slot), "The booking has a new time and the other person was emailed.")}>{busy ? "Saving…" : slot ? `Move to ${formatWhen(slot)}` : "Choose a time"}</Button></>}>
         {moving ? <SlotPicker handle={moving.hostHandle} type={moving.typeSlug} selected={slot} onPick={setSlot} /> : null}
       </Modal>
@@ -254,7 +254,7 @@ function TypesTab({ me, onDone, onError }: { me: BookingMe; onDone: (next: Booki
           ))}
         </ul>
       )}
-      <Modal open={Boolean(editing)} title={editing?.id ? "Edit meeting type" : "Add meeting type"} onClose={() => { if (!busy) setEditing(null); }} width="max-w-2xl"
+      <Modal closable={!busy} open={Boolean(editing)} title={editing?.id ? "Edit meeting type" : "Add meeting type"} onClose={() => { if (!busy) setEditing(null); }} width="max-w-2xl"
         footer={<><Button variant="ghost" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy || !editing || editing.name.trim().length < 2} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}>
         {editing ? (
           <div className="grid gap-4 md:grid-cols-2">

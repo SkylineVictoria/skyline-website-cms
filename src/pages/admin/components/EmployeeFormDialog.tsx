@@ -122,7 +122,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
   );
 
   return (
-    <Modal open width="max-w-2xl" title={id ? "Edit employee" : "Add employee"} onClose={() => { if (!busy) onClose(); }}
+    <Modal closable={!busy} open width="max-w-2xl" title={id ? "Edit employee" : "Add employee"} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button type="submit" form="employee-form" disabled={busy || !bankLoaded || emailBlocking} data-testid="employee-save">
           {busy ? "Saving…" : id ? "Save" : mode === "onboard" ? "Save and add offer details" : "Add employee"}</Button></>}>

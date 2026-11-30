@@ -159,7 +159,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
       course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }}
     onClose={() => setOfferOpen(false)} onSent={() => { if (onOfferSent) onOfferSent(`Offer letter for ${application.reference || "the application"} sent.`); else onClose(); }} />;
   const noTemplates = source === "template" && usable.length === 0 && !templatesLoading;
-  return <Modal open title="New signing request" width="max-w-4xl" onClose={() => { if (!busy) onClose(); }}
+  return <Modal closable={!busy} open title="New signing request" width="max-w-4xl" onClose={() => { if (!busy) onClose(); }}
     footer={fromApplication ? <Button disabled={!application} data-testid="compose-from-application" onClick={() => setOfferOpen(true)}>Prepare the letter from this application</Button>
       : <>{source === "template" && template && <Button variant="outline" disabled={busy} onClick={() => void run(async () => setPreview(pdfBytes(copyText !== null
         ? (await signingAction<{ pdfBase64: string }>({ action: "preview", templateId, values, ...body() })).pdfBase64

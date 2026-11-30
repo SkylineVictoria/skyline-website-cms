@@ -39,7 +39,7 @@ export default function AxcelerateImportButton({ entities, mode = 'page', label,
     <Button variant={variant} size={size} icon="ri-download-cloud-2-line" onClick={() => { setOpen(true); setRun(null); setError(''); }} data-testid={`axcelerate-import-${mode}`}>
       {label ?? 'Import from aXcelerate'}
     </Button>
-    <Modal open={open} title={mode === 'everything' ? 'Import everything from aXcelerate' : 'Import from aXcelerate'} keepOpen={busy} onClose={() => { if (!busy) setOpen(false); }}
+    <Modal closable={!busy} open={open} title={mode === 'everything' ? 'Import everything from aXcelerate' : 'Import from aXcelerate'} keepOpen={busy} onClose={() => { if (!busy) setOpen(false); }}
       footer={<>
         <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>{run && !busy ? 'Close' : 'Cancel'}</Button>
         {!run || run.status !== 'done' ? <Button disabled={busy} onClick={() => void start()} data-testid="axcelerate-import-start">{busy ? 'Importing…' : 'Start import'}</Button> : null}

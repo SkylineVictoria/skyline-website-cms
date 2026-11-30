@@ -159,7 +159,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
 
   return <>
     <Button variant="outline" icon="ri-download-cloud-2-line" onClick={() => { reset(); setOpen(true); }} data-testid={`axcelerate-import-${kind}`}>{label ?? 'Import from aXcelerate'}</Button>
-    <Modal open={open} title={cfg.title} width="max-w-2xl" keepOpen={working} onClose={() => { if (!working) setOpen(false); }}
+    <Modal closable={!working} open={open} title={cfg.title} width="max-w-2xl" keepOpen={working} onClose={() => { if (!working) setOpen(false); }}
       footer={<>
         {cfg.one && step !== 'choose' && <Button variant="outline" disabled={working} onClick={reset}>Back</Button>}
         <Button variant="outline" disabled={working} onClick={() => setOpen(false)}>Close</Button>

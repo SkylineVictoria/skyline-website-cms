@@ -84,7 +84,7 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
   };
 
   return (
-    <Modal open={Boolean(student)} onClose={() => { if (!busy) onClose(); }} width="max-w-xl" title="Edit student"
+    <Modal closable={!busy} open={Boolean(student)} onClose={() => { if (!busy) onClose(); }} width="max-w-xl" title="Edit student"
       footer={<>
         <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button disabled={busy || emailBlocking} onClick={() => void save()}>{busy ? "Saving…" : "Save student"}</Button>

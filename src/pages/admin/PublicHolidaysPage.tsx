@@ -227,7 +227,7 @@ function AddHolidaysDialog({ year, onClose, onDone }: { year: number; onClose: (
     finally { setBusy(false); }
   };
   return (
-    <Modal open title="Add holidays" width="max-w-3xl" onClose={() => { if (!busy) onClose(); }}
+    <Modal closable={!busy} open title="Add holidays" width="max-w-3xl" onClose={() => { if (!busy) onClose(); }}
       footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button disabled={busy || !entries.length} onClick={() => void run()} data-testid="holiday-add-save">{busy ? "Saving…" : `Save ${total} day${total === 1 ? "" : "s"}`}</Button></>}>
       <div className="space-y-4" data-testid="holiday-add-dialog">
@@ -292,7 +292,7 @@ function HolidayImportDialog({ year, onClose, onDone }: { year: number; onClose:
 
   const ok = Boolean(parsed && parsed.rows.length && !parsed.problems.length);
   return (
-    <Modal open title="Import holidays from Excel" width="max-w-2xl" onClose={() => { if (!busy) onClose(); }}
+    <Modal closable={!busy} open title="Import holidays from Excel" width="max-w-2xl" onClose={() => { if (!busy) onClose(); }}
       footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button disabled={!ok || busy} onClick={() => void run()} data-testid="holiday-import-confirm">{busy ? "Importing…" : ok ? `Import ${parsed!.rows.length} holiday${parsed!.rows.length === 1 ? "" : "s"}` : "Import"}</Button></>}>
       <div className="space-y-4" data-testid="holiday-import-dialog">

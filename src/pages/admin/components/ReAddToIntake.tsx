@@ -65,7 +65,7 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
   return <>
     {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */}
     <Button variant="outline" icon="ri-user-add-line" onClick={() => setOpen(true)}>Enrol in course</Button>
-    <Modal open={open} title="Enrol in course" width="max-w-lg" onClose={() => { if (!busy) setOpen(false); }}
+    <Modal closable={!busy} open={open} title="Enrol in course" width="max-w-lg" onClose={() => { if (!busy) setOpen(false); }}
       footer={<div className="flex justify-end gap-2">
         <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>{done ? "Close" : "Cancel"}</Button>
         {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */}

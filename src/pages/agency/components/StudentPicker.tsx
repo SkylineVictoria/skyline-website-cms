@@ -264,7 +264,7 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
 
   return (
     <>
-      <Modal open={open} title="Add new student" onClose={() => { if (!busy) onClose(); }} keepOpen sheet width="max-w-lg"
+      <Modal closable={!busy} open={open} title="Add new student" onClose={() => { if (!busy) onClose(); }} keepOpen sheet width="max-w-lg"
         footer={<>
           <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button icon="ri-user-add-line" disabled={busy} onClick={() => void save()} data-testid="new-student-save">{busy ? "Saving…" : "Save student"}</Button>

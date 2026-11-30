@@ -1896,7 +1896,7 @@
   {
     "type": "technical",
     "id": "lms-restructure-ui",
-    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) the CoE / VoE master calendar labels, and the prerequisite batch dialog (course from context, all prerequisite units, start date only, end date and name worked out) and the Prerequisite column only for courses with prerequisite units, the cohort containers on Cohorts (Regular, Prerequisite and Catch-up side by side, + Cohort with a start date from the master calendar, + Unit, Remove cohort), the Return wizard (return date, gap check, catch-up choice per missed unit, rejoin unit), pause and On catch-up tags, the cohort Exceptions tab and Students needing attention block, the Cohort / Intake labels, the Timetable & attendance screens (Today list with register badges, Take register from a class, add-on / guest tags, students off the register shown greyed, unmarked students pre-filled Present on screen); owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
+    "reason": "Screen text, layout, form defaults and input limits of the LMS Setup screens (Course master, Weekly class times, Compliance settings), the Enrolments workspace (ENROLMENT-VIEW layout: status bar, folded filters, action-needed chips, list with progress, header card with key facts, main action and More actions menu; status tiles, filters, list, detail tabs, actions that open the Qualification dialogs), the six-workspace sidebar with live count badges and the trainer menu, the Cohorts workspace (type tabs, cards, new-cohort form and preview, units plan, students tab with unit dots and tags), the Batches page (Generate batches choices, manual edit and add-student forms) the CoE / VoE master calendar labels, and the prerequisite batch dialog (course from context, all prerequisite units, start date only, end date and name worked out) and the Prerequisite column only for courses with prerequisite units, the cohort containers on Cohorts (Regular, Prerequisite and Catch-up side by side, + Cohort with a start date from the master calendar, + Unit, Remove cohort), the Return wizard (return date, gap check, catch-up choice per missed unit, rejoin unit), pause and On catch-up tags, the cohort Exceptions tab and Students needing attention block, the Cohort / Intake labels, the Timetable & attendance screens (Today list with register badges, Take register from a class, add-on / guest tags, students off the register shown greyed, unmarked students pre-filled Present on screen); owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30; the database enforces the real checks.",
     "fingerprints": [
       "c5c4f3bbbe8713d36a880f534bd053914a7608cc5086105bec5e99bdcf2bc298",
       "d8972f2d89e4fb796b016f9d49871a3ca9642a49affc51b7105d419a7140b557",
@@ -2044,7 +2044,30 @@
       "5b99cbbc4e7af51ab7709edd64449a85097df39b3a870ff9eff3d38ac1c7838a",
       "902f13121a6fe3be853af7ebb04998900ca89876884a58081bd5654769901268",
       "1a463be6b164fc6bbc557049bca4aae51680eaef9673e7906a19cabfb5acb971",
-      "af4da9df0e21d25bde653e9397f0e0b1babc4e0a6d9c83f284444e09f39f496c"
+      "af4da9df0e21d25bde653e9397f0e0b1babc4e0a6d9c83f284444e09f39f496c",
+      "a88a8bdcd1e47019fa9759498196846cd834c72359bf449ad09db734c09f9213",
+      "e97db82376b158491ece8cfc3054a84622fe22c73a28027204e1f0fbde58c83f",
+      "f379f0476e843724dcee9d6e524d7b6aceb9f6e4e5916de9607a1a790a6b8593",
+      "02a68279218d570aecb4172e592b22b5930b43d54be398ffe17475da40d3d479",
+      "a1c25c0e2d659bc0ed889c1719b4e9fb313f9c47c5b76e970e92b646f787e03a",
+      "b0739c80ce73580a7bba7487e303ec2ed445de7915e68f8d92124a93528d74b6",
+      "9ae5ddd76dbc470c62a2e2722957bb29aecfd1aab3516137924f3a5295391493",
+      "00a9e80ea4ac776038f4c8689034f55707fbd7f7c31e08de9e43621319af9d41",
+      "56644f7338cae2aa37a9a0659d7196958f658e1bf8194dbd7e948ddd3d72f9db",
+      "149d92cef33e2d61a6cbb7544da62f97535e18961c0bdeb9585351ca44381160",
+      "01d5768d3b1995f68ea6263ebe52d29afaf69b9e2f5f63d3f54e185f71830bd4",
+      "4f6fe3a72356d7ece1d163f395e6d466896c53f20893f308fe48367311f27a82",
+      "165bcf82033a4500681696b98d605db6ab8176e626d20a6631037db29309ab62",
+      "8bbd6d6223c03131b5ecdbf445402dc73a32bd62336d067c918496781c2b0747",
+      "d742da06350e0ad068c17f7265954a18a51a1f70780965347d4fc71c42767e58",
+      "06e27e23908168ee19d71b3f1a71961fc3eebdc5ca7acf48ee9a0f9681311c01",
+      "45aa8f6b19832d6e67b2a74c3a9ec5dc25cf530b19b09c4fe6072d14400f9cd0",
+      "6cc5d46693e545d346836e3099ceab8d7e0b474971ee02f5e91b825c5bf675fe",
+      "f647beba87df15fbba831b235e7b3a852c9cd9642e40247539607e7929419d10",
+      "dc95dd2633ec6e015c823a58028a2761a5595ca6b72c13ad33cbbd1f49b05299",
+      "b59569770e38d10ee09e9e080b2b5cc0679e9e4cd0cf9cd82fd20843d7b38640",
+      "0797630918632bf1cc0668d2d0c9a0e2b8bec937d480f4e5a00f165b785aeba7",
+      "7d5bb2a7faf0d45a89595724f801ebc5f0b55e74d1bd1db3648f59cc648a0390"
     ]
   },
   {

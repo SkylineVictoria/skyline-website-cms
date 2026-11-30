@@ -72,6 +72,7 @@ export default function EnrolmentsWorkspacePage() {
   const [cohort, setCohort] = useState("");
   const [agent, setAgent] = useState("");
   const [error, setError] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
   const listRequest = useRef(0);
   const selected = params.get("enrolment");
   const status = (params.get("status") ?? "").split(",").filter(Boolean);
@@ -121,86 +122,125 @@ export default function EnrolmentsWorkspacePage() {
       .some((v) => (v ?? "").toLowerCase().includes(term))));
   const current = rows?.find((r) => r.id === selected);
 
+  // ENROLMENT-VIEW (owner, 2026-12-01: "looks cluttered, allow me to manage properly from here with a fantastic view"): one status bar, one
+  // search with filters folded away, "action needed" chips, a list with progress, and the enrolment on the right.
+  const total = rows?.length ?? 0;
+  const activeFilters = [course, cohort, agent].filter(Boolean).length;
+  const setStatus = (id: string) => updateFilter("status", status.length === 1 && status[0] === id ? "" : id);
+  const STATUS_TABS = TILES.filter((t) => t.id !== "problems");
+  const actionChips = [
+    { id: "attention", label: "Needs attention", count: counts.problems ?? 0, on: attention, toggle: () => updateFilter("attention", attention ? "" : "1"), testid: undefined as string | undefined },
+    ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => updateFilter("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
+  ];
   return (
-    <div className="mx-auto max-w-[1400px] space-y-4 pb-12">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl font-bold text-foreground-950">Qualification / Enrolment</h1>
-        <AxcelerateRecordImport kind="students" label="Import from aXcelerate" onDone={() => void load()} />
+    <div className="mx-auto max-w-[1440px] space-y-4 pb-12">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
+          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Qualification / Enrolment</h1>
+          <p className="mt-1 text-sm text-foreground-600">{rows ? `${total} enrolment${total === 1 ? "" : "s"}` : "Loading…"} · every student's course, status, units and next step in one place.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/admin/applications" className={`${btn} inline-flex items-center gap-1.5`}><i className="ri-file-list-3-line" aria-hidden="true" /> Applications</Link>
+          <AxcelerateRecordImport kind="students" label="Import from aXcelerate" onDone={() => void load()} />
+        </div>
       </header>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-        {TILES.map((t) => {
-          const pressed = t.id === "problems" ? attention : status.includes(t.id);
-          return <button key={t.id} type="button" aria-pressed={pressed} onClick={() => {
-            if (t.id === "problems") updateFilter("attention", attention ? "" : "1");
-            else updateFilter("status", (pressed ? status.filter((value) => value !== t.id) : [...status, t.id]).join(","));
-          }} className={`rounded-lg border p-3 text-left ${pressed ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
-            <span className="block font-heading text-2xl font-bold tabular-nums">{rows ? counts[t.id] : "–"}</span><span className="text-xs text-foreground-600">{t.label}</span>
-          </button>;
-        })}
-        <Link to="/admin/applications" className="rounded-lg border border-dashed border-background-300 p-3 text-left hover:border-primary-300">
-          <span className="block font-heading text-sm font-bold text-primary-700">Applications</span><span className="text-xs text-foreground-600">Applied, offer sent, accepted</span>
-        </Link>
-      </div>
-      <div className="flex flex-wrap gap-2" aria-label="Compliance task filters">
-        {TASK_FILTERS.map((filter) => <button key={filter.id} type="button" data-testid={`filter-${filter.id}`} aria-pressed={task?.id === filter.id}
-          onClick={() => updateFilter("task", task?.id === filter.id ? "" : filter.id)}
-          className={`${btn} ${task?.id === filter.id ? "border-primary-500 bg-primary-50" : ""}`}>
-          {filter.label} <span className="tabular-nums">{tasks[filter.kind]?.length ?? "–"}</span>
-        </button>)}
-      </div>
-      <div className="grid gap-2 md:grid-cols-4">
-        <input type="search" aria-label="Search by student, course, USI, email, student number, CoE or VoE" placeholder="Search student, course, USI or CoE" className={input}
-          value={search} onChange={(e) => updateFilter("q", e.target.value)} />
-        <SearchableSelect aria-label="Course" className={input} value={course} onChange={(e) => setCourse(e.target.value)}><option value="">All courses</option>
-          {options((r) => [r.courseId, r.courseCode]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
-        <SearchableSelect aria-label="Home cohort" className={input} value={cohort} onChange={(e) => setCohort(e.target.value)}><option value="">All cohorts</option>
-          {options((r) => [r.homeCohortId, r.homeCohort]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
-        <SearchableSelect aria-label="Agent" className={input} value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>
-          {options((r) => [r.agentId, r.agentName]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
-      </div>
+
+      <section className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm">
+        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Status">
+          <button type="button" role="tab" aria-selected={!status.length} onClick={() => updateFilter("status", "")}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold ${!status.length ? "bg-foreground-900 text-white" : "text-foreground-700 hover:bg-background-100"}`}>All <span className="tabular-nums opacity-70">{rows ? total : "–"}</span></button>
+          {STATUS_TABS.map((t) => {
+            const on = status.includes(t.id);
+            return <button key={t.id} type="button" role="tab" aria-selected={on} aria-pressed={on} onClick={() => setStatus(t.id)}
+              className={`rounded-full px-3 py-1.5 text-sm font-semibold ${on ? "bg-primary-600 text-white" : "text-foreground-700 hover:bg-background-100"}`}>
+              {t.label} <span className="tabular-nums opacity-70">{rows ? counts[t.id] : "–"}</span></button>;
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[240px] flex-1">
+            <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden="true" />
+            <input type="search" aria-label="Search by student, course, USI, email, student number, CoE or VoE" placeholder="Search name, student number, USI, email, course or CoE"
+              className={`${input} pl-9`} value={search} onChange={(e) => updateFilter("q", e.target.value)} />
+          </div>
+          <button type="button" className={`${btn} inline-flex items-center gap-1.5 ${showFilters || activeFilters ? "border-primary-400 bg-primary-50" : ""}`} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+            <i className="ri-filter-3-line" aria-hidden="true" /> Filters{activeFilters ? <span className="rounded-full bg-primary-600 px-1.5 text-xs text-white">{activeFilters}</span> : null}</button>
+          <span className="mx-1 hidden h-6 w-px bg-background-300 sm:block" aria-hidden="true" />
+          <div className="flex flex-wrap gap-1.5" aria-label="Action needed">
+            {actionChips.map((c) => <button key={c.id} type="button" data-testid={c.testid} aria-pressed={c.on} onClick={c.toggle}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${c.on ? "border-red-400 bg-red-50 text-red-800" : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>
+              {c.label}<span className={`rounded-full px-1.5 tabular-nums ${c.count ? "bg-red-600 text-white" : "bg-background-200 text-foreground-600"}`}>{rows ? c.count : "–"}</span></button>)}
+          </div>
+        </div>
+        {showFilters ? <div className="grid gap-2 border-t border-background-200 pt-3 md:grid-cols-[1fr_1fr_1fr_auto]">
+          <SearchableSelect aria-label="Course" className={input} value={course} onChange={(e) => setCourse(e.target.value)}><option value="">All courses</option>
+            {options((r) => [r.courseId, r.courseCode]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Home cohort" className={input} value={cohort} onChange={(e) => setCohort(e.target.value)}><option value="">All cohorts / intakes</option>
+            {options((r) => [r.homeCohortId, r.homeCohort]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Agent" className={input} value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>
+            {options((r) => [r.agentId, r.agentName]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
+          <button type="button" className={btn} disabled={!activeFilters} onClick={() => { setCourse(""); setCohort(""); setAgent(""); }}>Clear</button>
+        </div> : null}
+      </section>
+
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      {waiting.length ? <section className="rounded-xl border border-background-200 bg-background-50 p-4">
-        <h2 className="font-semibold text-foreground-900">{task?.id === "place" ? "Waiting for placement" : "Open tasks linked to applications"}</h2>
-        <ul className="divide-y divide-background-200">{waiting.map((item) => <li key={item.id} data-testid="waiting-placement-item" className="space-y-1 py-2 text-sm">
+      {waiting.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <h2 className="font-semibold text-amber-900">{task?.id === "place" ? "Waiting for placement" : "Open tasks linked to applications"}</h2>
+        <ul className="divide-y divide-amber-200">{waiting.map((item) => <li key={item.id} data-testid="waiting-placement-item" className="space-y-1 py-2 text-sm">
           {item.studentId ? <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/students/${item.studentId}`}>{item.studentName ?? "Student"}</Link> : <span>{item.studentName ?? "Student"}</span>}
           {item.applicationId ? <> · <Link className="text-primary-700 hover:underline" to={`/admin/applications/${item.applicationId}`}>{item.applicationReference ?? "Application"}</Link></> : null}
           <p className="text-foreground-600">{item.detail ?? item.title}{item.dueOn ? ` · due ${fmt(item.dueOn)}` : ""}</p>
         </li>)}</ul>
       </section> : null}
-      <div className="grid gap-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)] lg:items-start">
-        <ul className={`divide-y divide-background-200 overflow-hidden rounded-xl border border-background-200 bg-background-50 ${selected ? "hidden lg:block" : ""}`} aria-label="Enrolments">
-          {shown.map((r) => {
-            const next = new URLSearchParams(params);
-            next.set("enrolment", r.id);
-            next.delete("tab");
-            return <li key={r.id}><Link to={{ search: `?${next}` }} aria-current={r.id === selected ? "true" : undefined}
-              className={`flex w-full items-center gap-3 p-3 text-left ${r.id === selected ? "bg-primary-50" : "hover:bg-background-100"}`}>
-              <span aria-hidden="true" className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-primary-100 font-semibold text-primary-800">{initials(r.studentName ?? "")}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold text-foreground-950">{r.studentName ?? "Unnamed student"}</span>
-                <span className="block truncate text-xs text-foreground-500">{r.courseCode ?? "—"} · {r.homeCohort ?? r.qualification?.intakeName ?? (r.startDate ? `starts ${fmt(r.startDate)}` : "No cohort")}</span>
-              </span>
-              <span className="flex flex-col items-end gap-1">
-                <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${qualificationTone(r.status)}`}>{r.label}</span>
-                {r.qualification?.archived ? <span className="text-xs text-foreground-500">Archived</span> : null}
-                {r.onCatchUp ? <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">On catch-up</span> : null}
-                {r.problems + r.openTasks > 0 ? <span className="text-[11px] font-semibold text-red-700">{r.problems + r.openTasks} to do</span> : null}
-              </span>
-            </Link></li>;
-          })}
-          {!rows ? <li className="p-6 text-center text-sm text-foreground-500">Loading enrolments…</li> : null}
-          {rows && !shown.length ? <li className="p-6 text-center text-sm text-foreground-500">No enrolments match.</li> : null}
-        </ul>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)] lg:items-start">
+        <div className={`overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4 ${selected ? "hidden lg:block" : ""}`}>
+          <p className="border-b border-background-200 px-3 py-2 text-xs font-semibold text-foreground-500">{rows ? `${shown.length} shown` : "Loading…"}</p>
+          <ul className="max-h-[calc(100vh-14rem)] divide-y divide-background-200 overflow-y-auto" aria-label="Enrolments">
+            {shown.map((r) => {
+              const next = new URLSearchParams(params);
+              next.set("enrolment", r.id);
+              next.delete("tab");
+              const pct = r.unitsTotal ? Math.round((r.unitsDone / r.unitsTotal) * 100) : 0;
+              const todo = r.problems + r.openTasks;
+              return <li key={r.id}><Link to={{ search: `?${next}` }} aria-current={r.id === selected ? "true" : undefined}
+                className={`flex w-full items-start gap-3 border-l-4 p-3 text-left ${r.id === selected ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
+                <span aria-hidden="true" className="mt-0.5 flex h-10 w-10 flex-none items-center justify-center rounded-full bg-primary-100 font-semibold text-primary-800">{initials(r.studentName ?? "")}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold text-foreground-950">{r.studentName ?? "Unnamed student"}</span>
+                    <span className={`flex-none rounded-full border px-2 py-0.5 text-[11px] font-semibold ${qualificationTone(r.status)}`}>{r.label}</span>
+                  </span>
+                  <span className="block truncate text-xs text-foreground-600">{r.courseCode ?? "—"} · {r.homeCohort ?? r.qualification?.intakeName ?? (r.startDate ? `starts ${fmt(r.startDate)}` : "No cohort")}</span>
+                  {r.unitsTotal ? <span className="mt-1.5 flex items-center gap-2"><span className="h-1.5 flex-1 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></span>
+                    <span className="text-[11px] tabular-nums text-foreground-500">{r.unitsDone}/{r.unitsTotal}</span></span> : null}
+                  {todo || r.onCatchUp || r.pause || r.qualification?.archived ? <span className="mt-1.5 flex flex-wrap gap-1">
+                    {todo ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">{todo} to do</span> : null}
+                    {r.pause ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] font-semibold text-foreground-700">{r.pause.expectedReturn ? `Back ${fmt(r.pause.expectedReturn)}` : "Paused"}</span> : null}
+                    {r.onCatchUp ? <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">On catch-up</span> : null}
+                    {r.qualification?.archived ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] text-foreground-600">Archived</span> : null}
+                  </span> : null}
+                </span>
+              </Link></li>;
+            })}
+            {!rows ? <li className="p-6 text-center text-sm text-foreground-500">Loading enrolments…</li> : null}
+            {rows && !shown.length ? <li className="p-8 text-center text-sm text-foreground-500"><i className="ri-search-eye-line mb-1 block text-2xl" aria-hidden="true" />No enrolments match.</li> : null}
+          </ul>
+        </div>
         {selected ? <div className="min-w-0">
           <button type="button" className={`${btn} mb-3 lg:hidden`} onClick={() => {
             const next = new URLSearchParams(params);
             next.delete("enrolment");
             next.delete("tab");
             setParams(next, { replace: true });
-          }}>Back to enrolments</button>
+          }}><i className="ri-arrow-left-line" aria-hidden="true" /> Back to enrolments</button>
           <EnrolmentDetail key={selected} id={selected} row={current} onChanged={load} />
         </div> :
-          <p className="rounded-xl border border-dashed border-background-300 p-8 text-center text-sm text-foreground-500">Choose an enrolment to see units, details, documents, cohort, fees and history.</p>}
+          <div className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed border-background-300 bg-background-50 p-8 text-center text-sm text-foreground-500">
+            <i className="ri-user-search-line mb-2 text-4xl text-foreground-300" aria-hidden="true" />
+            <p className="font-semibold text-foreground-700">Choose a student</p>
+            <p className="mt-1 max-w-sm">See their units, details, documents, cohort / intake, fees and history, and change their status from one place.</p>
+          </div>}
       </div>
     </div>
   );
@@ -218,6 +258,7 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
   const [uploading, setUploading] = useState(false);
   const [closing, setClosing] = useState<QualificationTask | null>(null);
   const [returning, setReturning] = useState(false);
+  const [menu, setMenu] = useState(false);
   const copyStarted = useRef(false);
   const detailRequest = useRef(0);
   const load = useCallback(async () => {
@@ -259,23 +300,59 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
   const studentName = q?.studentName ?? row?.studentName ?? "Student";
   const courseName = [q?.courseCode ?? row?.courseCode, q?.courseName ?? row?.courseName].filter(Boolean).join(" ");
 
+  const paused = q?.status === "suspended" || q?.status === "deferred";
+  const confirmMove = q?.canChange && q.status === "tentative" ? q.moves.find((m) => m.status === "active") : undefined;
+  const primary = q && paused ? { label: "Start return", run: () => setReturning(true) }
+    : confirmMove ? { label: ACTION_LABEL.active, run: () => setChanging("active") } : null;
+  const moreActions: { label: string; run?: () => void; to?: string; disabled?: boolean; title?: string; danger?: boolean }[] = q ? [
+    ...(q.canChange ? q.moves.filter((m) => m !== confirmMove).map((m) => ({ label: m.status === "active" && paused ? "Resume (without the return wizard)" : ACTION_LABEL[m.status] ?? m.label,
+      run: () => setChanging(m.status), danger: m.status === "withdrawn" })) : []),
+    ...(q.canUndo ? [{ label: "Undo last change", run: () => setUndoing(true) }] : []),
+    ...(q.canEditDates ? [{ label: "Edit dates", run: () => setEditingDates(true) }] : []),
+    { label: "Add document", run: () => setUploading(true) },
+    { label: "Record CT / RPL", to: "/admin/lms/results" },
+    { label: "Transfer course", disabled: true, title: "Not built yet" },
+  ] : [];
+  const unitsDone = extra?.units.filter((u) => u.status === "completed" || u.status === "recognised").length ?? row?.unitsDone ?? 0;
+  const unitsTotal = extra?.units.length ?? row?.unitsTotal ?? 0;
   return (
-    <section data-testid="qualification-detail" aria-label={`Enrolment of ${studentName}`} className="space-y-4 rounded-xl border border-background-200 bg-background-50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-heading text-xl font-semibold text-foreground-950">{studentName}</h2>
-          <p className="text-sm text-foreground-600">{[courseName, q?.type, row?.homeCohort ?? q?.intakeName].filter(Boolean).join(" · ")}</p>
+    <section data-testid="qualification-detail" aria-label={`Enrolment of ${studentName}`} className="overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm">
+      {/* ENROLMENT-VIEW (owner, 2026-12-01): a header card with the key facts, the one next step as the main button, the rest under More actions. */}
+      <div className="border-b border-background-200 bg-gradient-to-r from-primary-50 to-background-50 p-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <span aria-hidden="true" className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-primary-600 font-heading text-lg font-bold text-white">{initials(studentName)}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-heading text-xl font-semibold text-foreground-950">{studentName}</h2>
+              {q ? <span data-testid="qualification-status" className={`rounded-full border px-3 py-0.5 text-sm font-semibold ${qualificationTone(q.status)}`}>{q.label}</span> : null}
+              {q?.type ? <span className="rounded bg-background-200 px-1.5 py-0.5 text-[11px] font-bold text-foreground-700">{q.type}</span> : null}
+            </div>
+            <p className="truncate text-sm text-foreground-600">{courseName || "—"}{q?.studentNumber ? ` · ${q.studentNumber}` : ""}</p>
+          </div>
+          {q ? <div className="flex flex-wrap items-center gap-2" aria-label="Actions">
+            {primary ? <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} onClick={primary.run}>{primary.label}</button> : null}
+            {q.applicationId ? <Link className={btn} to={`/admin/applications/${q.applicationId}`}>Open application</Link> : null}
+            <div className="relative">
+              <button type="button" className={`${btn} inline-flex items-center gap-1`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>More actions <i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
+              {menu ? <div role="menu" className="absolute right-0 z-30 mt-1 w-56 overflow-hidden rounded-lg border border-background-200 bg-white py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
+                {moreActions.map((m) => m.to
+                  ? <Link key={m.label} role="menuitem" to={m.to} className="block px-3 py-2 text-sm text-foreground-800 hover:bg-background-100">{m.label}</Link>
+                  : <button key={m.label} type="button" role="menuitem" disabled={m.disabled} title={m.title} onClick={() => { setMenu(false); m.run?.(); }}
+                    className={`block w-full px-3 py-2 text-left text-sm hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50 ${m.danger ? "text-red-700" : "text-foreground-800"}`}>{m.label}</button>)}
+              </div> : null}
+            </div>
+          </div> : null}
         </div>
-        {q ? <span data-testid="qualification-status" className={`rounded-full border px-3 py-1 text-sm font-semibold ${qualificationTone(q.status)}`}>{q.label}</span> : null}
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
+          {([
+            ["Start", fmt(q?.startDate ?? row?.startDate)], ["Expected end", fmt(row?.expectedEnd ?? q?.endDate)],
+            ["Cohort / intake", row?.homeCohort ?? q?.intakeName ?? "—"], ["Agent", row?.agentName ?? "—"],
+          ] as [string, string][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="truncate font-semibold text-foreground-900">{value || "—"}</dd></div>)}
+          <div><dt className="text-xs text-foreground-500">Units</dt><dd className="font-semibold text-foreground-900">{unitsDone} of {unitsTotal}
+            <span className="mt-1 block h-1.5 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${unitsTotal ? Math.round((unitsDone / unitsTotal) * 100) : 0}%` }} /></span></dd></div>
+        </dl>
       </div>
-      {q ? <div className="flex flex-wrap gap-2" aria-label="Actions">
-        {q.canChange ? q.moves.map((move) => <button type="button" key={move.status} className={btn} onClick={() => setChanging(move.status)}>{ACTION_LABEL[move.status] ?? move.label}</button>) : null}
-        {q.canUndo ? <button type="button" className={btn} onClick={() => setUndoing(true)}>Undo last change</button> : null}
-        <Link className={btn} to="/admin/lms/results">Record CT / RPL</Link>
-        {q.applicationId ? <Link className={btn} to={`/admin/applications/${q.applicationId}`}>Open application</Link> : null}
-        {q.status === "suspended" || q.status === "deferred" ? <button type="button" className={btn} onClick={() => setReturning(true)}>Start return</button> : null}
-        <button className={btn} disabled title="Not built yet">Transfer course</button>
-      </div> : null}
+      <div className="space-y-4 p-4">
       {(() => {
         // The open pause (suspension or deferral) and the catch-up tag (phase 5).
         const open = extra?.pauses?.find((x) => !x.actualReturn);
@@ -333,6 +410,7 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
       {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} expectedReturn={extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}
         onClose={() => setReturning(false)} onDone={(msg) => { setReturning(false); void refresh(msg); }} /> : null}
       {closing ? <CloseTaskDialog task={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); void refresh("Task marked done."); }} /> : null}
+      </div>
     </section>
   );
 }

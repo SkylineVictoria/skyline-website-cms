@@ -43,6 +43,14 @@ export default function LmsPage() {
 function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_WORKSPACES)[number]; pathname: string }) {
   const [allowedRoutes, setAllowedRoutes] = useState<string[]>([]);
   const links = workspace.links ?? [];
+  // Courses & Units: All units and Course fees mean nothing until a course exists (owner, 2026-11-30), so the tabs wait for one.
+  const [courseCount, setCourseCount] = useState<number | null>(null);
+  useEffect(() => {
+    if (workspace.id !== "courses") return;
+    let live = true;
+    void supabase.from("cms_courses").select("id", { count: "exact", head: true }).then(({ count }) => { if (live) setCourseCount(count ?? 0); });
+    return () => { live = false; };
+  }, [workspace, pathname]);
   useEffect(() => {
     const routes = workspace.links?.filter((link) => link.configured).map((link) => link.route);
     if (!routes?.length) return;
@@ -72,6 +80,7 @@ function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_W
       </nav>
     </>;
   }
+  if (workspace.id === "courses" && courseCount === 0) return null;
   const homeLabel = workspace.id === "courses" ? "Courses" : workspace.label;
   return <nav aria-label={`${workspace.label} pages`} className="mb-4 flex flex-wrap gap-1 border-b border-background-300">
     {[{ route: workspace.route, label: homeLabel }, ...links.filter((link) => !link.configured || allowedRoutes.includes(link.route))].map(({ route, label }) => (

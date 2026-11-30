@@ -533,7 +533,7 @@ export default function LmsCoursesPage() {
             {([["ri-book-open-line", "Qualification", "Code, name and details read from Training.gov.au and CRICOS."],
               ["ri-stack-line", "Units and hours", "Core units added; choose electives under the packaging rules."],
               ["ri-calendar-2-line", "Master calendars", "CoE and VoE calendars give every unit its dates."],
-              ["ri-team-line", "Intakes and classes", "Open intakes, weekly class times, then make it active."]] as const).map(([icon, title, text], index) =>
+              ["ri-team-line", "Cohorts and classes", "Open cohorts, set weekly class times, then make it active."]] as const).map(([icon, title, text], index) =>
               <li key={title} className="flex gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-background-300 bg-background-50 text-sm font-bold text-foreground-700">{index + 1}</span>
                 <span className="min-w-0"><span className="flex items-center gap-1.5 text-sm font-semibold text-foreground-900"><i className={icon + " text-primary-600"} aria-hidden="true" />{title}</span>

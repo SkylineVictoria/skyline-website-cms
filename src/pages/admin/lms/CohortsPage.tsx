@@ -15,6 +15,12 @@ interface Cohort {
 }
 /** COHORT CONTAINERS (owner, 2026-11-30): a cohort holds one Regular, one Prerequisite and one Catch-up batch; the cohort and its Regular batch start the same day. */
 interface CohortGroup { id: string; courseId: string; calendar: "coe" | "voe"; name: string; start: string; capacity: number | null; batches: Partial<Record<CohortType, string>> }
+interface Exceptions {
+  exempt: { enrolmentId: string; student: string; unit: string; unitName: string | null; outcome: string | null }[];
+  ourAddOns: { enrolmentId: string; student: string; unit: string | null; batchId: string; cohort: string; cohortType: string | null; start: string | null; end: string | null; slot: string | null; progress: string }[];
+  guests: { enrolmentId: string; student: string; role: string; unit: string | null; homeCohort: string | null; reason: string | null }[];
+  attention: { enrolmentId: string; student: string; tag: string; canReturn: boolean; expectedReturn: string | null; problems: number }[];
+}
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
 interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
 interface DetailUnit { batchId: string; unitId: string; code: string; name: string; start: string; end: string; sessions: number; status: string; trainer: string | null; current: boolean; done: boolean; fromMaster: boolean; prerequisites: string[]; holidays: string[] }
@@ -152,14 +158,14 @@ export default function CohortsPage() {
     <div className="mx-auto max-w-[1400px] space-y-5 pb-12">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
-          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohorts</h1>
+          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohort / Intake</h1>
           <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each course has three kinds of batch. <b>Regular</b> follows the CoE or VoE master calendar and the weekly class times. <b>Prerequisite</b> and <b>Catch-up</b> are made by hand for one unit, with their own dates and weekly classes. Students join any of them.</p></div>
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
-        title={creating?.type === "regular" ? "New cohort" : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
+        title={creating?.type === "regular" ? "New cohort / intake" : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
         {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
       </Modal>
@@ -178,11 +184,11 @@ export default function CohortsPage() {
               {(() => {
                 const mine = cohortGroups.filter((x) => x.courseId === g.id);
                 return <div className="mb-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Cohorts <span className="font-normal text-foreground-500">({mine.length}) · Regular, Prerequisite and Catch-up together</span></p>
+                  <div className="flex items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Cohort / Intake <span className="font-normal text-foreground-500">({mine.length}) · Regular, Prerequisite and Catch-up together</span></p>
                     {canManage && ready?.[g.id] ? <button type="button" onClick={() => { setCreating({ type: "regular", course: g.id }); setNotice(""); }}
-                      className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600">+ Cohort</button> : null}</div>
+                      className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600">+ Cohort / Intake</button> : null}</div>
                   {mine.map(groupCard)}
-                  {!mine.length ? <p className="text-xs text-foreground-500">No cohorts yet.{ready && !ready[g.id] ? " Finish the course setup first (below)." : ""}</p> : null}
+                  {!mine.length ? <p className="text-xs text-foreground-500">No cohort / intake yet.{ready && !ready[g.id] ? " Finish the course setup first (below)." : ""}</p> : null}
                 </div>;
               })()}
               <p className="mb-2 text-sm font-semibold text-foreground-900">Other batches <span className="font-normal text-foreground-500">(made before cohorts, or on their own)</span></p>
@@ -553,7 +559,8 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
 }
 
 function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canManage: boolean; onChanged: () => Promise<void> }) {
-  const [tab, setTab] = useState<"units" | "students">("units");
+  const [tab, setTab] = useState<"units" | "students" | "exceptions">("units");
+  const [ex, setEx] = useState<Exceptions | null>(null);
   const [move, setMove] = useState<{ start: string; reason: string; clash: boolean } | null>(null);
   const [d, setD] = useState<Detail | null>(null);
   const [add, setAdd] = useState<{ enrolment: string; role: "home" | "add_on" | "guest"; unit: string; reason: string } | null>(null);
@@ -561,9 +568,10 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const load = useCallback(async () => {
-    const { data, error: e } = await supabase.rpc("cohort_detail", { p_cohort: cohort.id });
+    const [{ data, error: e }, x] = await Promise.all([supabase.rpc("cohort_detail", { p_cohort: cohort.id }), supabase.rpc("cohort_exceptions", { p_cohort: cohort.id })]);
     if (e) { setError(e.message); return; }
     setD(data as Detail);
+    setEx(x.error ? null : x.data as Exceptions);
   }, [cohort.id]);
   useEffect(() => { setD(null); setAdd(null); setNotice(""); setError(""); void load(); }, [load]);
   const run = async (label: string, fn: () => PromiseLike<{ error: { message: string } | null }>) => {
@@ -606,11 +614,31 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
       {noTrainer ? <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{noTrainer} unit{noTrainer === 1 ? " has" : "s have"} no trainer yet. Set one on Unit batches (Edit batch).</p> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
+      {/* Students needing attention (phase 5): paused, on catch-up or with a scheduling problem; the return starts from their enrolment. */}
+      {ex?.attention.length ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-3" aria-label="Students needing attention">
+        <p className="text-sm font-semibold text-amber-900">Students needing attention ({ex.attention.length})</p>
+        <ul className="mt-1 space-y-1 text-sm">{ex.attention.map((a) => <li key={a.enrolmentId} className="flex flex-wrap items-center gap-2">
+          <b>{a.student}</b><span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-amber-900">{a.tag}</span>
+          {a.expectedReturn ? <span className="text-xs text-foreground-600">expected back {fmt(a.expectedReturn)}</span> : null}
+          {a.problems ? <span className="text-xs text-red-700">{a.problems} scheduling problem{a.problems === 1 ? "" : "s"}</span> : null}
+          <Link className="ml-auto text-xs font-semibold text-primary-700 hover:underline" to={`/admin/lms/enrolments?enrolment=${a.enrolmentId}`}>{a.canReturn ? "Start return" : "Open enrolment"}</Link>
+        </li>)}</ul>
+      </div> : null}
       <div className="flex gap-2" role="tablist" aria-label="Cohort tabs">
-        {([["units", "Units plan"], ["students", `Students (${d?.students.length ?? 0})`]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+        {([["units", "Units plan"], ["students", `Students (${d?.students.length ?? 0})`], ["exceptions", `Exceptions (${ex ? ex.exempt.length + ex.ourAddOns.length + ex.guests.length : 0})`]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
           className={`rounded-md px-3 py-1.5 text-sm font-semibold ${tab === id ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{label}</button>)}
       </div>
-      {!d ? <p className="text-sm text-foreground-500">Loading…</p> : tab === "units" ? <ol className="space-y-2">
+      {!d ? <p className="text-sm text-foreground-500">Loading…</p> : tab === "exceptions" ? <div className="space-y-4 text-sm">
+        {([["Exempt from a unit (CT / RPL)", ex?.exempt.map((x) => ({ k: x.enrolmentId + x.unit, a: x.student, b: `${x.unit} ${x.unitName ?? ""}`, c: x.outcome ? `Outcome ${x.outcome}` : "" })) ?? []],
+          ["Our students in add-on batches", ex?.ourAddOns.map((x) => ({ k: x.enrolmentId + x.batchId, a: x.student, b: `${x.unit ?? ""} · ${x.cohort}${x.cohortType ? ` (${x.cohortType.replace("_", "-")})` : ""}`, c: `${fmt(x.start)} – ${fmt(x.end)}${x.slot ? ` · ${x.slot}` : ""} · ${x.progress.replace(/_/g, " ")}` })) ?? []],
+          ["Guests joining one unit here", ex?.guests.map((x) => ({ k: x.enrolmentId + (x.unit ?? ""), a: x.student, b: `${x.unit ?? ""} · ${x.role === "guest" ? "guest" : "add-on"}`, c: `home cohort ${x.homeCohort ?? "none"}${x.reason ? ` · ${x.reason}` : ""}` })) ?? []],
+        ] as const).map(([title, list]) => <section key={title}>
+          <h4 className="mb-1 font-semibold text-foreground-900">{title} <span className="font-normal text-foreground-500">({list.length})</span></h4>
+          {list.length ? <ul className="divide-y divide-background-200 rounded-lg border border-background-200">{list.map((x) => <li key={x.k} className="flex flex-wrap justify-between gap-2 px-3 py-2">
+            <span><b>{x.a}</b> <span className="text-foreground-600">{x.b}</span></span><span className="text-xs text-foreground-500">{x.c}</span></li>)}</ul>
+            : <p className="text-xs text-foreground-500">None.</p>}
+        </section>)}
+      </div> : tab === "units" ? <ol className="space-y-2">
         {d.units.map((u, i) => <li key={u.batchId} className={`flex flex-wrap items-start gap-3 rounded-lg border p-3 ${u.current ? "border-primary-500 bg-primary-50" : "border-background-200"}`}>
           <span aria-label={u.done ? "Finished" : u.current ? "Running now" : "Upcoming"} className={`mt-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${u.done ? "bg-green-500 text-white" : u.current ? "bg-primary-500 text-white" : "bg-background-200 text-foreground-700"}`}>{u.done ? "✓" : i + 1}</span>
           <div className="min-w-[200px] flex-1"><div className="font-semibold">{u.code} <span className="font-normal text-foreground-600">{u.name}</span></div>

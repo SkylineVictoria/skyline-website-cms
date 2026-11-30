@@ -23,6 +23,10 @@ interface Exceptions {
   attention: { enrolmentId: string; student: string; tag: string; canReturn: boolean; expectedReturn: string | null; problems: number }[];
 }
 interface CatchUpNeed { enrolmentId: string; student: string; unitId: string; code: string; name: string; kind: string | null; catchUpRow: string | null; catchUpStart: string | null; catchUpEnd: string | null }
+interface IntakeCalendar {
+  units: { unitId: string; code: string; name: string; order: number; intake: { type: CohortType; start: string; end: string }[] | null; nextStart: string | null }[];
+  students: { enrolmentId: string; name: string; units: Record<string, { state: "finished" | "placed" | "missing"; label: string; start?: string; end?: string }> }[];
+}
 type AssignTarget = { enrolmentId: string; unitId: string; student: string; code: string };
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
 interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
@@ -49,6 +53,9 @@ export default function CohortsPage() {
   const [creating, setCreating] = useState<{ type: CohortType; course: string; group?: CohortGroup; assign?: AssignTarget } | null>(null);
   // CATCH-UP-ASSIGN (owner, 2026-12-01): per intake, the students and units that need a catch-up place.
   const [catchNeed, setCatchNeed] = useState<Record<string, CatchUpNeed[]>>({});
+  // INTAKE-CALENDAR (owner, 2026-12-01): each intake's full calendar in master calendar order, with every student's units and the next run.
+  const [calendars, setCalendars] = useState<Record<string, IntakeCalendar>>({});
+  const [calOpen, setCalOpen] = useState<Record<string, boolean>>({});
   const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
@@ -69,6 +76,8 @@ export default function CohortsPage() {
     setCohortGroups(list);
     const needs = await Promise.all(list.map(async (x) => [x.id, ((await supabase.rpc("cohort_catch_up_needed", { p_group: x.id })).data ?? []) as CatchUpNeed[]] as const));
     setCatchNeed(Object.fromEntries(needs));
+    const cals = await Promise.all(list.map(async (x) => [x.id, ((await supabase.rpc("cohort_group_calendar", { p_group: x.id })).data ?? null) as IntakeCalendar | null] as const));
+    setCalendars(Object.fromEntries(cals.filter(([, c]) => c)) as Record<string, IntakeCalendar>);
   }, []);
   useEffect(() => {
     void load();
@@ -183,6 +192,41 @@ export default function CohortsPage() {
           </div>;
         })}
       </div> : null}
+      {open && calendars[g.id] ? (() => {
+        const cal = calendars[g.id];
+        const show = calOpen[g.id] ?? !!g.imported;
+        const TYPE_LABEL: Record<string, string> = { regular: "Regular", prerequisite: "Prerequisite", catch_up: "Catch-up" };
+        const tone: Record<string, string> = { finished: "bg-green-100 text-green-800", placed: "bg-primary-100 text-primary-800", missing: "bg-red-100 text-red-800" };
+        return <div className="border-t border-background-200 px-3 pb-3">
+          <button type="button" aria-expanded={show} onClick={() => setCalOpen((c) => ({ ...c, [g.id]: !show }))} className="flex w-full items-center gap-2 py-2 text-left">
+            <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${show ? "rotate-90" : ""}`} aria-hidden="true" />
+            <span className="text-sm font-semibold text-foreground-900">Full calendar</span>
+            <span className="text-xs text-foreground-500">{cal.units.length} units in master calendar order{cal.students.length ? ` · ${cal.students.length} student${cal.students.length === 1 ? "" : "s"}` : ""}</span>
+          </button>
+          {show ? <div className="overflow-x-auto rounded-md border border-background-200">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="bg-background-100 text-[11px] uppercase text-foreground-500"><tr>
+                <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5">In this intake</th><th className="px-2 py-1.5">Next run (master calendar)</th>
+                {cal.students.map((st) => <th key={st.enrolmentId} className="px-2 py-1.5 normal-case">{st.name}</th>)}
+              </tr></thead>
+              <tbody>{cal.units.map((u) => <tr key={u.unitId} className="border-t border-background-100 align-top">
+                <td className="px-2 py-1.5 tabular-nums text-foreground-500">{u.order}</td>
+                <td className="px-2 py-1.5"><b>{u.code}</b><div className="text-[11px] text-foreground-500">{u.name}</div></td>
+                <td className="px-2 py-1.5">{u.intake?.length ? u.intake.map((x, i) => <div key={i}>{fmt(x.start)} – {fmt(x.end)} <span className="text-foreground-500">({TYPE_LABEL[x.type] ?? x.type})</span></div>) : <span className="text-foreground-400">Not in this intake</span>}</td>
+                <td className="px-2 py-1.5">{u.nextStart ? fmt(u.nextStart) : <span className="text-foreground-400">Not in the master calendar ahead</span>}</td>
+                {cal.students.map((st) => { const x = st.units[u.unitId]; return <td key={st.enrolmentId} className="px-2 py-1.5">
+                  {x ? <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone[x.state]}`}>{x.state === "finished" ? "Finished · " : ""}{x.label}</span>
+                    {x.state === "placed" && x.start ? <div className="mt-0.5 text-[11px] text-foreground-500">{fmt(x.start)} – {fmt(x.end ?? null)}</div> : null}</> : "—"}</td>; })}
+              </tr>)}</tbody>
+              {cal.students.length ? <tfoot className="border-t border-background-200 bg-background-50 text-[11px]"><tr>
+                <td colSpan={4} className="px-2 py-1.5 font-semibold text-foreground-700">Finished / placed / missing</td>
+                {cal.students.map((st) => { const v = Object.values(st.units); const c = (k: string) => v.filter((x) => x.state === k).length;
+                  return <td key={st.enrolmentId} className="px-2 py-1.5"><b className="text-green-800">{c("finished")}</b> / <b className="text-primary-800">{c("placed")}</b> / <b className="text-red-700">{c("missing")}</b></td>; })}
+              </tr></tfoot> : null}
+            </table>
+          </div> : null}
+        </div>;
+      })() : null}
     </div>;
   };
 

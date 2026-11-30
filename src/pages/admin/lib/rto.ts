@@ -37,11 +37,13 @@ export const refundableByDefault = (type: FeeType) => !ruleList("finance.course_
 export const isRefundable = (item: FeeItem) => item.refundable ?? refundableByDefault(item.type);
 /** The offer letter's order: application, registration, material, tuition (then other), total; the deposit after it. */
 export const FEE_RANK: Record<FeeType, number> = { application: 1, enrolment: 1, registration: 2, administrative: 2, material: 3, tuition: 4, other: 5, discount: 5, oshc: 6, initial_deposit: 7, monthly: 8 };
-/** The amount a new line starts with: application $250, registration $0, initial deposit $1,500. */
-const feeSuggestions = () => ruleObject("finance.course_fee_suggestions", { application: 250, registration: 0, initialDeposit: 1500 });
+/** The amount a new line starts with: application $250, registration $0, material $1,250, initial deposit $1,500. */
+const feeSuggestions = () => ruleObject("finance.course_fee_suggestions", { application: 250, registration: 0, material: 1250, initialDeposit: 1500 });
 export const DEFAULT_FEE_CENTS: Partial<Record<FeeType, number>> = {
   get application() { return Math.round(Number(feeSuggestions().application) * 100); },
   get registration() { return Math.round(Number(feeSuggestions().registration) * 100); },
+  // The published rule may predate the material fee (owner, 2026-11-30: $1,250): until it has one, $1,250.
+  get material() { return Math.round(Number((feeSuggestions() as Record<string, unknown>).material ?? 1250) * 100); },
   get initial_deposit() { return Math.round(Number(feeSuggestions().initialDeposit) * 100); },
 };
 /** The pre-paid limit the offer letter states; a larger deposit needs the student's election to pay more. */

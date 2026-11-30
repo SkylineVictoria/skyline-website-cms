@@ -105,6 +105,77 @@ export function ImportSetupNotice({ refreshKey, courseId }: { refreshKey?: unkno
     </div>)}</div>;
 }
 
+/**
+ * AXCELERATE-SETUP-AFTER-RUN (owner, 2026-12-01): asked only after the import, and only for a course it did not find (created with its
+ * units): import its master calendar and daily schedule from aXcelerate? Yes asks CoE and / or VoE, then imports the course's classes again,
+ * which builds only those calendars, and places the imported students waiting for it. A course already in Skyline is never changed.
+ */
+type NewCourse = { courseId: string; code: string; name: string; axcelerateId: string | null; decided: boolean; hasCoe: boolean; hasVoe: boolean };
+function NewCourseQuestion({ c, onDone }: { c: NewCourse; onDone: (msg: string) => void }) {
+  const [yes, setYes] = useState(false);
+  const [cal, setCal] = useState({ coe: false, voe: false });
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const decide = async (importSetup: boolean) => {
+    const cals = importSetup ? (['coe', 'voe'] as const).filter((k) => cal[k]) : [];
+    if (importSetup && !cals.length) { setError('Tick the CoE master calendar, the VoE master calendar or both.'); return; }
+    setError(''); setBusy('Saving…');
+    const { data, error: e } = await supabase.rpc('axcelerate_course_setup_decide', { p_course: c.courseId, p_import: importSetup, p_calendars: cals });
+    if (e) { setError(e.message); setBusy(''); return; }
+    if (!importSetup) { setBusy(''); onDone(`${c.code}: set up its master calendar and daily schedule yourself (Finish setup).`); return; }
+    const ax = (data as { axcelerateId?: string | null }).axcelerateId ?? c.axcelerateId;
+    if (!ax) { setBusy(''); setError('The aXcelerate course was not found: import the course again from Courses.'); return; }
+    try {
+      setBusy(`Importing ${c.code} ${cals.map((k) => k.toUpperCase()).join(' and ')} master calendar…`);
+      await runAxcelerateImport({ entities: ['classes'], mode: 'page', courses: { courseId: ax } }, (r) => setBusy(r.status === 'running' ? `Importing ${c.code}… (${ENTITY_LABEL[r.cursor?.stage ?? ''] ?? r.cursor?.stage ?? 'starting'})` : 'Placing the imported students…'));
+      const placed = await supabase.rpc('imported_place_course', { p_course: c.courseId });
+      const res = (placed.data ?? { results: [] }) as { results: { groupId?: string; waiting?: string }[] };
+      const n = res.results.filter((x) => x.groupId).length;
+      onDone(`${c.code}: ${cals.map((k) => k.toUpperCase()).join(' and ')} master calendar imported.${n ? ` ${n} student${n === 1 ? '' : 's'} placed in the Imported intake.` : ''}`);
+    } catch (x) { setError(x instanceof Error ? x.message : 'The import stopped.'); }
+    finally { setBusy(''); }
+  };
+  return <div role="group" className="rounded-md border border-primary-300 bg-primary-50 p-3 text-sm" data-testid="axcelerate-new-course">
+    <p className="font-semibold">{c.code} {c.name} was not in Skyline</p>
+    <p className="mt-0.5 text-foreground-700">It was created with its units. Import its master calendar and daily schedule from aXcelerate?</p>
+    {!yes ? <div className="mt-2 flex flex-wrap gap-2">
+      <Button size="sm" disabled={!!busy} onClick={() => setYes(true)}>Yes</Button>
+      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void decide(false)}>No, I will set it up myself</Button>
+    </div> : <div className="mt-2 space-y-2" data-testid="axcelerate-new-course-calendars">
+      <p className="font-medium">Which master calendar?</p>
+      <div className="flex flex-wrap gap-4">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={cal.coe} disabled={!!busy} onChange={(e) => setCal((x) => ({ ...x, coe: e.target.checked }))} />CoE master calendar{c.hasCoe ? ' (already there, kept)' : ''}</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={cal.voe} disabled={!!busy} onChange={(e) => setCal((x) => ({ ...x, voe: e.target.checked }))} />VoE master calendar{c.hasVoe ? ' (already there, kept)' : ''}</label>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" disabled={!!busy} onClick={() => void decide(true)}>Import</Button>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setYes(false)}>Back</Button>
+      </div>
+    </div>}
+    {busy && <p className="mt-2 text-foreground-600" role="status">{busy}</p>}
+    {error && <p className="mt-2 text-red-700" role="alert">{error}</p>}
+  </div>;
+}
+
+/** After a run: the question for each course the run created, then what is still to set up. */
+export function ImportAfterRun({ run }: { run: ImportRun }) {
+  const [courses, setCourses] = useState<NewCourse[]>([]);
+  const [done, setDone] = useState<string[]>([]);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    if (run.status === 'running') return;
+    let live = true;
+    supabase.rpc('axcelerate_run_new_courses', { p_run: run.id }).then(({ data }) => { if (live) setCourses(((data ?? []) as NewCourse[]).filter((c) => !c.decided)); });
+    return () => { live = false; };
+  }, [run.id, run.status]);
+  if (run.status === 'running') return null;
+  return <div className="space-y-2">
+    {courses.map((c) => <NewCourseQuestion key={c.courseId} c={c} onDone={(msg) => { setCourses((l) => l.filter((x) => x.courseId !== c.courseId)); setDone((l) => [...l, msg]); setVersion((v) => v + 1); }} />)}
+    {done.map((m) => <p key={m} role="status" className="rounded-md border border-green-300 p-2.5 text-sm">{m}</p>)}
+    <ImportSetupNotice refreshKey={`${run.status}-${version}`} />
+  </div>;
+}
+
 /** The run's result in words: counts per record type, notes, the students that need attention. */
 export function RunSummary({ run }: { run: ImportRun }) {
   const keys = Object.keys(run.counts ?? {});
@@ -119,7 +190,7 @@ export function RunSummary({ run }: { run: ImportRun }) {
       <summary className="cursor-pointer font-medium">{run.cursor?.scope === 'one' ? 'Result' : `Students that need attention (${run.cursor!.results!.length})`}</summary>
       <div className="mt-2 max-h-80 space-y-2 overflow-y-auto">{run.cursor!.results!.map((r) => <StudentOutcome key={r.contactId} r={r} />)}</div>
     </details>}
-    {run.status !== 'running' && <ImportSetupNotice refreshKey={run.status} />}
+    <ImportAfterRun run={run} />
     {run.status !== 'running' && <p><Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/axcelerate">Open the Import centre</Link> for possible duplicates, conflicts and errors.</p>}
   </div>;
 }
@@ -141,12 +212,6 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
   const [runs, setRuns] = useState<Record<string, ImportRun>>({});
   const [changedOnly, setChangedOnly] = useState(true);
   const [error, setError] = useState('');
-  // AXCELERATE-SETUP-CHOICE (owner, 2026-12-01): a course that is not in Skyline is created with its units; its master calendars and daily
-  // schedule come from aXcelerate only when the user says Yes. A course already in Skyline is never changed.
-  const asksSetup = kind === 'students' || kind === 'courses';
-  const [setupChoice, setSetupChoice] = useState<'' | 'yes' | 'no'>('');
-  // AXCELERATE-SETUP-CALENDARS (owner, 2026-12-01): with Yes, which master calendars: CoE, VoE or both.
-  const [setupCalendars, setSetupCalendars] = useState<{ coe: boolean; voe: boolean }>({ coe: false, voe: false });
 
   useEffect(() => {
     if (step !== 'one' || !cfg.one) return;
@@ -167,17 +232,10 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
   }, [query, step, kind, cfg.one]);
 
   if (!allowed) return null;
-  const reset = () => { setSetupChoice(''); setSetupCalendars({ coe: false, voe: false }); setStep(cfg.one ? 'choose' : 'all'); setQuery(''); setHits(null); setRuns({}); setError(''); setBusy(null); };
+  const reset = () => { setStep(cfg.one ? 'choose' : 'all'); setQuery(''); setHits(null); setRuns({}); setError(''); setBusy(null); };
   const working = busy !== null;
   const start = async (key: string, req: Parameters<typeof runAxcelerateImport>[0]) => {
-    if (asksSetup && !setupChoice) { setError('Answer the question about master calendars and the daily schedule first.'); return; }
-    if (asksSetup && setupChoice === 'yes' && !setupCalendars.coe && !setupCalendars.voe) { setError('Choose the CoE master calendar, the VoE master calendar or both.'); return; }
     setBusy(key); setError('');
-    if (asksSetup) {
-      const cals = setupChoice === 'yes' ? (['coe', 'voe'] as const).filter((k) => setupCalendars[k]) : [];
-      const { error: e } = await supabase.rpc('axcelerate_import_setup_choice', { p_import: setupChoice === 'yes', p_calendars: cals });
-      if (e) { setError(e.message); setBusy(null); return; }
-    }
     try { const run = await runAxcelerateImport(req, (r) => setRuns((m) => ({ ...m, [key]: r }))); setRuns((m) => ({ ...m, [key]: run })); onDone?.(); }
     catch (e) { setError(e instanceof Error ? e.message : 'The import stopped.'); }
     finally { setBusy(null); }
@@ -200,22 +258,6 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
           {busy === 'all' ? 'Importing…' : cfg.all.button}</Button>}
       </>}>
       <div className="space-y-4" data-testid={`axcelerate-import-${kind}-dialog`}>
-        {asksSetup && <fieldset className="rounded-md border border-background-200 p-3 text-sm" data-testid="axcelerate-setup-choice">
-          <legend className="px-1 font-medium">A course that is not in Skyline yet</legend>
-          <p className="text-foreground-600">It is created with its units. Also import its master calendar and daily schedule from aXcelerate? A course already in Skyline is never changed: its own units, master calendars and daily timing are used.</p>
-          <div className="mt-2 flex flex-wrap gap-4">
-            <label className="flex items-center gap-2"><input type="radio" name={`axcelerate-setup-${kind}`} checked={setupChoice === 'yes'} disabled={working} onChange={() => setSetupChoice('yes')} />Yes, import it</label>
-            <label className="flex items-center gap-2"><input type="radio" name={`axcelerate-setup-${kind}`} checked={setupChoice === 'no'} disabled={working} onChange={() => setSetupChoice('no')} />No, I will set it up myself</label>
-          </div>
-          {setupChoice === 'yes' && <div className="mt-3 rounded-md bg-background-50 p-2.5" data-testid="axcelerate-setup-calendars">
-            <p className="font-medium">Which master calendar?</p>
-            <div className="mt-1 flex flex-wrap gap-4">
-              <label className="flex items-center gap-2"><input type="checkbox" checked={setupCalendars.coe} disabled={working} onChange={(e) => setSetupCalendars((c) => ({ ...c, coe: e.target.checked }))} />CoE master calendar</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={setupCalendars.voe} disabled={working} onChange={(e) => setSetupCalendars((c) => ({ ...c, voe: e.target.checked }))} />VoE master calendar</label>
-            </div>
-            <p className="mt-1 text-xs text-foreground-600">Only the ticked calendar is made, with its daily schedule; a calendar the course already has is kept as it is.</p>
-          </div>}
-        </fieldset>}
         {step === 'choose' && cfg.one && <div className="grid gap-3 sm:grid-cols-2">
           <button type="button" className={card} onClick={() => setStep('one')} data-testid="axcelerate-import-one-card">
             <i className="ri-search-line text-2xl text-primary-600" aria-hidden="true" />
@@ -247,7 +289,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
                 </div>
                 <Button size="sm" disabled={working} onClick={() => void importOne(h.id)} data-testid="axcelerate-import-one">{busy === h.id ? 'Importing…' : cfg.one!.button}</Button>
               </div>
-              {runs[h.id] && (kind === 'students' && runs[h.id].cursor?.results?.[0] ? <><StudentOutcome r={runs[h.id].cursor.results![0]} />{runs[h.id].status !== 'running' ? <ImportSetupNotice refreshKey={runs[h.id].status} /> : null}</>
+              {runs[h.id] && (kind === 'students' && runs[h.id].cursor?.results?.[0] ? <><StudentOutcome r={runs[h.id].cursor.results![0]} /><ImportAfterRun run={runs[h.id]} /></>
                 : kind === 'agents' && runs[h.id].cursor?.agentResult ? <p className="rounded border border-green-300 p-3" role="status">
                     Agent {runs[h.id].cursor.agentResult!.action === 'error' ? <span className="text-red-700">not imported: {runs[h.id].cursor.agentResult!.message}</span>
                       : <>{runs[h.id].cursor.agentResult!.name}{runs[h.id].cursor.agentResult!.business ? ` (${runs[h.id].cursor.agentResult!.business})` : ''}: {runs[h.id].cursor.agentResult!.action}. Inactive until their agent agreement is signed.</>}</p>

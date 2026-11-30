@@ -163,6 +163,37 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   const shownCourses = courses.filter(c => (c.code+" "+c.name).toLowerCase().includes(courseQuery.toLowerCase()));
   const uniqueCount = new Set(rows.map(r => r.unit.code.trim().toLowerCase())).size;
   const hoursOf = (u: RtoUnit) => shownHours(u.id ? hours[u.id] : undefined, u.nominalHours);
+  // Hours typed straight into the course's units table (owner, 2026-11-30: "editable on a single page"): kept per unit until Save.
+  const [hourEdits, setHourEdits] = useState<Record<string, HoursSplit>>({});
+  const [hourSaving, setHourSaving] = useState(false);
+  const [hourSaveError, setHourSaveError] = useState("");
+  const editedHours = (u: RtoUnit) => (u.id ? hourEdits[u.id] : undefined) ?? hoursOf(u);
+  const editHours = (u: RtoUnit, patch: Partial<HoursSplit>) => {
+    if (!u.id) return;
+    const base = editedHours(u) ?? suggestHours(0);
+    setHourEdits(all => ({ ...all, [u.id as string]: { slitHours: base.slitHours, theoryHours: base.theoryHours, practicalHours: base.practicalHours, assessmentHours: base.assessmentHours, ...patch } }));
+    setHourSaveError("");
+  };
+  const hourRowBad = (h: HoursSplit) => h.slitHours <= 0 || h.theoryHours + h.practicalHours + h.assessmentHours !== h.slitHours;
+  const pendingHours = Object.entries(hourEdits);
+  const saveTypedHours = async () => {
+    if (hourSaving || !courseId || !pendingHours.length) return;
+    if (pendingHours.some(([, h]) => hourRowBad(h))) { setHourSaveError("Fix the red rows: SLIT hours above 0, and theory + practical + assessment equal to them."); return; }
+    setHourSaving(true); setHourSaveError("");
+    try {
+      const durations = new Map<string, number>();
+      for (let i = 0; i < pendingHours.length; i += 6) {
+        const done = await Promise.all(pendingHours.slice(i, i + 6).map(async ([unitId, h]) => ({ unitId, h, out: await saveUnitHours(unitId, h) })));
+        for (const { unitId, h, out } of done) durations.set(out.unitId ?? unitId, weeksForHours(out.slitHours ?? h.slitHours));
+      }
+      const course = details.find(d => d.course.id === courseId);
+      // Each unit's duration follows its SLIT hours, as the Unit hours editor saves it.
+      if (course && durations.size) await rto("units_save", { courseId, units: course.units.map(u => (u.id && durations.has(u.id) ? { ...u, defaultWeeks: durations.get(u.id) } : u)) });
+      setHourEdits({});
+      await refreshHours(courseId); await reloadCourse(courseId);
+    } catch (e) { setHourSaveError(e instanceof Error ? e.message : "The hours were not saved."); }
+    finally { setHourSaving(false); }
+  };
   const open = useCallback((entry: Entry) => {
     const shown = shownHours(entry.unit.id ? hours[entry.unit.id] : undefined, entry.unit.nominalHours);
     setSelected(entry); setAdding(false); setDraft({...entry.unit}); setNotice("");
@@ -360,6 +391,8 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     units={rows.flatMap(({ course, unit }) => unit.id ? [{ id: unit.id, code: unit.code, name: unit.name, course_id: course.id }] : [])}
     unitHint={bulk.hint} initialFiles={bulk.files} onClose={() => setBulk(null)} />;
   const dialogs = <>
+    {editingHours && selectedCourse && <UnitHoursEditor course={selectedCourse} onClose={() => setEditingHours(false)}
+      onSaved={() => { void refreshHours(selectedCourse.id); void reloadCourse(selectedCourse.id); }} />}
     {picking && selectedCourse && <AddUnitsFromTga course={selectedCourse} units={details.find(d => d.course.id === selectedCourse.id)?.units ?? []}
       onClose={() => setPicking(false)} onDone={() => void reloadCourse(selectedCourse.id)} />}
   </>;
@@ -455,8 +488,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         <label className="flex items-center gap-1.5 text-foreground-600"><input type="checkbox" checked={showDocs} onChange={event => setShowDocs(event.target.checked)} />Show document names</label>
       </div>
       {hoursError ? <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{hoursError}</p> : null}
-      {editingHours && selectedCourse ? <UnitHoursEditor inline course={selectedCourse} onClose={() => setEditingHours(false)}
-        onSaved={() => { setEditingHours(false); void refreshHours(selectedCourse.id); void reloadCourse(selectedCourse.id); }} /> : (() => {
+      {(() => {
         // Columns with nothing to show are left out (prerequisites, documents), so the table fits beside the course list.
         const showNeeds = paged.some(r => r.unit.id && needs[r.unit.id]?.length);
         const showDocCol = showDocs || paged.some(r => { const d = r.unit.id ? docs[r.unit.id] : undefined; return !!d && d.learning.length + d.resources.length + d.assessments.length + d.pending.length > 0; });
@@ -471,20 +503,30 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           {showNeeds ? <td className="px-3 py-2 text-xs">{r.unit.id && needs[r.unit.id]?.length ? <span className="block max-w-xs space-y-0.5">{needs[r.unit.id].map(n => <span key={n.id} className="block"><b className="text-amber-800">{n.code}</b> <span className="text-foreground-600">{r.course && details.find(d => d.course.id === r.course.id)?.units.find(u => u.id === n.id)?.name}</span></span>)}</span> : <span className="text-foreground-400">—</span>}</td> : null}
           {showDocCol ? <td className="px-3 py-2 text-xs">{documentSummary(r)}</td> : null}
           {(() => { const h = hoursOf(r.unit); const num = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
-            // Editors see the hours as boxes: a click opens the editable hours table in place (owner, 2026-11-30).
-            const box = (value: React.ReactNode, label: string, main = false) => canEdit && selectedCourse
-              ? <button type="button" aria-label={`Edit ${label} of ${r.unit.code}`} onClick={e => { e.stopPropagation(); setEditingHours(true); }} onKeyDown={e => e.stopPropagation()}
-                className={"inline-block min-w-[3.5rem] rounded-md border bg-background-50 px-2 py-1 text-right hover:border-primary-500 hover:bg-primary-50 " + (main ? "border-2 border-primary-300" : "border-background-300")}>{value}</button>
-              : value;
-            // The same columns as the Unit hours editor (owner, 2026-11-30): nominal, SLIT, theory, practical, assessment, weeks.
+            const editable = canEdit && !!selectedCourse && !!r.unit.id && r.unit.isActive;
+            const e = editable ? editedHours(r.unit) : h;
+            const changed = !!(r.unit.id && hourEdits[r.unit.id]);
+            const wrong = editable && changed && !!e && hourRowBad(e);
+            const stop = { onClick: (ev: React.MouseEvent) => ev.stopPropagation(), onKeyDown: (ev: React.KeyboardEvent) => ev.stopPropagation() };
+            const input = (value: number, label: string, onValue: (n: number) => void, main = false) => <input inputMode="numeric" aria-label={`${r.unit.code} ${label}`} {...stop}
+              value={value || (main ? "" : 0)} onChange={ev => onValue(ev.target.value.trim() === "" ? 0 : Math.max(0, Math.round(Number(ev.target.value) || 0)))}
+              className={"w-16 rounded-md bg-background-50 px-2 py-1 text-right text-sm " + (main ? "border-2 border-primary-300 font-semibold" : "border border-background-300") + (wrong ? " border-red-400" : "")} />;
             return <>
               <td className={num + " text-foreground-500"}>{r.unit.nominalHours ?? "—"}</td>
-              <td className={num}>{box(<span className={h?.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h?.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h ? h.slitHours : "—"}</span>, "SLIT hours", true)}</td>
-              {HOUR_PARTS.map(([key, label]) => <td key={key} className={num}>{box(h ? h[key] : "—", label.replace(/ hrs$/i, ""))}</td>)}
-              <td className={num + " text-foreground-700"}>{h && h.slitHours ? weeksForHours(h.slitHours) : "—"}</td>
+              <td className={num}>{editable && e ? input(e.slitHours, "SLIT hours", n => editHours(r.unit, suggestHours(n)), true)
+                : h ? <span className={h.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h.slitHours}</span> : "—"}</td>
+              {HOUR_PARTS.map(([key, label]) => <td key={key} className={num}>{editable && e ? input(e[key], label.replace(/ hrs$/i, ""), n => editHours(r.unit, { [key]: n } as Partial<HoursSplit>)) : h ? h[key] : "—"}</td>)}
+              <td className={num + (wrong ? " font-semibold text-red-700" : " text-foreground-700")}>{wrong && e ? (e.slitHours <= 0 ? "Enter hours" : `${e.theoryHours + e.practicalHours + e.assessmentHours} of ${e.slitHours}`) : e && e.slitHours ? weeksForHours(e.slitHours) : "—"}</td>
             </>; })()}
           <td className="px-3 py-2"><span className={"rounded-full px-2 py-0.5 text-xs font-semibold " + (r.unit.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{r.unit.isActive ? "Active" : "Inactive"}</span></td>
         </tr>)}</tbody></table>
+        {pendingHours.length ? <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-primary-200 bg-primary-50 px-3 py-2.5">
+          <span className="text-sm text-foreground-800"><b>{pendingHours.length}</b> unit{pendingHours.length === 1 ? "" : "s"} changed{hourSaveError ? <span className="ml-2 font-semibold text-red-700">{hourSaveError}</span> : null}</span>
+          <span className="flex gap-2">
+            <button type="button" disabled={hourSaving} onClick={() => { setHourEdits({}); setHourSaveError(""); }} className="rounded-lg border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Cancel</button>
+            <button type="button" disabled={hourSaving} onClick={() => void saveTypedHours()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{hourSaving ? "Saving…" : "Save hours"}</button>
+          </span>
+        </div> : null}
         {loading ? <p className="py-10 text-center text-sm text-foreground-500">Loading units…</p> : !filtered.length ? <p className="py-10 text-center text-sm text-foreground-500">{rows.some(r => r.course.id === courseId) ? "No matching units." : "No units yet. Use Add units to pick them from Training.gov.au."}</p> : null}
       </div>; })()}
       {pageCount > 1 ? <div className="mt-3 flex items-center justify-between text-xs text-foreground-500">

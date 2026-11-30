@@ -25,7 +25,8 @@ interface Exceptions {
 interface CatchUpNeed { enrolmentId: string; student: string; unitId: string; code: string; name: string; kind: string | null; catchUpRow: string | null; catchUpStart: string | null; catchUpEnd: string | null }
 interface IntakeCalendar {
   units: { unitId: string; code: string; name: string; order: number; intake: { type: CohortType; start: string; end: string }[] | null; nextStart: string | null }[];
-  students: { enrolmentId: string; name: string; units: Record<string, { state: "finished" | "placed" | "missing"; label: string; start?: string; end?: string }> }[];
+  students: { enrolmentId: string; name: string; units: Record<string, { state: "finished" | "placed" | "missing"; label: string; start?: string; end?: string }>;
+    outside?: { code: string; name: string | null; decision: "pending" | "credit_transfer" | "added_to_course" | "ignored"; courseUnit: string | null }[] }[];
 }
 type AssignTarget = { enrolmentId: string; unitId: string; student: string; code: string };
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
@@ -222,7 +223,15 @@ export default function CohortsPage() {
                 <td colSpan={4} className="px-2 py-1.5 font-semibold text-foreground-700">Finished / placed / missing</td>
                 {cal.students.map((st) => { const v = Object.values(st.units); const c = (k: string) => v.filter((x) => x.state === k).length;
                   return <td key={st.enrolmentId} className="px-2 py-1.5"><b className="text-green-800">{c("finished")}</b> / <b className="text-primary-800">{c("placed")}</b> / <b className="text-red-700">{c("missing")}</b></td>; })}
-              </tr></tfoot> : null}
+              </tr>
+              {cal.students.some((st) => st.outside?.length) ? <tr className="border-t border-background-200 align-top">
+                <td colSpan={4} className="px-2 py-1.5 font-semibold text-foreground-700">Units outside the course (from aXcelerate)
+                  <div className="font-normal text-foreground-500">Decide on the student's enrolment: credit transfer, added to the course, or ignore.</div></td>
+                {cal.students.map((st) => <td key={st.enrolmentId} className="space-y-0.5 px-2 py-1.5">{st.outside?.length ? st.outside.map((o) => <div key={o.code}>
+                  <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/lms/enrolments?enrolment=${st.enrolmentId}`}>{o.code}</Link>{" "}
+                  <span className={`rounded-full px-1.5 text-[10px] font-semibold ${o.decision === "pending" ? "bg-red-100 text-red-800" : "bg-background-200 text-foreground-600"}`}>
+                    {o.decision === "pending" ? "Needs a decision" : o.decision === "credit_transfer" ? `CT for ${o.courseUnit ?? ""}` : o.decision === "added_to_course" ? "Added to course" : "Ignored"}</span></div>) : "—"}</td>)}
+              </tr> : null}</tfoot> : null}
             </table>
           </div> : null}
         </div>;

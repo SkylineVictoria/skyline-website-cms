@@ -4,7 +4,8 @@ import { loadRules } from "../_shared/business-rules.ts";
 import { tokenRoles } from "../_shared/microsoft365.ts";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { simpleEmailHtml } from "../_shared/email-html.ts";
-import { createClickSendProvider, normalizePhoneNumber } from "../_shared/notification/sms.ts";
+import { createClickSendProvider } from "../_shared/notification/sms.ts";
+import { normalizeMobile } from "../_shared/validation/phone.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -216,7 +217,7 @@ async function textLink(admin: any, kind: "student" | "guardian", id: string, li
     const record = (outcome: string, code: string, to = "") => admin.rpc("invite_sms_record", { p_application: target.applicationId, p_who: kind,
       p_outcome: outcome, p_code: code, p_last_digits: to.slice(-3) }).then(() => undefined, () => undefined);
     if (!settings?.username || !settings?.apiKey) { await record("skipped", "not_connected"); return "not_connected"; }
-    const to = normalizePhoneNumber(String(target.mobile ?? ""));
+    const to = normalizeMobile(String(target.mobile ?? ""));
     if (!to) { await record("skipped", "no_mobile"); return "no_mobile"; }
     const provider = createClickSendProvider({ username: settings.username, apiKey: settings.apiKey, senderId: settings.from ?? undefined });
     const outcome = await provider.send({ deliveryId: id, to, body: `${wording(String(target.name ?? "").trim(), String(target.studentName ?? ""))}\n${link}` });
@@ -297,7 +298,7 @@ Deno.serve(async (request) => {
     try {
       if (target.kind === "phone") {
         const { data: settings } = await admin.rpc("invite_sms_settings");
-        const to = normalizePhoneNumber(String(target.to));
+        const to = normalizeMobile(String(target.to));
         if (!settings?.username || !to) return json({ error: "A text cannot be sent at the moment. Ask SLIT to check the text message connection." }, 502);
         const sent = await createClickSendProvider({ username: settings.username, apiKey: settings.apiKey, senderId: settings.from ?? undefined })
           .send({ deliveryId: who.user.id, to, body: `SLIT: your code is ${code}. It works for 10 minutes.` });

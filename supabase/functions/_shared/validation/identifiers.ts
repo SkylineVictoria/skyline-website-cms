@@ -1,5 +1,9 @@
 // Pure helpers shared by the portal (src/), the submission PDF and tests: Unique Student Identifier (USI) and phone numbers.
-// No imports and no runtime APIs, so the same file works in the browser, Deno and Node.
+// No runtime APIs, so the same file works in the browser, Deno and Node. formatPhone comes from ./phone.ts (libphonenumber-js, PHONE-AU);
+// the older country-picker helpers below stay only until the frontend moves to ./phone.ts in the next commit.
+import { formatPhone } from "./phone.ts";
+
+export { formatPhone };
 
 /* ---------------------------------------------------------------------- USI */
 
@@ -132,14 +136,6 @@ export function parseStoredPhone(raw: string): { dial: string; national: string 
   if (international) return international;
   const compact = text.replace(/[\s().-]/g, "");
   return /^04\d{8}$/.test(compact) ? { dial: DEFAULT_DIAL, national: compact.slice(1) } : null;
-}
-
-/** 041 234 5678 for Australia, +91 987 654 321 0 style otherwise. Unrecognised stored values are returned untouched. */
-export function formatPhone(raw: string): string {
-  const parsed = parseStoredPhone(raw);
-  if (!parsed) return String(raw ?? "");
-  // Australian numbers are shown nationally with their 0 (041 234 5678) so there is no +61 / 0 confusion.
-  return parsed.dial === DEFAULT_DIAL ? formatNational(parsed.dial, parsed.national) : `+${parsed.dial} ${formatNational(parsed.dial, parsed.national)}`;
 }
 
 /** Validation of a stored value; legacy values that are not understood are not flagged. */

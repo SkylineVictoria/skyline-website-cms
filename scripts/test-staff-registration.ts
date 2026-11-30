@@ -11,8 +11,8 @@ import * as PdfLib from "pdf-lib";
 // Offline unit tests for staff self-registration: phone normalisation (three twins kept in step), status transitions (kept in step with
 // the database), duplicate-check messages, submit rules, login routing and document reading with the deterministic mock provider.
 const load = createJiti(import.meta.url, { alias: { "@": path.resolve("src") } });
-const phone = await load.import<typeof import("../src/lib/staffPhone.ts")>("../src/lib/staffPhone.ts");
-const edgePhone = await load.import<typeof import("../supabase/functions/_shared/staff-phone.ts")>("../supabase/functions/_shared/staff-phone.ts");
+// PHONE-AU: the browser and the Edge Functions share one phone module (libphonenumber-js).
+const phone = await load.import<typeof import("../supabase/functions/_shared/validation/phone.ts")>("../supabase/functions/_shared/validation/phone.ts");
 const status = await load.import<typeof import("../src/lib/staffStatus.ts")>("../src/lib/staffStatus.ts");
 const staffStatusLib = status;
 const checklistLib = await load.import<typeof import("../src/lib/documentChecklist.ts")>("../src/lib/documentChecklist.ts");
@@ -2251,24 +2251,29 @@ test("Create Email for staff (2026-11-20): staff domain and faculty licence, exi
 
 const VECTORS: Array<[string, string | null]> = [
   ["+61 412 345 678", "+61412345678"], ["0412 345 678", "+61412345678"], ["+61 (0)412 345 678", "+61412345678"], ["0061412345678", "+61412345678"],
-  ["(02) 9876 5432", "+61298765432"], ["+44 7700 900123", "+447700900123"], ["9876543210", null], ["+0123", null], ["", null], ["abc", null],
-  ["+61-412-345-678", "+61412345678"], ["  +61412345678  ", "+61412345678"], ["04123456", null],
+  ["(02) 9876 5432", "+61298765432"], ["+44 7911 123456", "+447911123456"], ["9876543210", null], ["+0123", null], ["", null], ["abc", null],
+  ["+61-412-345-678", "+61412345678"], ["  +61412345678  ", "+61412345678"], ["04123456", null], ["+61 0412 345 678", "+61412345678"],
 ];
 
 test("phone numbers in different formats normalise to the same E.164 value", () => {
   for (const [input, expected] of VECTORS) {
-    assert.equal(phone.toE164(input), expected, `browser twin: ${input}`);
-    assert.equal(edgePhone.toE164(input), expected, `edge function twin: ${input}`);
+    assert.equal(phone.normalizePhone(input), expected, `shared phone module: ${input}`);
   }
   const forms = ["0412 345 678", "+61 412 345 678", "+61 (0)412-345-678", "0061 412 345 678", "(+61) 412 345 678"];
-  assert.equal(new Set(forms.map((f) => phone.toE164(f))).size, 1, "every format of one number is one value");
+  assert.equal(new Set(forms.map((f) => phone.normalizePhone(f))).size, 1, "every format of one number is one value");
+  assert.ok(read("supabase/functions/staff-register/core.ts").includes('normalizePhone(form.get("phone"))'), "the Edge Function normalises on the server too");
 });
 
-test("the browser, the edge function and the database normalise the same vectors", () => {
+test("whatever the browser accepts, the database stores as the same E.164 value", () => {
   const sql = read("supabase/tests/hr_staff_registration.sql");
   const pairs = [...sql.matchAll(/select is\(hr\.phone_e164\('([^']*)'\), (null|'([^']*)'),/g)].map((m) => [m[1], m[3] ?? null] as const);
   assert.ok(pairs.length >= 8, "the SQL test lists the shared vectors");
-  for (const [input, expected] of pairs) assert.equal(phone.toE164(input), expected, `SQL vector ${input}`);
+  // The browser is stricter (libphonenumber checks number ranges); a number it accepts must normalise the same way in hr.phone_e164().
+  for (const [input, expected] of pairs) {
+    const browser = phone.normalizePhone(input);
+    if (browser !== null) assert.equal(browser, expected, `SQL vector ${input}`);
+  }
+  assert.ok(pairs.filter(([, expected]) => expected !== null).some(([input]) => phone.normalizePhone(input) !== null), "the vectors include numbers both accept");
 });
 
 /* ------------------------------------------------------------------ status transitions */
@@ -3705,7 +3710,7 @@ test("simple employees: validation, file checks, upload path, two statuses", asy
   assert.equal(emp.mobileProblem(""), "Enter the mobile number.");
   assert.equal(emp.mobileProblem("+6141234"), "Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.");
   assert.equal(emp.mobileProblem("+9112"), "Enter a valid phone number for the selected country.");
-  assert.equal(emp.formatMobile("+61412345678"), "041 234 5678");
+  assert.equal(phone.formatPhone("+61412345678"), "0412 345 678");
   assert.ok(read("src/pages/admin/components/EmployeeFormDialog.tsx").includes("<PhoneInput"), "the form uses the student / agent phone field");
   const phoneSql = read("supabase/migrations/20261110190000_hr_employee_phone_like_students.sql");
   assert.ok(phoneSql.includes("'^\\+61[1-9]\\d{8}$'") && phoneSql.includes("Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678."), "the database uses the same rule and message");
@@ -4344,13 +4349,15 @@ test("shared rules: the student forms and the staff wizard call the same functio
 });
 
 test("shared rules: phone, email, name, date of birth, emergency contact, address and files", () => {
-  // Phone: the country-code field's value (E.164) with one of the picker's nine countries.
+  // Phone: the PhoneInput value (E.164); any country libphonenumber knows (PHONE-AU).
   assert.equal(person.phoneProblem("+61412345678", "missing"), "");
   assert.equal(person.phoneProblem("", "missing"), "missing");
-  assert.equal(person.phoneProblem("0412345678", "missing"), "missing", "no country code");
-  assert.equal(person.phoneProblem("+33123456789", "missing"), "missing", "a country that is not offered");
-  assert.equal(person.phoneProblem("+6141234567", "missing"), "Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.");
-  assert.equal(person.phoneProblem("+9198765", "missing"), "Enter a valid phone number for the selected country.");
+  assert.equal(person.phoneProblem("0412345678", "missing"), "missing", "not stored as E.164");
+  assert.equal(person.phoneProblem("+33123456789", "missing"), "", "any country");
+  assert.equal(person.phoneProblem("+611300123456", "missing"), "", "1300 numbers are phones");
+  assert.equal(person.phoneProblem("+6141234567", "missing"), phone.PHONE_MESSAGE);
+  assert.equal(person.phoneProblem("+9198765", "missing"), phone.PHONE_MESSAGE);
+  assert.equal(person.mobileProblem("+61298765432"), phone.MOBILE_MESSAGE, "a landline is not a mobile");
   assert.equal(person.mobileProblem(""), "Enter your mobile number.");
   // Email and name.
   assert.equal(person.emailProblem(""), "Enter your email address.");
@@ -4370,7 +4377,7 @@ test("shared rules: phone, email, name, date of birth, emergency contact, addres
     name: "Enter the emergency contact's name.", phone: "Enter the emergency contact's phone number.", relationship: "Enter how they are related to the student." });
   assert.equal(person.emergencyContactProblems({ name: "Em", phone: "+61422333444", relationship: "" }, "you").relationship, "Enter how they are related to you.");
   assert.deepEqual(person.emergencyContactProblems({ name: "Em", phone: "+61422333444", relationship: "Sibling" }), {});
-  assert.equal(person.emergencyContactProblems({ name: "Em", phone: "+6142", relationship: "Sibling" }).phone, "Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.");
+  assert.equal(person.emergencyContactProblems({ name: "Em", phone: "+6142", relationship: "Sibling" }).phone, phone.PHONE_MESSAGE);
   // Address: Australia needs a state from the list and a 4-digit postcode.
   const address = { street: "1 Example St", line2: "", suburb: "Melbourne", state: "vic", postcode: "3000", country: "Australia" };
   assert.deepEqual(person.addressProblems(address), {});

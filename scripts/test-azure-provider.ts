@@ -992,7 +992,8 @@ test("pdf: qualifications list is printed once, single fields only fill in when 
 });
 
 // ---- SMS transport: ClickSend adapter (mock-only; injected fake fetch, global fetch stays forbidden) ----
-import { CLICKSEND_API, MAX_SMS_BODY_CHARS, cleanSmsBody, createClickSendProvider, createMockSmsProvider, normalizePhoneNumber, selectSmsProvider, type SmsMessage } from "../supabase/functions/_shared/notification/sms.ts";
+import { CLICKSEND_API, MAX_SMS_BODY_CHARS, cleanSmsBody, createClickSendProvider, createMockSmsProvider, selectSmsProvider, type SmsMessage } from "../supabase/functions/_shared/notification/sms.ts";
+import { normalizeMobile as normalizePhoneNumber } from "../supabase/functions/_shared/validation/phone.ts";
 
 const CS_USER = "synthetic-user@example.test";
 const CS_KEY = "SYNTHETIC-CLICKSEND-KEY-0001";

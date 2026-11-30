@@ -15,7 +15,7 @@ import { emailConflictBody } from "../_shared/identity-email.ts";
 import { contactCodeEmail, newCode, newLinkToken, sendText, sha256Hex } from "../_shared/contact-links.ts";
 import { readHrMailConfig, selectHrMailProvider } from "../_shared/hr-mail.ts";
 import { HR_MAIL_ENV } from "../_shared/hr-mail-drain.ts";
-import { normalizePhoneNumber } from "../_shared/notification/sms.ts";
+import { normalizeMobile } from "../_shared/validation/phone.ts";
 
 const mailEnv: Record<string, string> = {};
 for (const key of HR_MAIL_ENV) mailEnv[key] = Deno.env.get(key) ?? "";
@@ -239,7 +239,7 @@ Deno.serve(async (req) => {
 
         // CONTACT-VERIFY: a mobile was given: it is kept on the CMS user and the invitation also goes by text (its own link).
         let text: string | null = null;
-        const mobile = typeof parsed.mobile === "string" && parsed.mobile.trim() ? normalizePhoneNumber(parsed.mobile) : null;
+        const mobile = typeof parsed.mobile === "string" && parsed.mobile.trim() ? normalizeMobile(parsed.mobile) : null;
         if (typeof parsed.mobile === "string" && parsed.mobile.trim() && !mobile) text = "invalid_mobile";
         if (mobile) {
           await admin.from("cms_users").update({ mobile }).eq("id", reserved.id);

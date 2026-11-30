@@ -22,11 +22,19 @@ const th = "px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide te
 const addDay = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000) + 1;
 /** The plan with these rows: the per-day log (units and their hours on each teaching day) is built again from the rows. */
-function planOf(rows: VoeRow[], isBreak: (d: string) => boolean): VoePlan {
+function planOf(laid: VoePlan, rows: VoeRow[], moved: Set<string>, isBreak: (d: string) => boolean): VoePlan {
+  // VOE-40 (owner, 2026-11-30: "40h is max for VoE"): the laid-out days keep their own hours (20 h while sharing, 40 h alone);
+  // only units whose dates were picked by hand are placed again, at 40 h alone or 20 h when another unit runs that day.
+  if (!moved.size) return { rows, log: laid.log };
   const log = new Map<string, { code: string; rate: number }[]>();
-  for (const r of rows) for (let d = r.startDate; d <= r.endDate; d = addDay(d, 1)) {
-    if (isBreak(d)) continue;
-    log.set(d, [...(log.get(d) ?? []), { code: r.code, rate: Math.max(...r.rates) }]);
+  for (const [d, list] of laid.log) { const keep = list.filter(x => !moved.has(x.code)); if (keep.length) log.set(d, keep); }
+  for (const r of rows) {
+    if (!moved.has(r.code)) continue;
+    for (let d = r.startDate; d <= r.endDate; d = addDay(d, 1)) {
+      if (isBreak(d)) continue;
+      const others = log.get(d) ?? [];
+      log.set(d, [...others, { code: r.code, rate: others.length ? Math.min(...r.rates) : Math.max(...r.rates) }]);
+    }
   }
   return { rows, log };
 }
@@ -95,10 +103,18 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   const units = useMemo(() => (master?.rows ?? []).filter(r => (r.hours ?? 0) > 0)
     .map(r => ({ unitId: r.unitId, code: r.code, hours: r.hours ?? 0, rate: rates[r.unitId] ?? defaultRate(), prerequisites: r.prerequisites })), [master, rates]);
   const laid = useMemo(() => (start ? voeLayout(units, start, isBreak, method) : null), [units, start, isBreak, method]);
-  const plan = useMemo(() => (laid ? planOf(laid.rows.map(r => {
-    const own = dates[r.unitId];
-    return own && own.startDate && own.endDate && own.endDate >= own.startDate ? { ...r, startDate: own.startDate, endDate: own.endDate, days: daysBetween(own.startDate, own.endDate) } : r;
-  }), isBreak) : null), [laid, dates, isBreak]);
+  const plan = useMemo(() => {
+    if (!laid) return null;
+    const moved = new Set<string>();
+    const list = laid.rows.map(r => {
+      const own = dates[r.unitId];
+      // Only dates that differ from the laid-out ones count as picked by hand (a saved calendar comes back with its own dates).
+      if (!own || !own.startDate || !own.endDate || own.endDate < own.startDate || (own.startDate === r.startDate && own.endDate === r.endDate)) return r;
+      moved.add(r.code);
+      return { ...r, startDate: own.startDate, endDate: own.endDate, days: daysBetween(own.startDate, own.endDate) };
+    });
+    return planOf(laid, list, moved, isBreak);
+  }, [laid, dates, isBreak]);
   const rows = useMemo(() => plan?.rows ?? [], [plan]);
   const weeks = useMemo(() => (plan && start ? voeWeeks(plan, start, isBreak) : []), [plan, start, isBreak]);
   /** Every cycle: the first as on screen, each later one laid out from the day after the one before it ends. */

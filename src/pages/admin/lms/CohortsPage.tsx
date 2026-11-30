@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { Modal } from "@/pages/admin/components/ui";
+import { roomAvailability, trainerAvailability, type AvailabilityRow, type RoomUse } from "@/lib/bookingApi";
+import { onRules, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
@@ -75,13 +77,13 @@ export default function CohortsPage() {
 
   const card = (c: Cohort) => {
     const coe = c.calendar === "coe";
-    const removable = canManage && !c.members && (c.type !== "regular" || !c.classes);
+    const removable = canManage && !c.members; // any batch nobody is in (owner, 2026-11-30); its unused classes go with it
     return <div key={c.id} className={`relative rounded-lg border ${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
       <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full px-3 py-2.5 pr-10 text-left">
         <div className="flex flex-wrap items-center gap-1.5">
           {c.type === "regular" ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${coe ? "bg-primary-600" : "bg-sky-700"}`}>{coe ? "CoE" : "VoE"}</span>
             : <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{c.unitCode ?? "Unit"}</span>}
-          <span className="truncate text-sm font-semibold text-foreground-950">{c.type === "regular" ? (c.intakeName ?? c.name) : c.name}</span>
+          <span className="truncate text-sm font-semibold text-foreground-950">{c.name}</span>
         </div>
         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-foreground-700">
           <span>{c.type === "regular" ? <>Starts <b>{fmt(c.start)}</b></> : <><b>{fmt(c.start)}</b> – <b>{fmt(c.end)}</b></>}</span>
@@ -91,7 +93,7 @@ export default function CohortsPage() {
         </p>
       </button>
       {removable ? <button type="button" title="Remove" aria-label={`Remove ${c.name}`}
-        onClick={() => { if (window.confirm(c.type === "regular" ? `Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : "VoE"} cohort? It has no students or classes.` : `Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
+        onClick={() => { if (window.confirm(c.type === "regular" ? `Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : "VoE"} cohort ${c.name}? Nobody is in it; its ${c.classes ?? 0} classes are removed with it.` : `Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
         className="absolute right-2 top-2 rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
     </div>;
   };
@@ -140,7 +142,7 @@ export default function CohortsPage() {
         {!groups.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No courses yet.</p> : null}
       </div>
       {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
-      <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.type === "regular" ? (current.intakeName ?? current.name) : current.name}` : ""}>
+      <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
         {current ? <CohortDetail cohort={current} canManage={canManage} onChanged={load} /> : null}
       </Modal>
     </div>
@@ -148,6 +150,24 @@ export default function CohortsPage() {
 }
 
 type WeekRow = { weekday: number; start: string; end: string; type: "theory" | "practical" | "assessment"; roomId: string; trainerId: string };
+type BusyWindow = { weekday: number; start: string; end: string; day: string };
+const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+/** Half-hour class times between the Business Rules' earliest and latest (lms.class_suggestion_hours; 07:00–22:00 until loaded). */
+const classTimes = () => {
+  const h = ruleObject("lms.class_suggestion_hours", { earliest: "07:00" as unknown, latest: "22:00" as unknown });
+  const ok = (v: unknown) => (typeof v === "string" && /^\d{2}:(00|30)$/.test(v) ? toMin(v) : null);
+  const a = ok(h.earliest) ?? 7 * 60, b = ok(h.latest) ?? 22 * 60;
+  const [lo, hi] = a < b ? [a, b] : [7 * 60, 22 * 60];
+  return Array.from({ length: Math.floor((hi - lo) / 30) + 1 }, (_, k) => hhmm(lo + k * 30));
+};
+let CLASS_TIMES = classTimes();
+onRules(() => { CLASS_TIMES = classTimes(); });
+/** A trainer with no availability set: Business Rules lms.class_setup_availability_fallback (as the daily timetable). */
+const trainerFallback = (): AvailabilityRow[] => {
+  const fb = ruleObject("lms.class_setup_availability_fallback", { days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as unknown, start: "09:00", end: "22:00" });
+  return (Array.isArray(fb.days) ? fb.days : []).map((d) => weekdayIndex(String(d))).filter((d) => d >= 0).map((weekday) => ({ weekday, start: String(fb.start), end: String(fb.end) }));
+};
 /** New Prerequisite / Catch-up batch (owner, 2026-11-30): made on the fly, no master calendar: course, unit, dates, its classes each week, seats. */
 function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: CohortType; initialCourse?: string; onCreated: (label: string) => void; onCancel: () => void }) {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
@@ -176,6 +196,58 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
     return () => { live = false; };
   }, [f.course]);
   const setRow = (i: number, patch: Partial<WeekRow>) => setWeek((w) => w.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+
+  // AVAILABILITY (owner, 2026-11-30): only free times, rooms and trainers are offered, from Bookings (room open hours, trainer
+  // availability, other cohorts' weeks) and the classes already booked on these dates, the same sources as the daily timetable.
+  const [roomHours, setRoomHours] = useState<Record<string, { avail: AvailabilityRow[]; uses: RoomUse[] }>>({});
+  const [trainerHours, setTrainerHours] = useState<Record<string, { avail: AvailabilityRow[]; uses: RoomUse[] }>>({});
+  const [busyWin, setBusyWin] = useState<{ trainers: Record<string, BusyWindow[]>; rooms: Record<string, BusyWindow[]> } | null>(null);
+  const roomKey = rooms.map((r) => r.id).join(","), staffKey = staff.map((s) => s.id).join(",");
+  useEffect(() => {
+    for (const id of roomKey ? roomKey.split(",") : []) void roomAvailability(id)
+      .then((r) => setRoomHours((m) => ({ ...m, [id]: { avail: r.availability, uses: r.bookings } }))).catch(() => setRoomHours((m) => ({ ...m, [id]: { avail: [], uses: [] } })));
+  }, [roomKey]);
+  useEffect(() => {
+    for (const id of staffKey ? staffKey.split(",") : []) void trainerAvailability(id)
+      .then((r) => setTrainerHours((m) => ({ ...m, [id]: { avail: r.availability, uses: r.bookings } }))).catch(() => setTrainerHours((m) => ({ ...m, [id]: { avail: [], uses: [] } })));
+  }, [staffKey]);
+  useEffect(() => {
+    if (!f.start) return;
+    let live = true;
+    void supabase.rpc("rto_busy_windows_from", { p_start: f.start }).then(({ data }) => { if (live) setBusyWin((data as typeof busyWin) ?? { trainers: {}, rooms: {} }); });
+    return () => { live = false; };
+  }, [f.start]);
+  const inRange = (u: RoomUse) => (!u.endDate || u.endDate >= f.start) && u.startDate <= f.end;
+  const overlapsUse = (uses: RoomUse[], wd: number, s: number, e: number) => uses.some((u) => u.weekday === wd % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s && inRange(u));
+  const overlapsBusy = (list: BusyWindow[] | undefined, wd: number, s: number, e: number) => (list ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= f.end);
+  const covers = (rows: AvailabilityRow[], wd: number, s: number, e: number) => rows.some((r) => r.weekday === wd % 7 && toMin(r.start) <= s && toMin(r.end) >= e);
+  const roomFree = (id: string, i: number, wd: number, s: number, e: number) => {
+    if (week.some((o, k) => k !== i && o.roomId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s)) return false;
+    const h = roomHours[id];
+    if (h && h.avail.length && !covers(h.avail, wd, s, e)) return false;
+    if (h && overlapsUse(h.uses, wd, s, e)) return false;
+    return !overlapsBusy(busyWin?.rooms[id], wd, s, e);
+  };
+  const trainerFree = (id: string, i: number, wd: number, s: number, e: number) => {
+    if (week.some((o, k) => k !== i && o.trainerId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s)) return false;
+    const h = trainerHours[id];
+    if (h && !covers(h.avail.length ? h.avail : trainerFallback(), wd, s, e)) return false;
+    if (h && overlapsUse(h.uses, wd, s, e)) return false;
+    return !overlapsBusy(busyWin?.trainers[id], wd, s, e);
+  };
+  /** Can row i run from s to e: not over another class of its day, and its room / trainer (or, when none is picked, at least one) free then. */
+  const slotFree = (w: WeekRow, i: number, s: number, e: number) =>
+    !week.some((o, k) => k !== i && o.weekday === w.weekday && toMin(o.start) < e && toMin(o.end) > s)
+    && (w.roomId ? roomFree(w.roomId, i, w.weekday, s, e) : !rooms.length || rooms.some((r) => roomFree(r.id, i, w.weekday, s, e)))
+    && (w.trainerId ? trainerFree(w.trainerId, i, w.weekday, s, e) : !staff.length || staff.some((t) => trainerFree(t.id, i, w.weekday, s, e)));
+  const startTimes = (w: WeekRow, i: number) => CLASS_TIMES.slice(0, -1).filter((t) => slotFree(w, i, toMin(t), toMin(t) + 30));
+  const endTimes = (w: WeekRow, i: number) => {
+    const out: string[] = [];
+    if (!w.start) return out;
+    for (const t of CLASS_TIMES) { if (t <= w.start) continue; if (!slotFree(w, i, toMin(w.start), toMin(t))) break; out.push(t); }
+    return out;
+  };
+
   const create = async () => {
     setBusy(true); setError("");
     const { data, error: e } = await supabase.rpc("batch_onfly_create", { p_course: f.course, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end,
@@ -200,6 +272,14 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
   if (f.capacity && (!Number.isInteger(seats) || seats < 1 || seats > 1000)) problems.push("Seats must be a whole number from 1 to 1000.");
   week.forEach((w, i) => { if (!w.start || !w.end || w.end <= w.start) problems.push(`Class ${i + 1} (${DAYS[w.weekday - 1]}): the end time must be after the start time.`); });
   week.forEach((w, i) => week.forEach((o, k) => { if (k > i && o.weekday === w.weekday && o.start < w.end && w.start < o.end) problems.push(`Classes ${i + 1} and ${k + 1} overlap on ${DAYS[w.weekday - 1]}.`); }));
+  week.forEach((w, i) => {
+    if (!w.start || !w.end || w.end <= w.start) return;
+    const s = toMin(w.start), e = toMin(w.end), day = DAYS[w.weekday - 1];
+    if (w.roomId && !roomFree(w.roomId, i, w.weekday, s, e)) problems.push(`Class ${i + 1} (${day} ${w.start}–${w.end}): the room is not free then (Bookings).`);
+    if (w.trainerId && !trainerFree(w.trainerId, i, w.weekday, s, e)) problems.push(`Class ${i + 1} (${day} ${w.start}–${w.end}): the trainer is not available then (Bookings).`);
+    if (!w.roomId) problems.push(`Class ${i + 1} (${day}): pick a room.`);
+    if (!w.trainerId) problems.push(`Class ${i + 1} (${day}): pick a trainer.`);
+  });
   return (
     <section aria-label={`New ${label} batch`} className="space-y-4">
       <p className="text-sm text-foreground-600">Made on the fly for one unit: its own dates and class times. It does not follow the master calendar.</p>
@@ -219,10 +299,24 @@ function NewOnflyBatch({ type, initialCourse, onCreated, onCancel }: { type: Coh
           <tbody>{week.map((w, i) => <tr key={i} className="border-t border-background-100">
             <td className="px-2 py-1"><select aria-label="Day" className={cell} value={w.weekday} onChange={(e) => setRow(i, { weekday: Number(e.target.value) })}>{DAYS.map((d, k) => <option key={d} value={k + 1}>{d}</option>)}</select></td>
             <td className="px-2 py-1"><select aria-label="Kind" className={cell} value={w.type} onChange={(e) => setRow(i, { type: e.target.value as WeekRow["type"] })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select></td>
-            <td className="px-2 py-1"><input type="time" aria-label="Start time" className={cell} value={w.start} onChange={(e) => setRow(i, { start: e.target.value })} /></td>
-            <td className="px-2 py-1"><input type="time" aria-label="End time" className={cell} value={w.end} onChange={(e) => setRow(i, { end: e.target.value })} /></td>
-            <td className="px-2 py-1"><select aria-label="Room" className={cell} value={w.roomId} onChange={(e) => setRow(i, { roomId: e.target.value })}><option value="">No room yet</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></td>
-            <td className="px-2 py-1"><select aria-label="Trainer" className={cell} value={w.trainerId} onChange={(e) => setRow(i, { trainerId: e.target.value })}><option value="">No trainer yet</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></td>
+            {(() => {
+              // Only free times, rooms and trainers are listed; a picked one that is no longer free stays, marked, so it can be changed.
+              const starts = startTimes(w, i), ends = endTimes(w, i);
+              const s = w.start ? toMin(w.start) : -1, e = w.end ? toMin(w.end) : -1, timed = s >= 0 && e > s;
+              const freeRooms = rooms.filter((r) => !timed || roomFree(r.id, i, w.weekday, s, e));
+              const freeStaff = staff.filter((t) => !timed || trainerFree(t.id, i, w.weekday, s, e));
+              const keep = <T extends { id: string },>(list: T[], all: T[], id: string) => (id && !list.some((x) => x.id === id) ? [...list, ...all.filter((x) => x.id === id)] : list);
+              return <>
+                <td className="px-2 py-1"><select aria-label="Start time" className={cell} value={w.start} onChange={(ev) => { const v = ev.target.value; setRow(i, { start: v, end: w.end > v ? w.end : "" }); }}>
+                  <option value="">—</option>{(w.start && !starts.includes(w.start) ? [w.start, ...starts] : starts).map((t) => <option key={t} value={t}>{t}{starts.includes(t) ? "" : " (not free)"}</option>)}</select></td>
+                <td className="px-2 py-1"><select aria-label="End time" className={cell} value={w.end} disabled={!w.start} onChange={(ev) => setRow(i, { end: ev.target.value })}>
+                  <option value="">—</option>{(w.end && !ends.includes(w.end) ? [w.end, ...ends] : ends).map((t) => <option key={t} value={t}>{t}{ends.includes(t) ? "" : " (not free)"}</option>)}</select></td>
+                <td className="px-2 py-1"><select aria-label="Room" className={cell} value={w.roomId} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
+                  {keep(freeRooms, rooms, w.roomId).map((r) => <option key={r.id} value={r.id}>{r.name}{freeRooms.some((x) => x.id === r.id) ? "" : " (not free)"}</option>)}</select></td>
+                <td className="px-2 py-1"><select aria-label="Trainer" className={cell} value={w.trainerId} onChange={(ev) => setRow(i, { trainerId: ev.target.value })}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
+                  {keep(freeStaff, staff, w.trainerId).map((t) => <option key={t.id} value={t.id}>{t.name}{freeStaff.some((x) => x.id === t.id) ? "" : " (not available)"}</option>)}</select></td>
+              </>;
+            })()}
             <td className="px-2 py-1 text-right">{week.length > 1 ? <button type="button" aria-label="Remove this class" className="text-red-700 hover:underline" onClick={() => setWeek((x) => x.filter((_, k) => k !== i))}>✕</button> : null}</td>
           </tr>)}</tbody></table>
         <button type="button" className="m-2 text-sm font-semibold text-primary-700 hover:underline" onClick={() => setWeek((x) => [...x, { ...x[x.length - 1], weekday: Math.min(7, x[x.length - 1].weekday + 1) }])}>+ Add a class</button>

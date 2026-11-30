@@ -57,7 +57,7 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
   const [error, setError] = useState("");
   useEffect(() => { setItems(saved); setTyped({}); }, [saved]);
   const dirty = Object.keys(typed).length > 0;
-  const shown = (key: BoxKey) => typed[key] ?? dollars(key === "total" ? (items.length ? feeTotal(items) : null) : sum(items, BOXES.find(b => b.key === key && "types" in b && b.types)?.types ?? []));
+  const shown = (key: BoxKey) => typed[key] ?? dollars(key === "total" ? (items.length ? feeTotal(items) : null) : sum(items, (BOXES.find(b => b.key === key && "types" in b && b.types) as { types?: FeeType[] } | undefined)?.types ?? []));
 
   const change = (key: BoxKey, value: string) => { setTyped(t => ({ ...t, [key]: value })); setError(""); };
   const build = (): FeeItem[] | string => {

@@ -29,7 +29,7 @@ export default function LmsPage() {
   // Retired areas stay in the URL space so old links redirect instead of 404ing.
   const { area } = useParams<{ area?: LmsArea | "dashboard" | "batches" | "batch-allocation" | "assessment-allocation" | "submissions" | "unit-delivery" | "room-grid" }>();
   const selected = LMS_MENU.find(x => x.id === area);
-  if (!area || area === "dashboard") return <Navigate to="/admin/course-fees" replace />;
+  if (!area || area === "dashboard") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "courses") return <LmsCoursesPage />;
   if (area === "units") return <LmsUnitsPage />;
   if (area === "master-calendar") return <LmsCourseCalendarsPage key="master" kind="master" />;

@@ -26,9 +26,8 @@ const publicWebsite: Entry = { id: "public_website", label: "View public website
 
 // SIMPLE-MENU (owner 2026-11-29: "remove unwanted screens and calendars ... so a dumb admin can follow navigation"): the sidebar is
 // grouped by task with plain names. Each link keeps its access from the configured menu (admin_menu_items) or, for LMS screens, from
-// LMS_MENU as before. Hidden from the sidebar (their addresses still work): LMS › Courses (Courses is the one course list), Units (inside
-// each course), Weekly calendar and Master calendar (Course calendar and Timetable cover them), the Sign status tabs and the integration
-// sub-pages (tabs on their own page). Anything the layout below does not place is listed under "Other", so no page disappears.
+// LMS_MENU as before. Weekly calendar, the old Master calendar address, the Sign status tabs and integration sub-pages
+// still work by URL. Unplaced links from the configured menu are listed under "Other".
 const lms = (id: string, label?: string): Entry | null => {
   const entry = LMS_MENU.find((item) => item.id === id);
   return entry ? { id: `lms-${entry.id}`, label: label ?? entry.label, icon: entry.icon, route: entry.route } : null;
@@ -61,8 +60,9 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[]; single?:
     // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
     lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results")] },
   { id: "lms-reports", label: "Reports", icon: "ri-bar-chart-box-line", items: [lms("completion", "Completion & certificates")] },
+  // rule-policy: technical simple-menu This group links to existing admin screens.
   { id: "lms-setup", label: "Setup", icon: "ri-tools-line", divider: true, items: [
-    { route: "/admin/course-fees", label: "Courses" }, lms("setup-course-master"), lms("master-calendar"), lms("setup-slots"), lms("setup-holidays"),
+    lms("courses"), lms("units"), { route: "/admin/course-fees", label: "Course fees" }, lms("master-calendar"), lms("setup-slots"), lms("setup-holidays"),
     lms("setup-rooms"), lms("setup-compliance")] },
   { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
     "/admin/applications", "/admin/students", "/admin/qualifications", "/admin/agents", "/admin/businesses", "/agency/registrations"] },

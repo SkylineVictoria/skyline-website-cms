@@ -1570,3 +1570,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## One intake per student, intake calendar (20261201005000)
 - trigger batch_students_keep_intake_home (aXcelerate import keeps a cohort / intake home), imported_place archives other homes, cohort_group_calendar(group).
+
+## Units outside the course, enrolment calendar, CoE / VoE from the enrolment (20261201006000, 20261201007000)
+- enrolment_outside_units + outside_unit_decide(id, decision, course unit, note, start, end); axcelerate_import_unit_results keeps units not in the course; enrolment_full_calendar(enrolment); enrolment_calendar uses enrolment_type first.

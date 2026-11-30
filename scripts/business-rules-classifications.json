@@ -2113,13 +2113,17 @@
       "994b4bceaf2da881ddf67435981109ab01fcb3e38b8387e3b8625ce62f85ce97",
       "db3d6d1ce7e64ca0c543cfbb9d626e609844079c1071e0f8bb04d7b5d2b48bb5",
       "8228b34cfa8603da4923a62f3280b0f05006d31fa82451b53148025d895e3659",
-      "d486dbcd8996fb82f1bae7903ab81bac0f84e10c294b2c254ec71cd8e320ce30"
+      "d486dbcd8996fb82f1bae7903ab81bac0f84e10c294b2c254ec71cd8e320ce30",
+      "fb0e31052ce6cd5ac4a90d7b8e8986b24c2c21e0554680a9f242217f255f9133",
+      "6d67c5521c0bfa342c2cb04f164700321e79b6e803532167bd1efdc4796f38ac",
+      "29b479de3d62c6b3ccc3a791c402c70602561efd7b9515b8e7573d04e4de8c03",
+      "9401388d9a05f9244cb763af917221a325b650a832ad457509a1432a371558df"
     ]
   },
   {
     "type": "technical",
     "id": "lms-restructure-setup-data",
-    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, prerequisite batches with every prerequisite unit back to back for its weeks (only for courses with prerequisite units), the Imported cohort / intake for students imported from aXcelerate (finished units kept, a unit running in the aXcelerate class kept, the rest placed in the Imported intake in master calendar order, missed units flagged for catch-up), the CoE / VoE of an enrolment from its own type, moving a unit back to the intake Regular batch while it still runs it, the student full calendar and intake view, units from aXcelerate outside the course kept for a decision (credit transfer records outcome 60 with activity dates through the unit result; added to the course once the unit exists; ignored with a note) and counted under needs attention, one home membership per student in a cohort / intake (the aXcelerate import keeps it), the intake calendar, catch-up assignment to an intake Catch-up batch (the unit with its own dates and classes, the student placed, the unit problems resolved), VoE cohorts sharing the booked week between units running on the same day (repeated or overlapping booked classes made once), cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), pause records from the status history, the return gap check and catch-up plan (expected completion only moves later), add-on batches closing when every placed student has finished, the cohort exceptions lists, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30. IMPORT-SETUP-GATE / AXCELERATE-SETUP-CHOICE (owner 2026-12-01): an imported student joins an intake only once the course setup matches its master calendar; the import builds master calendars and weekly class times only for a course it creates and only when the user answers Yes; a course already in Skyline is never changed. AXCELERATE-STUDENT-CALENDAR / AXCELERATE-SETUP-CALENDARS (owner 2026-12-01): the import builds only the master calendar(s) the user ticks (CoE / VoE), never one the course has; a student visa is CoE, a citizen, permanent resident or other visa VoE. AXCELERATE-SETUP-AFTER-RUN (owner 2026-12-01): the master calendar question is asked only after the import, per course it had to create.",
+    "reason": "Owner-requested editable compliance_settings store seeded with the owner default values marked verify (edited in Setup, never enforced from code), input validation of setup and cohort tables (slot days and times, sessions, seats, cohort type, status and member role values as specified in the owner build prompt), cohort planning from the CoE / VoE master calendar, menu badge counts (open scheduling problems, overdue enrolment tasks, cohort units starting within 14 days without a trainer, tentative enrolments, classes today, attempts waiting to be marked; display only), the class roll leaving out students on a dated suspension or deferral for those days (from the enrolment status history) and the register listing them, prerequisite batches with every prerequisite unit back to back for its weeks (only for courses with prerequisite units), the Imported cohort / intake for students imported from aXcelerate (finished units kept, a unit running in the aXcelerate class kept, the rest placed in the Imported intake in master calendar order, missed units flagged for catch-up), the CoE / VoE of an enrolment from its own type, moving a unit back to the intake Regular batch while it still runs it, the student full calendar and intake view, units from aXcelerate outside the course kept for a decision (credit transfer records outcome 60 with activity dates through the unit result; added to the course once the unit exists; ignored with a note) and counted under needs attention, one home membership per student in a cohort / intake (the aXcelerate import keeps it), the intake calendar, catch-up assignment to an intake Catch-up batch (the unit with its own dates and classes, the student placed, the unit problems resolved), VoE cohorts sharing the booked week between units running on the same day (repeated or overlapping booked classes made once), cohort containers (a cohort starts on a master calendar unit start with its Regular batch; its Prerequisite and Catch-up batches take units with their own dates and weekly classes under the existing batch checks), pause records from the status history, the return gap check and catch-up plan (expected completion only moves later), add-on batches closing when every placed student has finished, the cohort exceptions lists, and the Admin or RTO Manager access check for batch and cohort actions; owner LMS-RESTRUCTURE phases 1-5, COHORT CONTAINERS and BATCH-ADMIN-CONTROL 2026-11-30. IMPORT-SETUP-GATE / AXCELERATE-SETUP-CHOICE (owner 2026-12-01): an imported student joins an intake only once the course setup matches its master calendar; the import builds master calendars and weekly class times only for a course it creates and only when the user answers Yes; a course already in Skyline is never changed. AXCELERATE-STUDENT-CALENDAR / AXCELERATE-SETUP-CALENDARS (owner 2026-12-01): the import builds only the master calendar(s) the user ticks (CoE / VoE), never one the course has; a student visa is CoE, a citizen, permanent resident or other visa VoE. AXCELERATE-SETUP-AFTER-RUN (owner 2026-12-01): the master calendar question is asked only after the import, per course it had to create. PROGRESS-TRACKING (owner 2026-12-01): a scheduling problem on a finished unit is closed; the enrolment calendar shows finished and remaining units.",
     "fingerprints": [
       "d9f3bf0398943638dcb25fe4a18db5f664b4b470a3d60405cf6e9b4766826423",
       "ce06c0f2df6bfd7114a3885c0b7b972cd63f220281aae6465c1a557ecf99259c",
@@ -2475,7 +2479,25 @@
       "7b4f8a7c1c50675b145b279e6b2f982141c6f415e43039efd1dda5cdd12ad81a",
       "8b0b8d70ad59ca9b51fceaef19494dc27e323542235ef2beb145d6a2b791a112",
       "d591ca39ab56ec737c0fffcc8f13685f45cc1a9dbcca4f5c7dbaf85e8a84ed6e",
-      "1703bcdbd0ea252c0f6fe794cb8bcca404aacdde79ea7eb22f66b3505809a5cf"
+      "1703bcdbd0ea252c0f6fe794cb8bcca404aacdde79ea7eb22f66b3505809a5cf",
+      "aa964ba12d0e83cd5a6cc18d587ad16039c146536d48821b310b127efb454bc2",
+      "1d4e75f0785c62fec8a9fb87ae4959d109cf5d40ef311293426d28a9a50b4aaf",
+      "227272d163b4b0f4fefeda19a9e1bbac28a106c657ac2621103f6f83851f7f7e",
+      "cd7f2ece39de239af676f17f521ce2d252a1af69194feec3d07a6a05867a7b87",
+      "7f4a2317fdb731feca7cf9f38a81c371ace0c9bdd6ff677462f8b72b925da0cf",
+      "2b2077817a029e3e92bd8af42ce73c29d749393e43b9d9960d70289c2372945b",
+      "4e56d4e87d039a203197493ce8a738599a5067734b3c429e4ef624d9bdf5e3f0",
+      "a0236c8b9d98de0c4bd2e8acbfde25a6039feee0f80e8181e5b5101ac16025f7",
+      "1dcbf153f6b00a8781c300bf034ca35ab3d9fc609b54721f04b91c7ce05c7b9c",
+      "165afb870f450f418cdb194e259accaf4adabac6942fed8a1b6646ac47fcd66a",
+      "82e53fee9d2559310ecd677af705f7112707f47d2d74c86d239ebb9a8337e422",
+      "a2fadaa3ca939143ab9e62e6624f9838fc447283117ca5e095d99b62be0f8152",
+      "c41990cc8bcf60b7fefd00c78f7f0fb7020facec622bd58bc7b161cd298e331e",
+      "d550afb3dffe8a92c445a4211f1e724e5617ab7a333479702e806e9a293fb121",
+      "7cee15854682300ad795ab0d073061f8578759c069f89400563c4d55f40c0761",
+      "1524c70ee87ac954801889c09b75cd4aa148ee72569b1e61df78464fa4f98c7b",
+      "1524c70ee87ac954801889c09b75cd4aa148ee72569b1e61df78464fa4f98c7b",
+      "0da5047daa7b808f922c8a6c05ee280290ad08aeceedd753f1d42afe91ed50d3"
     ]
   },
   {

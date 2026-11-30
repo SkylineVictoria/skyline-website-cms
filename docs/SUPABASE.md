@@ -1584,3 +1584,4 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 ## The import's CoE / VoE (20261201011000, 20261201012000)
 - axcelerate_import_setup_choice(p_import, p_calendars text[]) replaces the one-argument version. Only the ticked master calendars are built for a course the import creates; axcelerate_student_calendar decides a student's CoE / VoE; tables axcelerate_run_students, columns calendars on axcelerate_import_choices / axcelerate_new_courses.
 - 20261201013000: the master calendar question is asked after the run (axcelerate_run_new_courses, axcelerate_course_setup_decide); axcelerate_import_setup_choice is no longer used by the screens.
+- 20261201014000 progress_tracking: problems on finished units are closed (triggers on scheduling_exceptions / student_units); enrolment_full_calendar returns resultDate / outcomeCode.

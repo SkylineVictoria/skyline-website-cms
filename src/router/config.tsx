@@ -111,7 +111,7 @@ import StaffOfferPage from "@/pages/staff/StaffOfferPage";
 import StaffWelcomePage from "@/pages/staff/StaffWelcomePage";
 import JobsPage from "@/pages/admin/JobsPage";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
-import CourseWizardPage, { CourseWizardRedirect } from "@/pages/admin/CourseWizardPage";
+import OldCoursePage from "@/pages/admin/OldCoursePage";
 import TimesheetsPage from "@/pages/admin/TimesheetsPage";
 import LeaveAdminPage from "@/pages/admin/LeaveAdminPage";
 import PaySchedulesPage from "@/pages/admin/PaySchedulesPage";
@@ -299,10 +299,9 @@ const routes: RouteObject[] = [
           { path: "staff/candidates/:id", element: <RequireAdmin><CandidateDetailPage /></RequireAdmin> },
           { path: "jobs", element: <RequireAdmin><JobsPage /></RequireAdmin> },
           { path: "course-fees", element: <RequireAdmin><CourseFeesPage /></RequireAdmin> },
-          // One course record (facts, units, fees, intakes, class setup, website); website editors see the Website tab only.
-          { path: "course-fees/:id", element: <CourseWizardRedirect /> },
-          // The guided course flow: /admin/courses/:id/details | timetable | fees | intakes | website (website editors: website only).
-          { path: "courses/:id/:step", element: <CourseWizardPage /> },
+          // The old guided course page is gone: its addresses open the course on Courses (LMS › Setup › Courses).
+          { path: "course-fees/:id", element: <OldCoursePage /> },
+          { path: "courses/:id/:step", element: <OldCoursePage /> },
           // CONTINUOUS-ENROLMENT 6 F1 (owner 2026-11-29: "hide completely now"): the old intake screens open Unit batches.
           { path: "intakes", element: <Navigate to="/admin/lms/unit-batches" replace /> },
           { path: "intakes/:id", element: <Navigate to="/admin/lms/unit-batches" replace /> },

@@ -428,7 +428,7 @@ interface ReturnPlan {
   catchUpCohort: { groupId: string; batchId: string; name: string } | null; units: ReturnUnit[];
   nextUnit: { batchId: string; code: string; start: string } | null; rejoinOptions: { batchId: string; code: string; name: string; start: string; end: string }[]; expectedEnd: string | null;
 }
-type Choice = { action: "join" | "catchup" | "later" | "none"; batchId: string; start: string; end: string; weekday: number; from: string; to: string; hours: number };
+type Choice = { action: "join" | "catchup" | "later" | "none"; batchId: string; start: string; end: string; weekday: number; from: string; to: string; hours: number; type: string; roomId: string; trainerId: string };
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDone }: { enrolmentId: string; studentName: string; expectedReturn: string | null; onClose: () => void; onDone: (msg: string) => void }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -440,7 +440,23 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const missed = (plan?.units ?? []).filter((u) => u.gap !== "none");
+  // CATCH-UP-UNIT (owner, 2026-12-01): any unfinished unit can be added to the plan, each with the hours it needs, its room and trainer.
+  const [added, setAdded] = useState<string[]>([]);
+  const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
+  const [staff, setStaff] = useState<StaffOption[]>([]);
+  useEffect(() => {
+    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}` }))))).catch(() => undefined);
+    rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined);
+  }, []);
+  const missed = (plan?.units ?? []).filter((u) => u.gap !== "none" || added.includes(u.unitId));
+  const addUnit = (unitId: string) => {
+    const u = plan?.units.find((x) => x.unitId === unitId);
+    if (!u || added.includes(unitId)) return;
+    const h0 = Number(u.unitHours ?? 0);
+    setChoices((c) => ({ ...c, [unitId]: { action: plan?.catchUpCohort ? "catchup" : "later", batchId: "", start: date, end: catchUpEnd(date, h0, "09:00", "13:00"), weekday: 2,
+      from: "09:00", to: "13:00", hours: h0, type: "theory", roomId: "", trainerId: "" } }));
+    setAdded((a) => [...a, unitId]);
+  };
   const check = async () => {
     setBusy(true); setError("");
     const { data, error: e } = await supabase.rpc("enrolment_return_plan", { p_enrolment: enrolmentId, p_return: date });
@@ -450,7 +466,8 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
     // Default per missed unit: the first batch already running it from the return date, else arrange later.
     setChoices(Object.fromEntries(p.units.filter((u) => u.gap !== "none").map((u) => [u.unitId, {
       action: u.options[0] ? "join" : "later", batchId: u.options[0]?.batchId ?? "", start: date, end: catchUpEnd(date, Number(u.missedHours ?? 0), "09:00", "13:00"),
-      weekday: 1, from: "09:00", to: "13:00", hours: Number(u.missedHours ?? 0) } as Choice])));
+      weekday: 1, from: "09:00", to: "13:00", hours: Number(u.missedHours ?? 0), type: "theory", roomId: "", trainerId: "" } as Choice])));
+    setAdded([]);
     setRejoin(p.nextUnit?.batchId ?? "");
     setStep(2);
   };
@@ -473,7 +490,7 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
       const c = choices[u.unitId];
       return { unitId: u.unitId, action: c.action, missed: u.missed, full: u.gap === "full", batchId: c.action === "join" ? c.batchId : undefined,
         start: c.action === "catchup" ? c.start : undefined, end: c.action === "catchup" ? c.end : undefined,
-        week: c.action === "catchup" ? [{ weekday: c.weekday, start: c.from, end: c.to, type: "theory" }] : undefined };
+        week: c.action === "catchup" ? [{ weekday: c.weekday, start: c.from, end: c.to, type: c.type, roomId: c.roomId || null, trainerId: c.trainerId || null }] : undefined };
     });
     const { data, error: e } = await supabase.rpc("enrolment_return_complete", { p_enrolment: enrolmentId, p_return: date, p_plan: items, p_rejoin: rejoin || null, p_note: note || null });
     setBusy(false);
@@ -508,7 +525,10 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
             {!missed.length ? <p className="text-foreground-600">Nothing to catch up.</p> : missed.map((u) => {
               const c = choices[u.unitId];
               return <fieldset key={u.unitId} className="space-y-2 rounded-lg border border-background-200 p-3">
-                <legend className="px-1 font-semibold">{u.code} <span className="font-normal text-foreground-500">({u.gap === "full" ? "missed fully" : `${u.missed} classes missed`} · {hrs(u.missedHours)} to make up{u.unitHours ? ` of the unit's ${hrs(u.unitHours)}` : ""})</span></legend>
+                <legend className="px-1 font-semibold">{u.code} · {u.name}</legend>
+                <p className="text-xs text-foreground-700">{u.unitHours ? <>The unit needs <b>{hrs(u.unitHours)}</b>. </> : "No hours set for this unit (Setup › Units). "}
+                  {u.gap === "none" ? "Not missed: added to the plan." : <>Missed {u.gap === "full" ? "fully" : ""}: <b>{u.missed} of {u.sessions} classes · {hrs(u.missedHours)}</b> of {hrs(u.hours)}{u.cohort ? ` in ${u.cohort}` : ""}.</>}
+                  {added.includes(u.unitId) ? <button type="button" className="ml-2 text-red-700 underline" onClick={() => setAdded((a) => a.filter((x) => x !== u.unitId))}>Remove from the plan</button> : null}</p>
                 <select aria-label={`Catch-up for ${u.code}`} className={input} value={c.action === "join" ? `join:${c.batchId}` : c.action}
                   onChange={(e) => { const v = e.target.value; if (v.startsWith("join:")) set(u.unitId, { action: "join", batchId: v.slice(5) }); else set(u.unitId, { action: v as Choice["action"] }); }}>
                   {u.options.map((o) => <option key={o.batchId} value={`join:${o.batchId}`}>Join {o.cohort} · {fmt(o.start)} – {fmt(o.end)}{o.seatsLeft != null ? ` · ${o.seatsLeft} seats left` : ""}{o.clashes ? ` · ${o.clashes} clash(es) with home classes` : ""}</option>)}
@@ -523,10 +543,16 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
                   <label className="text-xs">Day<select className={input} value={c.weekday} onChange={(e) => set(u.unitId, { weekday: Number(e.target.value) })}>{WEEKDAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)}</select></label>
                   <label className="text-xs">Starts<input type="time" className={input} value={c.from} onChange={(e) => set(u.unitId, { from: e.target.value })} /></label>
                   <label className="text-xs">Ends<input type="time" className={input} value={c.to} onChange={(e) => set(u.unitId, { to: e.target.value })} /></label>
+                  <label className="text-xs">Type<select className={input} value={c.type} onChange={(e) => set(u.unitId, { type: e.target.value })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select></label>
+                  <label className="text-xs sm:col-span-2">Room<select className={input} value={c.roomId} onChange={(e) => set(u.unitId, { roomId: e.target.value })}><option value="">Not set</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+                  <label className="text-xs sm:col-span-3">Trainer<select className={input} value={c.trainerId} onChange={(e) => set(u.unitId, { trainerId: e.target.value })}><option value="">Not set</option>{staff.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
                   <p className="text-xs text-foreground-600 sm:col-span-6">One class a week of {hrs(classHours(c.from, c.to))}: about {Math.ceil(c.hours / (classHours(c.from, c.to) || 1))} week(s) to make up {hrs(c.hours)}; the end date follows (change it if needed). Public holidays and breaks are skipped, so check the classes made.</p>
                 </div> : null}
               </fieldset>;
             })}
+            {plan.units.some((u) => u.gap === "none" && !added.includes(u.unitId)) ? <label className="block text-sm font-medium">Add a unit to the catch-up plan
+              <select className={`${input} mt-1`} value="" onChange={(e) => addUnit(e.target.value)}><option value="">Choose a unit…</option>
+                {plan.units.filter((u) => u.gap === "none" && !added.includes(u.unitId)).map((u) => <option key={u.unitId} value={u.unitId}>{u.code} · {u.name}{u.unitHours ? ` (${hrs(u.unitHours)})` : ""}</option>)}</select></label> : null}
             {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
           </> : null}
           {step === 4 && plan ? <>
@@ -613,12 +639,23 @@ const fmtD = (d: string | null | undefined) => (d ? formatQualificationDate(d) :
 type WeekClass = { weekday: number; start: string; end: string; type: string; roomId: string; trainerId: string };
 type CatchUpPreview = { classes: number; hours: number; first: string | null; last: string | null; suggestedEnd: string | null; trainerClashes: number; roomClashes: number;
   studentClashes: number; dates: { date: string; start: string; end: string; hours: number }[] };
-function CatchUpDialog({ enrolmentId, groupId, catchUpName, unit, missed, start, hours, onClose, onDone }: {
-  enrolmentId: string; groupId: string; catchUpName: string; unit: FullCalendar["units"][number]; missed: Missed["units"][number] | null;
+function CatchUpDialog({ enrolmentId, groupId, catchUpName, unit: first, units, allMissed, start, hours, onClose, onDone }: {
+  enrolmentId: string; groupId: string; catchUpName: string; unit: FullCalendar["units"][number]; units: FullCalendar["units"]; allMissed: Missed | null;
   start: string; hours: number; onClose: () => void; onDone: (msg: string) => void;
 }) {
   const today = new Date().toISOString().slice(0, 10);
+  // CATCH-UP-UNIT (owner, 2026-12-01: "not allowing to give the proper unit name and the hours needed for that unit"): the unit is chosen here,
+  // with the hours the unit needs, what was missed and where it is now; the hours to make up follow the unit until changed.
+  const [unitId, setUnitId] = useState(first.unitId);
+  const unit = units.find((x) => x.unitId === unitId) ?? first;
+  const info = allMissed?.units.find((x) => x.unitId === unitId) ?? null;
+  const missed = info && info.missedClasses > 0 ? info : null;
   const [h, setH] = useState(hours);
+  const pickUnit = (id: string) => {
+    setUnitId(id);
+    const m = allMissed?.units.find((x) => x.unitId === id);
+    setH(m && m.missedClasses > 0 ? Number(m.missedHours) : Number(m?.unitHours ?? 0));
+  };
   const [from, setFrom] = useState(start);
   const [to, setTo] = useState("");
   const [toByHand, setToByHand] = useState(false);
@@ -672,12 +709,14 @@ function CatchUpDialog({ enrolmentId, groupId, catchUpName, unit, missed, start,
     onDone(`${unit.code} placed in ${catchUpName}${r.start ? ` (${fmtD(r.start)} – ${fmtD(r.end)})` : ""}: ${pv ? `${pv.classes} classes, ${hrs(pv.hours)}` : ""}.`);
   };
   const sel = `${input} w-full`;
-  return <Modal open keepOpen title={`Catch-up for ${unit.code}`} width="max-w-3xl" onClose={onClose}
+  return <Modal open keepOpen title="Catch-up" width="max-w-3xl" onClose={onClose}
     footer={<><button type="button" className={btn} onClick={onClose}>Cancel</button>
       <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || problems.length > 0} onClick={() => void assign()}>{busy ? "Placing…" : `Place in ${catchUpName}`}</button></>}>
     <div className="space-y-4 text-sm" data-testid="catch-up-dialog">
       <section className="rounded-md bg-background-100 p-3">
-        <p className="font-semibold">{unit.code} <span className="font-normal text-foreground-600">{unit.name}</span></p>
+        <label className="block font-medium">Unit<select className={`${input} mt-1 w-full`} value={unitId} onChange={(e) => pickUnit(e.target.value)}>
+          {units.filter((x) => x.state !== "finished").map((x) => <option key={x.unitId} value={x.unitId}>{x.code} · {x.name}</option>)}</select></label>
+        <p className="mt-2"><b>{unit.code}</b> {unit.name}{info?.unitHours ? <> · the unit needs <b>{hrs(info.unitHours)}</b></> : " · no hours set for this unit (Setup › Units)"}</p>
         {missed ? <p className="mt-1">Missed {missed.gap === "full" ? "fully" : ""}: <b>{missed.missedClasses} classes · {hrs(missed.missedHours)}</b> ({fmtD(missed.missedFrom)} – {fmtD(missed.missedTo)}) of {missed.classes} classes · {hrs(missed.hours)} in {missed.batch ?? "its batch"}{missed.unitHours ? `; the unit is ${hrs(missed.unitHours)}` : ""}.</p>
           : <p className="mt-1 text-foreground-600">Placed now: {unit.label}{unit.start ? ` ${fmtD(unit.start)} – ${fmtD(unit.end)}` : ""}.</p>}
       </section>
@@ -883,7 +922,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onC
         </tr>; })}</tbody></table> : <p className="mt-1 text-xs">No class of a remaining unit falls in the pause.</p>}
     </div> : null}
     {moving && cal.intake && catchUp ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName={catchUp.name}
-      unit={cal.units.find((x) => x.unitId === moving)!} missed={missOf(moving) ?? null} start={f.start} hours={f.hours}
+      unit={cal.units.find((x) => x.unitId === moving)!} units={cal.units} allMissed={missed} start={f.start} hours={f.hours}
       onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); onChanged(msg); }} /> : null}
   </section>;
 }

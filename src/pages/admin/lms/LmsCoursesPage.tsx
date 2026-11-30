@@ -402,6 +402,13 @@ export default function LmsCoursesPage() {
   const menuItem = "flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-background-100 disabled:opacity-50";
 
   const pane: Pane = tab === "prereq" ? { folded: !masterList, toggle: () => setMasterList(v => !v), grid: paneGrid(!masterList) } : savedPane;
+  /** The three ways to add a course: the Add course menu and the empty page's cards. */
+  const addWays = [
+    { icon: "ri-search-line", label: "Add a course", hint: "Find a qualification on Training.gov.au and add it.", detail: "Search by code or name; the core units, packaging rules and nominal hours come with it.", run: () => setAddingCourse("tga") },
+    { icon: "ri-refresh-line", label: "Sync from Training.gov.au", hint: "Import one qualification from SLIT's scope of registration.", detail: "Pick from the qualifications SLIT is registered to deliver.", run: () => setBulkSync(true) },
+    { icon: "ri-file-upload-line", label: "Add from documents", hint: "Upload course documents; the qualification and units are found in them.", detail: "Drop in training and assessment documents; each file is filed under its unit.", run: () => setFromDocs(true) },
+  ] as const;
+  const noCourses = !loading && !error && courses.length === 0;
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
       <div className="min-w-0">
@@ -415,11 +422,7 @@ export default function LmsCoursesPage() {
           <i className="ri-add-line" aria-hidden="true" />Add course<i className={"ri-arrow-down-s-line transition-transform " + (addMenu ? "rotate-180" : "")} aria-hidden="true" /></button>
         {addMenu ? <div className="fixed inset-0 z-10" aria-hidden="true" onClick={() => setAddMenu(false)} /> : null}
         {addMenu ? <div role="menu" className="absolute right-0 top-11 z-20 w-80 overflow-hidden rounded-xl border border-background-200 bg-background-50 py-1 shadow-lg">
-          {([
-            ["ri-search-line", "Add a course", "Find a qualification on Training.gov.au and add it.", () => setAddingCourse("tga")],
-            ["ri-refresh-line", "Sync from Training.gov.au", "Import one qualification from SLIT's scope of registration.", () => setBulkSync(true)],
-            ["ri-file-upload-line", "Add from documents", "Upload course documents; the qualification and units are found in them.", () => setFromDocs(true)],
-          ] as const).map(([ic, label, hint, run]) => <button key={label} type="button" role="menuitem" onClick={() => { setAddMenu(false); run(); }}
+          {addWays.map(({ icon: ic, label, hint, run }) => <button key={label} type="button" role="menuitem" onClick={() => { setAddMenu(false); run(); }}
             className="flex w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-background-100">
             <i className={ic + " mt-0.5 text-lg text-primary-600"} aria-hidden="true" />
             <span><span className="block text-sm font-semibold text-foreground-950">{label}</span><span className="block text-xs text-foreground-500">{hint}</span></span>
@@ -499,8 +502,50 @@ export default function LmsCoursesPage() {
     {addingCourse === "tga" && canEdit && <TrainingGovCourseImport onClose={() => setAddingCourse(null)} onSaved={reloadAfterAdd} />}
     {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error} <button className="ml-3 underline" onClick={() => void load()}>Retry</button></div> : null}
 
+    {noCourses && addingCourse !== "tga" ? <section className="relative overflow-hidden rounded-2xl border border-background-200 bg-background-50 shadow-sm">
+      <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-primary-100/70 blur-3xl" aria-hidden="true" />
+      <div className="pointer-events-none absolute -bottom-28 -left-20 h-72 w-72 rounded-full bg-primary-50 blur-3xl" aria-hidden="true" />
+      <div className="relative px-6 py-10 sm:px-10 sm:py-12">
+        <div className="mx-auto max-w-2xl text-center">
+          <div className="relative mx-auto mb-6 h-20 w-28" aria-hidden="true">
+            <span className="absolute left-0 top-4 flex h-14 w-14 -rotate-12 items-center justify-center rounded-2xl border border-background-200 bg-background-50 text-2xl text-foreground-400 shadow-sm"><i className="ri-government-line" /></span>
+            <span className="absolute right-0 top-4 flex h-14 w-14 rotate-12 items-center justify-center rounded-2xl border border-background-200 bg-background-50 text-2xl text-foreground-400 shadow-sm"><i className="ri-earth-line" /></span>
+            <span className="absolute left-1/2 top-0 flex h-16 w-16 -translate-x-1/2 items-center justify-center rounded-2xl bg-primary-600 text-3xl text-white shadow-lg ring-4 ring-background-50"><i className="ri-graduation-cap-line" /></span>
+          </div>
+          <h2 className="font-heading text-2xl font-bold text-foreground-950 sm:text-3xl">Build your course catalogue</h2>
+          <p className="mt-2 text-sm leading-relaxed text-foreground-600 sm:text-base">{canEdit
+            ? "No courses yet. Add your first qualification and Skyline fills in its Training.gov.au and CRICOS details for you."
+            : "No courses yet. An RTO Manager adds them; they will appear here as soon as they do."}</p>
+        </div>
+        {canEdit ? <div className="mx-auto mt-8 grid max-w-5xl gap-4 md:grid-cols-3">
+          {addWays.map((way, index) => <button key={way.label} type="button" onClick={way.run}
+            className={"group flex flex-col rounded-xl border p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 "
+              + (index === 0 ? "border-primary-300 bg-primary-50/60 hover:border-primary-400" : "border-background-200 bg-background-50 hover:border-primary-300")}>
+            <span className={"flex h-11 w-11 items-center justify-center rounded-xl text-xl " + (index === 0 ? "bg-primary-600 text-white" : "bg-primary-100 text-primary-700")}><i className={way.icon} aria-hidden="true" /></span>
+            <span className="mt-4 flex flex-wrap items-center gap-2 font-heading text-base font-semibold text-foreground-950">{way.label}{index === 0 ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-2xs font-semibold text-white">Recommended</span> : null}</span>
+            <span className="mt-1 text-sm text-foreground-600">{way.detail}</span>
+            <span className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-semibold text-primary-700">Start<i className="ri-arrow-right-line transition-transform group-hover:translate-x-1" aria-hidden="true" /></span>
+          </button>)}
+        </div> : null}
+        <div className="mx-auto mt-10 max-w-5xl border-t border-background-200 pt-8">
+          <p className="text-center text-xs font-semibold uppercase tracking-wider text-foreground-500">How a course is set up</p>
+          <ol className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {([["ri-book-open-line", "Qualification", "Code, name and details read from Training.gov.au and CRICOS."],
+              ["ri-stack-line", "Units and hours", "Core units added; choose electives under the packaging rules."],
+              ["ri-calendar-2-line", "Master calendars", "CoE and VoE calendars give every unit its dates."],
+              ["ri-team-line", "Intakes and classes", "Open intakes, weekly class times, then make it active."]] as const).map(([icon, title, text], index) =>
+              <li key={title} className="flex gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-background-300 bg-background-50 text-sm font-bold text-foreground-700">{index + 1}</span>
+                <span className="min-w-0"><span className="flex items-center gap-1.5 text-sm font-semibold text-foreground-900"><i className={icon + " text-primary-600"} aria-hidden="true" />{title}</span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-foreground-500">{text}</span></span>
+              </li>)}
+          </ol>
+        </div>
+      </div>
+    </section> : null}
+
     {/* A narrow course list (codes and names) leaves the room to the course itself. */}
-    <div className={"grid items-start gap-5 " + (pane.folded ? pane.grid : "lg:grid-cols-[250px_minmax(0,1fr)]")}>
+    <div className={(noCourses ? "hidden " : "") + "grid items-start gap-5 " + (pane.folded ? pane.grid : "lg:grid-cols-[250px_minmax(0,1fr)]")}>
       <ListPane pane={pane} label="Courses" current={selected?.code}>
       <section className={card + " p-3"}>
         <label className="relative block"><span className="sr-only">Search courses</span>
@@ -516,7 +561,9 @@ export default function LmsCoursesPage() {
           <span className="ml-auto text-foreground-500">{visible.length} course{visible.length === 1 ? "" : "s"}</span>
         </div>
         <div className="mt-3 max-h-[70vh] space-y-1 overflow-auto">
-          {loading ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : visible.length === 0 ? <p className="p-3 text-sm text-foreground-500">No matching courses.</p> : visible.map(c =>
+          {loading ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : visible.length === 0 ? <div className="px-3 py-8 text-center"><i className="ri-search-eye-line text-3xl text-foreground-300" aria-hidden="true" />
+            <p className="mt-2 text-sm font-medium text-foreground-700">No matching courses</p>
+            {query || activeOnly || campus ? <button type="button" onClick={() => { setQuery(""); setActiveOnly(false); setCampus(""); }} className="mt-2 text-xs font-semibold text-primary-700 underline">Clear search and filters</button> : null}</div> : visible.map(c =>
             <button key={c.id} type="button" aria-pressed={selectedId === c.id} onClick={() => pick(c.id)}
               className={"flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left transition-colors " + (selectedId === c.id ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100")}>
               <span className={"mt-1.5 h-2 w-2 shrink-0 rounded-full " + (c.isActive ? "bg-green-500" : "bg-background-300")} title={c.isActive ? "Active" : "Inactive"} />
@@ -528,7 +575,10 @@ export default function LmsCoursesPage() {
       </ListPane>
 
       <section className={card + " min-w-0 p-5"}>
-        {!selected ? <p className="py-20 text-center text-foreground-500">{loading ? "Loading…" : "Select a course."}</p> : <>
+        {!selected ? <div className="flex flex-col items-center py-20 text-center">{loading ? <p className="text-foreground-500">Loading…</p> : <>
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-50 text-2xl text-primary-600"><i className="ri-cursor-line" aria-hidden="true" /></span>
+          <p className="mt-3 font-heading text-base font-semibold text-foreground-900">Select a course</p>
+          <p className="mt-1 max-w-sm text-sm text-foreground-500">Pick a course on the left to see its Training.gov.au and CRICOS details and its units.</p></>}</div> : <>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-wide text-primary-700">{selected.code}</p>

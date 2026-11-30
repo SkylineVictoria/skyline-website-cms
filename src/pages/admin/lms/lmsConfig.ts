@@ -2,7 +2,7 @@
  * This file deliberately does not modify Master Data, CRM or HRMS.
  * All references resolve through existing authoritative APIs.
  */
-export type LmsArea = "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results"
+export type LmsArea = "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -26,6 +26,12 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // their addresses open Unit batches (LmsPage).
   // Continuous enrolment (phase 4): batches of one unit each (prerequisite, regular, catch-up) and each student's units, batches and scheduling exceptions.
   { id: "master-timetable", label: "Master timetable", route: "/admin/lms/master-timetable", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
+  // LMS-RESTRUCTURE phase 1: Setup (below the workspaces). Holidays and Rooms reuse the term-breaks and locations screens.
+  { id: "setup-course-master", label: "Course master", route: "/admin/lms/setup-course-master", icon: "ri-list-ordered", dependencies: ["course"] },
+  { id: "setup-slots", label: "Master timetable", route: "/admin/lms/setup-slots", icon: "ri-time-line", dependencies: [] },
+  { id: "setup-holidays", label: "Holidays", route: "/admin/lms/term-breaks", icon: "ri-sun-line", dependencies: [] },
+  { id: "setup-rooms", label: "Rooms", route: "/admin/lms/locations", icon: "ri-door-open-line", dependencies: [] },
+  { id: "setup-compliance", label: "Compliance settings", route: "/admin/lms/setup-compliance", icon: "ri-shield-check-line", dependencies: [] },
   { id: "unit-batches", label: "Unit batches", route: "/admin/lms/unit-batches", icon: "ri-stack-line", dependencies: ["course"] },
   { id: "enrolments", label: "Enrolments", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
   // Timetable: three links (TIMETABLE-TIDY, owner 2026-11-28: "remove all garbage calendars"): one calendar of every class, Create

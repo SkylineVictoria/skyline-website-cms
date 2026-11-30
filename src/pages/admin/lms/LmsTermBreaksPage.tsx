@@ -5,8 +5,8 @@ import { generateClassSessions, loadClassSessions, rto, type RtoCourse, type Rto
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
 /** Every break belongs to one course (owner, 2026-11-26; migration 20261127040517). courseId null only on a database without course_id. */
-interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null }
-type Draft = { id: string | null; label: string; startDate: string; endDate: string; courseId: string | null };
+interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null }
+type Draft = { id: string | null; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null };
 
 const DAY = 86_400_000;
 const parse = (s: string) => new Date(s + "T00:00:00Z");
@@ -29,20 +29,24 @@ export default function LmsTermBreaksPage() {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [perCourse, setPerCourse] = useState(true);
   const [filter, setFilter] = useState("");
+  // LMS-RESTRUCTURE phase 1: a holiday may apply to every course (no course) and to one campus (location) or all.
+  const [campuses, setCampuses] = useState<{ id: string; name: string }[]>([]);
   const load = useCallback(async () => {
-    type Row = { id: string; label: string; start_date: string; end_date: string; course_id?: string | null };
+    type Row = { id: string; label: string; start_date: string; end_date: string; course_id?: string | null; location_id?: string | null };
     let res: { data: unknown[] | null; error: { message: string } | null } =
-      await supabase.from("academic_breaks").select("id, label, start_date, end_date, course_id").order("start_date");
+      await supabase.from("academic_breaks").select("id, label, start_date, end_date, course_id, location_id").order("start_date");
+    if (res.error && /location_id/i.test(res.error.message)) res = await supabase.from("academic_breaks").select("id, label, start_date, end_date, course_id").order("start_date");
     // Before the COURSE-BREAKS update (migration 20261116140000) every break is for every course.
     if (res.error && /course_id/i.test(res.error.message)) {
       setPerCourse(false);
       res = await supabase.from("academic_breaks").select("id, label, start_date, end_date").order("start_date");
     }
     if (res.error) throw new Error(res.error.message);
-    setRows(((res.data ?? []) as Row[]).map(b => ({ id: b.id, label: b.label, startDate: b.start_date, endDate: b.end_date, courseId: b.course_id ?? null })));
+    setRows(((res.data ?? []) as Row[]).map(b => ({ id: b.id, label: b.label, startDate: b.start_date, endDate: b.end_date, courseId: b.course_id ?? null, locationId: b.location_id ?? null })));
   }, []);
   useEffect(() => {
-    Promise.all([load(), rto<{ rtoManager: boolean }>("me").then(me => setCanEdit(me.rtoManager)), rto<RtoCourse[]>("course_list").then(setCourses)])
+    Promise.all([load(), rto<{ rtoManager: boolean; admin: boolean }>("me").then(me => setCanEdit(me.rtoManager || me.admin)),
+      supabase.from("locations").select("id, name").eq("is_active", true).order("sort").then(({ data }) => setCampuses((data ?? []) as { id: string; name: string }[])), rto<RtoCourse[]>("course_list").then(setCourses)])
       .catch(e => setError(e instanceof Error ? e.message : "Unable to load term breaks"))
       .finally(() => setLoading(false));
   }, [load]);
@@ -69,8 +73,7 @@ export default function LmsTermBreaksPage() {
   };
   const replanNote = (n: number) => n ? ` Classes updated for ${n} intake${n === 1 ? "" : "s"}.` : "";
 
-  const draftProblem = !draft ? "" : perCourse && !draft.courseId ? "Choose the course."
-    : !draft.label.trim() ? "Enter a name."
+  const draftProblem = !draft ? "" : !draft.label.trim() ? "Enter a name."
     : draft.label.trim().length > 80 ? "The name can be at most 80 characters."
     : !draft.startDate || !draft.endDate ? "Enter the first and last day."
     : draft.endDate < draft.startDate ? "The last day must be on or after the first day." : "";
@@ -79,7 +82,7 @@ export default function LmsTermBreaksPage() {
   const save = async () => {
     if (!draft || draftProblem || busy) return;
     setBusy(true); setError(""); setNotice("");
-    const values = { label: draft.label.trim(), start_date: draft.startDate, end_date: draft.endDate, ...(perCourse ? { course_id: draft.courseId } : {}) };
+    const values = { label: draft.label.trim(), start_date: draft.startDate, end_date: draft.endDate, ...(perCourse ? { course_id: draft.courseId, location_id: draft.locationId } : {}) };
     try {
       const { error: e } = draft.id
         ? await supabase.from("academic_breaks").update(values).eq("id", draft.id)
@@ -117,7 +120,7 @@ export default function LmsTermBreaksPage() {
       </div>
       <div className="flex flex-wrap gap-2">
       <AxcelerateImportButton entities={["breaks"]} label="Import breaks from aXcelerate" onDone={() => void load()} />
-      {canEdit && !draft && <button type="button" onClick={() => { setDraft({ id: null, label: "", startDate: "", endDate: "", courseId: filter || null }); setNotice(""); }}
+      {canEdit && !draft && <button type="button" onClick={() => { setDraft({ id: null, label: "", startDate: "", endDate: "", courseId: filter || null, locationId: null }); setNotice(""); }}
         className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Add break</button>}
       </div>
     </div>
@@ -129,8 +132,13 @@ export default function LmsTermBreaksPage() {
       <h2 className="font-heading text-lg font-bold text-foreground-950">{draft.id ? "Edit break" : "Add break"}</h2>
       {perCourse && <label className="mt-3 block text-sm font-medium text-foreground-800">Applies to
         <SearchableSelect className={inputClass + " mt-1"} value={draft.courseId ?? ""} onChange={e => setDraft(d => d && { ...d, courseId: e.target.value || null })}>
-          <option value="">Choose a course</option>
+          <option value="">All courses</option>
           {courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+        </SearchableSelect></label>}
+      {perCourse && campuses.length > 0 && <label className="mt-3 block text-sm font-medium text-foreground-800">Campus
+        <SearchableSelect className={inputClass + " mt-1"} value={draft.locationId ?? ""} onChange={e => setDraft(d => d && { ...d, locationId: e.target.value || null })}>
+          <option value="">All campuses</option>
+          {campuses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </SearchableSelect></label>}
       <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_180px]">
         <label className="block text-sm font-medium text-foreground-800">Name
@@ -175,7 +183,7 @@ export default function LmsTermBreaksPage() {
             <td className="px-2 py-2 font-semibold text-foreground-900">{r.label}
               {now && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Now</span>}
               {clash.length > 0 && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" title={clash.map(o => o.label).join(", ")}>Overlaps</span>}</td>
-            <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.courseId ? "bg-primary-50 text-primary-800" : "bg-background-200 text-foreground-700"}`} title={r.courseId ? courses.find(c => c.id === r.courseId)?.name : undefined}>{courseLabel(r.courseId)}</span></td>
+            <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.courseId ? "bg-primary-50 text-primary-800" : "bg-background-200 text-foreground-700"}`} title={r.courseId ? courses.find(c => c.id === r.courseId)?.name : undefined}>{courseLabel(r.courseId)}</span>{r.locationId ? <span className="ml-1 text-xs text-foreground-500">· {campuses.find(c => c.id === r.locationId)?.name ?? "One campus"}</span> : null}</td>
             <td className="px-2 py-2">{fmt(r.startDate)}</td>
             <td className="px-2 py-2">{fmt(r.endDate)}</td>
             <td className="px-2 py-2 text-right">{days(r.startDate, r.endDate)}</td>

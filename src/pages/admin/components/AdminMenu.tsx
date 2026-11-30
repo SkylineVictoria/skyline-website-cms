@@ -56,6 +56,9 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
     // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
     lms("attendance"), lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results"),
     lms("completion", "Completion & certificates")] },
+  // LMS-RESTRUCTURE phase 1 (owner build prompt 2026-11-30): Setup below the teaching workspaces.
+  { id: "lms-setup", label: "Setup", icon: "ri-tools-line", items: [
+    lms("setup-course-master"), lms("setup-slots"), lms("setup-holidays"), lms("setup-rooms"), lms("setup-compliance")] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }, "/admin/signing/templates"] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [

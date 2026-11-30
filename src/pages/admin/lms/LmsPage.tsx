@@ -11,6 +11,9 @@ import LmsUnitsPage from "./LmsUnitsPage";
 import LmsCourseCalendarsPage from "./LmsCourseCalendarsPage";
 import LmsTimetableHub from "./timetable/LmsTimetableHub";
 import LmsTermBreaksPage from "./LmsTermBreaksPage";
+import SetupCourseMasterPage from "./SetupCourseMasterPage";
+import SetupSlotsPage from "./SetupSlotsPage";
+import SetupCompliancePage from "./SetupCompliancePage";
 import LmsLocationsPage from "./LmsLocationsPage";
 import CreateTimetablePage from "./timetable/CreateTimetablePage";
 import TimetableSettingsPage from "./timetable/TimetableSettingsPage";
@@ -46,6 +49,9 @@ export default function LmsPage() {
   if (area === "timetable-create") return <CreateTimetablePage />;
   if (area === "timetable-settings") return <TimetableSettingsPage />;
   if (area === "term-breaks") return <LmsTermBreaksPage />;
+  if (area === "setup-course-master") return <SetupCourseMasterPage />;
+  if (area === "setup-slots") return <SetupSlotsPage />;
+  if (area === "setup-compliance") return <SetupCompliancePage />;
   if (area === "locations") return <LmsLocationsPage />;
   // Course timetable templates are gone (owner, 2026-11-19): a timetable is made in Create timetable.
   if (area === "timetable-templates") return <Navigate to="/admin/lms/timetable-create" replace />;

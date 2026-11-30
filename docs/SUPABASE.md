@@ -1588,3 +1588,4 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - 20261201015000 missed_hours: enrolment_missed(enrolment), session_hours(); enrolment_return_plan returns hours / missedHours / unitHours.
 - 20261201016000 unit_batch_options: enrolment_unit_batch_options(enrolment, unit, from) for the enrolment calendar's Move to batch.
 - 20261201017000 catch_up_preview(group, enrolment, unit, start, end, week, hours): preview of a catch-up placement (classes, hours, suggested end, clashes).
+- 20261201018000 catch_up_guided: catch_up_need, catch_up_dates, catch_up_slots(group, enrolment, unit, start, hours), catch_up_place(...) (checked placement; deferred students are placed by the Return wizard).

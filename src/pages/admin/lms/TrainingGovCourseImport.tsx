@@ -255,7 +255,7 @@ const show = (value: unknown): string => value === null || value === undefined ?
   : Array.isArray(value) ? value.map(item => typeof item === "object" && item ? Object.values(item).filter(Boolean).join(", ") : String(item)).join("; ")
   : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
 
-export function SavedTrainingGovDetails({ courseId, units }: { courseId: string; units: RtoUnit[] }) {
+export function SavedTrainingGovDetails({ courseId, units, onSync, syncing }: { courseId: string; units: RtoUnit[]; onSync?: () => void; syncing?: boolean }) {
   const [details, setDetails] = useState<SavedDetails | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -270,7 +270,12 @@ export function SavedTrainingGovDetails({ courseId, units }: { courseId: string;
   }, [courseId]);
 
   if (!details) return <div className="space-y-4 text-sm">
-    <p className="text-foreground-500">No Training.gov.au details yet. Use ⋯ › Sync to fetch them.</p>
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="text-foreground-500">No Training.gov.au details saved for this course yet (package, release, ANZSCO, field of education, description, entry requirements, packaging rules).</p>
+      {onSync ? <button type="button" onClick={onSync} disabled={syncing}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+        <i className="ri-refresh-line" aria-hidden="true" />{syncing ? "Fetching…" : "Fetch from Training.gov.au"}</button> : null}
+    </div>
     <UnitTgaList units={units} />
   </div>;
   return <div className="space-y-5 text-sm">

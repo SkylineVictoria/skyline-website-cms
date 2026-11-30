@@ -534,29 +534,23 @@ export default function LmsCoursesPage() {
               <h2 className="line-clamp-2 font-heading text-lg font-bold leading-snug text-foreground-950" title={selected.name}>{selected.name}</h2>
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
                 <span className={"rounded-full px-2 py-0.5 " + (selected.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{selected.isActive ? "Active" : "Inactive"}</span>
-                {selected.status === "Draft" ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600" title="Not published on the website">Website draft</span> : null}
                 <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS " + selected.cricos : "No CRICOS code"}</span>
-                {!selected.isActive && setupStep && setupStep !== "done" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900" title={`Next: ${SETUP_TEXT[setupStep]}. Use Continue setup; the course can be made active once it is finished.`}>Setup not finished</span> : null}
+                {!selected.isActive && setupStep && setupStep !== "done" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900" title={`Next: ${SETUP_TEXT[setupStep]}. Use ⋯ › Continue setup; the course can be made active once it is finished.`}>Setup not finished</span> : null}
               </div>
             </div>
             {canEdit ? <div className="relative flex shrink-0 items-center gap-2">
               {editing ? <span className="text-xs text-foreground-500" role="status">{saving ? "Saving…" : savedAt ? "Saved " + savedAt : "Changes save automatically"}</span> : null}
-              {wizardUnfinished && !editing
-                ? <button type="button" onClick={() => { setMenuOpen(false); continueSetup(); }} disabled={!detail}
-                  title="Resume the course setup at its next unfinished step"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-                  <i className="ri-magic-line" aria-hidden="true" />Continue setup</button>
-                : <button type="button" onClick={() => { setEditing(v => !v); setMenuOpen(false); }} disabled={!detail}
-                  className={"rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 " + (editing ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 text-foreground-800 hover:bg-background-100")}>
-                  {editing ? "Done" : "Edit"}</button>}
+              <button type="button" onClick={() => { setEditing(v => !v); setMenuOpen(false); }} disabled={!detail}
+                className={"rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 " + (editing ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 text-foreground-800 hover:bg-background-100")}>
+                {editing ? "Done" : "Edit"}</button>
               <button type="button" aria-label="More actions" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}
                 className="rounded-lg border border-background-300 px-2.5 py-2 text-foreground-700 hover:bg-background-100"><i className="ri-more-2-fill" aria-hidden="true" /></button>
               {menuOpen ? <div className="fixed inset-0 z-10" aria-hidden="true" onClick={() => setMenuOpen(false)} /> : null}
               {menuOpen ? <div className="absolute right-0 top-11 z-20 w-64 overflow-hidden rounded-lg border border-background-200 bg-background-50 py-1 shadow-lg">
                 <button type="button" className={menuItem} disabled={syncing || saving} onClick={() => { setMenuOpen(false); void sync(); }}>
                   <i className="ri-refresh-line" aria-hidden="true" />Sync with Training.gov.au and CRICOS</button>
-                {wizardUnfinished ? <button type="button" className={menuItem} disabled={!detail} onClick={() => { setMenuOpen(false); setEditing(true); }}>
-                  <i className="ri-edit-line" aria-hidden="true" />Edit course details</button> : null}
+                {wizardUnfinished ? <button type="button" className={menuItem} disabled={!detail} title="Resume the course setup at its next unfinished step" onClick={() => { setMenuOpen(false); continueSetup(); }}>
+                  <i className="ri-magic-line" aria-hidden="true" />Continue setup</button> : null}
                 <button type="button" className={menuItem} disabled={saving || !detail || (!selected.isActive && setupStep !== "done")}
                   title={!selected.isActive && setupStep !== "done" ? "Finish the new course wizard first." : undefined}
                   onClick={() => { setMenuOpen(false); void save("course_save", { isActive: !selected.isActive }); }}>
@@ -594,7 +588,7 @@ export default function LmsCoursesPage() {
               {shownTab === "overview" ? <div className="space-y-4">
                 {/* Organised in groups; the summary strip above already shows duration, delivery, campus, units and hours. */}
                 {(() => { const rows = ([["Variant", selected.variantLabel ?? ""],
-                    ["Category", selected.category], ["Training package", selected.trainingPackage], ["CRICOS code", selected.cricos], ["CRICOS registered duration", selected.duration],
+                    ["Category", selected.category], ["Training package", selected.trainingPackage], ["CRICOS registered duration", selected.duration],
                     ["training.gov.au", selected.tgaUrl ?? ""]] as [string, string][]).filter(([, value]) => value && value.trim());
                   return <section className="rounded-xl border border-background-200 bg-background-50">
                     <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
@@ -616,7 +610,7 @@ export default function LmsCoursesPage() {
                   <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-heading text-sm font-semibold text-foreground-900 hover:bg-background-100 [&::-webkit-details-marker]:hidden">
                     <i className="ri-government-line text-primary-600" aria-hidden="true" />Training.gov.au
                     <i className="ri-arrow-down-s-line ml-auto text-lg text-foreground-400 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
-                  <div className="border-t border-background-200 p-4"><SavedTrainingGovDetails key={selectedId + ":" + reloadKey} courseId={selectedId} units={detail.units} /></div>
+                  <div className="border-t border-background-200 p-4"><SavedTrainingGovDetails key={selectedId + ":" + reloadKey} courseId={selectedId} units={detail.units} onSync={canEdit ? () => void sync() : undefined} syncing={syncing} /></div>
                 </details> : null}
               </div> : null}
               {shownTab === "units" && selectedId ? <LmsUnitsPage key={selectedId + ":" + reloadKey} embeddedCourseId={selectedId} /> : null}

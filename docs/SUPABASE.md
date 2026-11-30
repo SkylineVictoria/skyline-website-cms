@@ -1508,3 +1508,9 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - academic_breaks.course_id may be empty (all courses), location_id = campus (empty = all). Old class generators still read breaks by course only; phase 2's generator reads both.
 - lms_audit_log: append-only (trigger refuses update / delete); written by lms_audit() and by setup triggers; Admin / RTO Manager read.
 - compliance_settings: owner defaults marked needs_verification; compliance_setting_set (Admin) validates the type and logs the change; read with compliance_int / compliance_num / compliance_text(key, default).
+
+## LMS restructure phase 2: cohorts (20261130040000)
+- Cohort = intake_batches row on the course's ongoing CoE / VoE intake (course_bridge_intake), so class sessions, clash checks and AVETMISS location triggers work unchanged.
+- cohort_plan(course, 'coe'|'voe', start, slot): each course unit once at its first master start on or after the date; class days from cohort_class_days. cohort_create(...) creates cohort, unit batches (linked to their master start) and class sessions in one transaction; room clashes need p_override_reason (lms_audit_log).
+- Membership: batch_students.role; intake_enrolments.home_cohort_id (one home cohort). cohort_add_member / cohort_remove_member place or release seats through batch_move_student / batch_allocations. scheduling_run_internal returns skipped for enrolments with a home cohort.
+- Occurrence uniqueness is per cohort: unique (coe_schedule_id | voe_schedule_id, coalesce(batch_id, nil)) where not cancelled.

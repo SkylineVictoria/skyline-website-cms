@@ -26,6 +26,7 @@ export default function LmsTermBreaksPage() {
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [showPast, setShowPast] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   // Import from the Victorian school calendar (owner, 2026-11-30): the school holidays become term breaks of one course or every course.
   // The course comes from the page filter (Every course = all courses); VicBreaksReview lists the holidays to change and apply.
   const [vic, setVic] = useState<{ courseId: string; from: string; to: string } | null>(null);
@@ -181,27 +182,50 @@ export default function LmsTermBreaksPage() {
       </div>
       {loading ? <p className="py-8 text-center text-sm text-foreground-500">Loading…</p>
       : !shown.length ? <p className="py-8 text-center text-sm text-foreground-500">{canEdit ? "No breaks yet. Add the term breaks for the year." : "No breaks set."}</p>
-      : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm">
-        <thead><tr className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500">
-          <th className="px-2 py-2 font-semibold">Break</th><th className="px-2 py-2 font-semibold">Applies to</th><th className="px-2 py-2 font-semibold">First day</th><th className="px-2 py-2 font-semibold">Last day</th>
-          <th className="px-2 py-2 text-right font-semibold">Days</th><th className="px-2 py-2" /></tr></thead>
-        <tbody>{shown.map(r => {
-          const clash = overlaps(r);
-          const now = r.startDate <= today && today <= r.endDate;
-          return <tr key={r.id} className={`border-b border-background-100 ${r.endDate < today ? "text-foreground-400" : ""}`}>
-            <td className="px-2 py-2 font-semibold text-foreground-900">{r.label}
-              {now && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Now</span>}
-              {clash.length > 0 && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" title={clash.map(o => o.label).join(", ")}>Overlaps</span>}</td>
-            <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.courseId ? "bg-primary-50 text-primary-800" : "bg-background-200 text-foreground-700"}`} title={r.courseId ? courses.find(c => c.id === r.courseId)?.name : undefined}>{courseLabel(r.courseId)}</span>{r.locationId ? <span className="ml-1 text-xs text-foreground-500">· {campuses.find(c => c.id === r.locationId)?.name ?? "One campus"}</span> : null}</td>
-            <td className="px-2 py-2">{fmt(r.startDate)}</td>
-            <td className="px-2 py-2">{fmt(r.endDate)}</td>
-            <td className="px-2 py-2 text-right">{days(r.startDate, r.endDate)}</td>
-            <td className="px-2 py-2 text-right whitespace-nowrap">{canEdit && <>
-              <button type="button" disabled={busy} onClick={() => { setDraft({ ...r }); setNotice(""); }} className="text-xs font-semibold text-primary-700 hover:underline">Edit</button>
-              <button type="button" disabled={busy} onClick={() => void remove(r)} className="ml-3 text-xs font-semibold text-red-700 hover:underline">Delete</button></>}</td>
-          </tr>;
-        })}</tbody>
-      </table></div>}
+      : <div className="mt-3 space-y-3">{(() => {
+        // One section per course (breaks for every course first), each listing its breaks in date order.
+        const groups = new Map<string, BreakRow[]>();
+        for (const r of shown) { const key = r.courseId ?? ""; groups.set(key, [...(groups.get(key) ?? []), r]); }
+        const keys = [...groups.keys()].sort((x, y) => (x === "" ? -1 : y === "" ? 1 : courseLabel(x).localeCompare(courseLabel(y))));
+        const single = keys.length === 1;
+        return keys.map(key => {
+          const list = groups.get(key) ?? [];
+          const course = key ? courses.find(c => c.id === key) : undefined;
+          const open = single || openGroups.has(key);
+          const next = list.find(r => r.endDate >= today);
+          const toggle = () => setOpenGroups(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+          return <div key={key || "all"} className="overflow-hidden rounded-xl border border-background-200">
+            <button type="button" onClick={toggle} disabled={single} aria-expanded={open}
+              className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 bg-background-100/70 px-4 py-3 text-left hover:bg-background-100 disabled:cursor-default">
+              <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{key ? course?.code ?? "Course" : "All courses"}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold text-foreground-900">{key ? course?.name ?? "" : "Breaks for every course"}</span>
+              <span className="text-xs text-foreground-600">{list.length} break{list.length === 1 ? "" : "s"}{next ? ` · next ${fmt(next.startDate)}` : ""}</span>
+              {single ? null : <i className={"ri-arrow-down-s-line text-lg text-foreground-500 transition-transform " + (open ? "rotate-180" : "")} aria-hidden="true" />}
+            </button>
+            {open ? <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm">
+              <thead><tr className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500">
+                <th className="px-4 py-2 font-semibold">Break</th><th className="px-2 py-2 font-semibold">First day</th><th className="px-2 py-2 font-semibold">Last day</th>
+                <th className="px-2 py-2 text-right font-semibold">Days</th><th className="px-4 py-2" /></tr></thead>
+              <tbody>{list.map(r => {
+                const clash = overlaps(r);
+                const now = r.startDate <= today && today <= r.endDate;
+                return <tr key={r.id} className={`border-b border-background-100 last:border-0 ${r.endDate < today ? "text-foreground-400" : ""}`}>
+                  <td className="px-4 py-2 font-semibold text-foreground-900">{r.label}
+                    {r.locationId ? <span className="ml-2 text-xs font-normal text-foreground-500">{campuses.find(c => c.id === r.locationId)?.name ?? "One campus"}</span> : null}
+                    {now && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Now</span>}
+                    {clash.length > 0 && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" title={clash.map(o => o.label).join(", ")}>Overlaps</span>}</td>
+                  <td className="px-2 py-2">{fmt(r.startDate)}</td>
+                  <td className="px-2 py-2">{fmt(r.endDate)}</td>
+                  <td className="px-2 py-2 text-right">{days(r.startDate, r.endDate)}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right">{canEdit && <>
+                    <button type="button" disabled={busy} onClick={() => { setDraft({ ...r }); setNotice(""); }} className="text-xs font-semibold text-primary-700 hover:underline">Edit</button>
+                    <button type="button" disabled={busy} onClick={() => void remove(r)} className="ml-3 text-xs font-semibold text-red-700 hover:underline">Delete</button></>}</td>
+                </tr>;
+              })}</tbody>
+            </table></div> : null}
+          </div>;
+        });
+      })()}</div>}
     </section>
   </div>;
 }

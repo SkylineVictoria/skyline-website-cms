@@ -63,7 +63,7 @@ export function FillSchoolBreaksButton({ courseId, from, to, disabled, onAdded }
   return <span className="inline-flex flex-wrap items-center gap-2">
     <button type="button" disabled={disabled || filling || !from || !to} onClick={() => void fill()} title={`Source: ${VIC_DATES_SOURCE}; years not yet published are forecast`}
       className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-      <i className="ri-sparkling-2-line" aria-hidden="true" />Fill school holidays</button>
+      <i className="ri-sparkling-2-line" aria-hidden="true" />Fill term breaks with Victorian holidays</button>
     {filling && from && to ? <VicBreaksReview courseIds={[courseId]} from={from} to={to} onClose={() => setFilling(false)}
       onApplied={async added => { setNote({ ok: true, text: added ? `${added} term break${added === 1 ? "" : "s"} added to this course.` : "Term breaks are up to date." }); await onAdded(); }} /> : null}
     {note ? <span role={note.ok ? "status" : "alert"} className={"text-xs " + (note.ok ? "text-green-800" : "text-red-700")}>{note.text}</span> : null}

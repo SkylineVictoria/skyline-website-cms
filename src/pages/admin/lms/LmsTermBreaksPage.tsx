@@ -127,7 +127,7 @@ export default function LmsTermBreaksPage() {
       <AxcelerateImportButton entities={["breaks"]} label="Import breaks from aXcelerate" onDone={() => void load()} />
       {canEdit && perCourse && !vic && <button type="button" onClick={() => { setVic({ courseId: filter, from: today, to: new Date(parse(today).getTime() + 365 * DAY).toISOString().slice(0, 10) }); setNotice(""); }}
         className="inline-flex items-center gap-1.5 rounded-lg border border-background-300 bg-background-50 px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100">
-        <i className="ri-government-line" aria-hidden="true" />Import Victorian school holidays</button>}
+        <i className="ri-sparkling-2-line" aria-hidden="true" />Fill term breaks with Victorian holidays</button>}
       {canEdit && !draft && <button type="button" onClick={() => { setDraft({ id: null, label: "", startDate: "", endDate: "", courseId: filter || null, locationId: null }); setNotice(""); }}
         className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Add break</button>}
       </div>

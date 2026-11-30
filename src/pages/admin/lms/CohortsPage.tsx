@@ -22,11 +22,6 @@ interface Detail { units: DetailUnit[]; students: DetailStudent[]; candidates: {
 const TYPES: { id: CohortType; label: string }[] = [{ id: "regular", label: "Regular" }, { id: "prerequisite", label: "Prerequisite" }, { id: "catch_up", label: "Catch-up" }];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const STATUS_TONE: Record<string, string> = { planned: "bg-primary-100 text-primary-800", running: "bg-green-100 text-green-800", completed: "bg-background-200 text-foreground-700", closed: "bg-background-200 text-foreground-600" };
-const DOT: Record<string, { cls: string; label: string }> = {
-  completed: { cls: "bg-green-500", label: "Competent" }, recognised: { cls: "bg-purple-500", label: "CT / RPL" }, in_progress: { cls: "bg-blue-500", label: "In progress" },
-  scheduled: { cls: "bg-background-300", label: "Planned" }, not_yet_competent: { cls: "bg-amber-500", label: "NYC" }, not_scheduled: { cls: "border border-red-400 bg-background-50", label: "Missed or not placed" },
-  withdrawn: { cls: "bg-background-400", label: "Withdrawn" },
-};
 const fmt = (s: string | null) => (s ? new Date(s.slice(0, 10) + "T00:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
 const slotText = (s: Slot | null) => (s ? `${s.days.map((d) => DAYS[d - 1]).join(", ")} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}` : "No class time");
 const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
@@ -479,16 +474,14 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
     setNotice(label); await load(); await onChanged(); return true;
   };
   const noTrainer = d?.units.filter((u) => !u.trainer && !u.done).length ?? 0;
-  const onCatchUp = d?.students.filter((s) => Object.values(s.units).includes("not_scheduled") || Object.values(s.units).includes("not_yet_competent")).length ?? 0;
   return (
     <section aria-label={`Cohort ${cohort.name}`} className="space-y-4">
       <div>
         <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
-      <div className="grid gap-2 sm:grid-cols-4">
+      <div className="grid gap-2 sm:grid-cols-3">
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Dates</p><p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Classes</p><p className="text-sm font-semibold">{cohort.slot ? slotText(cohort.slot) : cohort.classes ? `${cohort.classes} booked` : "None yet"}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Students</p><p className="text-sm font-semibold">{cohort.members}{cohort.capacity ? ` of ${cohort.capacity} seats` : ""}</p></div>
-        <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Missing or NYC units</p><p className="text-sm font-semibold">{onCatchUp} student{onCatchUp === 1 ? "" : "s"}</p></div>
       </div>
       {noTrainer ? <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{noTrainer} unit{noTrainer === 1 ? " has" : "s have"} no trainer yet. Set one on Unit batches (Edit batch).</p> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
@@ -506,20 +499,16 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
         </li>)}
         {!d.units.length ? <li className="text-sm text-foreground-500">No units in this cohort.</li> : null}
       </ol> : <div className="space-y-3">
-        <div className="flex flex-wrap gap-3 text-xs text-foreground-600">{Object.entries(DOT).map(([k, v]) => <span key={k} className="flex items-center gap-1"><span className={`inline-block h-3 w-3 rounded-full ${v.cls}`} />{v.label}</span>)}</div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead className="text-xs uppercase text-foreground-500"><tr><th className="py-1 pr-2">Student</th><th className="py-1 pr-2">Units</th><th className="py-1 pr-2">Tags</th><th className="py-1" /></tr></thead>
-          <tbody>{d.students.map((s) => { const off = s.status === "suspended" || s.status === "deferred" || s.onBreak;
-            return <tr key={s.enrolmentId} className={`border-t border-background-200 ${off ? "text-foreground-400" : ""}`}>
-              <td className="py-2 pr-2"><div className="font-semibold">{s.name}</div><div className="text-xs capitalize text-foreground-500">{s.role.replace("_", "-")}{s.role !== "home" && s.unitId ? ` · ${d.units.find((u) => u.unitId === s.unitId)?.code ?? ""}` : ""}</div></td>
-              <td className="py-2 pr-2"><div className="flex flex-wrap gap-1">{d.units.map((u) => { const st = s.units[u.unitId] ?? "not_scheduled"; const dot = DOT[st] ?? DOT.not_scheduled;
-                return <span key={u.unitId} title={`${u.code}: ${dot.label}`} aria-label={`${u.code}: ${dot.label}`} className={`inline-block h-3.5 w-3.5 rounded-full ${dot.cls}`} />; })}</div></td>
-              <td className="py-2 pr-2 text-xs">{s.status === "suspended" ? <span className="rounded-full bg-background-200 px-2 py-0.5">Suspended</span> : s.status === "deferred" ? <span className="rounded-full bg-background-200 px-2 py-0.5">Deferred</span> : null}
-                {s.onBreak ? <span className="ml-1 rounded-full bg-background-200 px-2 py-0.5">On break</span> : null}
-                {Object.values(s.units).some((x) => x === "not_scheduled" || x === "not_yet_competent") ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Catch-up</span> : null}</td>
-              <td className="py-2 text-right">{canManage ? <button disabled={busy} className="text-xs font-semibold text-red-700 hover:underline"
-                onClick={() => { if (window.confirm(`Take ${s.name} out of this cohort? Their places in units that have not finished are released.`)) void run(`${s.name} removed from the cohort.`, () => supabase.rpc("cohort_remove_member", { p_cohort: cohort.id, p_enrolment: s.enrolmentId, p_reason: "Removed by staff" })); }}>Remove</button> : null}</td>
-            </tr>; })}
-            {!d.students.length ? <tr><td colSpan={4} className="py-4 text-center text-foreground-500">No students in this cohort yet.</td></tr> : null}</tbody></table></div>
+        {/* Students only (owner, 2026-11-30): unit progress (CT / RPL, in progress, NYC, ...) is shown in Qualification / Enrolment. */}
+        <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
+          {d.students.map((s) => <li key={s.enrolmentId} className="flex items-center justify-between gap-3 px-3 py-2">
+            <span><span className="font-semibold text-foreground-900">{s.name}</span>
+              <span className="ml-2 text-xs text-foreground-500">{s.role === "home" ? "Home cohort" : `${s.role === "add_on" ? "Add-on" : "Guest"}${s.unitId ? ` · ${d.units.find((u) => u.unitId === s.unitId)?.code ?? ""}` : ""}`}</span></span>
+            {canManage ? <button disabled={busy} className="text-xs font-semibold text-red-700 hover:underline"
+              onClick={() => { if (window.confirm(`Take ${s.name} out of this cohort? Their places in units that have not finished are released.`)) void run(`${s.name} removed from the cohort.`, () => supabase.rpc("cohort_remove_member", { p_cohort: cohort.id, p_enrolment: s.enrolmentId, p_reason: "Removed by staff" })); }}>Remove</button> : null}
+          </li>)}
+          {!d.students.length ? <li className="px-3 py-4 text-center text-sm text-foreground-500">No students in this cohort yet.</li> : null}
+        </ul>
         {canManage ? (add ? <div className="grid gap-2 rounded-lg border border-background-200 p-3 md:grid-cols-4" aria-label="Add a student">
           <label className="text-xs font-medium text-foreground-700 md:col-span-2">Student (enrolled in {cohort.courseCode})<SearchableSelect className={`${input} mt-1`} value={add.enrolment} onChange={(e) => setAdd({ ...add, enrolment: e.target.value })}>
             <option value="">Choose a student</option>{d.candidates.map((c) => <option key={c.enrolmentId} value={c.enrolmentId}>{c.name}{c.homeCohort ? ` (home cohort now: ${c.homeCohort})` : ""}</option>)}</SearchableSelect></label>
@@ -531,7 +520,7 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
           <div className="flex items-end gap-2"><button disabled={busy || !add.enrolment || (add.role !== "home" && !add.unit)} className={btnPrimary}
             onClick={() => void run("Student added to the cohort.", () => supabase.rpc("cohort_add_member", { p_cohort: cohort.id, p_enrolment: add.enrolment, p_role: add.role, p_unit: add.role === "home" ? null : add.unit, p_reason: add.reason || null })).then((ok) => { if (ok) setAdd(null); })}>Add</button>
             <button className={btn} onClick={() => setAdd(null)}>Cancel</button></div>
-          {!d.candidates.length ? <p className="text-xs text-foreground-500 md:col-span-4">Every student enrolled in this course is already in this cohort.</p> : null}
+          {!d.candidates.length ? <p className="text-xs text-foreground-500 md:col-span-4">{d.students.length ? "Every student enrolled in this course is already in this cohort." : `No student is enrolled in ${cohort.courseCode ?? "this course"} yet (Qualification / Enrolment).`}</p> : null}
         </div> : <button className={btn} onClick={() => setAdd(cohort.type === "regular" ? { enrolment: "", role: "home", unit: "", reason: "" } : { enrolment: "", role: "add_on", unit: d.units[0]?.unitId ?? "", reason: "" })}>Add student</button>) : null}
       </div>}
     </section>

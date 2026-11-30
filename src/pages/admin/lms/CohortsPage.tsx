@@ -7,7 +7,7 @@ type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
 interface Cohort {
   id: string; code: string; name: string; type: CohortType; calendar: "coe" | "voe" | null; status: string; courseId: string | null; courseCode: string | null; courseName: string | null;
-  start: string | null; end: string | null; capacity: number | null; members: number; units: number; currentUnit: { index: number; code: string } | null; slot: Slot | null;
+  start: string | null; end: string | null; capacity: number | null; members: number; units: number; classes?: number; intakeName?: string | null; currentUnit: { index: number; code: string } | null; slot: Slot | null;
 }
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
 interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
@@ -49,6 +49,14 @@ export default function CohortsPage() {
   const counts = useMemo(() => Object.fromEntries(TYPES.map((t) => [t.id, rows.filter((r) => r.type === t.id).length])), [rows]);
   const shown = rows.filter((r) => r.type === type);
   const current = rows.find((r) => r.id === selected) ?? null;
+  const remove = async (c: Cohort) => {
+    setError(""); setNotice("");
+    const { error: e } = await supabase.rpc("cohort_delete", { p_cohort: c.id });
+    if (e) { setError(e.message); return; }
+    if (selected === c.id) setSelected("");
+    setNotice(`The ${c.courseCode ?? c.name} cohort was removed.`);
+    await load();
+  };
 
   return (
     <div className="mx-auto max-w-[1300px] space-y-5 pb-12">
@@ -66,18 +74,30 @@ export default function CohortsPage() {
           className={`rounded-full px-4 py-1.5 text-sm font-semibold ${type === t.id ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{t.label} <span className="opacity-75">{counts[t.id] ?? 0}</span></button>)}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((c) => <button key={c.id} onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected}
-          className={`rounded-xl border p-4 text-left ${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
-          <div className="flex items-start justify-between gap-2"><div className="min-w-0"><div className="truncate font-semibold text-foreground-950">{c.name}</div>
-            <div className="text-xs text-foreground-500">{c.courseCode ?? "—"} · {c.calendar ? c.calendar.toUpperCase() : "—"} · {c.code}</div></div>
-            <span className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ${STATUS_TONE[c.status] ?? STATUS_TONE.planned}`}>{c.status}</span></div>
-          <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
-            <div><dt className="text-foreground-500">Current unit</dt><dd className="font-semibold">{c.currentUnit ? `${c.currentUnit.index} of ${c.units} · ${c.currentUnit.code}` : `${c.units} units`}</dd></div>
-            <div><dt className="text-foreground-500">Seats</dt><dd className="font-semibold">{c.members}{c.capacity ? ` / ${c.capacity}` : ""}</dd></div>
-            <div className="col-span-2"><dt className="text-foreground-500">Class time</dt><dd>{slotText(c.slot)}</dd></div>
-            <div className="col-span-2"><dt className="text-foreground-500">Dates</dt><dd>{fmt(c.start)} – {fmt(c.end)}</dd></div>
-          </dl>
-        </button>)}
+        {shown.map((c) => {
+          // COHORT-DELETE (owner, 2026-11-30): a tidy card (course, CoE / VoE, start, students, classes) and a remove button while nobody uses it.
+          const coe = c.calendar === "coe";
+          const removable = canManage && !c.members && !c.classes;
+          return <div key={c.id} className={`relative rounded-xl border ${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
+            <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full p-4 pr-12 text-left">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-heading text-base font-bold text-foreground-950">{c.courseCode ?? c.name}</span>
+                {c.calendar ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${coe ? "bg-primary-600 text-white" : "bg-sky-700 text-white"}`}>{coe ? "CoE" : "VoE"}</span> : null}
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_TONE[c.status] ?? STATUS_TONE.planned}`}>{c.status}</span>
+              </div>
+              {c.courseName ? <p className="mt-0.5 truncate text-sm text-foreground-600">{c.courseName}</p> : null}
+              <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground-700">
+                <span>Starts <b>{fmt(c.start)}</b></span>
+                <span><b>{c.members}</b>{c.capacity ? ` / ${c.capacity}` : ""} student{c.members === 1 ? "" : "s"}</span>
+                <span>{c.classes ? <><b>{c.classes}</b> classes booked</> : <span className="text-amber-700">Week not booked</span>}</span>
+                {c.currentUnit ? <span>Unit {c.currentUnit.index} of {c.units} · <b>{c.currentUnit.code}</b></span> : null}
+              </p>
+            </button>
+            {removable ? <button type="button" title="Remove this cohort" aria-label={`Remove cohort ${c.courseCode ?? c.name}`}
+              onClick={() => { if (window.confirm(`Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : c.calendar ? "VoE" : ""} cohort? It has no students or classes.`)) void remove(c); }}
+              className="absolute right-3 top-3 rounded-md p-1.5 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line text-lg" aria-hidden="true" /></button> : null}
+          </div>;
+        })}
         {!shown.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500 sm:col-span-2 lg:col-span-3">
           {type === "regular" ? "No regular cohorts yet. Press New cohort to plan one from a master calendar." : "No cohorts of this type yet. Single-unit prerequisite and catch-up batches are on Unit batches."}</p> : null}
       </div>

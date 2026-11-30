@@ -642,7 +642,7 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
         </Select> : null}
         {roomPicks.length ? hoursLine(roomTotal, roomPicks) : null}
         {roomsMissing.length ? <p role="alert" className="text-sm font-semibold text-amber-800">Add {roomsMissing.join(" and ")}: the units have {roomsMissing.join(" and ").replace(/a (\w+) room/g, "$1")} hours.</p> : null}
-        {detail && !rooms.length ? <p className="text-sm text-foreground-600">No rooms yet: add one in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/timetable-settings?tab=locations">Timetable settings</Link>.</p> : null}
+        {detail && !rooms.length ? <p className="text-sm text-foreground-600">No rooms yet: add one in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/locations">Setup › Rooms</Link>.</p> : null}
       </section> : null}
 
       {page === "trainers" ? <section className="space-y-3">

@@ -19,7 +19,6 @@ import CohortsPage from "./CohortsPage";
 import SetupCompliancePage from "./SetupCompliancePage";
 import LmsLocationsPage from "./LmsLocationsPage";
 import CreateTimetablePage from "./timetable/CreateTimetablePage";
-import TimetableSettingsPage from "./timetable/TimetableSettingsPage";
 
 /** /admin/batches/:id (old links): intakes are retired (CONTINUOUS-ENROLMENT 6 F1), so old batch links open Unit batches. */
 export function OldBatchRedirect() {
@@ -108,7 +107,8 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "enrolments") return <EnrolmentsWorkspacePage />;
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;
-  if (area === "timetable-settings") return <TimetableSettingsPage />;
+  // Timetable settings removed (owner, 2026-11-30: the same as Holidays and Rooms); old links open those pages.
+  if (area === "timetable-settings") return <Navigate to={new URLSearchParams(window.location.search).get("tab") === "locations" ? "/admin/lms/locations" : "/admin/lms/term-breaks"} replace />;
   if (area === "term-breaks") return <LmsTermBreaksPage />;
   if (area === "cohorts") return <CohortsPage />;
   if (area === "setup-course-master") return <SetupCourseMasterPage />;

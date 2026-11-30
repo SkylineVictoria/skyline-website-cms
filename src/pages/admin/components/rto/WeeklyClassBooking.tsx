@@ -368,7 +368,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     finally { setBusy(false); }
   };
 
-  if (!detail && !draftReady) return <p className="text-sm text-foreground-500">{error || "Loading the intake…"}</p>;
+  if (!detail && !draftReady) return <p className="text-sm text-foreground-500">{error || "Loading the week…"}</p>;
   // Saturday and Sunday stay out of the way unless they have a class or are asked for.
   const vis = rows.filter(r => r.weekday <= 5 || showWeekend || filled(r));
   return <div className="space-y-3">

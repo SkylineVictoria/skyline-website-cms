@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { loadIntakeLoads, rto, type CourseDetail, type RtoCourse, type StudyLoad } from "@/pages/admin/lib/rto";
-import { WeeklyClassBooking } from "@/pages/admin/components/rto/WeeklyClassBooking";
+import WeeklyClassesPanel from "./WeeklyClassesPanel";
 import MasterTimetableTab from "./MasterTimetableTab";
 import { VoeTab } from "./VoeCalendarEditor";
 import { DailyTimetableTab } from "./CourseWeeklyTimetable";
@@ -49,8 +49,6 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   const load: "coe" | "voe" = loadParam === "coe" || loadParam === "voe" ? loadParam : course?.cricos ? "coe" : "voe";
   const setLoad = (l: "coe" | "voe") => setParams((p) => { p.set("load", l); return p; }, { replace: true });
   const title = kind === "master" ? "CoE and VoE master calendars" : kind === "classes" ? "Weekly class times" : "Weekly calendar";
-  // Weekly class times (owner, 2026-11-30): the course setup's daily timetable screen for the course's open CoE or VoE cohort.
-  const cohort = detail && loads ? detail.intakes.find((i) => i.status !== "closed" && (loads[i.id] ?? "coe") === load) ?? null : null;
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-wrap items-end justify-between gap-3">
@@ -82,11 +80,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
         ? (load === "coe" ? <MasterTimetableTab key={course.id + ":coe"} courseId={course.id} courseCode={course.code} />
           : <VoeTab key={course.id + ":voe"} course={course} canEdit={canEdit} />)
         : kind === "classes" ? (!detail || !loads ? <p className="text-sm text-foreground-500">Loading…</p>
-          : cohort ? <WeeklyClassBooking key={cohort.id} intakeId={cohort.id} courseId={course.id} load={load} canEdit={canEdit} onSaved={() => setReloadKey((k) => k + 1)} />
-          : <div className="rounded-lg border border-background-200 bg-background-100/60 px-4 py-5 text-sm text-foreground-700">
-            <p>No open {load === "coe" ? "CoE" : "VoE"} cohort for {course.code} yet. Finish the course setup to book its weekly classes.</p>
-            <Link to={`/admin/lms/courses?course=${encodeURIComponent(course.id)}`} className="mt-3 inline-flex rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700">Open the course</Link>
-          </div>)
+          : <WeeklyClassesPanel key={course.id + ":" + load} course={course} detail={detail} loads={loads} load={load} canEdit={canEdit} onChanged={() => setReloadKey((k) => k + 1)} />)
         : detail ? <DailyTimetableTab key={course.id + ":" + load} courseId={course.id} intakes={detail.intakes} canEdit={canEdit} load={load} />
           : <p className="text-sm text-foreground-500">Loading…</p>}
     </section>}

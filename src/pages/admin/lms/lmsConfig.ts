@@ -37,10 +37,9 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "unit-batches", label: "Unit batches", route: "/admin/lms/unit-batches", icon: "ri-stack-line", dependencies: ["course"] },
   { id: "enrolments", label: "Qualification / Enrolment", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
   // Timetable: three links (TIMETABLE-TIDY, owner 2026-11-28: "remove all garbage calendars"): one calendar of every class, Create
-  // timetable, Settings (term breaks, locations and rooms). Trainers', rooms' and students' availability live in Bookings.
+  // timetable (Settings removed 2026-11-30: the same as Setup › Holidays and Rooms). Trainers', rooms' and students' availability live in Bookings.
   { id: "tt-calendar", label: "Calendar", route: "/admin/lms/timetable", icon: "ri-calendar-2-line", dependencies: [], parent: "timetable" },
   { id: "timetable-create", label: "Create timetable", route: "/admin/lms/timetable-create", icon: "ri-add-circle-line", dependencies: ["course", "intake"], parent: "timetable" },
-  { id: "timetable-settings", label: "Settings", route: "/admin/lms/timetable-settings", icon: "ri-settings-3-line", dependencies: [], parent: "timetable" },
   { id: "attendance", label: "Attendance", route: "/admin/lms/attendance", icon: "ri-checkbox-circle-line", dependencies: ["course", "intake", "session"], primaryAction: "Mark Attendance" },
   // AVETMISS-UI (2026-11-25): each student's AVETMISS outcome per unit (outcome, actual dates, delivery, location, RPL evidence).
   { id: "results", label: "Results", route: "/admin/lms/results", icon: "ri-medal-line", dependencies: ["course", "intake", "unit"] },
@@ -97,8 +96,6 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     // rule-policy: technical simple-menu Link to the existing holiday calendar.
     { route: "/admin/lms/term-breaks", label: "Holidays" },
     { route: "/admin/lms/locations", label: "Rooms" },
-    // rule-policy: technical simple-menu Existing LMS settings are linked from Setup.
-    { route: "/admin/lms/timetable-settings", label: "Timetable settings" },
     { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
   ] },
 ];

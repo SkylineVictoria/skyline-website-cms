@@ -20,6 +20,8 @@ export interface FeedbackRow { id: string; questionId: string | null; role: "adm
 export interface ReassessmentRow { id: string; role: string; reason: string; state: "requested" | "opened" | "declined"; newDueAt: string | null; nextAttemptId: string | null; createdAt: string }
 export interface Attempt {
   id: string; assignmentId: string; versionId: string; studentId: string; attemptNo: number; state: AttemptState;
+  /** ASM-END-DATE-RESET: attemptNo counts within the round (1..max after each reset); round 1 until the first reset. */
+  absoluteAttemptNo?: number; round?: number;
   responses: Responses; assessorResponses: Responses; responsesHash: string | null; declaration: Record<string, unknown> | null; receiptNo: string | null;
   dueAt: string | null; outcome: Outcome | null; overallFeedback: string; startedAt: string; submittedAt: string | null; returnedAt: string | null; finalisedAt: string | null; acknowledgedAt?: string | null; rowVersion: number;
   evidence: EvidenceFile[]; results: ResultRow[]; taskResults: TaskResultRow[]; feedback: FeedbackRow[]; reassessments: ReassessmentRow[];

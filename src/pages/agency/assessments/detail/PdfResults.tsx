@@ -18,7 +18,7 @@ const PRIMARY = "inline-flex cursor-pointer items-center justify-center gap-1.5 
 const SECONDARY = "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-background-300 bg-white px-4 py-2.5 text-sm font-semibold text-foreground-800 hover:border-primary-300 disabled:opacity-50";
 
 export default function PdfResults({ attemptId, unit, receipt, otherAttempts, nextOpen }: {
-  attemptId: string; unit: string; receipt: string | null; otherAttempts: { id: string; attemptNo: number; state: string }[]; nextOpen: boolean;
+  attemptId: string; unit: string; receipt: string | null; otherAttempts: { id: string; attemptNo: number; state: string; round?: number }[]; nextOpen: boolean;
 }) {
   const [bundle, setBundle] = useState<PdfBundle | null>(null);
   const [error, setError] = useState("");
@@ -89,7 +89,7 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
         : ` Official record: the copy stored at sign-off (SHA-256 ${a.output.pdfSha256.slice(0, 16)}…).`}</span> : null}</p>
       {pdf ? <div className="rounded-xl bg-background-200 p-2" data-testid="stamped-workbook"><PdfPages source={pdf} maxWidth={820} lazy /></div> : null}
     </div>
-    {otherAttempts.length ? <p className="text-sm text-foreground-600">Other attempts: {otherAttempts.map((x) => <Link key={x.id} to={`?results=${x.id}`} className="mr-2 underline">Attempt {x.attemptNo}</Link>)}</p> : null}
+    {otherAttempts.length ? <p className="text-sm text-foreground-600">Other attempts: {otherAttempts.map((x) => <Link key={x.id} to={`?results=${x.id}`} className="mr-2 underline">Attempt {x.attemptNo}{otherAttempts.some((o) => (o.round ?? 1) > 1) ? ` (round ${x.round ?? 1})` : ""}</Link>)}</p> : null}
   </div>;
 }
 

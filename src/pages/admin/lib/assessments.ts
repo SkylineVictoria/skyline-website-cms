@@ -30,8 +30,12 @@ export interface AssessmentDetail {
   editing: { versionId: string; versionNo: number; status: string; updatedAt: string; hasTemplate: boolean; questions: number; mappings: UnitMapping[] } | null;
   versions: VersionSummary[]; elements: UnitElement[]; assignments: AssignmentRow[];
 }
-export interface AttemptChip { id: string; attemptNo: number; state: string; outcome: string | null; submittedAt: string | null; dueAt: string | null; receiptNo?: string | null }
-export interface AssignmentStudent { studentId: string; name: string; email: string; dueAt: string; excluded: boolean; addedManually: boolean; note: string; attempts: AttemptChip[] }
+/** ASM-END-DATE-RESET: attemptNo is numbered within its round (1..max after each reset); absoluteAttemptNo is the stored number. */
+export interface AttemptChip { id: string; attemptNo: number; state: string; outcome: string | null; submittedAt: string | null; dueAt: string | null; receiptNo?: string | null; absoluteAttemptNo?: number; round?: number; removed?: boolean }
+export interface AttemptReset { id: string; afterAttemptNo: number; mode: "keep" | "remove"; at: string; by: string | null; attempts: number; hardDeleted: boolean; reason?: string }
+export interface AssignmentStudent { studentId: string; name: string; email: string; dueAt: string; excluded: boolean; addedManually: boolean; note: string; attempts: AttemptChip[]; endAt?: string | null; extensionNeeded?: boolean; resets?: AttemptReset[] }
+/** asm_admin assignment_attempt_reset_preview: what a reset would touch, or why it is refused. */
+export interface ResetPreview { blocked: string | null; testStudent: boolean; maxAttempts: number; attempts: number; roundAttempts: number; files: number; endAt: string | null; resets: AttemptReset[] }
 export interface PendingRow { attemptId: string; assignmentId: string; studentId: string; studentName: string; attemptNo: number; state: string; submittedAt: string; assessmentTitle: string; batchName: string; unitCode?: string | null; receiptNo?: string | null; dueAt?: string | null }
 export interface Overview { assignments: number; eligible: number; notStarted: number; draft: number; submitted: number; returned: number; final: number; overdue: number; reassessmentsOpen: number; pendingMarking: PendingRow[] }
 export interface StaffOption { id: string; name: string; email: string; isTrainer: boolean }

@@ -4,7 +4,7 @@ import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
 import LmsResultsPage from "./LmsResultsPage";
 import LmsUnitBatchesPage from "./LmsUnitBatchesPage";
-import LmsEnrolmentsPage from "./LmsEnrolmentsPage";
+import EnrolmentsWorkspacePage from "./EnrolmentsWorkspacePage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
 import LmsCoursesPage from "./LmsCoursesPage";
 import LmsUnitsPage from "./LmsUnitsPage";
@@ -45,7 +45,7 @@ export default function LmsPage() {
   // An intake is the class group; the old batch screens redirect to Intakes.
   if (area === "master-timetable") return <Navigate to="/admin/lms/master-calendar" replace />;
   if (area === "unit-batches") return <LmsUnitBatchesPage />;
-  if (area === "enrolments") return <LmsEnrolmentsPage />;
+  if (area === "enrolments") return <EnrolmentsWorkspacePage />;
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;
   if (area === "timetable-settings") return <TimetableSettingsPage />;

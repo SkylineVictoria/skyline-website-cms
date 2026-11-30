@@ -176,8 +176,9 @@ function TasksCard({ tasks, onClose }: { tasks: QualificationTask[]; onClose: (t
   );
 }
 
-function ChangeStatusDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void }) {
-  const [to, setTo] = useState(q.moves[0]?.status ?? "");
+/** Exported for the LMS Enrolments workspace (LMS-RESTRUCTURE phase 3), which opens it on the move a button names. */
+export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void; initial?: string }) {
+  const [to, setTo] = useState(initial && q.moves.some((m) => m.status === initial) ? initial : q.moves[0]?.status ?? "");
   const [reasonId, setReasonId] = useState("");
   const [note, setNote] = useState("");
   const [effectiveOn, setEffectiveOn] = useState(today());
@@ -226,7 +227,7 @@ function ChangeStatusDialog({ q, onClose, onDone }: { q: QualificationDetail; on
   );
 }
 
-function UndoDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {
+export function UndoDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
@@ -288,7 +289,7 @@ async function openPersonal(bucket: string | null, path: string) {
   if (tab) tab.location.href = data.signedUrl; else window.location.href = data.signedUrl;
 }
 
-function CloseTaskDialog({ task, onClose, onDone }: { task: QualificationTask; onClose: () => void; onDone: () => void }) {
+export function CloseTaskDialog({ task, onClose, onDone }: { task: QualificationTask; onClose: () => void; onDone: () => void }) {
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -310,7 +311,7 @@ function CloseTaskDialog({ task, onClose, onDone }: { task: QualificationTask; o
   );
 }
 
-function UploadDialog({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
+export function UploadDialog({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
   const [kind, setKind] = useState("evidence");
   const [title, setTitle] = useState("");
   const [file, setFile] = useState<File | null>(null);

@@ -15,7 +15,11 @@ type Entry = {
   external?: boolean;
   configured?: MenuNode;
   children?: Entry[];
+  /** LMS-RESTRUCTURE phase 3: live count of things needing action, and a separator drawn above the entry. */
+  badge?: number;
+  divider?: boolean;
 };
+type Counts = { alerts: number; pendingEnrolments: number; classesToday: number; toMark: number };
 
 const dashboard: Entry = { id: "dashboard", label: "Dashboard", icon: "ri-dashboard-3-line", route: "/admin" };
 const publicWebsite: Entry = { id: "public_website", label: "View public website", icon: "ri-global-line", route: "/" };
@@ -46,19 +50,22 @@ function leaves(entries: Entry[], into = new Map<string, Entry>()): Map<string, 
 }
 
 type Slot = string | Entry | null | { route: string; label: string };
-const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
-  { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", items: [
-    "/admin/applications", "/admin/students", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
-  { id: "learning-management", label: "Courses & Classes", icon: "ri-graduation-cap-line", items: [
-    { route: "/admin/course-fees", label: "Courses" }, lms("master-calendar", "Master calendars (CoE / VoE)"), lms("tt-calendar", "Timetable"),
-    lms("timetable-create", "Create classes"), lms("cohorts"), lms("unit-batches"), lms("enrolments"), "/admin/qualifications", "/admin/bookings"] },
-  { id: "teaching", label: "Teaching", icon: "ri-presentation-line", items: [
+// LMS-RESTRUCTURE phase 3 (owner build prompt section 1): the six LMS workspaces in work order, each with a live count, then Setup below a
+// divider, then the office modules. Overview is the dashboard entry (badge: alerts). "single" groups show as one top-level link.
+const LAYOUT: { id: string; label: string; icon: string; items: Slot[]; single?: boolean; badge?: keyof Counts; divider?: boolean }[] = [
+  { id: "lms-enrolments", label: "Enrolments", icon: "ri-user-follow-line", single: true, badge: "pendingEnrolments", items: [lms("enrolments")] },
+  { id: "lms-cohorts", label: "Cohorts", icon: "ri-group-line", items: [lms("cohorts", "All cohorts"), lms("unit-batches")] },
+  { id: "lms-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", badge: "classesToday", items: [
+    lms("tt-calendar", "Timetable"), lms("timetable-create", "Create classes"), lms("attendance"), "/admin/bookings"] },
+  { id: "lms-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", badge: "toMark", items: [
     // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
-    lms("attendance"), lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results"),
-    lms("completion", "Completion & certificates")] },
-  // LMS-RESTRUCTURE phase 1 (owner build prompt 2026-11-30): Setup below the teaching workspaces.
-  { id: "lms-setup", label: "Setup", icon: "ri-tools-line", items: [
-    lms("setup-course-master"), lms("setup-slots"), lms("setup-holidays"), lms("setup-rooms"), lms("setup-compliance")] },
+    lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results")] },
+  { id: "lms-reports", label: "Reports", icon: "ri-bar-chart-box-line", items: [lms("completion", "Completion & certificates")] },
+  { id: "lms-setup", label: "Setup", icon: "ri-tools-line", divider: true, items: [
+    { route: "/admin/course-fees", label: "Courses" }, lms("setup-course-master"), lms("master-calendar"), lms("setup-slots"), lms("setup-holidays"),
+    lms("setup-rooms"), lms("setup-compliance")] },
+  { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
+    "/admin/applications", "/admin/students", "/admin/qualifications", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }, "/admin/signing/templates"] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
@@ -78,7 +85,7 @@ const LATER = new Set(["/admin/settings/application-statuses"]);
 const HIDDEN = new Set(["/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes"]);
 
-function groupedModules(configured: Entry[]): Entry[] {
+function groupedModules(configured: Entry[], counts: Counts | null = null): Entry[] {
   const byRoute = leaves(configured);
   const used = new Set<string>();
   const take = (route: string, label?: string): Entry | null => {
@@ -88,7 +95,7 @@ function groupedModules(configured: Entry[]): Entry[] {
     return label ? { ...entry, label } : entry;
   };
   const websiteNode = configured.find((item) => item.id === "website");
-  const groups = LAYOUT.map(({ id, label, icon, items }) => {
+  const groups = LAYOUT.map(({ id, label, icon, items, single, badge, divider }) => {
     const children = items.flatMap((slot): Entry[] => {
       if (!slot) return [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
@@ -100,7 +107,10 @@ function groupedModules(configured: Entry[]): Entry[] {
       if ("id" in slot) return configured.length ? [slot] : [];
       const e = take(slot.route, slot.label); return e ? [e] : [];
     });
-    return children.length ? [{ id, label, icon, children }] : [];
+    const count = badge && counts ? counts[badge] : undefined;
+    if (!children.length) return [];
+    if (single && children.length === 1) return [{ ...children[0], label, icon, badge: count, divider }];
+    return [{ id, label, icon, children, badge: count, divider }];
   }).flat();
   const other = [...byRoute.values()].filter((entry) => entry.route && !used.has(entry.route) && !HIDDEN.has(entry.route)
     && entry.route !== "/admin" && entry.route !== "/");
@@ -127,8 +137,10 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle }: {
   const content = <>
     <i className={`${entry.icon} admin-nav-icon`} aria-hidden="true" />
     <span className="admin-nav-label">{entry.label}{trail ? <small>{trail}</small> : null}</span>
+    {entry.badge ? <span className="admin-nav-badge" aria-label={`${entry.badge} need action`}>{entry.badge > 99 ? "99+" : entry.badge}</span> : null}
   </>;
-  return (
+  return (<>
+    {entry.divider ? <li className="admin-nav-divider" role="separator" aria-hidden="true" /> : null}
     <li>
       {entry.children?.length ? (
         <>
@@ -153,7 +165,7 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle }: {
         </Link>
       ) : null}
     </li>
-  );
+  </>);
 }
 
 function destinations(entries: Entry[], parents: string[] = []): { entry: Entry; trail: string }[] {
@@ -195,10 +207,30 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     return () => { cancelled = true; controller.abort(); window.clearTimeout(timer); };
   }, [identity, attempt, user]);
 
+  // LMS-RESTRUCTURE phase 3: live counts for the workspace badges and who is signed in (a trainer who is not an Admin or RTO Manager gets the
+  // trainer menu). Either call failing only hides the badges.
+  const [counts, setCounts] = useState<Counts | null>(null);
+  const [me, setMe] = useState<{ admin: boolean; rtoManager: boolean; trainer: boolean } | null>(null);
+  useEffect(() => {
+    if (!user || user.mustChangePassword) return;
+    let live = true;
+    void supabase.rpc("lms_me").then(({ data }) => { if (live && data) setMe(data as typeof me); });
+    const fetchCounts = () => void supabase.rpc("lms_menu_counts").then(({ data }) => { if (live && data) setCounts(data as Counts); });
+    fetchCounts();
+    const timer = window.setInterval(fetchCounts, 120000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [identity, user]);
+  const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
+
   const nodes = result?.identity === identity ? menuTree(result.rows).map(fromMenu) : null;
   const main = nodes?.filter((entry) => entry.route !== "/") ?? [dashboard];
-  const dashboardEntries = main.filter((entry) => entry.route === "/admin");
-  const menu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin")) : [])];
+  const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: counts?.alerts }));
+  const trainerMenu: Entry[] = [
+    { id: "trainer-today", label: "Today's classes", icon: "ri-calendar-check-line", route: "/staff/timetable", badge: counts?.classesToday },
+    { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable" },
+    { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
+  ];
+  const menu = trainerOnly ? trainerMenu : [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts) : [])];
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches = terms.length ? destinations([...menu, ...footer]).filter(({ entry, trail }) =>

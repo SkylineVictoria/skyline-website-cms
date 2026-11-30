@@ -570,7 +570,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <WizardLabel htmlFor="staff-phone">Mobile</WizardLabel>
-              <PhoneInput id="staff-phone" name="phone" value={details.phone} required placeholder="041 234 5678" />
+              {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+              <PhoneInput kind="mobile" id="staff-phone" name="phone" value={details.phone} required placeholder="0412 345 678" />
               <FieldError text={errors.phone} />
             </div>
             <div>

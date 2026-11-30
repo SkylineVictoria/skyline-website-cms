@@ -7,7 +7,6 @@ import {
   type EmployeeBank, type EmployeeForm,
 } from "@/lib/employeesApi";
 import { staffAdminActions } from "@/lib/staffApi";
-import { toE164 } from "@/lib/staffPhone";
 import EmailField from "@/components/identity/EmailField";
 import StaffRolePicker from "@/pages/admin/components/hrms/StaffRolePicker";
 import type { StaffRoleType } from "@/lib/staffRolesApi";
@@ -173,7 +172,8 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved }: {
         {/* The same phone field as the student and agent forms: country code + number, formatted and checked as you type. */}
         <div data-testid="employee-phone" onInput={(e) => { const t = e.target as HTMLInputElement; if (t.name === "employee_phone") patch({ phone: t.value }); }}>
           <p className="mb-1.5 text-label font-medium text-foreground-800">Mobile <span className="text-primary-600">*</span></p>
-          <PhoneInput id="employee-phone-input" name="employee_phone" value={initial?.phone ?? ""} required locked={busy} placeholder="041 234 5678" />
+          {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+          <PhoneInput kind="mobile" id="employee-phone-input" name="employee_phone" value={initial?.phone ?? ""} required locked={busy} placeholder="0412 345 678" />
           {/* A wrong number is already shown under the field by PhoneInput (after leaving it); only the empty case is ours. */}
           {problems.phone === "Enter the mobile number." ? <p role="alert" className="mt-1 text-xs text-primary-700">{problems.phone}</p> : null}
         </div>

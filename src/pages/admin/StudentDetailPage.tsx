@@ -28,6 +28,7 @@ import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDoc
 import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
 import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 /** Agencies > Students > {name}: every application this student has, across statuses. */
 export default function StudentDetailPage() {
@@ -129,7 +130,7 @@ export default function StudentDetailPage() {
           <dl className="space-y-3 text-sm">
             <Row label="Email" value={student.email} />
             {!onlyDrafts ? <>
-            <Row label="Phone" value={student.phone} />
+            <Row label="Phone" value={formatPhone(student.phone)} />
             <Row label="Date of birth" value={student.dateOfBirth ? formatDate(student.dateOfBirth) : ""} />
             <Row label="Passport number" value={student.passportNumber} />
             <Row label="Nationality" value={student.nationality} />

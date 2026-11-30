@@ -1,8 +1,8 @@
 import { validateAbn } from "../../../../supabase/functions/_shared/validation/abn";
-import { DEFAULT_DIAL, formatPhone, normalizePhoneInput, validatePhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { validateEmail, validateName } from "../../agency/lib/userValidation";
 import type { PortalAgency } from "@/pages/agency/lib/portalAuthContext";
 import type { DirectoryAgency } from '../../agency/lib/portalData';
+import { formatPhone, normalizePhone, phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 export interface AgencyFormState {
   name: string;
@@ -41,7 +41,7 @@ export function suggestAgencyCode(name: string, suffix: number): string {
 
 export type AgencyFormErrors = Partial<Record<keyof AgencyFormState | "firstName" | "firstEmail", string>>;
 
-/** Validates the agency fields; the phone defaults to +61 and is returned as E.164. */
+/** Validates the agency fields; the phone is read as Australian unless it has a country code, and is returned as E.164. */
 export function validateAgencyForm(form: AgencyFormState, requireAbn = false): { errors: AgencyFormErrors; phone: string } {
   const errors: AgencyFormErrors = {};
   if (requireAbn) { const problem = validateAbn(form.registrationNumber); if (problem) errors.registrationNumber = problem; }
@@ -51,10 +51,9 @@ export function validateAgencyForm(form: AgencyFormState, requireAbn = false): {
   if (email) errors.businessEmail = email;
   let phone = "";
   if (form.phone.trim()) {
-    const normalized = normalizePhoneInput(DEFAULT_DIAL, form.phone);
-    const problem = validatePhone(normalized.dial, normalized.national);
+    const problem = phoneProblem(form.phone);
     if (problem) errors.phone = problem;
-    else phone = normalized.e164;
+    else phone = normalizePhone(form.phone) ?? "";
   }
   return { errors, phone };
 }

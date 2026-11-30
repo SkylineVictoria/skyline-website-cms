@@ -92,7 +92,8 @@ export function ApplicationFieldControl({
 
   if (field.format === "year") return <YearSelect id={id} name={field.name} value={value} locked={locked} required={field.required} />;
   if (field.format === "usi") return <UsiInput id={id} name={field.name} value={value} locked={locked} required={field.required} placeholder={field.placeholder} />;
-  if (field.format === "phone") return <PhoneInput id={id} name={field.name} value={value} locked={locked} required={field.required} placeholder={field.placeholder} />;
+  // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
+  if (field.format === "phone") return <PhoneInput id={id} name={field.name} kind={field.name === "mobile" ? "mobile" : "any"} value={value} locked={locked} required={field.required} placeholder={field.placeholder} />;
 
   if (field.type === "select") {
     return (

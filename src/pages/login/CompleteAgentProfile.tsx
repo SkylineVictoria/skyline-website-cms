@@ -3,7 +3,7 @@ import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { PhoneInput } from "@/components/feature/applicationInputs";
-import { formatAbn, mobileProblem } from "@/lib/enrolForm";
+import { formatAbn, phoneProblem } from "@/lib/enrolForm";
 import { readSignUpBusiness, rememberSignUpBusiness } from "@/lib/authProviders";
 import AgentBusinessStep, { type ChosenBusiness } from "@/pages/login/AgentBusinessStep";
 import ContactConflictPopup from "@/pages/login/ContactConflictPopup";
@@ -42,7 +42,7 @@ export default function CompleteAgentProfile({ user, onDone }: { user: User; onD
     const phone = String(new FormData(event.currentTarget).get("phone") ?? "");
     const next: Record<string, string> = {};
     if (contact.trim().length < 2) next.contact = "Enter your name.";
-    const phoneError = mobileProblem(phone); if (phoneError) next.phone = phoneError.replace("mobile number", "phone number");
+    const phoneError = phoneProblem(phone, "Enter your phone number."); if (phoneError) next.phone = phoneError;
     setErrors(next);
     if (Object.keys(next).length) return;
     setBusy(true);
@@ -86,7 +86,8 @@ export default function CompleteAgentProfile({ user, onDone }: { user: User; onD
         {googleName ? null : <Field label="Your name" required><TextInput value={contact} onChange={(e) => setContact(e.target.value)} autoComplete="name" />{problem("contact")}</Field>}
         <div>
           <label htmlFor="agent-phone" className="mb-1.5 block text-label font-medium text-foreground-800">Phone <span className="text-primary-600">*</span></label>
-          <PhoneInput id="agent-phone" name="phone" required placeholder="041 234 5678" />
+          {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+          <PhoneInput id="agent-phone" name="phone" required placeholder="0412 345 678" />
           {problem("phone")}
         </div>
         {errors.form ? <div className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2.5 text-label text-primary-900" role="alert">{errors.form}</div> : null}

@@ -13,8 +13,8 @@ import { OTHER_LANGUAGE } from "@/pages/agency/lib/wizardConfig";
 import { PriorEducationInput } from "@/pages/admin/components/avetmiss/AvetmissInputs";
 import { parseCodeList, parsePriorEducation, serializeCodeList, serializePriorEducation } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
-import { formatMobile } from "@/lib/employeeRules";
 import { textableMobile } from "@/lib/textableMobile";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const PERSONAL_LABELS: Record<string, string> = {
   title: "Title", gender: "Gender", first_name: "Given name", middle_name: "Middle name", last_name: "Surname", dob: "Date of birth",
@@ -225,7 +225,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           {/* STUDENT-PHONE-OPTIONAL (owner 2026-11-28): the mobile is asked only when SLIT publishes the rule requiring it. */}
           {(mobileKnown && !errors.mobile) || (!ruleBool("admissions.application_mobile_required", false) && !errors.mobile) ? null : <div>
             <Label htmlFor="wizard-mobile" required={ruleBool("admissions.application_mobile_required", false)}>Mobile</Label>
-            <PhoneInput key={`mobile-${version}`} id="wizard-mobile" name="mobile" value={v("mobile")} required={ruleBool("admissions.application_mobile_required", false)} placeholder="041 234 5678" onValueChange={(value) => onChange("mobile", value)} />
+            {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+            <PhoneInput kind="mobile" key={`mobile-${version}`} id="wizard-mobile" name="mobile" value={v("mobile")} required={ruleBool("admissions.application_mobile_required", false)} placeholder="0412 345 678" onValueChange={(value) => onChange("mobile", value)} />
             <FieldError text={errors.mobile} />
           </div>}
           <div className="rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
@@ -233,7 +234,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
               <dt className="text-foreground-500">Student</dt><dd className="font-medium text-foreground-900">{summary.name || "—"}</dd>
               <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{summary.course || "—"}</dd>
               <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900">{summary.intake || "—"}</dd>
-              {mobileKnown && !errors.mobile && ruleBool("admissions.application_mobile_required", false) ? <><dt className="text-foreground-500">Mobile</dt><dd className="font-medium text-foreground-900">{formatMobile(v("mobile"))}
+              {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+              {mobileKnown && !errors.mobile && ruleBool("admissions.application_mobile_required", false) ? <><dt className="text-foreground-500">Mobile</dt><dd className="font-medium text-foreground-900">{formatPhone(v("mobile"))}
                 <button type="button" onClick={() => setMobileKnown(false)} className="ml-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" data-testid="wizard-mobile-change">Change</button></dd></> : null}
               <dt className="text-foreground-500">Documents</dt><dd className="text-foreground-800">{summary.documents.length ? summary.documents.join(", ") : "—"}</dd>
             </dl>

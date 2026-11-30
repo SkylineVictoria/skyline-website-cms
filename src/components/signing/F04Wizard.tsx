@@ -515,7 +515,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
   const phone = (key: string, label: string) => has(key) ? frame([key], (
     <div key={key}>
       <WizardLabel htmlFor={`f04-${key}`} required>{label}</WizardLabel>
-      <PhoneInput id={`f04-${key}`} name={key} value={a[key] ?? ""} invalid={Boolean(shown[key])} placeholder="041 234 5678" onValueChange={(v) => set(key, v)} />
+      <PhoneInput id={`f04-${key}`} name={key} value={a[key] ?? ""} invalid={Boolean(shown[key])} placeholder="0412 345 678" onValueChange={(v) => set(key, v)} />
       <FieldError text={shown[key]} />
     </div>), label.toLowerCase()) : null;
   const card = "rounded-lg border border-background-200 bg-background-100/60 p-4";

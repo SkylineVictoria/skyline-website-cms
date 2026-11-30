@@ -10,7 +10,7 @@ import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import EmailField from "@/components/identity/EmailField";
 import { emailTakenFrom, isEmailTakenError } from "@/lib/identity/email";
-import { parseStoredPhone, validateStoredPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
+import { normalizePhone, phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 type Picked = { id: string; name: string; status: BusinessStatus | null } | null;
 
@@ -99,12 +99,12 @@ export default function ActivateAgentDialog({ agent, open, onClose, onDone }: {
     if (!picked) { setError("Choose the business this agent works for."); return; }
     // The phone is optional; when a number is typed it must be valid for its country (10 digits from 0 in Australia).
     const cleanPhone = phone.trim();
-    const hasNumber = Boolean(parseStoredPhone(cleanPhone)?.national);
+    const hasNumber = Boolean(cleanPhone);
     if (hasNumber) {
-      const problem = validateStoredPhone(cleanPhone);
+      const problem = phoneProblem(cleanPhone);
       if (problem) { setError(problem); return; }
     }
-    const storedPhone = hasNumber ? cleanPhone : "";
+    const storedPhone = hasNumber ? normalizePhone(cleanPhone) ?? cleanPhone : "";
     if (held === null) { setError("Checking the business; try again in a moment."); return; }
     if (holding && !cleanEmail) { setError("Enter the agent's email address: their sign-in invitation goes there when the business is activated."); return; }
     setBusy(true);

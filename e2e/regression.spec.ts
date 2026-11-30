@@ -345,7 +345,7 @@ test("the student document wizard: upload, reading, emergency contact and the ph
   await wizard.locator("#wizard-ec_phone").fill("0412");
   await wizard.locator("#wizard-ec_phone").blur();
   await next.click();
-  await expect(wizard.getByText("Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.").first()).toBeVisible();
+  await expect(wizard.getByText("Enter a valid phone number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.").first()).toBeVisible();
   await shot(page, "student-wizard-emergency-phone");
   await domSnapshot(page, '[role="dialog"]', "student-wizard-emergency-phone");
   await wizard.locator("#wizard-ec_phone").fill("0422333444");

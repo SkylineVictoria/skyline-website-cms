@@ -5,6 +5,7 @@ import { listMyStudents, type MyStudentRow } from "@/pages/agency/lib/portalAppl
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, StatusBadge } from "@/pages/agency/components/PortalUI";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const PAGE = 25;
 
@@ -94,7 +95,7 @@ export default function PortalStudentsPage() {
                         <p className="font-medium text-foreground-950">{row.name || "Unnamed student"}</p>
                         <p className="text-xs text-foreground-500">{row.email || "—"}{row.studentNumber ? ` · ${row.studentNumber}` : ""}</p>
                       </td>
-                      <td data-label="Mobile" className="px-3 py-3 text-xs text-foreground-700">{row.phone || "—"}</td>
+                      <td data-label="Mobile" className="px-3 py-3 text-xs text-foreground-700">{row.phone ? formatPhone(row.phone) : "—"}</td>
                       {isAdmin ? <td data-label="Agent" className="px-3 py-3 text-xs text-foreground-700">{row.agentName || <span className="text-foreground-400">Unassigned</span>}</td> : null}
                       <td data-label="Applications" className="px-3 py-3 text-xs text-foreground-700">{row.applications}</td>
                       <td data-label="Latest application" className="px-3 py-3">

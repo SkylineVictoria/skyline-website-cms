@@ -33,7 +33,6 @@ import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pag
 import { syncApplicationAvetmiss } from "@/pages/admin/components/avetmiss/avetmissSync";
 import { academicPrefill } from "@/pages/agency/lib/educationLevels";
 import { addressProblems, emailProblem } from "../../../../supabase/functions/_shared/validation/person";
-import { validateStoredPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { NO_INTAKES_MESSAGE } from "@/pages/agency/components/IntakeSelect";
 import { intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
@@ -65,6 +64,7 @@ import DrawSignature from "@/pages/agency/components/DrawSignature";
 import { logAdminAccess } from "@/pages/agency/lib/applicationPdf";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
+import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 interface Props {
   applicationId: string;
@@ -908,7 +908,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       setIntakeList(null);
       Object.assign(pendingWizard.current, { courseChoice: value, intakeChoice: "", intakeLabel: "", intakeJoin: "" });
       markDirty();
-    } else if (name !== "mobile" && name !== "ec_phone" || !value || !validateStoredPhone(value)) {
+    } else if (name !== "mobile" && name !== "ec_phone" || !value || !phoneProblem(value, name === "mobile" ? "mobile" : "any")) {
       const declaration = ["declaration_read", "consent_confirmed", "consent_authorised"];
       if (!declaration.includes(name) && (name !== "email" || (!emailProblem(value) && role !== "student"))) {
         pendingValues.current[name] = value;
@@ -1171,7 +1171,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       });
     } else if (target.id === "declare") {
       const mobile = filled("mobile");
-      const mobileProblem = mobile ? validateStoredPhone(mobile) : ruleBool("admissions.application_mobile_required", false) ? "Enter the student's mobile number." : "";
+      // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
+      const mobileProblem = mobile ? phoneProblem(mobile, "mobile") : ruleBool("admissions.application_mobile_required", false) ? "Enter the student's mobile number." : "";
       if (mobileProblem) errors.mobile = mobileProblem;
       values.mobile = mobile;
 

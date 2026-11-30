@@ -1567,3 +1567,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## Catch-up assignment (20261201004000)
 - cohort_catch_up_needed(group), catch_up_assign(group, enrolment, unit, start, end, week).
+
+## One intake per student, intake calendar (20261201005000)
+- trigger batch_students_keep_intake_home (aXcelerate import keeps a cohort / intake home), imported_place archives other homes, cohort_group_calendar(group).

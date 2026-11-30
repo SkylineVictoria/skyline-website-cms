@@ -89,6 +89,7 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   ] },
   { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion" },
   { id: "setup", label: "Setup", icon: "ri-tools-line", route: "/admin/lms/setup", links: [
+    { route: "/admin/lms/courses", label: "Courses & Units" },
     { route: "/admin/lms/master-calendar", label: "Master calendars (CoE / VoE)" },
     { route: "/admin/lms/setup-slots", label: "Weekly class times" },
     // rule-policy: technical simple-menu Link to the existing holiday calendar.

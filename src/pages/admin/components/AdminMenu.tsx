@@ -79,7 +79,7 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     used.add(route);
     return label ? { ...entry, label } : entry;
   };
-  const lmsGroups: Entry[] = configured.length ? LMS_WORKSPACES.map(({ id, icon, route, label, badge, links }) => {
+  const lmsEntries: Entry[] = configured.length ? LMS_WORKSPACES.map(({ id, icon, route, label, badge, links }) => {
     used.add(route);
     const related = links?.flatMap((link): Entry[] => {
       if (link.configured) {
@@ -91,6 +91,12 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     });
     return { id: `lms-${id}`, icon, route, label, related, badge: badge ? counts?.[badge] : undefined };
   }) : [];
+  const workspacesByRoute = new Map(lmsEntries.map((entry) => [entry.route, entry]));
+  const nestedRoutes = new Set(lmsEntries.flatMap((entry) => entry.related?.map((link) => link.route) ?? []));
+  const lmsGroups = lmsEntries.filter((entry) => !nestedRoutes.has(entry.route)).map((entry) => ({
+    ...entry,
+    related: entry.related?.map((link) => workspacesByRoute.get(link.route) ?? link),
+  }));
   const websiteNode = configured.find((item) => item.id === "website");
   const groups = OFFICE_LAYOUT.flatMap(({ id, label, icon, items, divider }): Entry[] => {
     const children = items.flatMap((slot): Entry[] => {

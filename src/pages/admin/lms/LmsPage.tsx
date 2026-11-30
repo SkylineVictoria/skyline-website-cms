@@ -32,7 +32,8 @@ type Area = LmsArea | "setup" | "dashboard" | "batches" | "batch-allocation" | "
 export default function LmsPage() {
   const { area } = useParams<{ area?: Area }>();
   const pathname = useLocation().pathname.replace(/\/+$/, "");
-  const workspace = LMS_WORKSPACES.find((item) => item.route === pathname || item.links?.some((link) => link.route === pathname));
+  const workspace = LMS_WORKSPACES.find((item) => item.route === pathname)
+    ?? LMS_WORKSPACES.find((item) => item.links?.some((link) => link.route === pathname));
   return <>
     {workspace?.links?.length ? <WorkspaceNavigation key={workspace.id} workspace={workspace} pathname={pathname} /> : null}
     <LmsAreaPage area={area} />

@@ -6,6 +6,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-11-30
 
+- Moved the Courses & Units workspace into LMS Setup, with a link in both the sidebar submenu and the Setup page.
+
 - Made Setup expandable inside the LMS sidebar so its configuration pages can be opened directly.
 
 - Simplified the LMS sidebar to seven workspace links. Moved secondary screens into their workspaces and consolidated configuration links in LMS Setup, keeping the existing pages and URLs.

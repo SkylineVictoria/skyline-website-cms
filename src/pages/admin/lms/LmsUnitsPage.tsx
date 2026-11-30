@@ -186,21 +186,6 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   };
   const hourRowBad = (h: HoursSplit) => h.slitHours <= 0 || h.theoryHours + h.practicalHours + h.assessmentHours !== h.slitHours;
   const pendingHours = Object.entries(hourEdits);
-  const [statusBusy, setStatusBusy] = useState("");
-  const [statusError, setStatusError] = useState("");
-  const toggleActive = async (unit: RtoUnit) => {
-    if (!courseId || !unit.id || statusBusy) return;
-    const course = details.find(d => d.course.id === courseId);
-    if (!course) return;
-    const on = !unit.isActive;
-    if (!window.confirm(on ? `Make ${unit.code} active on this course again?` : `Make ${unit.code} inactive? It stays on the course but is not taught or counted until it is made active again.`)) return;
-    setStatusBusy(unit.id); setStatusError("");
-    try {
-      await rto("units_save", { courseId, units: course.units.map(u => (u.id === unit.id ? { ...u, isActive: on } : u)) });
-      await reloadCourse(courseId);
-    } catch (e) { setStatusError(e instanceof Error ? e.message : `${unit.code} could not be changed.`); }
-    finally { setStatusBusy(""); }
-  };
   const saveTypedHours = async () => {
     if (hourSaving || !courseId || !pendingHours.length) return;
     if (pendingHours.some(([, h]) => hourRowBad(h))) { setHourSaveError("Fix the red rows: SLIT hours above 0, and theory + practical + assessment equal to them."); return; }
@@ -512,7 +497,6 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           <option value="all">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></SearchableSelect>
         <label className="flex items-center gap-1.5 text-foreground-600"><input type="checkbox" checked={showDocs} onChange={event => setShowDocs(event.target.checked)} />Show document names</label>
       </div>
-      {statusError ? <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{statusError}</p> : null}
       {hoursError ? <p role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{hoursError}</p> : null}
       {(() => {
         // Columns with nothing to show are left out (prerequisites, documents), so the table fits beside the course list.
@@ -545,11 +529,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
               {HOUR_PARTS.map(([key, label]) => <td key={key} className={num}>{editable && e ? input(e[key], label.replace(/ hrs$/i, ""), n => editPart(r.unit, key, n)) : h ? h[key] : "—"}</td>)}
               <td className={num + (wrong ? " font-semibold text-red-700" : " text-foreground-700")}>{wrong && e ? (e.slitHours <= 0 ? "Enter hours" : `${e.theoryHours + e.practicalHours + e.assessmentHours} of ${e.slitHours}`) : e && e.slitHours ? weeksForHours(e.slitHours) : "—"}</td>
             </>; })()}
-          <td className="px-3 py-2">{canEdit && selectedCourse && r.unit.id
-            ? <button type="button" disabled={!!statusBusy} onClick={() => void toggleActive(r.unit)} title={r.unit.isActive ? "Click to make this unit inactive" : "Click to make this unit active"}
-              className={"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold disabled:opacity-60 " + (r.unit.isActive ? "bg-green-100 text-green-800 hover:bg-green-200" : "bg-background-200 text-foreground-600 hover:bg-background-300")}>
-              {statusBusy === r.unit.id ? "Saving…" : r.unit.isActive ? "Active" : "Inactive"}<i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
-            : <span className={"rounded-full px-2 py-0.5 text-xs font-semibold " + (r.unit.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{r.unit.isActive ? "Active" : "Inactive"}</span>}</td>
+          <td className="px-3 py-2"><span className={"rounded-full px-2 py-0.5 text-xs font-semibold " + (r.unit.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{r.unit.isActive ? "Active" : "Inactive"}</span></td>
         </tr>)}</tbody></table>
         {pendingHours.length ? <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-primary-200 bg-primary-50 px-3 py-2.5">
           <span className="text-sm text-foreground-800"><b>{pendingHours.length}</b> unit{pendingHours.length === 1 ? "" : "s"} changed{hourSaveError ? <span className="ml-2 font-semibold text-red-700">{hourSaveError}</span> : null}</span>

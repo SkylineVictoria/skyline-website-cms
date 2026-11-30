@@ -13,7 +13,7 @@ import AnswerReadOnly from "@/components/assessment/pdf/AnswerReadOnly";
 import { usePdf, type PdfHandle } from "@/components/assessment/pdf/pdfDoc";
 import { CARD, EYEBROW, FOCUS, SOFT_CARD, STEP_IN, StickySlot, useHeight } from "@/components/assessment/pdf/ui";
 import TaskProgress, { type ProgressTask } from "@/components/assessment/pdf/TaskProgress";
-import { answered, fmtDay, markingMissing, stampValues, type BundleAttempt, type PdfBundle, type StampValue } from "@/lib/assessment/pdfTemplate/output";
+import { answered, checklistRows, fmtDay, markingMissingItems, markingOutcome, stampValues, type BundleAttempt, type ChecklistRow, type MissingItem, type PdfBundle, type StampValue } from "@/lib/assessment/pdfTemplate/output";
 import { reviewName } from "@/lib/assessment/pdfTemplate/student";
 
 /**
@@ -117,7 +117,28 @@ export default function PdfMarking({ attemptId, initial }: { attemptId: string; 
   const goPage = (page: number) => scrollToEl(document.querySelector(`[data-pdf-page="${page}"]`));
   const goOverall = () => scrollToEl(document.querySelector("[data-testid=marking-overall]"));
   // what the release needs (the same rules as the database's asm_template_marking_missing): every question marked, every checklist row the trainer ticks
-  const missing = useMemo(() => markingMissing(t, Object.entries(marks).map(([questionId, m]) => ({ questionId, outcome: m.outcome })), assessor.pdfChoice), [t, marks, assessor.pdfChoice]);
+  const results = useMemo(() => Object.entries(marks).map(([questionId, m]) => ({ questionId, outcome: m.outcome })), [marks]);
+  const missing: MissingItem[] = useMemo(() => markingMissingItems(t, results, assessor.pdfChoice), [t, results, assessor.pdfChoice]);
+  // ASM-MARKING-CONSISTENCY (owner 2026-11-30): the overall result follows the marks and the required checklist rows (public.asm_marking_outcome)
+  const outcome = useMemo(() => markingOutcome(t, results, assessor.pdfChoice), [t, results, assessor.pdfChoice]);
+  useEffect(() => { if (editable && outcome.outcome && overall !== outcome.outcome) setOverall(outcome.outcome); }, [editable, outcome.outcome]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => checklistRows(t), [t]);
+  // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30 decision B): the overall button that contradicts the marks is disabled, with the reason as its tooltip.
+  const blocked = (o: "S" | "NYS") => outcome.outcome !== null && outcome.outcome !== o;
+  // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30 decision B): the tooltip of a disabled overall button.
+  const blockedWhy = (o: "S" | "NYS") => (!blocked(o) ? undefined : outcome.outcome === "NYS" ? outcome.reasons.join("; ") : "Every question is Satisfactory and every required checklist row is Yes");
+  const overallClass = (o: "S" | "NYS") => `flex-1 rounded-lg border px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed ${overall === o ? (o === "S" ? "border-green-600 bg-green-600 text-white" : "border-amber-600 bg-amber-500 text-white") : "border-background-300 bg-white disabled:opacity-50"}`;
+  const choose = (group: string, option: string) => { const as = { ...assessor, pdfChoice: { ...assessor.pdfChoice, [group]: option } }; setAssessor(as); queue(marks, taskFeedback, as); };
+  const [flash, setFlash] = useState<string | null>(null);
+  /** A "Before the result can be released" item: to its question (Questions view) or its checklist row (side panel, and its page in the Pages view). */
+  const goMissing = (m: MissingItem) => {
+    if (m.questionKey) { setView("questions"); setCurrent(m.questionKey); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (m.group) {
+      if (view === "pages" && m.page) goPage(m.page);
+      document.querySelector(`[data-testid=checklist-row][data-group="${m.group}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+      setFlash(m.group); window.setTimeout(() => setFlash((g) => (g === m.group ? null : g)), 2500);
+    }
+  };
   const earlier = bundle.attempts.filter((a) => a.attemptNo < cur.attemptNo);
   const signoff = cur.signoff;
 
@@ -214,10 +235,15 @@ export default function PdfMarking({ attemptId, initial }: { attemptId: string; 
               <textarea className={`${INPUT} mt-1`} rows={2} value={taskFeedback[tk.number] ?? ""} disabled={!editable} onChange={(e) => { const tf = { ...taskFeedback, [tk.number]: e.target.value }; setTaskFeedback(tf); queue(marks, tf); }} data-testid="task-feedback" /></label>
           </section>;
         })}
+        {rows.length ? <ChecklistCard rows={rows} choice={assessor.pdfChoice} editable={editable} flash={flash} onChoose={choose} onPage={(p) => { setView("pages"); window.setTimeout(() => goPage(p), 50); }} /> : null}
         <section className={`${SOFT_CARD} space-y-3 p-4`} data-testid="marking-overall">
           <h2 className="text-sm font-semibold text-foreground-950">Overall result · attempt {cur.attemptNo}</h2>
-          <div className="flex gap-2">{(["S", "NYS"] as const).map((o) => <button key={o} type="button" disabled={!editable} onClick={() => setOverall(o)} aria-pressed={overall === o} data-testid={`overall-${o}`}
-            className={`flex-1 rounded-lg border px-3 py-2 text-sm font-semibold ${overall === o ? (o === "S" ? "border-green-600 bg-green-600 text-white" : "border-amber-600 bg-amber-500 text-white") : "border-background-300 bg-white"}`}>{o === "S" ? "Competent" : "Not Yet Competent"}</button>)}</div>
+          {/* // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30 decision B): the button that contradicts the marks is disabled, both ways (the server refuses it too). */}
+          <div className="flex gap-2">{(["S", "NYS"] as const).map((o) => <button key={o} type="button" disabled={!editable || blocked(o)} onClick={() => setOverall(o)} aria-pressed={overall === o} data-testid={`overall-${o}`}
+            title={blockedWhy(o)} className={overallClass(o)}>{o === "S" ? "Competent" : "Not Yet Competent"}</button>)}</div>
+          {editable && outcome.outcome ? <p className="text-xs text-foreground-700" data-testid="overall-reason">{outcome.outcome === "NYS"
+            ? <>Not Yet Competent: {outcome.reasons.join("; ")}.</>
+            : <>Competent: every question is Satisfactory and every required checklist row is Yes. To fail it, answer the relevant required checklist row No.</>}</p> : null}
           <textarea className={INPUT} rows={3} placeholder="Feedback to the student" value={overallFeedback} disabled={!editable} onChange={(e) => { setOverallFeedback(e.target.value); queue(marks, taskFeedback, assessor, e.target.value); }} data-testid="overall-feedback" />
           <label className="block text-xs font-medium text-foreground-600">Marking date
             <input type="date" className={`${INPUT} mt-1`} value={markedOn} min={attemptDay} max={today} disabled={!editable}
@@ -227,7 +253,7 @@ export default function PdfMarking({ attemptId, initial }: { attemptId: string; 
           {open ? <>
             {missing.length ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900" data-testid="marking-missing">
               <p className="font-semibold">Before the result can be released ({missing.length}):</p>
-              <MissingList items={missing} /></div> : null}
+              <MissingList items={missing} onGo={goMissing} /></div> : null}
             {!signoff ? <p className="text-xs text-amber-800">Sign off as the assessor first.</p> : null}
             <button type="button" className={`${PRIMARY} w-full`} disabled={!editable || !overall || missing.length > 0 || !signoff || !!busy} onClick={() => void decide()} data-testid="decide">
               {busy || (overall === "NYS" ? "Return for resubmission" : "Release result")}</button>
@@ -288,13 +314,51 @@ function QuestionMarker({ pdf, t, q, answers, mark, marks, editable, onMark, onG
   </div>;
 }
 
-/** What the release still needs: the first few, the rest behind "Show all" (one scroll: no list scrolling inside the panel). */
-function MissingList({ items }: { items: string[] }) {
+/** What the release still needs: the first few, the rest behind "Show all" (one scroll: no list scrolling inside the panel); each item goes to its question or checklist row. */
+function MissingList({ items, onGo }: { items: MissingItem[]; onGo: (m: MissingItem) => void }) {
   const [all, setAll] = useState(false);
   return <>
-    <ul className="mt-1 list-disc space-y-0.5 pl-4">{items.map((m, i) => <li key={m} className={!all && i >= 6 ? "hidden" : undefined}>{m}</li>)}</ul>
+    <ul className="mt-1 list-disc space-y-0.5 pl-4">{items.map((m, i) => <li key={m.message} className={!all && i >= 6 ? "hidden" : undefined}>
+      <button type="button" className="cursor-pointer text-left underline-offset-2 hover:underline" onClick={() => onGo(m)} data-testid="missing-item" data-group={m.group ?? ""} data-question={m.questionKey ?? ""}>{m.message}</button></li>)}</ul>
     {items.length > 6 ? <button type="button" className="mt-1 cursor-pointer font-semibold underline underline-offset-2" onClick={() => setAll((a) => !a)} data-testid="marking-missing-more">{all ? "Show fewer" : `Show all ${items.length}`}</button> : null}
   </>;
+}
+
+/**
+ * ASM-MARKING-CONSISTENCY (owner 2026-11-30): the marking checklist rows the trainer answers, in the side panel: grouped by page,
+ * Yes / No per row (the same answers as the marks on the workbook pages), "affects result" on the rows Required for Competent,
+ * and the progress ("Marking checklist 3/13").
+ */
+function ChecklistCard({ rows, choice, editable, flash, onChoose, onPage }: { rows: ChecklistRow[]; choice: Record<string, string>; editable: boolean; flash: string | null;
+  onChoose: (group: string, option: string) => void; onPage: (page: number) => void }) {
+  const done = rows.filter((r) => choice[r.group]).length;
+  const pages = [...new Set(rows.map((r) => r.page))];
+  return <section className={`${SOFT_CARD} p-4`} data-testid="checklist-card">
+    <div className="flex items-start justify-between gap-2"><h2 className="text-sm font-semibold text-foreground-950" data-testid="checklist-progress">Marking checklist {done}/{rows.length}</h2>
+      <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${done === rows.length ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`}>{done === rows.length ? "Done" : `${rows.length - done} to answer`}</span></div>
+    {pages.map((p) => <div key={p} className="mt-2">
+      <button type="button" className="cursor-pointer text-xs font-semibold text-primary-700 underline-offset-2 hover:underline" onClick={() => onPage(p)}>Page {p}</button>
+      <ul className="mt-1 divide-y divide-background-100">{rows.filter((r) => r.page === p).map((r) => {
+        const v = choice[r.group];
+        const yes = !!v && v === r.yes; const no = !!v && v !== r.yes;
+        const answer = yes ? "yes" : no ? "no" : "none";
+        // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30, decisions A-B): checklist row roles and the overall result follow the marks; no configurable value.
+        const rowClass = `py-1.5 transition-colors ${flash === r.group ? "-mx-1.5 rounded-lg bg-amber-100 px-1.5" : ""}`;
+        const pill = "min-w-[3.5rem] rounded-md border px-2 py-0.5 text-xs font-semibold disabled:cursor-not-allowed";
+        const yesClass = `${pill} ${yes ? "border-green-600 bg-green-600 text-white" : "border-background-300 bg-white text-foreground-800"}`;
+        const noClass = `${pill} ${no ? "border-amber-600 bg-amber-500 text-white" : "border-background-300 bg-white text-foreground-800"}`;
+        // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30 decision A): the row's role badge comes from checklistRole; no value of its own.
+        const affects = r.role === "required" ? <span className="ml-1.5 rounded bg-primary-50 px-1 py-px text-2xs font-semibold uppercase text-primary-800" data-testid="checklist-affects">affects result</span> : null;
+        return <li key={r.group} className={rowClass} data-testid="checklist-row" data-group={r.group} data-answer={answer}>
+          <p className="text-xs text-foreground-800">{r.label}{affects}</p>
+          <div className="mt-1 flex gap-1.5">
+            <button type="button" disabled={!editable} onClick={() => onChoose(r.group, r.yes)} aria-pressed={yes} data-testid="checklist-yes" className={yesClass}>Yes</button>
+            <button type="button" disabled={!editable} onClick={() => onChoose(r.group, r.no)} aria-pressed={no} data-testid="checklist-no" className={noClass}>No</button>
+          </div>
+        </li>;
+      })}</ul>
+    </div>)}
+  </section>;
 }
 
 /** Marks that fill themselves (from the question marks and the task results): shown, never clicked. */

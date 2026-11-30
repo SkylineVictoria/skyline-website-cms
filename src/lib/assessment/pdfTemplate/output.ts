@@ -60,17 +60,59 @@ const text = (t: string | null | undefined, by: "student" | "trainer" | "record"
  * row the trainer ticks (Evidence Outcome rows; Performance rows that name activities rather than questions). Each attempt on its own.
  */
 export function markingMissing(t: PdfTemplate, results: { questionId: string; outcome: "S" | "NYS" | null }[], choice: Record<string, string>): string[] {
-  const out: string[] = [];
-  for (const q of t.questions) if (!results.find((r) => r.questionId === q.key)?.outcome) out.push(`${reviewName(t, q)} is not marked yet.`);
+  return markingMissingItems(t, results, choice).map((m) => m.message);
+}
+
+/** ASM-MARKING-CONSISTENCY: what the release still needs, each item pointing at its question or checklist row (to jump to it). */
+export interface MissingItem { message: string; questionKey?: string; group?: string; page?: number }
+export function markingMissingItems(t: PdfTemplate, results: { questionId: string; outcome: "S" | "NYS" | null }[], choice: Record<string, string>): MissingItem[] {
+  const out: MissingItem[] = [];
+  for (const q of t.questions) if (!results.find((r) => r.questionId === q.key)?.outcome) out.push({ message: `${reviewName(t, q)} is not marked yet.`, questionKey: q.key, page: q.header.page });
+  for (const row of checklistRows(t)) if (!choice[row.group]) out.push({ message: `Marking checklist, page ${row.page}: "${row.label}" has no Yes / No.`, group: row.group, page: row.page });
+  return out;
+}
+
+// rule-policy: technical asm-checklist-role ASM-MARKING-CONSISTENCY (owner 2026-11-30 decision A): wording that makes an Evidence Outcome row Required for Competent; mirrors public.asm_checklist_role.
+const REQUIRED_WORDING = /(plagiari|collusion|cheating|covering all|all the questions|all the templates|written report|role-?play|length|depth|sufficient|format)/i;
+/** The row's role for the overall result: the admin's choice on the template, else its wording (the same rule as public.asm_checklist_role). */
+// rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30, decisions A-B): checklist row roles and the overall result follow the marks; no configurable value.
+export const checklistRole = (f: TemplateField): "required" | "record" => f.outcomeRole ?? (REQUIRED_WORDING.test(f.label ?? "") ? "required" : "record");
+
+/** The checklist rows the trainer answers (Evidence Outcome rows; Performance rows that name no question), in page order, one per Yes / No group. */
+// rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30, decisions A-B): checklist row roles and the overall result follow the marks; no configurable value.
+export interface ChecklistRow { group: string; page: number; label: string; role: "required" | "record"; yes: string; no: string }
+export function checklistRows(t: PdfTemplate): ChecklistRow[] {
+  const rows: ChecklistRow[] = [];
   const seen = new Set<string>();
   for (const f of [...t.fields].sort((a, b) => a.page - b.page || a.y - b.y)) {
     if (f.role !== "trainer" || f.kind !== "yes_no" || !f.group || seen.has(f.group)) continue;
-    const ticked = f.checklist === "evidence" || (f.checklist === "performance" && !f.questionKey);
-    if (!ticked) continue;
+    if (!(f.checklist === "evidence" || (f.checklist === "performance" && !f.questionKey))) continue;
     seen.add(f.group);
-    if (!choice[f.group]) out.push(`Marking checklist, page ${f.page}: "${f.label}" has no Yes / No.`);
+    const options = t.fields.filter((x) => x.group === f.group && x.kind === "yes_no").map((x) => x.option ?? "");
+    rows.push({ group: f.group, page: f.page, label: f.label, role: checklistRole(f), yes: options.find((o) => o.toLowerCase() === "yes") ?? "yes", no: options.find((o) => o.toLowerCase() !== "yes") ?? "no" });
   }
-  return out;
+  return rows;
+}
+
+/**
+ * ASM-MARKING-CONSISTENCY (owner 2026-11-30, decision B, the same rule as public.asm_marking_outcome): Not Yet Satisfactory as soon
+ * as a question is Not Satisfactory or a required checklist row is No (with the reasons); Satisfactory once every question is
+ * Satisfactory and every checklist row is answered with every required row Yes; null while that is not known yet.
+ */
+export function markingOutcome(t: PdfTemplate, results: { questionId: string; outcome: "S" | "NYS" | null }[], choice: Record<string, string>): { outcome: "S" | "NYS" | null; reasons: string[] } {
+  const reasons: string[] = [];
+  let open = false;
+  for (const q of t.questions) {
+    const o = results.find((r) => r.questionId === q.key)?.outcome;
+    if (!o) open = true; else if (o === "NYS") reasons.push(`${reviewName(t, q)} is Not Satisfactory`);
+  }
+  for (const row of checklistRows(t)) {
+    const v = choice[row.group];
+    // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30, decisions A-B): checklist row roles and the overall result follow the marks; no configurable value.
+    if (!v) open = true; else if (v.toLowerCase() !== "yes" && row.role === "required") reasons.push(`Page ${row.page}: "${row.label}" is No`);
+  }
+  if (reasons.length) return { outcome: "NYS", reasons };
+  return { outcome: open ? null : "S", reasons };
 }
 
 /** Did the student answer this question in the snapshot (any of their fields filled)? */

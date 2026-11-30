@@ -94,12 +94,14 @@ const liveReviews = new Map<string, Promise<Review>>();
 
 /**
  * Course Overview (owner, 2026-11-30: "call Training.gov.au and display all data, so we don't ask the user to click"): everything
- * Training.gov.au returns for the course's qualification, read live (nothing is saved). If it cannot be read, the details saved on
- * the course by an earlier sync are shown instead.
+ * Training.gov.au returns for the course's qualification, read live (nothing is saved). A spinner until it answers; if it does not, Sync again.
+ * (No warnings are shown, owner 2026-11-30.)
  */
 export function TrainingGovOverview({ courseId, courseCode, units }: { courseId: string; courseCode: string; units: RtoUnit[] }) {
   const code = courseCode.trim().toUpperCase();
   const [state, setState] = useState<{ code: string; review?: Review; error?: string } | null>(null);
+  // Sync again (owner, 2026-11-30: no warnings; if the read fails or times out, a button to try once more).
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     if (!/^[A-Z]{3}\d{5}$/.test(code)) { setState({ code, error: "This course code is not a Training.gov.au qualification code." }); return; }
@@ -109,19 +111,22 @@ export function TrainingGovOverview({ courseId, courseCode, units }: { courseId:
     pending.then(review => { if (live) setState({ code, review }); })
       .catch((cause: unknown) => { liveReviews.delete(code); if (live) setState({ code, error: cause instanceof Error ? cause.message : "Training.gov.au could not be read." }); });
     return () => { live = false; };
-  }, [code]);
+  }, [code, attempt]);
 
   const card = "rounded-xl border border-background-200 bg-background-50";
   const heading = (icon: string, text: string, extra?: ReactNode) => <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
     <i className={icon + " text-primary-600"} aria-hidden="true" />{text}{extra}</h3>;
-  if (!state || state.code !== code) return <p role="status" className="rounded-xl border border-background-200 bg-background-50 px-4 py-6 text-center text-sm text-foreground-500">Reading {code} from Training.gov.au…</p>;
-  if (!state.review) return <div className="space-y-3">
-    <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Training.gov.au could not be read just now ({state.error}). Showing the details saved on the course.</p>
-    <section className={card}>{heading("ri-government-line", "Training.gov.au (saved)")}<div className="p-4"><SavedTrainingGovDetails courseId={courseId} units={units} /></div></section>
+  if (!state || state.code !== code) return <div role="status" className="flex flex-col items-center gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-12 text-center">
+    <span className="h-8 w-8 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" aria-hidden="true" />
+    <span className="text-sm text-foreground-600">Loading {code} from Training.gov.au…</span></div>;
+  if (!state.review) return <div className="flex flex-col items-center gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-12 text-center">
+    <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-50 text-2xl text-primary-600"><i className="ri-government-line" aria-hidden="true" /></span>
+    <span className="text-sm text-foreground-700">Training.gov.au did not answer in time.</span>
+    <button type="button" onClick={() => { liveReviews.delete(code); setState(null); setAttempt(n => n + 1); }}
+      className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-refresh-line" aria-hidden="true" />Sync again</button>
   </div>;
 
   const r = state.review, g = r.government;
-  const failed = r.sources.filter(source => !source.ok);
   const facts: [string, ReactNode][] = ([
     ["Qualification", `${r.code} ${r.name}`],
     ["AQF level", r.aqf], ["Qualification level", g.qualificationLevel],
@@ -142,8 +147,6 @@ export function TrainingGovOverview({ courseId, courseCode, units }: { courseId:
   const text = (title: string, icon: string, value: string) => value.trim() ? <section className={card}>{heading(icon, title)}
     <p className="whitespace-pre-line px-4 py-3 text-sm text-foreground-800">{value}</p></section> : null;
   return <div className="space-y-4">
-    {failed.length > 0 && <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-      Not loaded: {failed.map(source => `${source.name}${source.detail ? ` (${source.detail})` : ""}`).join("; ")}</p>}
     <section className={card}>
       {heading("ri-government-line", "Training.gov.au", <a href={`https://training.gov.au/training/details/${encodeURIComponent(r.code)}`} target="_blank" rel="noreferrer"
         className="ml-auto text-xs font-medium text-primary-700 underline">View on Training.gov.au</a>)}

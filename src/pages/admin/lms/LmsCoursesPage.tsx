@@ -586,7 +586,9 @@ export default function LmsCoursesPage() {
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
                 <span className={"rounded-full px-2 py-0.5 " + (selected.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{selected.isActive ? "Active" : "Inactive"}</span>
                 <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS Code " + selected.cricos : "No CRICOS Code"}</span>
-                {!selected.isActive && setupStep && setupStep !== "done" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900" title={`Next: ${SETUP_TEXT[setupStep]}. Use ⋯ › Continue setup; the course can be made active once it is finished.`}>Setup not finished</span> : null}
+                {!selected.isActive && setupStep && setupStep !== "done" ? <button type="button" onClick={() => continueSetup()} disabled={!canEdit || !detail}
+                  title={canEdit ? `Next: ${SETUP_TEXT[setupStep]}. Click to continue the setup.` : `Next: ${SETUP_TEXT[setupStep]}.`}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 hover:bg-amber-200 disabled:cursor-default disabled:hover:bg-amber-100">Setup not finished{canEdit ? <i className="ri-arrow-right-line" aria-hidden="true" /> : null}</button> : null}
               </div>
             </div>
             {canEdit ? <div className="relative flex shrink-0 items-center gap-2">

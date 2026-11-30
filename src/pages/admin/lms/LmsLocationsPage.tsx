@@ -4,6 +4,7 @@ import { rto } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { avetmissLabel, avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
+import RoomsBoard from "@/pages/admin/components/rto/RoomsBoard";
 
 interface Room { id: string; name: string; capacity: number | null; isActive: boolean; locationId: string | null }
 // AVETMISS-UI (2026-11-25): each location's NCVER details (avetmiss_location_id, suburb, postcode, state_code, country_code).
@@ -208,5 +209,10 @@ export default function LmsLocationsPage() {
         </> : null}
       </div>
     </div>}
+    {/* Moved from Course fees (owner, 2026-11-30: fees show fees only): which cohort is in which room, week by week. */}
+    <section className="space-y-2">
+      <h2 className="font-heading text-lg font-semibold text-foreground-950">Room use by week</h2>
+      <RoomsBoard canEdit={canEdit} />
+    </section>
   </div>;
 }

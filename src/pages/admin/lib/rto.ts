@@ -27,16 +27,16 @@ export function friendlyDbError(message: string): string {
   return DUPLICATES.find(([re]) => re.test(message))?.[1] ?? "This is already saved: duplicates are not allowed.";
 }
 
-export type FeeType = "application" | "registration" | "enrolment" | "material" | "tuition" | "other" | "oshc" | "initial_deposit";
+export type FeeType = "application" | "registration" | "enrolment" | "material" | "tuition" | "other" | "oshc" | "initial_deposit" | "monthly" | "discount" | "administrative";
 export type GstTreatment = "gst_free" | "inclusive" | "exclusive";
 export interface FeeItem { id?: string; type: FeeType; label: string; amountCents: number; includedInTotal?: boolean; refundable?: boolean; gstTreatment?: GstTreatment }
 /** The default for a new line: every fee counts towards the total; an initial deposit is part of the tuition, so it does not. */
-export const includedByDefault = (type: FeeType) => !ruleList("finance.course_total_excluded_default", ["Initial deposit", "OSHC"]).map(ruleKey).includes(type);
+export const includedByDefault = (type: FeeType) => type !== "monthly" && type !== "discount" && !ruleList("finance.course_total_excluded_default", ["Initial deposit", "OSHC"]).map(ruleKey).includes(type);
 /** Application and registration fees are non-refundable unless a line says otherwise ("(Non-Refundable)" is printed from this flag). */
-export const refundableByDefault = (type: FeeType) => !ruleList("finance.course_fee_nonrefundable_defaults", ["Application", "Registration", "Enrolment"]).map(ruleKey).includes(type);
+export const refundableByDefault = (type: FeeType) => !ruleList("finance.course_fee_nonrefundable_defaults", ["Application", "Registration", "Enrolment"]).map(ruleKey).includes(type) && type !== "administrative";
 export const isRefundable = (item: FeeItem) => item.refundable ?? refundableByDefault(item.type);
 /** The offer letter's order: application, registration, material, tuition (then other), total; the deposit after it. */
-export const FEE_RANK: Record<FeeType, number> = { application: 1, enrolment: 1, registration: 2, material: 3, tuition: 4, other: 5, oshc: 6, initial_deposit: 7 };
+export const FEE_RANK: Record<FeeType, number> = { application: 1, enrolment: 1, registration: 2, administrative: 2, material: 3, tuition: 4, other: 5, discount: 5, oshc: 6, initial_deposit: 7, monthly: 8 };
 /** The amount a new line starts with: application $250, registration $0, initial deposit $1,500. */
 const feeSuggestions = () => ruleObject("finance.course_fee_suggestions", { application: 250, registration: 0, initialDeposit: 1500 });
 export const DEFAULT_FEE_CENTS: Partial<Record<FeeType, number>> = {
@@ -168,10 +168,14 @@ export async function rto<T>(action: string, data: Record<string, unknown> = {})
 export const FEE_TYPES: { id: FeeType; label: string }[] = [
   { id: "application", label: "Application fee" }, { id: "registration", label: "Registration fee" }, { id: "material", label: "Material fee" },
   { id: "tuition", label: "Tuition fee" }, { id: "other", label: "Other" }, { id: "initial_deposit", label: "Initial deposit" },
+  { id: "administrative", label: "Administrative fee" }, { id: "monthly", label: "Monthly fee" }, { id: "discount", label: "Discount" },
 ];
-/** The one total rule (same as public.course_fee_total_cents): the sum of the items included in the total. */
-export const feeTotal = (items: FeeItem[]) => items.filter(isIncluded).reduce((sum, i) => sum + (lineTotal(i) || 0), 0);
-export const feeGst = (items: FeeItem[]) => items.filter(isIncluded).reduce((sum, i) => sum + (lineGst(i) || 0), 0);
+/** The one total rule (same as public.course_fee_total_cents): the sum of the items included in the total, less any discount (never
+ *  below 0); a monthly fee is an instalment, never added. */
+const counted = (i: FeeItem) => i.type === "discount" || (i.type !== "monthly" && isIncluded(i));
+const sign = (i: FeeItem) => (i.type === "discount" ? -1 : 1);
+export const feeTotal = (items: FeeItem[]) => Math.max(0, items.filter(counted).reduce((sum, i) => sum + sign(i) * (lineTotal(i) || 0), 0));
+export const feeGst = (items: FeeItem[]) => Math.max(0, items.filter(counted).reduce((sum, i) => sum + sign(i) * (lineGst(i) || 0), 0));
 export const depositOf = (items: FeeItem[]) => items.filter((i) => i.type === "initial_deposit").reduce((sum, i) => sum + (Number(i.amountCents) || 0), 0);
 export const money = (cents: number | null | undefined) =>
   cents === null || cents === undefined ? "—" : `$${(cents / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -1,49 +1,49 @@
-// Course Overview › CRICOS (owner, 2026-11-30: "grab data from CRICOS also and display"): the course's entry on the CRICOS register,
-// read live by its CRICOS course code through the cricos-lookup function (nothing is saved). If the register cannot be read, the
-// CRICOS details saved on the course are shown instead.
+// Course Overview › CRICOS (owner, 2026-11-30: "grab data from CRICOS also and display"; no warnings: load until the data is there,
+// and if the register does not answer, a Sync again button): the course's entry on the CRICOS register, read live by its CRICOS course
+// code through the cricos-lookup function (nothing is saved). A course without a CRICOS code shows no CRICOS section.
 import { useEffect, useState } from "react";
-import { CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, display, loadCricos, lookupCricos, type CricosFields, type CricosLocation } from "@/pages/admin/lib/cricos";
+import { CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, display, lookupCricos, type CricosFields, type CricosLocation } from "@/pages/admin/lib/cricos";
 
-type Entry = { fields: CricosFields; locations: CricosLocation[]; warnings: string[]; fetchedAt: string | null; live: boolean };
+type Entry = { fields: CricosFields; locations: CricosLocation[] };
 /** Read once per CRICOS code while the page is open. */
 const live = new Map<string, Promise<Entry>>();
-const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "";
 
-export default function CricosOverview({ courseId, cricosCode }: { courseId: string; cricosCode: string }) {
+export default function CricosOverview({ cricosCode }: { courseId?: string; cricosCode: string }) {
   const code = cricosCode.trim().toUpperCase();
-  const [state, setState] = useState<{ code: string; entry?: Entry; error?: string } | null>(null);
+  const valid = CODE_PATTERN.test(code);
+  const [state, setState] = useState<{ code: string; entry?: Entry; failed?: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    if (!valid) return;
     let on = true;
     setState(null);
-    const saved = (reason: string) => loadCricos(courseId)
-      .then(record => { if (on) setState({ code, entry: { fields: record.fields, locations: record.locations, warnings: [reason], fetchedAt: record.fetchedAt, live: false } }); })
-      .catch((cause: unknown) => { if (on) setState({ code, error: cause instanceof Error ? cause.message : "CRICOS details could not be read." }); });
-    if (!CODE_PATTERN.test(code)) { void saved(code ? `${code} is not a CRICOS course code (6 digits and a letter).` : "This course has no CRICOS code."); return () => { on = false; }; }
     let pending = live.get(code);
-    if (!pending) {
-      pending = lookupCricos(code).then(found => ({ fields: found.fields, locations: found.locations, warnings: found.warnings ?? [], fetchedAt: found.fetched_at, live: true }));
-      live.set(code, pending);
-    }
+    if (!pending) { pending = lookupCricos(code).then(found => ({ fields: found.fields, locations: found.locations })); live.set(code, pending); }
     pending.then(entry => { if (on) setState({ code, entry }); })
-      .catch((cause: unknown) => { live.delete(code); void saved(`The CRICOS register could not be read just now (${cause instanceof Error ? cause.message : "no answer"}). Showing the details saved on the course.`); });
+      .catch(() => { live.delete(code); if (on) setState({ code, failed: true }); });
     return () => { on = false; };
-  }, [code, courseId]);
+  }, [code, valid, attempt]);
 
+  if (!valid) return null;
   const card = "rounded-xl border border-background-200 bg-background-50";
   const head = <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
-    <i className="ri-earth-line text-primary-600" aria-hidden="true" />CRICOS{code ? <span className="font-normal text-foreground-500">· {code}</span> : null}
-</h3>;
-  if (!state || state.code !== code) return <section className={card}>{head}<p role="status" className="px-4 py-6 text-center text-sm text-foreground-500">Reading {code || "the course"} from the CRICOS register…</p></section>;
-  if (!state.entry) return <section className={card}>{head}<p className="px-4 py-3 text-sm text-red-700">{state.error}</p></section>;
+    <i className="ri-earth-line text-primary-600" aria-hidden="true" />CRICOS<span className="font-normal text-foreground-500">· {code}</span></h3>;
+  if (!state || state.code !== code) return <section className={card}>{head}<div role="status" className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+    <span className="h-8 w-8 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" aria-hidden="true" />
+    <span className="text-sm text-foreground-600">Loading {code} from the CRICOS register…</span></div></section>;
+  if (!state.entry) return <section className={card}>{head}<div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+    <span className="text-sm text-foreground-700">The CRICOS register did not answer in time.</span>
+    <button type="button" onClick={() => { live.delete(code); setState(null); setAttempt(n => n + 1); }}
+      className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-refresh-line" aria-hidden="true" />Sync again</button>
+  </div></section>;
 
-  const { fields, locations, warnings, fetchedAt } = state.entry;
+  const { fields, locations } = state.entry;
   const sections = CRICOS_SECTIONS.map(section => ({ title: section.title, rows: section.fields.filter(field => fields[field.key] !== null && fields[field.key] !== undefined && fields[field.key] !== "") }))
     .filter(section => section.rows.length);
   return <section className={card}>
     {head}
     <div className="space-y-4 p-4 text-sm">
-      {warnings.length ? <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">{warnings.join(" ")}</p> : null}
-      {!sections.length && !locations.length ? <p className="text-foreground-500">No CRICOS details found for this course.</p> : null}
+      {!sections.length && !locations.length ? <p className="text-foreground-500">The CRICOS register has no details for {code}.</p> : null}
       {sections.map(section => <div key={section.title}>
         <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground-500">{section.title}</h4>
         <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">{section.rows.map(field => <div key={field.key} className={"min-w-0 " + (field.wide ? "sm:col-span-2" : "")}>
@@ -59,7 +59,6 @@ export default function CricosOverview({ courseId, cricosCode }: { courseId: str
           <span className="block text-foreground-700">{LOCATION_FIELDS.filter(f => f.key !== "location_name" && f.key !== "location_type").map(f => row[f.key]).filter(Boolean).join(", ")}</span>
         </li>)}</ul>
       </div> : null}
-      {fetchedAt ? <p className="text-xs text-foreground-500">{state.entry.live ? "Read from the CRICOS register" : "Saved from the CRICOS register"} {when(fetchedAt)}.</p> : null}
     </div>
   </section>;
 }

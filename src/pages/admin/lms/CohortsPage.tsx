@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
+import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
 interface Cohort {
   id: string; code: string; name: string; type: CohortType; calendar: "coe" | "voe" | null; status: string; courseId: string | null; courseCode: string | null; courseName: string | null;
-  start: string | null; end: string | null; capacity: number | null; members: number; units: number; classes?: number; intakeName?: string | null; currentUnit: { index: number; code: string } | null; slot: Slot | null;
+  start: string | null; end: string | null; capacity: number | null; members: number; units: number; classes?: number; intakeName?: string | null; unitCode?: string | null; currentUnit: { index: number; code: string } | null; slot: Slot | null;
 }
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
 interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
@@ -34,8 +34,9 @@ const btnPrimary = "rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold 
  * VoE master calendar and its class days, times and room from a weekly class time. Prerequisite and catch-up cohorts are add-ons. */
 export default function CohortsPage() {
   const [rows, setRows] = useState<Cohort[]>([]);
-  // Prerequisite and catch-up classes do not follow the master calendar or the weekly class times (owner, 2026-11-30): they are on Unit batches, so this page lists regular cohorts only.
-  const type: CohortType = "regular";
+  // ONFLY-BATCHES (owner, 2026-11-30): three kinds of batch. Regular follows the master calendar and the weekly / daily timetable;
+  // Prerequisite and Catch-up are made on the fly with their own unit, dates and class times.
+  const [type, setType] = useState<CohortType>("regular");
   const [selected, setSelected] = useState("");
   const [canManage, setCanManage] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -48,14 +49,16 @@ export default function CohortsPage() {
     setRows((data ?? []) as Cohort[]);
   }, []);
   useEffect(() => { void load(); rto<{ rtoManager: boolean; admin: boolean }>("me").then((me) => setCanManage(me.rtoManager || me.admin)).catch(() => undefined); }, [load]);
+  const counts = useMemo(() => Object.fromEntries(TYPES.map((t) => [t.id, rows.filter((r) => r.type === t.id).length])), [rows]);
   const shown = rows.filter((r) => r.type === type);
+  const kindLabel = type === "regular" ? "cohort" : type === "prerequisite" ? "prerequisite batch" : "catch-up batch";
   const current = rows.find((r) => r.id === selected) ?? null;
   const remove = async (c: Cohort) => {
     setError(""); setNotice("");
     const { error: e } = await supabase.rpc("cohort_delete", { p_cohort: c.id });
     if (e) { setError(e.message); return; }
     if (selected === c.id) setSelected("");
-    setNotice(`The ${c.courseCode ?? c.name} cohort was removed.`);
+    setNotice(`${c.name} was removed.`);
     await load();
   };
 
@@ -64,42 +67,123 @@ export default function CohortsPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohorts</h1>
-          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each student studies with one home cohort. A cohort follows the course's CoE or VoE master calendar unit by unit. Prerequisite and catch-up classes for one unit are on <Link className="font-semibold text-primary-700 underline" to="/admin/lms/unit-batches">Unit batches</Link>.</p></div>
-        {canManage ? <button className={`${btnPrimary} px-4 py-2`} onClick={() => { setCreating((v) => !v); setNotice(""); }} aria-expanded={creating}>New cohort</button> : null}
+          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each student studies with one home cohort. A regular cohort follows the course's CoE or VoE master calendar and its weekly class times. Prerequisite and catch-up batches are made when needed: one unit, their own dates and class times.</p></div>
+        {canManage ? <button className={`${btnPrimary} px-4 py-2`} onClick={() => { setCreating((v) => !v); setNotice(""); }} aria-expanded={creating}>New {kindLabel}</button> : null}
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
-      {creating ? <NewCohort onCreated={async (id, label) => { setCreating(false); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(false)} /> : null}
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Batch type">
+        {TYPES.map((t) => <button key={t.id} role="tab" aria-selected={type === t.id} onClick={() => { setType(t.id); setSelected(""); setCreating(false); }}
+          className={`rounded-full px-4 py-1.5 text-sm font-semibold ${type === t.id ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{t.label} <span className="opacity-75">{counts[t.id] ?? 0}</span></button>)}
+      </div>
+      {creating && type === "regular" ? <NewCohort onCreated={async (id, label) => { setCreating(false); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(false)} /> : null}
+      {creating && type !== "regular" ? <NewOnflyBatch type={type} onCreated={async (label) => { setCreating(false); setNotice(label); await load(); }} onCancel={() => setCreating(false)} /> : null}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((c) => {
           // COHORT-DELETE (owner, 2026-11-30): a tidy card (course, CoE / VoE, start, students, classes) and a remove button while nobody uses it.
           const coe = c.calendar === "coe";
-          const removable = canManage && !c.members && !c.classes;
+          const removable = canManage && !c.members && (c.type !== "regular" || !c.classes);
           return <div key={c.id} className={`relative rounded-xl border ${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
             <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full p-4 pr-12 text-left">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-heading text-base font-bold text-foreground-950">{c.courseCode ?? c.name}</span>
+                {c.unitCode ? <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{c.unitCode}</span> : null}
                 {c.calendar ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${coe ? "bg-primary-600 text-white" : "bg-sky-700 text-white"}`}>{coe ? "CoE" : "VoE"}</span> : null}
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold capitalize ${STATUS_TONE[c.status] ?? STATUS_TONE.planned}`}>{c.status}</span>
               </div>
-              {c.courseName ? <p className="mt-0.5 truncate text-sm text-foreground-600">{c.courseName}</p> : null}
+              <p className="mt-0.5 truncate text-sm text-foreground-600">{c.type === "regular" ? c.courseName : c.name}</p>
               <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground-700">
-                <span>Starts <b>{fmt(c.start)}</b></span>
+                <span>{c.type === "regular" ? <>Starts <b>{fmt(c.start)}</b></> : <><b>{fmt(c.start)}</b> – <b>{fmt(c.end)}</b></>}</span>
                 <span><b>{c.members}</b>{c.capacity ? ` / ${c.capacity}` : ""} student{c.members === 1 ? "" : "s"}</span>
                 <span>{c.classes ? <><b>{c.classes}</b> classes booked</> : <span className="text-amber-700">Week not booked</span>}</span>
                 {c.currentUnit ? <span>Unit {c.currentUnit.index} of {c.units} · <b>{c.currentUnit.code}</b></span> : null}
               </p>
             </button>
             {removable ? <button type="button" title="Remove this cohort" aria-label={`Remove cohort ${c.courseCode ?? c.name}`}
-              onClick={() => { if (window.confirm(`Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : c.calendar ? "VoE" : ""} cohort? It has no students or classes.`)) void remove(c); }}
+              onClick={() => { if (window.confirm(c.type === "regular" ? `Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : c.calendar ? "VoE" : ""} cohort? It has no students or classes.` : `Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
               className="absolute right-3 top-3 rounded-md p-1.5 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line text-lg" aria-hidden="true" /></button> : null}
           </div>;
         })}
         {!shown.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500 sm:col-span-2 lg:col-span-3">
-          No cohorts yet. Press New cohort to plan one from a master calendar.</p> : null}
+          {type === "regular" ? "No cohorts yet. Press New cohort to plan one from a master calendar." : `No ${kindLabel}es yet. Press New ${kindLabel} to make one for a unit, with its own dates and class times.`}</p> : null}
       </div>
       {current ? <CohortDetail cohort={current} canManage={canManage} onChanged={load} /> : null}
     </div>
+  );
+}
+
+type WeekRow = { weekday: number; start: string; end: string; type: "theory" | "practical" | "assessment"; roomId: string; trainerId: string };
+/** New Prerequisite / Catch-up batch (owner, 2026-11-30): made on the fly, no master calendar: course, unit, dates, its classes each week, seats. */
+function NewOnflyBatch({ type, onCreated, onCancel }: { type: CohortType; onCreated: (label: string) => void; onCancel: () => void }) {
+  const [courses, setCourses] = useState<RtoCourse[]>([]);
+  const [units, setUnits] = useState<{ id: string; code: string; name: string }[]>([]);
+  const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
+  const [staff, setStaff] = useState<StaffOption[]>([]);
+  const today = new Date().toISOString().slice(0, 10);
+  const [f, setF] = useState({ course: "", unit: "", start: today, end: today, capacity: "15", name: "" });
+  const [week, setWeek] = useState<WeekRow[]>([{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const label = type === "prerequisite" ? "prerequisite" : "catch-up";
+  useEffect(() => {
+    rto<RtoCourse[]>("course_list").then((c) => { setCourses(c); setF((x) => ({ ...x, course: x.course || c[0]?.id || "" })); }).catch((e: Error) => setError(e.message));
+    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}` }))))).catch(() => undefined);
+    rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (!f.course) return;
+    let live = true;
+    void supabase.from("cms_course_units").select("id, code, name").eq("course_id", f.course).is("archived_at", null).order("sort").then(({ data }) => {
+      if (!live) return;
+      const list = (data ?? []) as { id: string; code: string; name: string }[];
+      setUnits(list); setF((x) => ({ ...x, unit: list.some((u) => u.id === x.unit) ? x.unit : list[0]?.id ?? "" }));
+    });
+    return () => { live = false; };
+  }, [f.course]);
+  const setRow = (i: number, patch: Partial<WeekRow>) => setWeek((w) => w.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const create = async () => {
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("batch_onfly_create", { p_course: f.course, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end,
+      p_week: week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null })),
+      p_capacity: f.capacity ? Number(f.capacity) : null, p_name: f.name || null });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { name: string; classes: number };
+    onCreated(`${r.name} created with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
+  };
+  const cell = "rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm";
+  return (
+    <section aria-label={`New ${label} batch`} className="space-y-4 rounded-xl border border-violet-200 bg-violet-50 p-4">
+      <div><h2 className="font-heading text-lg font-semibold text-foreground-950">New {label} batch</h2>
+        <p className="text-sm text-foreground-600">Made on the fly for one unit: its own dates and class times. It does not follow the master calendar.</p></div>
+      <div className="grid gap-3 md:grid-cols-4">
+        <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
+          {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>
+        <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
+          {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>
+        <label className="text-sm font-medium text-foreground-700">Starts<input type="date" className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
+        <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label>
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-background-200 bg-background-50">
+        <table className="w-full min-w-[760px] text-left text-sm"><thead className="text-xs uppercase text-foreground-500"><tr>
+          <th className="px-2 py-1.5">Day</th><th className="px-2 py-1.5">Kind</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th><th className="px-2 py-1.5">Room</th><th className="px-2 py-1.5">Trainer</th><th /></tr></thead>
+          <tbody>{week.map((w, i) => <tr key={i} className="border-t border-background-100">
+            <td className="px-2 py-1"><select aria-label="Day" className={cell} value={w.weekday} onChange={(e) => setRow(i, { weekday: Number(e.target.value) })}>{DAYS.map((d, k) => <option key={d} value={k + 1}>{d}</option>)}</select></td>
+            <td className="px-2 py-1"><select aria-label="Kind" className={cell} value={w.type} onChange={(e) => setRow(i, { type: e.target.value as WeekRow["type"] })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select></td>
+            <td className="px-2 py-1"><input type="time" aria-label="Start time" className={cell} value={w.start} onChange={(e) => setRow(i, { start: e.target.value })} /></td>
+            <td className="px-2 py-1"><input type="time" aria-label="End time" className={cell} value={w.end} onChange={(e) => setRow(i, { end: e.target.value })} /></td>
+            <td className="px-2 py-1"><select aria-label="Room" className={cell} value={w.roomId} onChange={(e) => setRow(i, { roomId: e.target.value })}><option value="">No room yet</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></td>
+            <td className="px-2 py-1"><select aria-label="Trainer" className={cell} value={w.trainerId} onChange={(e) => setRow(i, { trainerId: e.target.value })}><option value="">No trainer yet</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></td>
+            <td className="px-2 py-1 text-right">{week.length > 1 ? <button type="button" aria-label="Remove this class" className="text-red-700 hover:underline" onClick={() => setWeek((x) => x.filter((_, k) => k !== i))}>✕</button> : null}</td>
+          </tr>)}</tbody></table>
+        <button type="button" className="m-2 text-sm font-semibold text-primary-700 hover:underline" onClick={() => setWeek((x) => [...x, { ...x[x.length - 1], weekday: Math.min(7, x[x.length - 1].weekday + 1) }])}>+ Add a class</button>
+      </div>
+      {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      <div className="flex gap-2"><button disabled={busy || !f.course || !f.unit || !f.start || !f.end} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>{busy ? "Creating…" : `Create ${label} batch`}</button>
+        <button className={btn} onClick={onCancel}>Cancel</button></div>
+    </section>
   );
 }
 

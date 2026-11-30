@@ -115,8 +115,8 @@ export default function CohortsPage() {
     if (e) { setError(e.message); return; }
     const r = data as { students: number; results: { error?: string; placed?: number; finished?: number; catchUp?: number }[] };
     const failed = r.results.filter((x) => x.error);
-    setNotice(`${r.students - failed.length} of ${r.students} imported student${r.students === 1 ? "" : "s"} placed in the Imported cohort / intake.`
-      + (failed.length ? ` Not placed: ${failed[0].error}` : ""));
+    if (r.students - failed.length) setNotice(`${r.students - failed.length} of ${r.students} imported student${r.students === 1 ? "" : "s"} placed in the Imported cohort / intake.`);
+    if (failed.length) setError(`${failed.length} imported student${failed.length === 1 ? " was" : "s were"} not placed: ${failed[0].error}`);
     await load();
   };
   const removeGroup = async (g: CohortGroup) => {

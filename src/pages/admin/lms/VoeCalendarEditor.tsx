@@ -42,8 +42,8 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
 }) {
   const [master, setMaster] = useState<Master | null>(null);
   const [breaks, setBreaks] = useState<{ id: string; label: string; startDate: string; endDate: string }[]>([]);
-  // VOE-CYCLES (owner, 2026-11-30): the VoE calendar's own cycles (10 for a new plan), and each unit's dates picked by hand (first cycle).
-  const [cycles, setCycles] = useState(10);
+  // VOE-CYCLES (owner, 2026-11-30): the VoE calendar's own cycles (20 for a new plan; owner 2026-11-30), and each unit's dates picked by hand (first cycle).
+  const [cycles, setCycles] = useState(20);
   const [dates, setDates] = useState<Record<string, { startDate: string; endDate: string }>>({});
   const [filledFor, setFilledFor] = useState<string | null>(null);
   const [rates, setRates] = useState<Record<string, number>>({});

@@ -58,7 +58,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   // Qualification cycles: kept here until Save, then the plan is built with them.
-  const [cycles, setCycles] = useState(1);
+  // A course without a saved plan starts at 10 cycles (owner, 2026-11-30); a saved plan keeps its own.
+  const [cycles, setCycles] = useState(10);
   const [plan, setPlan] = useState<CyclePlan | null>(null);
   // The term break being changed in place.
   const [editing, setEditing] = useState<(typeof emptyDraft & { id: string; courseId: string | null }) | null>(null);
@@ -76,7 +77,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
       if (data.startDate && fixed.some((o, i) => o.weeks !== Number(data.rows[i].weeks))) void preview(data.startDate, fixed);
       onStudyLoad?.("coe");
     }).catch(e => { if (live) setError(e instanceof Error ? e.message : "The units could not be loaded."); });
-    cyclesCall("get", { courseId: course.id }).then(data => { if (live) { setPlan(data); setCycles(data.cyclesPlanned); } }).catch(() => undefined);
+    cyclesCall("get", { courseId: course.id }).then(data => { if (live) { setPlan(data); setCycles(data.saved ? data.cyclesPlanned : 10); } }).catch(() => undefined);
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once per course
   }, [course.id]);

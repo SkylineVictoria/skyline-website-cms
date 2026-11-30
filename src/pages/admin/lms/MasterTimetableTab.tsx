@@ -63,7 +63,8 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   // Qualification cycles (all scheduled at once): saved with the master calendar.
-  const [cycles, setCycles] = useState(1);
+  // A course without a saved plan starts at 10 cycles (owner, 2026-11-30); a saved plan keeps its own.
+  const [cycles, setCycles] = useState(10);
   const [plan, setPlan] = useState<CyclePlan | null>(null);
   const [breakDraft, setBreakDraft] = useState<{ label: string; startDate: string; endDate: string } | null>(null);
   // Add term break › Import from the Victorian school calendar (owner, 2026-11-30): review, change, apply.
@@ -87,7 +88,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     try {
       const data = await call("get", { courseId }); apply(data); setStart(data.startDate ?? ""); setDirty(false);
       const cyclePlan = await cyclesCall("get", { courseId }).catch(() => null);
-      if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.cyclesPlanned); }
+      if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.saved ? cyclePlan.cyclesPlanned : 10); }
       // A unit listed before one of its prerequisites is moved after it; staff save to keep the new order.
       const current = data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) }));
       // The prerequisite units come first. Weeks start at SLIT hours ÷ 20 (CoE) for a unit without weeks yet; weeks staff set by

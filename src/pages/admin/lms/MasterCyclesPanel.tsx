@@ -2,7 +2,7 @@
 // "Calendar till" date; the other one is worked out (a date is rounded up to whole cycles). At most MAX_YEARS (Business Rules). RTO Managers are
 // alerted weekly from ALERT_MONTHS before the end; from LOCK_MONTHS before it the course is locked until more is scheduled.
 // FillSchoolBreaksButton adds the Victorian school holidays as term breaks for the years the plan covers.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { VIC_DATES_SOURCE } from "@/pages/admin/lib/schoolTerms";
 import { ALERT_MONTHS, LOCK_MONTHS, MAX_YEARS, cyclesUntil, maxCyclesFor, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
@@ -27,6 +27,8 @@ export default function MasterCyclesPanel({ cycles, onCycles, start, cycleEnd, p
   const maxCycles = maxCyclesFor(cycleDays);
   const latest = start ? addDays(start, Math.round(MAX_YEARS * 365.25) - 1) : undefined;
   const ready = canEdit && !busy && !!start && cycleDays > 0;
+  // The default (10 cycles) never plans past the limit: a long course gets as many cycles as fit (lms.master_plan_max_years).
+  useEffect(() => { if (ready && maxCycles >= 1 && cycles > maxCycles) onCycles(maxCycles); }, [ready, cycles, maxCycles, onCycles]);
   const tab = (key: "cycles" | "till", label: string) => <button type="button" role="radio" aria-checked={by === key} disabled={!ready}
     onClick={() => { setBy(key); if (key === "till") setWanted(till ?? ""); }}
     className={"rounded px-2.5 py-1 text-xs font-semibold disabled:opacity-60 " + (by === key ? "bg-background-50 text-foreground-950 shadow-sm" : "text-foreground-600 hover:text-foreground-900")}>{label}</button>;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import BulkResourceWorkspace from "./BulkResourceWorkspace";
 import UnitResourcesPanel from "./UnitResourcesPanel";
 import UnitContentPanel from "./UnitContentPanel";
@@ -54,6 +54,11 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   const [hoursBusy, setHoursBusy] = useState(false);
   const [editingHours, setEditingHours] = useState(false);
   const [courseId, setCourseId] = useState("");
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const wantedCourse = embeddedCourseId ? "" : params.get("course") ?? "";
+  const wantedUnit = embeddedCourseId ? "" : params.get("unit") ?? "";
+  const wantedTab = params.get("tab");
   const [type, setType] = useState("all");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState<Entry | null>(null);
@@ -78,7 +83,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       const [list, me] = await Promise.all([rto<RtoCourse[]>("course_list"), rto<{rtoManager:boolean; admin?:boolean}>("me")]);
       setCourses(list); setCanEdit(me.rtoManager);
       setCanEditContent(me.rtoManager || me.admin === true);
-      setCourseId(prev => embeddedCourseId ?? (list.some(c => c.id === prev) ? prev : (list[0]?.id ?? "")));
+      setCourseId(prev => embeddedCourseId ?? (list.some(c => c.id === prev) ? prev : list.some(c => c.id === wantedCourse) ? wantedCourse : (list[0]?.id ?? "")));
       const wanted = embeddedCourseId ? list.filter(c => c.id === embeddedCourseId) : list;
       const results = await Promise.allSettled(wanted.map(c => rto<CourseDetail>("course_get", {courseId:c.id})));
       const loaded = results.filter((r):r is PromiseFulfilledResult<CourseDetail> => r.status === "fulfilled").map(r => r.value);
@@ -87,7 +92,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       setError(failed ? `Unable to load units from ${failed} course(s). Showing available records only.` : "");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load units."); }
     finally { setLoading(false); }
-  }, [embeddedCourseId]);
+  }, [embeddedCourseId, wantedCourse]);
   useEffect(() => { void load(); }, [load]);
   const refreshHours = useCallback(async (id: string) => {
     if (!id) return;
@@ -159,7 +164,8 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reloaded when the course or its units change
   }, [courseId, docsKey, drawerTab, selected, canManageResources, bulk]);
   /** Open a unit on one of its document tabs. */
-  const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { open(entry); setDrawerTab(tab); };
+  const unitPage = (entry: Entry, tab?: string) => navigate(`/admin/lms/units?course=${encodeURIComponent(entry.course.id)}${entry.unit.id ? `&unit=${encodeURIComponent(entry.unit.id)}` : ""}${tab ? `&tab=${tab}` : ""}`);
+  const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { if (embeddedCourseId) { unitPage(entry, tab); return; } open(entry); setDrawerTab(tab); };
   const shownCourses = courses.filter(c => (c.code+" "+c.name).toLowerCase().includes(courseQuery.toLowerCase()));
   const uniqueCount = new Set(rows.map(r => r.unit.code.trim().toLowerCase())).size;
   const hoursOf = (u: RtoUnit) => shownHours(u.id ? hours[u.id] : undefined, u.nominalHours);
@@ -213,10 +219,13 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   }, [embeddedCourseId, hours]);
   useEffect(() => {
     if (embeddedCourseId || selected || picking || !courseId) return;
-    const first = rows.find(row => row.course.id === courseId && row.unit.isActive)
+    const asked = wantedUnit ? rows.find(row => row.course.id === courseId && row.unit.id === wantedUnit) : undefined;
+    const first = asked ?? rows.find(row => row.course.id === courseId && row.unit.isActive)
       ?? rows.find(row => row.course.id === courseId);
-    if (first) open(first);
-  }, [courseId, embeddedCourseId, open, picking, rows, selected]);
+    if (!first) return;
+    open(first);
+    if (asked && (wantedTab === "learning" || wantedTab === "resources" || wantedTab === "assessments" || wantedTab === "details")) setDrawerTab(wantedTab);
+  }, [courseId, embeddedCourseId, open, picking, rows, selected, wantedUnit, wantedTab]);
   const hoursSum = hoursDraft ? hoursDraft.theoryHours + hoursDraft.practicalHours + hoursDraft.assessmentHours : 0;
   const hoursValid = !!hoursDraft && [hoursDraft.slitHours, hoursDraft.theoryHours, hoursDraft.practicalHours, hoursDraft.assessmentHours]
     .every(n => Number.isInteger(n) && n >= 0) && hoursSum === hoursDraft.slitHours;
@@ -508,7 +517,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         <tbody>{paged.map(r=><tr key={r.course.id + ":" + r.index}
           className={"border-t border-background-200 hover:bg-background-100/60 " + (r.unit.isActive ? "" : "text-foreground-400")}>
           <td className="whitespace-nowrap px-3 py-2 font-semibold">{r.unit.code}</td>
-          <td className="px-3 py-2"><button type="button" onClick={() => open(r)} aria-label={`Open ${r.unit.code} ${r.unit.name}`}
+          <td className="px-3 py-2"><button type="button" onClick={() => (embeddedCourseId ? unitPage(r) : open(r))} aria-label={`Open ${r.unit.code} ${r.unit.name}`}
             className="text-left font-medium text-primary-700 hover:underline focus:underline focus:outline-none">{r.unit.name}</button></td>
           <td className="whitespace-nowrap px-3 py-2"><span className="capitalize">{r.unit.unitType}</span>{r.unit.isActive && activeNeeded.has(r.unit.id ?? "") ? <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800" title="Another unit needs this one first, so it is taught earlier">Prerequisite</span> : null}</td>
           {showNeeds ? <td className="px-3 py-2 text-xs">{r.unit.id && needs[r.unit.id]?.length ? <span className="block max-w-xs space-y-0.5">{needs[r.unit.id].map(n => <span key={n.id} className="block"><b className="text-amber-800">{n.code}</b> <span className="text-foreground-600">{r.course && details.find(d => d.course.id === r.course.id)?.units.find(u => u.id === n.id)?.name}</span></span>)}</span> : <span className="text-foreground-400">—</span>}</td> : null}

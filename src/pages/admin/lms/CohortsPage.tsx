@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
@@ -108,20 +109,27 @@ export default function CohortsPage() {
 
 function NewCohort({ onCreated, onCancel }: { onCreated: (id: string, label: string) => void; onCancel: () => void }) {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
-  const [slots, setSlots] = useState<{ id: string; name: string; days_of_week: number[]; start_time: string; end_time: string }[]>([]);
+  // COHORT-WEEK (owner, 2026-11-30): the classes come from the week booked under Setup › Weekly class times, not a class time picked here.
+  const [week, setWeek] = useState<{ weekday: number; start: string; end: string; type: string; room: string | null; trainer: string | null }[] | null>(null);
   const [f, setF] = useState({ course: "", calendar: "voe" as "coe" | "voe", start: new Date().toISOString().slice(0, 10), slot: "", name: "", capacity: "20", reason: "" });
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     rto<RtoCourse[]>("course_list").then((c) => { setCourses(c); setF((x) => ({ ...x, course: x.course || c[0]?.id || "" })); }).catch((e: Error) => setError(e.message));
-    void supabase.from("timetable_slots").select("id, name, days_of_week, start_time, end_time").eq("is_active", true).order("name").then(({ data }) => setSlots((data ?? []) as typeof slots));
   }, []);
-  useEffect(() => { setPlan(null); }, [f.course, f.calendar, f.start, f.slot]);
+  useEffect(() => {
+    if (!f.course) return;
+    let live = true;
+    setWeek(null);
+    void supabase.rpc("cohort_week", { p_course: f.course, p_calendar: f.calendar }).then(({ data }) => { if (live) setWeek(((data as { times?: typeof week } | null)?.times ?? []) as NonNullable<typeof week>); });
+    return () => { live = false; };
+  }, [f.course, f.calendar]);
+  useEffect(() => { setPlan(null); }, [f.course, f.calendar, f.start]);
   const course = courses.find((c) => c.id === f.course);
   const preview = async () => {
     setBusy(true); setError("");
-    const { data, error: e } = await supabase.rpc("cohort_plan", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_slot: f.slot || null });
+    const { data, error: e } = await supabase.rpc("cohort_plan", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_slot: null });
     setBusy(false);
     if (e) { setError(e.message); return; }
     const p = data as Plan; setPlan(p);
@@ -129,12 +137,12 @@ function NewCohort({ onCreated, onCancel }: { onCreated: (id: string, label: str
   };
   const create = async () => {
     setBusy(true); setError("");
-    const { data, error: e } = await supabase.rpc("cohort_create", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_slot: f.slot || null, p_name: f.name,
+    const { data, error: e } = await supabase.rpc("cohort_create", { p_course: f.course, p_calendar: f.calendar, p_start: f.start, p_slot: null, p_name: f.name,
       p_capacity: f.capacity ? Number(f.capacity) : null, p_trainer: null, p_override_reason: f.reason || null });
     setBusy(false);
     if (e) { setError(e.message); return; }
     const r = data as { cohortId: string; code: string; units: number };
-    onCreated(r.cohortId, `Cohort ${f.name} created with ${r.units} units${f.slot ? " and its class sessions" : ""}.`);
+    onCreated(r.cohortId, `Cohort ${f.name} created with ${r.units} units${week?.length ? " and its classes from the weekly class times" : ""}.`);
   };
   const clashes = plan?.roomClashes.length ?? 0;
   return (
@@ -147,12 +155,15 @@ function NewCohort({ onCreated, onCancel }: { onCreated: (id: string, label: str
           {(["voe", "coe"] as const).map((c) => <button key={c} type="button" aria-pressed={f.calendar === c} onClick={() => setF({ ...f, calendar: c })}
             className={`flex-1 rounded-md border px-3 py-2 font-semibold ${f.calendar === c ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-background-50"}`}>{c.toUpperCase()}</button>)}</div></fieldset>
         <label className="text-sm font-medium text-foreground-700">Starts on or after<input id="cohort-start" type="date" className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
-        <label className="text-sm font-medium text-foreground-700 md:col-span-2">Weekly class time<SearchableSelect className={`${input} mt-1`} value={f.slot} onChange={(e) => setF({ ...f, slot: e.target.value })}>
-          <option value="">None yet (no class sessions made)</option>{slots.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.days_of_week.map((d) => DAYS[d - 1]).join(", ")} {s.start_time.slice(0, 5)}–{s.end_time.slice(0, 5)}</option>)}</SearchableSelect></label>
+        <div className="text-sm font-medium text-foreground-700 md:col-span-2">Weekly class times <span className="font-normal text-foreground-500">(from Setup › Weekly class times)</span>
+          <div className="mt-1 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm font-normal">
+            {week === null ? <span className="text-foreground-500">Loading…</span>
+              : week.length ? <ul className="space-y-0.5">{week.map((w, i) => <li key={i}><b>{DAYS[w.weekday - 1]}</b> {w.start.slice(0, 5)}–{w.end.slice(0, 5)} · <span className="capitalize">{w.type}</span>{w.room ? ` · ${w.room}` : ""}{w.trainer ? ` · ${w.trainer}` : ""}</li>)}</ul>
+              : <span className="text-amber-800">No week booked for {course?.code ?? "this course"} {f.calendar.toUpperCase()} yet. <Link className="font-semibold text-primary-700 underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(f.course)}&load=${f.calendar}`}>Book it in Weekly class times</Link>; until then the cohort gets no classes.</span>}
+          </div></div>
         <label className="text-sm font-medium text-foreground-700">Name<input id="cohort-name" className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Filled in by the preview" /></label>
         <label className="text-sm font-medium text-foreground-700">Seats<input id="cohort-seats" type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
       </div>
-      {!slots.length ? <p className="text-xs text-foreground-600">No weekly class times yet: add them under Setup › Weekly class times to have class sessions made.</p> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       <div className="flex gap-2"><button disabled={busy || !f.course || !f.start} className={btn} onClick={() => void preview()}>Preview</button><button className={btn} onClick={onCancel}>Cancel</button></div>
       {plan ? <div className="space-y-3 rounded-lg border border-background-200 bg-background-50 p-3">
@@ -163,7 +174,7 @@ function NewCohort({ onCreated, onCancel }: { onCreated: (id: string, label: str
           <tbody>{plan.units.map((u, i) => <tr key={u.unitId} className="border-t border-background-200"><td className="py-1.5 pr-2 tabular-nums">{i + 1}</td><td className="py-1.5 pr-2"><b>{u.code}</b> <span className="text-foreground-500">{u.name}</span></td>
             <td className="py-1.5 pr-2 whitespace-nowrap">{fmt(u.start)} – {fmt(u.end)}</td><td className="py-1.5 pr-2">{u.classDays ?? "—"}</td>
             <td className="py-1.5 text-xs text-foreground-600">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")}. ` : ""}{u.holidays.length ? `Holiday: ${u.holidays.map((h) => h.label).join(", ")}.` : ""}</td></tr>)}</tbody></table></div>
-        {clashes ? <div className="space-y-2 rounded bg-red-50 p-2 text-sm text-red-800"><p>The room is already booked on {clashes} class day(s), for example {fmt(plan.roomClashes[0].date)}. Choose another class time, or give a reason to go ahead (recorded in the audit log).</p>
+        {clashes ? <div className="space-y-2 rounded bg-red-50 p-2 text-sm text-red-800"><p>The room is already booked on {clashes} class day(s), for example {fmt(plan.roomClashes[0].date)}. Change the week under Weekly class times, or give a reason to go ahead (recorded in the audit log).</p>
           <input aria-label="Reason to go ahead despite the room clash" className={input} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="Reason" /></div> : null}
         <button disabled={busy || !plan.units.length || !f.name.trim() || (clashes > 0 && !f.reason.trim())} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>Create cohort</button>
       </div> : null}

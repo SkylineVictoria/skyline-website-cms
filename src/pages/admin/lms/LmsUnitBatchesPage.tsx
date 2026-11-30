@@ -29,6 +29,7 @@ export default function LmsUnitBatchesPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState({ open: false, type: "catchup" as "prerequisite" | "catchup", start: "", end: "", capacity: "" });
+  const [gen, setGen] = useState({ open: false, calendar: "both" as "voe" | "coe" | "both", months: "12" });
 
   const load = useCallback(async () => {
     if (!courseId) return;
@@ -62,14 +63,52 @@ export default function LmsUnitBatchesPage() {
     setNotice(label); await load(); return true;
   };
   const create = async () => { if (await run("Batch created.", () => supabase.rpc("batch_create", { p_unit: unitId, p_type: form.type, p_start: form.start, p_end: form.end, p_capacity: form.capacity ? Number(form.capacity) : null }))) setForm((f) => ({ ...f, open: false })); };
+  // Regular batches come from the course's CoE / VoE master timetable (batch_generate_regular: idempotent, never makes the same batch twice).
+  // Each new batch wakes the scheduler, which places students waiting for that unit and closes their exceptions.
+  const generate = async () => {
+    const months = Math.min(36, Math.max(1, Number(gen.months) || 12));
+    const calendars: ("voe" | "coe")[] = gen.calendar === "both" ? ["voe", "coe"] : [gen.calendar];
+    setBusy(true); setError(""); setNotice("");
+    const made: string[] = [];
+    for (const c of calendars) {
+      const { data, error: e } = await supabase.rpc("batch_generate_regular", { p_course: courseId, p_calendar: c, p_months: months });
+      if (e) { setBusy(false); setError(`${c.toUpperCase()}: ${e.message}`); await load(); return; }
+      made.push(`${Number(data ?? 0)} ${c.toUpperCase()}`);
+    }
+    setBusy(false);
+    setNotice(`New regular batches for the next ${months} months: ${made.join(", ")}. Batches that already existed were kept, not repeated. Students waiting for these units were placed automatically.`);
+    setGen((g) => ({ ...g, open: false }));
+    await load();
+  };
   const setStatus = (b: Batch, status: Batch["status"]) => run(`Batch ${status}.`, () => supabase.rpc("batch_set_status", { p_batch: b.id, p_status: status }));
 
   return (
-    <FourColumn title="Batches" intro="One batch is one unit. Regular batches come from the master timetable; prerequisite and catch-up batches have their own dates. Students are placed by the scheduler.">
+    <FourColumn title="Batches" intro="One batch is one unit. Regular batches come from the master timetable; prerequisite and catch-up batches have their own dates. Students are placed by the scheduler."
+      actions={role.rtoManager && courseId ? <button className={`${btnPrimary} px-4 py-2 text-sm`} onClick={() => setGen((g) => ({ ...g, open: !g.open }))} aria-expanded={gen.open}>
+        <i className="ri-magic-line mr-1" aria-hidden="true" />Generate batches</button> : undefined}
+      banner={gen.open ? <section aria-label="Generate regular batches" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="min-w-[240px] flex-1">
+            <h2 className="font-heading text-base font-semibold text-foreground-950">Generate regular batches from the master timetable</h2>
+            <p className="mt-1 text-sm text-foreground-700">Makes one batch for every unit start in the course calendar that has no batch yet. Running it again never makes a batch twice. Students waiting for those units are placed straight away.</p>
+          </div>
+          <fieldset className="flex gap-1" aria-label="Calendar">
+            {([["voe", "VoE"], ["coe", "CoE"], ["both", "Both"]] as const).map(([v, l]) => <button key={v} type="button" aria-pressed={gen.calendar === v} onClick={() => setGen({ ...gen, calendar: v })}
+              className={`rounded-md border px-3 py-2 text-sm font-semibold ${gen.calendar === v ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-background-50 text-foreground-700"}`}>{l}</button>)}
+          </fieldset>
+          <label className="text-sm font-medium text-foreground-700">Months ahead
+            <input id="generate-months" type="number" min={1} max={36} className={`${inputClass} mt-1 block w-24`} value={gen.months} onChange={(e) => setGen({ ...gen, months: e.target.value })} />
+          </label>
+          <div className="flex gap-2">
+            <button disabled={busy} onClick={() => void generate()} className={`${btnPrimary} px-4 py-2 text-sm`}>{busy ? "Generating…" : "Generate"}</button>
+            <button onClick={() => setGen({ ...gen, open: false })} className={`${btn} px-4 py-2 text-sm`}>Cancel</button>
+          </div>
+        </div>
+      </section> : undefined}>
       <CourseColumn courses={courses} courseId={courseId} setCourseId={setCourseId} search={search} setSearch={setSearch} />
       <Column n={2} title="Units">
         {units.map((u) => <Pick key={u.id} active={u.id === unitId} onClick={() => { setUnitId(u.id); setBatchId(""); }}><div className="font-semibold">{u.code}</div><div className="truncate text-xs text-foreground-500">{u.name} · {u.n} batch{u.n === 1 ? "" : "es"}</div></Pick>)}
-        {!units.length ? <p className="p-2 text-sm text-foreground-500">No batches for this course yet.</p> : null}
+        {!units.length ? <div className="space-y-2 p-2 text-sm text-foreground-500"><p>No batches for this course yet.</p>{role.rtoManager ? <button className={btnPrimary} onClick={() => setGen((g) => ({ ...g, open: true }))}>Generate batches</button> : null}</div> : null}
       </Column>
       <Column n={3} title="Available batches" actions={role.rtoManager && unitId ? <button className={btnPrimary} onClick={() => setForm((f) => ({ ...f, open: !f.open }))}>New</button> : undefined}>
         <div className="flex flex-wrap gap-1 p-1" role="group" aria-label="Filter by type">

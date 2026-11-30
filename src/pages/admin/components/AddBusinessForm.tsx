@@ -3,7 +3,6 @@ import type { AbrDetails } from "../../../../supabase/functions/_shared/validati
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { PhoneInput } from "@/components/feature/applicationInputs";
-import { parseStoredPhone, validateStoredPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import AdminPersonPicker, { type PersonSuggestion } from "@/pages/admin/components/AdminPersonPicker";
 import { EMPTY_AGENCY_FORM, suggestAgencyCode, validateAgencyForm, type AgencyFormErrors, type AgencyFormState } from "@/pages/admin/lib/agencyForm";
@@ -19,6 +18,7 @@ import { omaraLink, type OmaraFacts } from "@/lib/omaraApi";
 import { BranchList, MapsSearchBox } from "@/pages/admin/components/OfficeLocations";
 import { saveAdminMarn, saveKeyPeople, saveOffices, type KeyPerson, type OfficeLocation } from "@/pages/admin/lib/offices";
 import KeyPeopleList from "@/pages/admin/components/KeyPeopleList";
+import { formatPhone, normalizePhone, phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 type Errors = AgencyFormErrors & { form?: string; givenName?: string; familyName?: string; legalEntity?: string; tradingName?: string; postcode?: string; override?: string; officePostcode?: string; website?: string };
 
@@ -213,15 +213,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
   };
 
   const adminKey = `${fullName.trim().toLowerCase()}|${form.businessEmail.trim().toLowerCase()}`;
-  const toE164 = (phone: string) => {
-    const t = phone.trim();
-    if (!t) return "";
-    const digits = t.replace(/\D/g, "");
-    if (t.startsWith("+")) return `+${digits}`;
-    if (digits.startsWith("61")) return `+${digits}`;
-    if (digits.startsWith("0")) return `+61${digits.slice(1)}`;
-    return "";
-  };
+  const toE164 = (phone: string) => normalizePhone(phone) ?? "";
   const suggestions: PersonSuggestion[] = [
     ...keyPeople.map(p => ({ fullName: p.fullName, email: p.email ?? "", phone: p.phone ?? "", marn: p.marn || undefined, note: p.role || "Added by hand" })),
     ...omaraAgents.map(a => ({ fullName: a.fullName, email: a.email, phone: a.phone, marn: a.marn,
@@ -243,8 +235,8 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
     const name = newAdmin.name.trim().replace(/\s+/g, " "), email = newAdmin.email.trim().toLowerCase();
     const problem = name.split(" ").length < 2 ? "Enter their first and last name."
       : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? "Enter their email address."
-      : !parseStoredPhone(newAdmin.phone)?.national ? "Enter their mobile number."
-      : validateStoredPhone(newAdmin.phone) || "";
+      : !newAdmin.phone.trim() ? "Enter their mobile number."
+      : phoneProblem(newAdmin.phone, "mobile");
     if (problem) { setNewAdmin({ ...newAdmin, problem }); return; }
     setFullName(name); setAdminMarn(""); setTypedMarn(""); setAdminAuto(null);
     patch({ businessEmail: email, phone: newAdmin.phone, ...(mode !== "abr" ? { primaryContact: name } : {}) });
@@ -300,8 +292,8 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       if (problem) next.primaryContact = problem;
     }
     // The same check as every other phone field: a country code plus a number valid for that country.
-    if (!parseStoredPhone(form.phone)?.national) next.phone = "Enter the contact's phone number.";
-    else { const phoneProblem = validateStoredPhone(form.phone); if (phoneProblem) next.phone = phoneProblem; else delete next.phone; }
+    if (!form.phone.trim()) next.phone = "Enter the contact's phone number.";
+    else { const problem = phoneProblem(form.phone); if (problem) next.phone = problem; else delete next.phone; }
     if (office?.postcode && !/^\d{4}$/.test(office.postcode.trim())) next.officePostcode = "A postcode has 4 digits.";
     if (office?.website && !/^https?:\/\/\S+$/i.test(office.website.trim())) next.website = "Enter the website starting with https://, or leave it empty.";
     setErrors(next);
@@ -490,7 +482,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <i className="ri-building-line text-sky-800" aria-hidden="true" />
         <p className="min-w-0 flex-1 truncate"><span className="font-semibold text-sky-950">Head office</span>
-          <span className="text-sky-900"> · {placeAddressLine(office) || office.suburb || "No address yet"}{office.phone ? ` · ${office.phone}` : ""}</span></p>
+          <span className="text-sky-900"> · {placeAddressLine(office) || office.suburb || "No address yet"}{office.phone ? ` · ${formatPhone(office.phone)}` : ""}</span></p>
         {office.mapsUri ? <a href={office.mapsUri} target="_blank" rel="noreferrer" className="text-xs text-sky-800 underline" data-testid="places-link">Open in Google Maps</a> : null}
         <button type="button" disabled={saving} className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setHeadOpen(v => !v)} aria-expanded={headEditOpen}>{headEditOpen ? "Close" : "Edit"}</button>
         <button type="button" disabled={saving} className="text-xs font-semibold text-red-700 hover:underline" onClick={() => { setOffice(null); if (mapsOn) setMapsOpen(true); }} data-testid="places-discard">Not this business</button>
@@ -632,10 +624,12 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
               {error("businessEmail")}
             </div>
             <div>
-              {/* The shared phone control (country code + number, formatted as typed); it writes the E.164 value to a hidden input. */}
-              <Field label="Their mobile" required hint={errors.phone ? undefined : "Their own number, saved on their agent record. Choose the country code, then the number, for example 041 234 5678."}>
+              {/* The shared phone control (free text, checked and formatted on blur); it writes the E.164 value to a hidden input. */}
+              {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+              <Field label="Their mobile" required hint={errors.phone ? undefined : "Their own number, saved on their agent record. Choose the country code, then the number, for example 0412 345 678."}>
                 <div onInput={(e) => { const target = e.target as HTMLInputElement; if (target.name === "poc_phone") patch({ phone: target.value }); }}>
-                  <PhoneInput key={phoneKey} id="add-business-phone" name="poc_phone" value={form.phone} required locked={saving} placeholder="041 234 5678" />
+                  {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+                  <PhoneInput key={phoneKey} id="add-business-phone" name="poc_phone" value={form.phone} required locked={saving} placeholder="0412 345 678" />
                 </div>
               </Field>
               {error("phone")}
@@ -658,7 +652,8 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
           <Field label="Full name" required><TextInput autoFocus value={newAdmin.name} maxLength={120} onChange={e => setNewAdmin({ ...newAdmin, name: e.target.value, problem: "" })} /></Field>
           <Field label="Email" required><TextInput type="email" value={newAdmin.email} maxLength={200} onChange={e => setNewAdmin({ ...newAdmin, email: e.target.value, problem: "" })} /></Field>
           <Field label="Mobile" required>
-            <PhoneInput id="new-admin-phone" name="new_admin_phone" value={newAdmin.phone} required placeholder="041 234 5678"
+            {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+            <PhoneInput kind="mobile" id="new-admin-phone" name="new_admin_phone" value={newAdmin.phone} required placeholder="0412 345 678"
               onValueChange={v => setNewAdmin(prev => (prev ? { ...prev, phone: v, problem: "" } : prev))} />
           </Field>
           {newAdmin.problem ? <p role="alert" className="text-xs font-medium text-red-700">{newAdmin.problem}</p> : null}
@@ -678,7 +673,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
           <dl className="grid grid-cols-[5rem_1fr] gap-x-2 gap-y-1 rounded-md border border-background-200 bg-background-100 p-3 text-sm">
             <dt className="text-foreground-500">Name</dt><dd className="font-medium text-foreground-900">{fullName.trim() || "—"}</dd>
             <dt className="text-foreground-500">Email</dt><dd className="break-all font-medium text-foreground-900">{form.businessEmail || "—"}</dd>
-            <dt className="text-foreground-500">Mobile</dt><dd className="font-medium text-foreground-900">{form.phone || "—"}</dd>
+            <dt className="text-foreground-500">Mobile</dt><dd className="font-medium text-foreground-900">{form.phone ? formatPhone(form.phone) : "—"}</dd>
           </dl>
         </div>
       </Modal>

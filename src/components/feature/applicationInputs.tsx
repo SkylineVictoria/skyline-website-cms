@@ -1,16 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  DEFAULT_DIAL,
-  PHONE_COUNTRIES,
-  formatNational,
-  hasForbiddenUsiCharacter,
-  normalizePhoneInput,
-  normalizeUsi,
-  parseStoredPhone,
-  validatePhone,
-  validateStoredPhone,
-  validateUsi,
-} from "../../../supabase/functions/_shared/validation/identifiers";
+import { hasForbiddenUsiCharacter, normalizeUsi, validateUsi } from "../../../supabase/functions/_shared/validation/identifiers";
+import { PHONE_PLACEHOLDER, formatPhone, normalizePhone, phoneProblem, type PhoneKind } from "../../../supabase/functions/_shared/validation/phone";
 import { baseFieldClass } from "./applicationFieldHelpers";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
@@ -89,17 +79,21 @@ export function UsiInput({ id, name, value, locked, required, placeholder }: { i
 }
 
 /**
- * Phone: country code dropdown plus a number input. The form reads the normalised E.164 value from a visually hidden
- * input carrying the field's name; the visible controls have no name. Saved values are shown, never rewritten, until edited.
+ * Phone: one free-text box. Typed numbers without a country code are read as Australian ("0451 957 542"), others need theirs
+ * ("+91 98765 43210"). On leaving the field the number is checked and shown formatted; the form reads the E.164 value from a
+ * visually hidden input carrying the field's name (the visible box has no name). A saved value is shown formatted and is not
+ * re-checked or rewritten until it is edited.
  */
-export function PhoneInput({ id, name, value, locked, required, placeholder, onValueChange, invalid }: { id: string; name: string; value?: string; locked?: boolean; required?: boolean; placeholder?: string;
-  /** Controlled forms (the F04 wizard): the E.164 value after every edit ("" when blank). */ onValueChange?: (e164: string) => void; /** An error the form shows itself. */ invalid?: boolean }) {
+// rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
+export function PhoneInput({ id, name, value, locked, required, placeholder = PHONE_PLACEHOLDER, onValueChange, invalid, kind = "any", onChange, testId }: { id: string; name: string; value?: string; locked?: boolean; required?: boolean; placeholder?: string;
+  /** Controlled forms (the F04 wizard): the E.164 value after every edit ("" when blank or invalid). */ onValueChange?: (e164: string) => void; /** An error the form shows itself. */ invalid?: boolean;
+  /** "mobile" refuses landlines and 1300 / 1800 / 13 numbers (anything that has to receive a text). */ kind?: PhoneKind;
+  /** Controlled forms that keep the value in state: E.164 when valid, otherwise what was typed (check it with phoneProblem before saving). */ onChange?: (value: string) => void;
+  testId?: string }) {
   const storedRef = useRef<HTMLInputElement>(null);
   const ownChange = useRef(false);
-  const initial = useMemo(() => parseStoredPhone(value ?? ""), [value]);
-  const [dial, setDial] = useState(initial?.dial ?? DEFAULT_DIAL);
-  const [text, setText] = useState(initial ? formatNational(initial.dial, initial.national) : (value ?? ""));
-  const [message, setMessage] = useState(() => validateStoredPhone(value ?? ""));
+  const [text, setText] = useState(() => formatPhone(value ?? ""));
+  const [message, setMessage] = useState("");
   const [touched, setTouched] = useState(false);
 
   useEffect(() => storedRef.current?.setCustomValidity(message), [message]);
@@ -110,29 +104,35 @@ export function PhoneInput({ id, name, value, locked, required, placeholder, onV
     if (!stored) return;
     const follow = () => {
       if (ownChange.current) return;
-      const parsed = parseStoredPhone(stored.value);
-      if (parsed) { setDial(parsed.dial); setText(formatNational(parsed.dial, parsed.national)); }
-      else setText(stored.value);
-      setMessage(validateStoredPhone(stored.value));
+      setText(formatPhone(stored.value));
+      setMessage("");
     };
     stored.addEventListener("input", follow);
     return () => stored.removeEventListener("input", follow);
   }, []);
 
-  const commit = (nextDial: string, typed: string) => {
-    let normalized = normalizePhoneInput(nextDial, typed);
-    if (normalized.dial === DEFAULT_DIAL && normalized.national.length > 9) normalized = normalizePhoneInput(nextDial, `0${normalized.national.slice(0, 9)}`);
-    setDial(normalized.dial);
-    // Australian numbers format live as 041 234 5678, with the 0 added automatically.
-    if (normalized.dial === DEFAULT_DIAL) setText(normalized.national ? formatNational(normalized.dial, normalized.national) : typed.replace(/\D/g, "").startsWith("0") ? "0" : "");
-    else setText(normalized.national === typed.replace(/\D/g, "") ? typed : normalized.national);
-    setMessage(validatePhone(normalized.dial, normalized.national));
-    onValueChange?.(validatePhone(normalized.dial, normalized.national) ? "" : normalized.e164);
+  // Controlled (onChange): a value the parent sets itself (loaded later, cleared, another record) replaces what is shown.
+  useEffect(() => {
     const stored = storedRef.current;
-    if (!stored || stored.value === normalized.e164) return;
+    if (!onChange || !stored || value === undefined || stored.value === value) return;
+    stored.value = value;
+    setText(formatPhone(value));
+    setMessage("");
+  }, [value, onChange]);
+
+  const commit = (typed: string) => {
+    setText(typed);
+    const e164 = normalizePhone(typed);
+    const problem = phoneProblem(typed, kind);
+    setMessage(problem);
+    const next = typed.trim() ? (e164 ?? typed.trim()) : "";
+    onValueChange?.(problem || !e164 ? "" : e164);
+    onChange?.(next);
+    const stored = storedRef.current;
+    if (!stored || stored.value === next) return;
     // Native setter + input event, so the form's autosave and React's change tracking both see the edit.
     ownChange.current = true;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(stored, normalized.e164);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(stored, next);
     stored.dispatchEvent(new Event("input", { bubbles: true }));
     ownChange.current = false;
   };
@@ -140,39 +140,28 @@ export function PhoneInput({ id, name, value, locked, required, placeholder, onV
   const shown = touched ? message : "";
   return (
     <>
-      <div className="flex gap-2">
-        <SearchableSelect
-          aria-label="Country code"
-          value={dial}
-          disabled={locked}
-          onChange={(event) => commit(event.target.value, text)}
-          className={`${baseFieldClass} w-auto max-w-[9.5rem] shrink-0${locked ? lockedClass : ""}`}
-        >
-          {PHONE_COUNTRIES.map((country) => (
-            <option key={country.dial} value={country.dial}>{`${country.flag} +${country.dial} ${country.label}`}</option>
-          ))}
-          {PHONE_COUNTRIES.some((country) => country.dial === dial) ? null : <option value={dial}>{`+${dial}`}</option>}
-        </SearchableSelect>
-        <input
-          id={id}
-          type="tel"
-          inputMode="tel"
-          autoComplete="tel-national"
-          value={text}
-          readOnly={locked}
-          placeholder={placeholder}
-          aria-invalid={shown || invalid ? true : undefined}
-          aria-describedby={shown ? `${id}-error` : undefined}
-          onChange={(event) => commit(dial, event.target.value)}
-          onBlur={() => {
-            setTouched(true);
-            const normalized = normalizePhoneInput(dial, text);
-            if (!validatePhone(normalized.dial, normalized.national) && normalized.national) setText(formatNational(normalized.dial, normalized.national));
-          }}
-          className={`${baseFieldClass} min-w-0 flex-1${locked ? lockedClass : ""}`}
-        />
-        <input ref={storedRef} name={name} type="text" tabIndex={-1} aria-hidden="true" required={required && !locked} defaultValue={value} className="sr-only" />
-      </div>
+      <input
+        id={id}
+        data-testid={testId}
+        type="tel"
+        inputMode="tel"
+        autoComplete="tel"
+        // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
+        maxLength={40}
+        value={text}
+        readOnly={locked}
+        placeholder={placeholder}
+        aria-invalid={shown || invalid ? true : undefined}
+        aria-describedby={shown ? `${id}-error` : undefined}
+        onChange={(event) => commit(event.target.value)}
+        onBlur={() => {
+          setTouched(true);
+          if (text.trim() && !phoneProblem(text, kind)) setText(formatPhone(text));
+        }}
+        className={`${baseFieldClass}${locked ? lockedClass : ""}`}
+      />
+      {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+      <input ref={storedRef} name={name} type="text" tabIndex={-1} aria-hidden="true" required={required && !locked} defaultValue={value} className="sr-only" />
       <FieldError id={`${id}-error`} message={shown} />
     </>
   );

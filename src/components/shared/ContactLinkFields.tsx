@@ -37,7 +37,8 @@ export default function ContactLinkFields({ id, mobile, onMobile, sendText, onSe
         <label htmlFor={`${id}-mobile`} className="mb-1.5 block text-sm font-medium text-foreground-800">
           Mobile {mobileRequired ? <span className="text-primary-600">*</span> : <span className="font-normal text-foreground-500">(optional, for the text message)</span>}
         </label>
-        <PhoneInput id={`${id}-mobile`} name={`${id}_mobile`} value={mobile} required={mobileRequired} locked={locked} placeholder="041 234 5678" onValueChange={onMobile} invalid={Boolean(mobileError)} />
+        {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+        <PhoneInput kind="mobile" id={`${id}-mobile`} name={`${id}_mobile`} value={mobile} required={mobileRequired} locked={locked} placeholder="0412 345 678" onValueChange={onMobile} invalid={Boolean(mobileError)} />
         {mobileError ? <p role="alert" className="mt-1 text-xs text-primary-700">{mobileError}</p> : null}
       </div>
       {note ? <p className="text-xs text-foreground-600">{note}</p> : choice ? (

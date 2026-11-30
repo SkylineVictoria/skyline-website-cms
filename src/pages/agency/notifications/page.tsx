@@ -15,6 +15,7 @@ import {
   type SmsSettings,
 } from "@/pages/agency/lib/portalData";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const EVENT_LABELS: [NotificationEvent, string][] = [
   ["application_submitted", "Applications that are submitted"],
@@ -165,7 +166,7 @@ export default function PortalNotificationsPage() {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-3 text-sm text-foreground-800">
               <span>
-                Texts go to <span className="font-semibold">{sms.phone}</span>
+                Texts go to <span className="font-semibold">{formatPhone(sms.phone)}</span>
               </span>
               <button
                 type="button"

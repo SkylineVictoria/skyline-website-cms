@@ -99,6 +99,16 @@ Supabase secrets are project-wide; the prefix gives no function isolation. Exist
 Notification email needs only EF_NOTIFICATION_EMAIL_ENABLED and EF_POSTMARK_SERVER_TOKEN. Sender address/name come from the database (migration 87); the scheduler/pg_cron job must call the function with `Authorization: Bearer <service-role key>` read from Supabase Vault at run time (never stored in the repo); unused secrets to delete in Supabase: EF_NOTIFICATION_WORKER_SECRET, EF_POSTMARK_FROM_EMAIL, EF_POSTMARK_FROM_NAME, EF_POSTMARK_WEBHOOK_USER, EF_POSTMARK_WEBHOOK_PASSWORD. Later, for the other workers only: DOCUMENT_EXTRACTION_WORKER_SECRET and PUBLIC_ASSISTANT_WORKER_SECRET are still used by their pg_net schedulers (`x-worker-secret` from Vault) and would need the same Bearer service-role change on both sides; unchanged here.
 | Planned: EF_STRIPE_SECRET_KEY, EF_STRIPE_WEBHOOK_SECRET (P10) | none yet | not consumed |
 
+## Phone numbers (PHONE-AU, owner 2026-11-30; no migration; functions deployed, see EDGE_FUNCTION_VERSIONS.md)
+- One module for the browser and the Edge Functions: `_shared/validation/phone.ts` (libphonenumber-js, full metadata). Stored values are E.164;
+  Australian numbers are shown nationally, others internationally. Every function that reaches it has `"libphonenumber-js/max":
+  "npm:libphonenumber-js@1.12.43/max"` in its deno.json (cms-admin-users, document-classify, document-signing, guest-documents,
+  notification-delivery, portal-admin-users, staff-admin, staff-onboarding, staff-register, student-application-invite, usi-service,
+  validated-document-upload); a new function importing it needs the same entry. Check functions with `--node-modules-dir=none` to see
+  what the deploy bundler sees (the root node_modules otherwise hides a missing map entry).
+- The database checks stay E.164-shaped (`^\+[1-9]\d{7,14}$`); hr.v_phone_problem / hr_admin_emp_save still limit staff phones to nine
+  country codes with the old message (follow-up migration).
+
 ## Signed application (SIGNED-APPLICATION, owner 2026-11-27; migration `20261128015517_signed_application_locked_and_view`; notification-delivery change NOT DEPLOYED yet)
 - Lock: `skyline_private.application_is_signed` (past Draft / Action required, or handoff waiting_guardian) + trigger `signed_application_lock` on `enrollment_applications` (data.values / academicQualifications refused, 42501). `portal_lock_draft` saves Draft / Action required only (SLIT admins included). Personal details live on the student record (application_data overlays it), which stays editable.
 - What was signed: `skyline_private.application_signed_parts(app, version)`; `public.application_signed_copy(app)` (card; no IP / user agent / hashes); `public.application_signed_copy_file(app)` (the stored PDF).

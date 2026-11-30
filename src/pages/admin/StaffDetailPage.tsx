@@ -17,9 +17,10 @@ import { StaffAdminError, staffAdminActions, type StaffEmployment } from "@/lib/
 import { EMPLOYMENT_TYPE_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import {
-  EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, formatMobile, getEmployee, removeEmployeeDocument, setEmployeeStatus, type EmployeeDetail,
+  EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, getEmployee, removeEmployeeDocument, setEmployeeStatus, type EmployeeDetail,
 } from "@/lib/employeesApi";
 import { STAFF_EMPLOYEES_PATH } from "@/pages/admin/lib/staffRoutes";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 const fullName = (e: EmployeeDetail) => [e.firstName, e.lastName].filter(Boolean).join(" ") || e.email;
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
@@ -141,7 +142,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
             <h2 className="mb-3 text-base font-semibold text-foreground-950">Contact</h2>
             <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {row("Email", <span className="break-all">{employee.email}</span>)}
-              {row("Mobile", formatMobile(employee.phone))}
+              {row("Mobile", formatPhone(employee.phone))}
               {row("Added", date(employee.createdAt))}
               {row("Status", <Badge tone={active ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[employee.status]}</Badge>)}
             </dl>

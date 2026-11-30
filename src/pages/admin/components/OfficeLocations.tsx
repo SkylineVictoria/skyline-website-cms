@@ -4,6 +4,8 @@ import { searchGooglePlaces } from "@/lib/signingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { placeAddressLine, type PlaceDetails } from "../../../../supabase/functions/_shared/google-places";
 import { EMPTY_OFFICE, officeFromPlace, officeLine, saveOffices, STATES, type OfficeLocation } from "@/pages/admin/lib/offices";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 /**
  * Head office and branches (owner, 2026-11-24: "Aussizz Group has multiple locations, so allow adding the main headquarters and branches
@@ -59,7 +61,7 @@ export function MapsSearchBox({ initialQuery = "", onPick, onPickAll, onCancel, 
         {shown.map(p => <li key={p.placeId || p.name} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
           <div className="min-w-0">
             <p className="font-semibold text-foreground-900">{p.name}</p>
-            <p className="text-xs text-foreground-600">{p.formattedAddress || placeAddressLine(p)}{p.phone ? ` · ${p.phone}` : ""}</p>
+            <p className="text-xs text-foreground-600">{p.formattedAddress || placeAddressLine(p)}{p.phone ? ` · ${formatPhone(p.phone)}` : ""}</p>
             {p.mapsUri ? <a href={p.mapsUri} target="_blank" rel="noreferrer" className="text-xs text-sky-700 underline">Open in Google Maps</a> : null}
           </div>
           <Button type="button" variant="secondary" disabled={disabled} onClick={() => onPick(p)} data-testid="places-pick">Use this</Button>
@@ -83,7 +85,7 @@ export function OfficeFields({ office, onChange, disabled, withLabel }: { office
         </Select>
       </Field>
       <Field label="Postcode"><TextInput disabled={disabled} inputMode="numeric" maxLength={4} value={office.postcode} onChange={e => set("postcode", e.target.value.replace(/\D/g, "").slice(0, 4))} /></Field>
-      <Field label="Phone"><TextInput disabled={disabled} inputMode="tel" maxLength={40} value={office.phone ?? ""} onChange={e => set("phone", e.target.value)} /></Field>
+      <Field label="Phone"><PhoneInput id={`office-phone-${office.placeId ?? "manual"}`} name="office_phone" locked={disabled} value={office.phone ?? ""} onChange={v => set("phone", v)} /></Field>
       {withLabel ? null : <Field label="Website"><TextInput disabled={disabled} inputMode="url" maxLength={300} value={office.website ?? ""} onChange={e => set("website", e.target.value)} /></Field>}
     </div>
   );
@@ -111,7 +113,7 @@ export function BranchList({ branches, onChange, disabled, searchHint = "", head
             <div className="flex items-center gap-3">
               <i className="ri-store-2-line text-sky-700" aria-hidden="true" />
               <p className="min-w-0 flex-1 truncate"><span className="font-semibold text-foreground-900">{b.label || b.name || `Branch ${i + 1}`}</span>
-                <span className="text-foreground-600"> · {officeLine(b) || "No address yet"}{b.phone ? ` · ${b.phone}` : ""}</span></p>
+                <span className="text-foreground-600"> · {officeLine(b) || "No address yet"}{b.phone ? ` · ${formatPhone(b.phone)}` : ""}</span></p>
               {b.mapsUri ? <a href={b.mapsUri} target="_blank" rel="noreferrer" className="shrink-0 text-xs text-sky-700 hover:underline" title="Open in Google Maps"><i className="ri-map-pin-line" aria-hidden="true" /><span className="sr-only">Open in Google Maps</span></a> : null}
               <button type="button" disabled={disabled} className="shrink-0 text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50" onClick={() => toggle(i)} aria-expanded={openRows.has(i)}>{openRows.has(i) ? "Close" : "Edit"}</button>
               <button type="button" disabled={disabled} className="shrink-0 text-xs font-semibold text-red-700 hover:underline disabled:opacity-50" onClick={() => remove(i)}>Remove</button>
@@ -172,7 +174,7 @@ export function BusinessOfficesCard({ agencyId, businessName }: { agencyId: stri
     <li key={key} className="flex items-start justify-between gap-3 py-2 text-sm">
       <div className="min-w-0">
         <p className="font-semibold text-foreground-900">{title}</p>
-        <p className="text-foreground-700">{officeLine(o) || "—"}{o.phone ? ` · ${o.phone}` : ""}</p>
+        <p className="text-foreground-700">{officeLine(o) || "—"}{o.phone ? ` · ${formatPhone(o.phone)}` : ""}</p>
       </div>
       {o.mapsUri ? <a href={o.mapsUri} target="_blank" rel="noreferrer" className="shrink-0 text-xs text-sky-700 underline">Open in Google Maps</a> : null}
     </li>

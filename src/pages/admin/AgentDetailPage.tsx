@@ -15,6 +15,7 @@ import { statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
 import { agentOnboardingWords, deactivateAgent, getAgentOverview, resendInvitation, type AgentOverview, awaitingPassword, agentSignInStatus } from "@/pages/admin/lib/businessData";
 import { groupByStudent } from "@/pages/admin/lib/businessGroups";
 import { formatDate } from "@/pages/agency/lib/portalData";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 /** Agencies > Agents > {name}. The id may be the agent record, the portal login or the OMARA record. */
 export default function AgentDetailPage() {
@@ -145,7 +146,7 @@ export default function AgentDetailPage() {
           <h2 className="mb-2 font-heading text-[15px] font-semibold text-foreground-900">Contact and sign-in</h2>
           <dl className="space-y-1.5 text-sm">
             <dd className={agent.email ? "text-foreground-900" : "text-foreground-500"}>{agent.email || "No email"}</dd>
-            {agent.phone ? <dd className="text-foreground-900">{agent.phone}</dd> : null}
+            {agent.phone ? <dd className="text-foreground-900">{formatPhone(agent.phone)}</dd> : null}
             <dd className="text-foreground-600">{agent.profileId ? "Has a portal login" : awaitingPassword(agent) ? "Hasn't set a password yet" : "No portal login"}</dd>
           </dl>
         </Card>

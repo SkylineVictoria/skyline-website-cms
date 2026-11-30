@@ -3705,11 +3705,11 @@ test("simple employees: validation, file checks, upload path, two statuses", asy
   assert.equal(emp.employeeProblems({ ...ok, email: "mary@example" }).email, "Enter a valid email address.");
   // The same phone rules as the student and agent forms (PhoneInput stores E.164).
   assert.deepEqual(emp.employeeProblems({ ...ok, phone: "+61412345678" }), {});
-  assert.deepEqual(emp.employeeProblems({ ...ok, phone: "+61398765432" }), {}, "any Australian number, as for students");
-  assert.deepEqual(emp.employeeProblems({ ...ok, phone: "+919876543210" }), {}, "other countries from the dropdown");
+  assert.equal(emp.employeeProblems({ ...ok, phone: "+61398765432" }).phone, phone.MOBILE_MESSAGE, "a landline is not a mobile");
+  assert.deepEqual(emp.employeeProblems({ ...ok, phone: "+919876543210" }), {}, "other countries with their code");
   assert.equal(emp.mobileProblem(""), "Enter the mobile number.");
-  assert.equal(emp.mobileProblem("+6141234"), "Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.");
-  assert.equal(emp.mobileProblem("+9112"), "Enter a valid phone number for the selected country.");
+  assert.equal(emp.mobileProblem("+6141234"), phone.MOBILE_MESSAGE);
+  assert.equal(emp.mobileProblem("+9112"), phone.MOBILE_MESSAGE);
   assert.equal(phone.formatPhone("+61412345678"), "0412 345 678");
   assert.ok(read("src/pages/admin/components/EmployeeFormDialog.tsx").includes("<PhoneInput"), "the form uses the student / agent phone field");
   const phoneSql = read("supabase/migrations/20261110190000_hr_employee_phone_like_students.sql");

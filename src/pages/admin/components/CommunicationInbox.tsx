@@ -4,6 +4,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { Badge, Button, EmptyState, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { renderTemplate, smsInfo, templateVariables, type Channel } from "@/lib/communicationTemplates";
+import { PhoneInput } from "@/components/feature/applicationInputs";
+import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 type Kind = "student" | "agent" | "staff" | "applicant" | "agency" | "other";
 type SendChannel = Channel | "note" | "teams" | "portal";
@@ -300,11 +302,11 @@ export function NewPersonDialog({ onClose, onOpened }: { onClose: () => void; on
   };
   return (
     <Modal open title="Message someone new" onClose={onClose}
-      footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !name.trim() || (!email.trim() && !phone.trim())} onClick={() => void save()}>Start conversation</Button></div>}>
+      footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !name.trim() || (!email.trim() && !phone.trim()) || Boolean(phoneProblem(phone, "mobile"))} onClick={() => void save()}>Start conversation</Button></div>}>
       <div className="space-y-3">
         <Field label="Name" required><TextInput value={name} onChange={(e) => setName(e.target.value)} maxLength={200} /></Field>
         <Field label="Email"><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        <Field label="Mobile" hint="An email or a mobile is needed."><TextInput type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+        <Field label="Mobile" hint="An email or a mobile is needed."><PhoneInput id="comm-new-phone" name="comm_new_phone" kind="mobile" value={phone} onChange={setPhone} /></Field>
       </div>
     </Modal>
   );

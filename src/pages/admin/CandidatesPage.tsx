@@ -16,6 +16,7 @@ import { StaffAdminError, staffDocumentUrl, type StaffAdminResult } from "@/lib/
 import { STAFF_STATUS_LABEL } from "@/lib/staffStatus";
 import { isEmailTakenError } from "@/lib/identity/email";
 import { STAFF_CANDIDATES_PATH, staffCandidatePath, staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 /**
  * Staff > Candidates (HR-02j): every job application (Careers or entered by hand) in one pipeline. Stages: screening > shortlisted >
@@ -224,7 +225,7 @@ export function CandidateDetailPage() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="p-4"><h2 className="mb-3 font-semibold">Application details</h2>
         <dl className="grid gap-3 sm:grid-cols-2">
-          <HrValue label="Email">{row.email}</HrValue><HrValue label="Phone">{row.phone}</HrValue>
+          <HrValue label="Email">{row.email}</HrValue><HrValue label="Phone">{formatPhone(row.phone)}</HrValue>
           <HrValue label="Applied job">{row.jobTitle}{row.jobStatus !== "open" ? ` (${row.jobStatus})` : ""}</HrValue><HrValue label="Application date">{hrDate(row.appliedAt)}</HrValue>
           <HrValue label="Source">{row.source === "manual" ? "Manual" : "Careers"}</HrValue>
           <HrValue label="Staff record">{STAFF_STATUS_LABEL[row.staffStatus]}{row.linkedAccount ? " · has a login" : ""}</HrValue>

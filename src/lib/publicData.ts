@@ -16,6 +16,7 @@ import {
 } from "@/data/site";
 import { courses as staticCourses, courseCategories as staticCategories, type Course } from "@/data/courses";
 import type { RenderField } from "@/lib/formFields";
+import { formatPhone, phoneHref } from "../../supabase/functions/_shared/validation/phone";
 
 /**
  * Public (anonymous) runtime read layer.
@@ -48,7 +49,7 @@ const firstLine = (v: unknown): string =>
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)[0] ?? "";
-const telHref = (value: string): string => `tel:${value.replace(/[^\d+]/g, "")}`;
+const telHref = (value: string): string => phoneHref(value) || `tel:${value.replace(/[^\d+]/g, "")}`;
 
 export interface PublicSocialLink {
   label: string;
@@ -213,7 +214,7 @@ function buildSettings(rows: Row[], socialRows: Row[], tenant = false): PublicSe
   if (tenant) {
     return {
       logoConfigured: str(row.logo), name: str(row.name), shortName: str(row.short_name), logo: str(row.logo), favicon: str(row.favicon),
-      phone: str(row.phone), phoneHref: telHref(str(row.phone)), email: str(row.email), emailHref: `mailto:${str(row.email)}`,
+      phone: formatPhone(str(row.phone)), phoneHref: telHref(str(row.phone)), email: str(row.email), emailHref: `mailto:${str(row.email)}`,
       admissionsEmail: str(row.admissions_email), admissionsHref: `mailto:${str(row.admissions_email)}`,
       address: str(row.address), rto, cricos, legal: [rto && `RTO ${rto}`, cricos && `CRICOS ${cricos}`].filter(Boolean).join(" "),
       signInUrl: str(row.sign_in_url), homeHeroImages: heroImages, homeAboutImage: str(row.home_about_image),
@@ -227,7 +228,7 @@ function buildSettings(rows: Row[], socialRows: Row[], tenant = false): PublicSe
     shortName: str(row.short_name) || staticSite.shortName,
     logo: str(row.logo) || DEFAULT_LOGO,
     favicon: str(row.favicon) || staticSite.logoAlt,
-    phone,
+    phone: formatPhone(phone),
     phoneHref: telHref(phone),
     email,
     emailHref: `mailto:${email}`,

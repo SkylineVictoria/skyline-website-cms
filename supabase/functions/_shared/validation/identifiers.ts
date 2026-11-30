@@ -1,6 +1,5 @@
-// Pure helpers shared by the portal (src/), the submission PDF and tests: Unique Student Identifier (USI) and phone numbers.
-// No runtime APIs, so the same file works in the browser, Deno and Node. formatPhone comes from ./phone.ts (libphonenumber-js, PHONE-AU);
-// the older country-picker helpers below stay only until the frontend moves to ./phone.ts in the next commit.
+// Pure helpers shared by the portal (src/), the submission PDF and tests: Unique Student Identifier (USI) and how stored values are shown.
+// No runtime APIs, so the same file works in the browser, Deno and Node (phone numbers come from ./phone.ts).
 import { formatPhone } from "./phone.ts";
 
 export { formatPhone };
@@ -68,83 +67,7 @@ export function validateUsi(raw: string): string {
 
 /* ------------------------------------------------------------------- Phones */
 
-export interface PhoneCountry { dial: string; label: string; flag: string }
-
-export const PHONE_COUNTRIES: PhoneCountry[] = [
-  { dial: "61", label: "Australia", flag: "\u{1F1E6}\u{1F1FA}" },
-  { dial: "91", label: "India", flag: "\u{1F1EE}\u{1F1F3}" },
-  { dial: "63", label: "Philippines", flag: "\u{1F1F5}\u{1F1ED}" },
-  { dial: "977", label: "Nepal", flag: "\u{1F1F3}\u{1F1F5}" },
-  { dial: "94", label: "Sri Lanka", flag: "\u{1F1F1}\u{1F1F0}" },
-  { dial: "880", label: "Bangladesh", flag: "\u{1F1E7}\u{1F1E9}" },
-  { dial: "92", label: "Pakistan", flag: "\u{1F1F5}\u{1F1F0}" },
-  { dial: "44", label: "United Kingdom", flag: "\u{1F1EC}\u{1F1E7}" },
-  { dial: "1", label: "United States / Canada", flag: "\u{1F1FA}\u{1F1F8}" },
-];
-
-export const DEFAULT_DIAL = "61";
-export const AU_PHONE_MESSAGE = "Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.";
-export const OTHER_PHONE_MESSAGE = "Enter a valid phone number for the selected country.";
-
-const digitsOf = (text: string) => String(text ?? "").replace(/\D/g, "");
-
-/** Splits "+61 412 345 678" into its known dial code and national digits; null when the code is unknown. */
-export function splitInternational(raw: string): { dial: string; national: string } | null {
-  const text = String(raw ?? "").trim();
-  if (!text.startsWith("+")) return null;
-  const digits = digitsOf(text);
-  const country = [...PHONE_COUNTRIES].sort((a, b) => b.dial.length - a.dial.length).find((item) => digits.startsWith(item.dial));
-  return country ? { dial: country.dial, national: digits.slice(country.dial.length) } : null;
-}
-
-/** What the user typed for a given country, reduced to national digits (a leading trunk 0 is dropped) and E.164. */
-export function normalizePhoneInput(dial: string, raw: string): { dial: string; national: string; e164: string } {
-  const typed = String(raw ?? "").trim();
-  const international = splitInternational(typed);
-  const useDial = international?.dial ?? dial;
-  let national = international ? international.national : digitsOf(typed);
-  if (useDial !== "1" && national.startsWith("0")) national = national.slice(1);
-  if (useDial === DEFAULT_DIAL && national.length === 11 && national.startsWith("61")) national = national.slice(2);
-  return { dial: useDial, national, e164: national ? `+${useDial}${national}` : "" };
-}
-
-/** "" when valid or blank, otherwise the message to show. Australian numbers: any 9 digits after the trunk 0 (10 digits as written). */
-export function validatePhone(dial: string, national: string): string {
-  if (!national) return "";
-  if (dial === DEFAULT_DIAL) return /^[1-9]\d{8}$/.test(national) ? "" : AU_PHONE_MESSAGE;
-  return /^\d{6,12}$/.test(national) && dial.length + national.length <= 15 ? "" : OTHER_PHONE_MESSAGE;
-}
-
-/** Australian digits always carry the trunk 0 and group 3-3-4 (041 234 5678), also while typing; otherwise groups of three. */
-export function formatNational(dial: string, national: string): string {
-  if (dial === DEFAULT_DIAL) {
-    if (!national) return "";
-    const digits = `0${national}`;
-    return [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6)].filter(Boolean).join(" ");
-  }
-  return national.replace(/(\d{3})(?=\d)/g, "$1 ");
-}
-
-/**
- * Reads a stored value. "+..." numbers with a known code and "04XXXXXXXX" legacy Australian mobiles are understood;
- * anything else returns null so the caller can leave it exactly as it was saved.
- */
-export function parseStoredPhone(raw: string): { dial: string; national: string } | null {
-  const text = String(raw ?? "").trim();
-  if (!text) return null;
-  const international = splitInternational(text);
-  if (international) return international;
-  const compact = text.replace(/[\s().-]/g, "");
-  return /^04\d{8}$/.test(compact) ? { dial: DEFAULT_DIAL, national: compact.slice(1) } : null;
-}
-
-/** Validation of a stored value; legacy values that are not understood are not flagged. */
-export function validateStoredPhone(raw: string): string {
-  const text = String(raw ?? "").trim();
-  if (!text.startsWith("+")) return "";
-  const parsed = splitInternational(text);
-  return parsed ? validatePhone(parsed.dial, parsed.national) : "";
-}
+// Phone numbers live in ./phone.ts (libphonenumber-js): normalizePhone, formatPhone, isValidPhone, phoneProblem.
 
 /* --------------------------------------------------------------- Display */
 

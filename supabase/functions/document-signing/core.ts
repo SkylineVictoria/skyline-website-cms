@@ -14,6 +14,7 @@ import { newCode, newLinkToken, sendText, sha256Hex as sha256Text } from "../_sh
 import { PLACEHOLDERS, placeholderLabels, renderTemplate, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues, type TemplatePerson } from "../_shared/hr-template.ts";
 
 import { isTokenFieldLabel } from "../_shared/template-variables.ts";
+import { formatPhoneValues } from "../_shared/validation/phone.ts";
 import { abrApplicationValues, abrFacts, acnDigits, checkApplicationAnswers, factsToDetails, lookupAbrCached, phoneE164, type AbrCache, type AbrConfirmed, type AbrDetails, type AbrFacts } from "../_shared/validation/abr.ts";
 import type { PlacesCache } from "../_shared/google-places.ts";
 import type { AddressSearchResult } from "../_shared/validation/address.ts";
@@ -833,6 +834,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
           subject.values = { ...Object.fromEntries(Object.entries(letter).filter(([, v]) => String(v ?? "").trim())), ...subject.values };
         } catch { /* the signing names still fill */ }
       }
+      // PHONE-AU follow-up: hr.sign_subject returns phones as stored (E.164); the prefill prints them formatted ("0412 345 678").
+      subject.values = formatPhoneValues(subject.values ?? {});
       return subject;
     };
     const inspect = async (bytes: Uint8Array) => {

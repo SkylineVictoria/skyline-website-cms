@@ -99,15 +99,23 @@ Supabase secrets are project-wide; the prefix gives no function isolation. Exist
 Notification email needs only EF_NOTIFICATION_EMAIL_ENABLED and EF_POSTMARK_SERVER_TOKEN. Sender address/name come from the database (migration 87); the scheduler/pg_cron job must call the function with `Authorization: Bearer <service-role key>` read from Supabase Vault at run time (never stored in the repo); unused secrets to delete in Supabase: EF_NOTIFICATION_WORKER_SECRET, EF_POSTMARK_FROM_EMAIL, EF_POSTMARK_FROM_NAME, EF_POSTMARK_WEBHOOK_USER, EF_POSTMARK_WEBHOOK_PASSWORD. Later, for the other workers only: DOCUMENT_EXTRACTION_WORKER_SECRET and PUBLIC_ASSISTANT_WORKER_SECRET are still used by their pg_net schedulers (`x-worker-secret` from Vault) and would need the same Bearer service-role change on both sides; unchanged here.
 | Planned: EF_STRIPE_SECRET_KEY, EF_STRIPE_WEBHOOK_SECRET (P10) | none yet | not consumed |
 
-## Phone numbers (PHONE-AU, owner 2026-11-30; no migration; functions deployed, see EDGE_FUNCTION_VERSIONS.md)
+## Phone numbers (PHONE-AU, owner 2026-11-30; follow-up migration 20261130090000; functions deployed, see EDGE_FUNCTION_VERSIONS.md)
 - One module for the browser and the Edge Functions: `_shared/validation/phone.ts` (libphonenumber-js, full metadata). Stored values are E.164;
   Australian numbers are shown nationally, others internationally. Every function that reaches it has `"libphonenumber-js/max":
   "npm:libphonenumber-js@1.12.43/max"` in its deno.json (cms-admin-users, document-classify, document-signing, guest-documents,
-  notification-delivery, portal-admin-users, staff-admin, staff-onboarding, staff-register, student-application-invite, usi-service,
-  validated-document-upload); a new function importing it needs the same entry. Check functions with `--node-modules-dir=none` to see
+  letterhead-designer, notification-delivery, portal-admin-users, portal-invite-activate, staff-admin, staff-onboarding, staff-register,
+  student-application-invite, student-office365, usi-service, validated-document-upload); a new function importing it needs the same entry. Check functions with `--node-modules-dir=none` to see
   what the deploy bundler sees (the root node_modules otherwise hides a missing map entry).
-- The database checks stay E.164-shaped (`^\+[1-9]\d{7,14}$`); hr.v_phone_problem / hr_admin_emp_save still limit staff phones to nine
-  country codes with the old message (follow-up migration).
+- The database checks stay E.164-shaped. Migration `20261130090000_staff_phone_any_e164` (PHONE-AU follow-up): hr.v_phone_problem and
+  hr_admin_emp_save accept any E.164 number (`+`, first digit 1-9, 7-15 digits; +61 = nine digits not starting with 0) with the messages
+  "... e.g. 0412 345 678." / the module's PHONE_MESSAGE; no stored row is read or rewritten.
+- Shown formatted at render time (stored values unchanged): signing prefill from hr.sign_subject (document-signing subjectValues and the
+  compose screen, formatPhoneValues after the query), offer-letter values (letterResolver), email footers (email-html), letterheads
+  (letterhead-design), the application-form PDF (institute.phone / contact_line) and HR template company_phone.
+- DELIBERATE EXCEPTION to E.164 storage: `cms_settings.phone` (CMS › Global › Contact Information › Main phone) is checked with the shared
+  PhoneInput but saved in national display form ("03 9125 1661"), owner decision 2026-11-30. Reason: database functions print it as
+  stored without a TypeScript step (email_brand / DB-built emails, application_letter_values, avetmiss_nat_build, agency onboarding
+  follow-up), so E.164 there would print "+61391251661". Do not convert it to E.164 unless those readers format it first.
 
 ## Signed application (SIGNED-APPLICATION, owner 2026-11-27; migration `20261128015517_signed_application_locked_and_view`; notification-delivery change NOT DEPLOYED yet)
 - Lock: `skyline_private.application_is_signed` (past Draft / Action required, or handoff waiting_guardian) + trigger `signed_application_lock` on `enrollment_applications` (data.values / academicQualifications refused, 42501). `portal_lock_draft` saves Draft / Action required only (SLIT admins included). Personal details live on the student record (application_data overlays it), which stays editable.

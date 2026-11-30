@@ -10,9 +10,12 @@ export type { CountryCode };
 export type PhoneKind = "any" | "mobile";
 
 export const DEFAULT_PHONE_COUNTRY: CountryCode = "AU";
-export const PHONE_PLACEHOLDER = "0412 345 678";
+/** The placeholder hint: an Australian number as typed, and the country code for any other. */
+export const PHONE_PLACEHOLDER = "0412 345 678 or +91 98765 43210";
 export const PHONE_MESSAGE = "Enter a valid phone number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.";
 export const MOBILE_MESSAGE = "Enter a valid mobile number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.";
+/** A number that is not a valid Australian one and was typed without a country code. */
+export const COUNTRY_CODE_MESSAGE = "Include the country code for non-Australian numbers (e.g. +91…)";
 
 const MAX_INPUT = 40;
 
@@ -73,7 +76,11 @@ export function normalizeMobile(input: unknown, defaultCountry: CountryCode = DE
 
 /** "" when blank or acceptable, otherwise the message to show under the field. */
 export function phoneProblem(input: unknown, kind: PhoneKind = "any", defaultCountry: CountryCode = DEFAULT_PHONE_COUNTRY): string {
-  if (!String(input ?? "").trim()) return "";
+  const text = String(input ?? "").trim();
+  if (!text) return "";
+  // rule-policy: technical phone-field PHONE-AU follow-up: without + or 00 an invalid Australian number asks for the country code; message only.
+  // Not a valid Australian number and typed without "+" / "00": most likely another country's number missing its code.
+  if (!/^(\+|00)/.test(text) && !isValidPhone(text, defaultCountry)) return COUNTRY_CODE_MESSAGE;
   if (kind === "mobile") return isMobilePhone(input, defaultCountry) ? "" : MOBILE_MESSAGE;
   return isValidPhone(input, defaultCountry) ? "" : PHONE_MESSAGE;
 }
@@ -88,6 +95,23 @@ export function formatPhone(value: unknown): string {
   // 13 XX XX; the library writes these unspaced and area codes in brackets ("(02) 9876 5432"), Australian style has neither.
   if (/^13\d{4}$/.test(national)) return `13 ${national.slice(2, 4)} ${national.slice(4)}`;
   return parsed.formatNational().replace(/^\((\d+)\)/, "$1");
+}
+
+/**
+ * A record's values for printing (signing prefill from hr.sign_subject, letter values): each phone value (a key ending in "phone" or
+ * "mobile", e.g. student.phone, company_phone) shown with formatPhone. Other values, and phones that do not parse, stay as they are.
+ */
+export function formatPhoneValues<T extends Record<string, unknown>>(values: T): T {
+  const out: Record<string, unknown> = { ...values };
+  for (const [key, value] of Object.entries(out)) {
+    if (typeof value === "string" && value.trim() && isPhoneKey(key)) out[key] = formatPhone(value);
+  }
+  return out as T;
+}
+
+/** True for a variable name that holds a phone number ("student.phone", "company_phone", "agent.mobile"). */
+export function isPhoneKey(key: string): boolean {
+  return /(^|[._])(phone|mobile)$/i.test(key);
 }
 
 /** A tel: link target (E.164), or "" when the value is not a valid number. */

@@ -9,6 +9,8 @@ import CalendlyCard from "@/pages/admin/components/CalendlyCard";
 import { calendlyUrlProblem } from "@/lib/calendly";
 import { ruleNumber } from "@/lib/businessRules";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { PhoneInput } from "@/components/feature/applicationInputs";
+import { formatPhone, normalizePhone, phoneProblem } from "../../../supabase/functions/_shared/validation/phone";
 
 export default function ContactPage() {
   const { data, update, logActivity, recordRevision } = useAdminData();
@@ -23,6 +25,8 @@ export default function ContactPage() {
   const save = () => {
     const problem = calendlyUrlProblem(draft.calendlyUrl ?? "");
     if (problem) { push(problem, "error"); return; }
+    const phoneIssue = phoneProblem(draft.phone ?? "");
+    if (phoneIssue) { push(`Main phone: ${phoneIssue}`, "error"); return; }
     update((d) => ({ ...d, settings: draft }));
     draftApi.markSaved();
     recordRevision({ entity: "contact", entityId: "contact", title: "Contact Information", action: "Saved draft", status: "Draft", snapshot: draft });
@@ -50,7 +54,11 @@ export default function ContactPage() {
           <h2 className="mb-4 font-heading text-base font-semibold text-foreground-950">Contact details</h2>
           <div className="space-y-4">
             <Field label="Main phone">
-              <TextInput value={draft.phone} onChange={(e) => set("phone", e.target.value)} />
+              {/* DELIBERATE EXCEPTION to E.164 storage (owner 2026-11-30, docs/SUPABASE.md "Phone numbers"): the shared phone field checks the
+                  number, but it is kept as printed ("03 9125 1661"), because emails, letters and the NAT file
+                  built in the database print this value as stored. */}
+              <PhoneInput id="contact-main-phone" name="phone" value={draft.phone ?? ""}
+                onChange={(next) => { const e164 = normalizePhone(next); set("phone", e164 && !phoneProblem(next) ? formatPhone(e164) : next); }} />
             </Field>
             <Field label="General enquiries email">
               <TextInput value={draft.email} onChange={(e) => set("email", e.target.value)} />

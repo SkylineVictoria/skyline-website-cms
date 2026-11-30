@@ -4,6 +4,7 @@
 // allow-list, so nothing an editor pastes (scripts, event handlers, styles, frames) survives.
 
 import { htmlEmailDocument } from "./email-html.ts";
+import { formatPhone } from "./validation/phone.ts";
 
 export type TemplateType = "offer_letter" | "offer_email" | "document_request" | "document_reupload" | "welcome_login" | "rejection";
 export const TEMPLATE_TYPES: ReadonlyArray<{ type: TemplateType; label: string; kind: "letter" | "email"; description: string; requires: readonly string[] }> = [
@@ -440,7 +441,7 @@ function baseTemplateValues(person: TemplatePerson, links: Record<string, string
     company_rto: plainText(person.companyRto),
     company_cricos: plainText(person.companyCricos),
     company_address: plainText(person.companyAddress),
-    company_phone: plainText(person.companyPhone),
+    company_phone: plainText(person.companyPhone ? formatPhone(person.companyPhone) : person.companyPhone),
     company_email: plainText(person.companyEmail),
     company_website: plainText(person.companyWebsite),
     company_state: plainText(person.companyState),

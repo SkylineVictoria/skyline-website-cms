@@ -1623,8 +1623,13 @@ async function wizard() {
   const labels = [...RULE_VECTORS.phones.map((x) => `phone ${JSON.stringify(x)}`), ...RULE_VECTORS.names.map((x) => `name ${JSON.stringify(x.slice(0, 20))}`), ...RULE_VECTORS.dobs.map((x) => `date of birth ${JSON.stringify(x)}`),
     ...RULE_VECTORS.leapDobs.map((x) => `date of birth ${x} on 29 Feb`), ...RULE_VECTORS.banks.map((x) => `bank ${JSON.stringify(x.map((y) => y.slice(0, 12)))}`),
     ...RULE_VECTORS.staff.map((c) => `${c.final ? "final" : "draft"} [${c.keys.length > 3 ? "all fields" : c.keys.join(",")}] ${c.keys.length > 3 ? "" : JSON.stringify(c.keys.map((k) => String(c.details[k]).slice(0, 14)))}`)];
-  const differ = labels.map((label, i) => ({ label, ts: ts[i], sql: sql[i] })).filter((r) => r.ts !== r.sql);
-  check(`the shared rules answer the same in the browser module and in the database (${labels.length} inputs: phones, names, dates of birth, bank details, wizard fields)`, ts.length === labels.length && sql.length === labels.length && differ.length === 0,
+  // Phones (owner, 2026-11-30): loose SQL, strict TS by design. The database checks only the E.164 shape (20261130090000), the module the
+  // numbering plan (libphonenumber), so their messages differ; what must hold is that every number the module accepts the database
+  // accepts too (TS accepted is a subset of DB accepted). Every other rule answers the same on both sides.
+  const phoneCount = RULE_VECTORS.phones.length;
+  const differ = labels.map((label, i) => ({ label, i, ts: ts[i], sql: sql[i] }))
+    .filter((r) => (r.i < phoneCount ? r.ts === "" && r.sql !== "" : r.ts !== r.sql));
+  check(`the shared rules agree in the browser module and in the database (${labels.length} inputs: every phone the module accepts the database accepts; names, dates of birth, bank details, wizard fields answer the same)`, ts.length === labels.length && sql.length === labels.length && differ.length === 0,
     differ.slice(0, 6).map((r) => `${r.label}: module "${r.ts}" / database "${r.sql}"`).join(" ;; ") || `${ts.length}/${sql.length}/${labels.length}`);
   check(`...and both sides refuse and accept: ${ts.filter((a) => a === "" || a === "ok").length} valid, ${ts.filter((a) => a !== "" && a !== "ok").length} with a message`, ts.some((a) => a === "") && ts.some((a) => a.length > 3));
 

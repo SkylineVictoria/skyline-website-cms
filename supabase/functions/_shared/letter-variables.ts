@@ -3,6 +3,7 @@
 // served by letter_variable_registry(); this module scans templates against it, finds the old placeholders ($[field], {field:inline},
 // [Page Number]) with a suggested variable for each, converts them, and turns a resolved value into what the PDF prints.
 import { decodeEntities } from "./hr-template.ts";
+import { formatPhone, isPhoneKey } from "./validation/phone.ts";
 
 export type LetterGroup = "Student" | "Course" | "Fees" | "Agent / Agency" | "Application" | "Institute" | "Page";
 export interface LetterVariable {
@@ -294,7 +295,8 @@ export function letterResolver(registry: readonly LetterVariable[], values: Reco
     const fill = fills.get(key);
     if (fill && fill.mode !== "blank" && fill.value.trim()) return { kind: "value", text: applyModifier({ value: fill.value.trim(), raw: fill.value.trim(), source: "", missing: false }, modifier) };
     const value = values[key];
-    if (value && !value.missing) return { kind: "value", text: applyModifier(value, modifier) };
+    // PHONE-AU follow-up: a phone from the record (application_letter_values gives it as stored) prints formatted ("0412 345 678").
+    if (value && !value.missing) return { kind: "value", text: applyModifier(isPhoneKey(key) ? { ...value, value: formatPhone(value.value) } : value, modifier) };
     if (fill?.mode === "blank" && !spec.required) return { kind: "value", text: "" };
     if (sample) return { kind: "value", text: applyModifier({ value: spec.sample, raw: spec.sample, source: "", missing: false }, modifier) };
     return { kind: "missing", key, label: courseLabel(spec, key) };

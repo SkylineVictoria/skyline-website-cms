@@ -231,6 +231,9 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
           className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
       </div> : null}
     </div>
+    {/* How many cycles (or calendar till): right under the start date, as in the course setup (owner, 2026-11-30). */}
+    <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setDirty(true); setNotice(""); }} start={start} cycleEnd={master.endDate} plan={plan}
+      canEdit={canEdit} busy={busy} />
     {canEdit ? <div className="flex flex-wrap items-center gap-1">
       {canEdit ? <FillSchoolBreaksButton courseId={courseId} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy}
         onAdded={async () => { setDirty(true); setNotice("Term breaks added: save to move the dates past them."); if (order.every(row => row.weeks > 0)) await preview(start, order); }} /> : null}
@@ -291,8 +294,6 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
         </tr>)}</tbody>
       </table>
     </div>}
-    <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setDirty(true); setNotice(""); }} start={start} cycleEnd={master.endDate} plan={plan}
-      canEdit={canEdit} busy={busy} />
     <p className="text-xs text-foreground-500">Units run one after another, weekends included; days inside a term break are not counted. Change a unit's end date to change its weeks (the units after it move); change its start date to move the end of the unit before it. A unit marked * needs the units in the Pre-requisite column first.
       Every open intake of the course follows these dates, and an intake's class times must give at least the most hours a week shown above{need > maxWeek ? ` (more than ${maxWeek} hours a week cannot be timetabled)` : ""}.</p>
   </div>;

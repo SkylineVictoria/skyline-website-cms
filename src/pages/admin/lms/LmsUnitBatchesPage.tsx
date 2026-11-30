@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, CourseColumn, FourColumn, Pick } from "./FourColumn";
 import { btn, btnPrimary, fmtDate, fmtTime, inputClass, useCoursesAndRole } from "./fourColumnKit";
@@ -30,6 +31,12 @@ export default function LmsUnitBatchesPage() {
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState({ open: false, type: "catchup" as "prerequisite" | "catchup", start: "", end: "", capacity: "" });
   const [gen, setGen] = useState({ open: false, calendar: "both" as "voe" | "coe" | "both", months: "12" });
+  // BATCH-ADMIN-CONTROL: Admins and RTO Managers edit a batch and place, move or remove students by hand (every change is recorded with its reason).
+  const canManage = role.rtoManager || role.admin;
+  const [edit, setEdit] = useState<{ name: string; start: string; end: string; trainer: string; room: string; capacity: string; reason: string } | null>(null);
+  const [options, setOptions] = useState<{ trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] }>({ trainers: [], rooms: [] });
+  const [adding, setAdding] = useState<{ enrolment: string; reason: string; override: boolean } | null>(null);
+  const [candidates, setCandidates] = useState<{ enrolmentId: string; name: string; current: string | null; done: boolean }[]>([]);
 
   const load = useCallback(async () => {
     if (!courseId) return;
@@ -48,7 +55,7 @@ export default function LmsUnitBatchesPage() {
   const batches = useMemo(() => rows.filter((r) => r.unitId === unitId && (filter === "all" || r.type === filter)), [rows, unitId, filter]);
   const batch = rows.find((r) => r.id === batchId);
   useEffect(() => {
-    setDetail(null);
+    setDetail(null); setEdit(null); setAdding(null);
     if (!batchId) return;
     let live = true;
     void supabase.rpc("lms_batch_detail", { p_batch: batchId }).then(({ data, error: e }) => { if (!live) return; if (e) setError(e.message); else setDetail(data as Detail); });
@@ -80,11 +87,43 @@ export default function LmsUnitBatchesPage() {
     setGen((g) => ({ ...g, open: false }));
     await load();
   };
+  const openEdit = async (b: Batch) => {
+    // The current trainer and room ids are read so that saving keeps them unless they are changed.
+    const [row, opts] = await Promise.all([supabase.from("intake_batch_units").select("trainer_id, classroom_id").eq("id", b.id).maybeSingle(), supabase.rpc("batch_edit_options")]);
+    if (opts.error || row.error) { setError((opts.error ?? row.error)?.message ?? "Could not open the batch."); return; }
+    const cur = (row.data ?? {}) as { trainer_id?: string | null; classroom_id?: string | null };
+    setOptions(opts.data as typeof options);
+    setEdit({ name: b.name ?? "", start: b.start, end: b.end, trainer: cur.trainer_id ?? "", room: cur.classroom_id ?? "", capacity: b.capacity ? String(b.capacity) : "", reason: "" });
+  };
+  const saveEdit = async (b: Batch) => {
+    if (!edit) return;
+    if (await run("Batch saved. Class sessions are not moved: change them in Timetable if the dates changed.", () => supabase.rpc("batch_update", {
+      p_batch: b.id, p_name: edit.name, p_start: edit.start, p_end: edit.end, p_trainer: edit.trainer || null, p_classroom: edit.room || null,
+      p_capacity: edit.capacity ? Number(edit.capacity) : null, p_reason: edit.reason || null }))) setEdit(null);
+  };
+  const openAdd = async (b: Batch) => {
+    setAdding({ enrolment: "", reason: "", override: false });
+    const { data, error: e } = await supabase.rpc("lms_enrolments_overview", { p_course: courseId });
+    if (e) { setError(e.message); return; }
+    type Row = { enrolmentId: string; studentName: string; units: { unitId: string; status: string; batchId: string | null; batchStart: string | null }[] };
+    setCandidates(((data ?? []) as Row[]).map((r) => { const u = r.units.find((x) => x.unitId === b.unitId);
+      return { enrolmentId: r.enrolmentId, name: r.studentName, current: u?.batchId && u.batchId !== b.id ? u.batchStart : null, done: u?.status === "completed" || u?.status === "recognised" || u?.batchId === b.id }; }));
+  };
+  const addStudent = async (b: Batch) => {
+    if (!adding?.enrolment) return;
+    if (await run("Student placed in this batch.", () => supabase.rpc("batch_move_student", { p_enrolment: adding.enrolment, p_batch: b.id, p_reason: adding.reason || null, p_override: adding.override }))) setAdding(null);
+  };
+  const removeStudent = async (b: Batch, enrolmentId: string, name: string) => {
+    if (!window.confirm(`Remove ${name} from this batch? The scheduler will not place them again by itself; add them to another batch if needed.`)) return;
+    const { data, error: e } = await supabase.from("batch_allocations").select("id").eq("enrolment_id", enrolmentId).eq("batch_id", b.id).in("allocation_status", ["active", "suspended"]).maybeSingle();
+    if (e || !data) { setError(e?.message ?? "This student has no open place in the batch."); return; }
+    await run(`${name} removed from the batch.`, () => supabase.rpc("batch_release", { p_allocation: (data as { id: string }).id, p_reason: "Removed by hand" }));
+  };
   const setStatus = (b: Batch, status: Batch["status"]) => run(`Batch ${status}.`, () => supabase.rpc("batch_set_status", { p_batch: b.id, p_status: status }));
 
   return (
     <FourColumn title="Batches" intro="One batch is one unit. Regular batches come from the master timetable; prerequisite and catch-up batches have their own dates. Students are placed by the scheduler."
-      actions={role.rtoManager && courseId ? <button className={`${btnPrimary} px-4 py-2 text-sm`} onClick={() => setGen((g) => ({ ...g, open: !g.open }))} aria-expanded={gen.open}>
+      actions={canManage && courseId ? <button className={`${btnPrimary} px-4 py-2 text-sm`} onClick={() => setGen((g) => ({ ...g, open: !g.open }))} aria-expanded={gen.open}>
         <i className="ri-magic-line mr-1" aria-hidden="true" />Generate batches</button> : undefined}
       banner={gen.open ? <section aria-label="Generate regular batches" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
         <div className="flex flex-wrap items-end gap-4">
@@ -108,9 +147,9 @@ export default function LmsUnitBatchesPage() {
       <CourseColumn courses={courses} courseId={courseId} setCourseId={setCourseId} search={search} setSearch={setSearch} />
       <Column n={2} title="Units">
         {units.map((u) => <Pick key={u.id} active={u.id === unitId} onClick={() => { setUnitId(u.id); setBatchId(""); }}><div className="font-semibold">{u.code}</div><div className="truncate text-xs text-foreground-500">{u.name} · {u.n} batch{u.n === 1 ? "" : "es"}</div></Pick>)}
-        {!units.length ? <div className="space-y-2 p-2 text-sm text-foreground-500"><p>No batches for this course yet.</p>{role.rtoManager ? <button className={btnPrimary} onClick={() => setGen((g) => ({ ...g, open: true }))}>Generate batches</button> : null}</div> : null}
+        {!units.length ? <div className="space-y-2 p-2 text-sm text-foreground-500"><p>No batches for this course yet.</p>{canManage ? <button className={btnPrimary} onClick={() => setGen((g) => ({ ...g, open: true }))}>Generate batches</button> : null}</div> : null}
       </Column>
-      <Column n={3} title="Available batches" actions={role.rtoManager && unitId ? <button className={btnPrimary} onClick={() => setForm((f) => ({ ...f, open: !f.open }))}>New</button> : undefined}>
+      <Column n={3} title="Available batches" actions={canManage && unitId ? <button className={btnPrimary} onClick={() => setForm((f) => ({ ...f, open: !f.open }))}>New</button> : undefined}>
         <div className="flex flex-wrap gap-1 p-1" role="group" aria-label="Filter by type">
           {(["all", "prerequisite", "regular", "catchup"] as const).map((f) => <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)} className={`rounded-full px-3 py-1 text-xs font-semibold ${filter === f ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{f === "all" ? "All" : LABEL[f]}</button>)}
         </div>
@@ -135,15 +174,44 @@ export default function LmsUnitBatchesPage() {
             <div className="text-foreground-600">{LABEL[batch.type]} · {fmtDate(batch.start)} – {fmtDate(batch.end)} · <span className="capitalize">{batch.status}</span></div>
             <div className="text-foreground-600">Trainer: {detail?.trainer ?? batch.trainer ?? "Not assigned"} · Seats {batch.allocated}{batch.capacity ? ` / ${batch.capacity}` : ""}</div>
             {batch.cohort ? <div className="text-xs text-foreground-500">Cohort: {batch.cohort}</div> : null}</div>
-          {role.rtoManager ? <div className="flex flex-wrap gap-2">
+          {canManage ? <div className="flex flex-wrap gap-2">
+            <button disabled={busy} className={btnPrimary} onClick={() => void openEdit(batch)}>Edit batch</button>
             {batch.status === "open" ? <button disabled={busy} className={btn} onClick={() => void setStatus(batch, "closed")}>Close</button> : null}
             {batch.status === "closed" || batch.status === "planned" ? <button disabled={busy} className={btn} onClick={() => void setStatus(batch, "open")}>Open</button> : null}
             {batch.status !== "cancelled" ? <button disabled={busy} className={`${btn} text-red-700`} onClick={() => { if (window.confirm(`Cancel this batch? ${batch.allocated} student(s) will be released and re-planned.`)) void setStatus(batch, "cancelled"); }}>Cancel batch</button> : null}
           </div> : null}
+          {edit ? <div className="space-y-2 rounded-lg border border-background-200 p-3" aria-label="Edit batch">
+            <label className="block text-xs font-medium text-foreground-700">Name<input id="batch-edit-name" className={`${inputClass} mt-1`} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Optional" /></label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs font-medium text-foreground-700">Start<input id="batch-edit-start" type="date" className={`${inputClass} mt-1`} value={edit.start} onChange={(e) => setEdit({ ...edit, start: e.target.value })} /></label>
+              <label className="text-xs font-medium text-foreground-700">End<input id="batch-edit-end" type="date" className={`${inputClass} mt-1`} value={edit.end} onChange={(e) => setEdit({ ...edit, end: e.target.value })} /></label>
+            </div>
+            <label className="block text-xs font-medium text-foreground-700">Trainer<SearchableSelect id="batch-edit-trainer" className={`${inputClass} mt-1`} value={edit.trainer} onChange={(e) => setEdit({ ...edit, trainer: e.target.value })}>
+              <option value="">Not assigned</option>{options.trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</SearchableSelect></label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs font-medium text-foreground-700">Room<SearchableSelect id="batch-edit-room" className={`${inputClass} mt-1`} value={edit.room} onChange={(e) => setEdit({ ...edit, room: e.target.value })}>
+                <option value="">No room</option>{options.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</SearchableSelect></label>
+              <label className="text-xs font-medium text-foreground-700">Seats<input id="batch-edit-seats" type="number" min={1} className={`${inputClass} mt-1`} value={edit.capacity} onChange={(e) => setEdit({ ...edit, capacity: e.target.value })} placeholder="No limit" /></label>
+            </div>
+            <label className="block text-xs font-medium text-foreground-700">Reason for the change<input id="batch-edit-reason" className={`${inputClass} mt-1`} value={edit.reason} onChange={(e) => setEdit({ ...edit, reason: e.target.value })} placeholder="Shown in the batch history" /></label>
+            {batch.master && (edit.start !== batch.start || edit.end !== batch.end) ? <p className="text-xs text-amber-800">This batch comes from the master timetable. Its new dates are recorded as a change from the master; the master itself is not changed.</p> : null}
+            <div className="flex gap-2"><button disabled={busy || !edit.start || !edit.end} className={btnPrimary} onClick={() => void saveEdit(batch)}>Save</button><button className={btn} onClick={() => setEdit(null)}>Cancel</button></div>
+          </div> : null}
           {detail?.deviations.length ? <div className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><b>Changed from the master timetable:</b> {detail.deviations.map((d) => `${fmtDate(d.plannedStart)} → ${fmtDate(d.actualStart)}`).join("; ")}</div> : null}
           <div><h3 className="mb-1 text-xs font-semibold uppercase text-foreground-500">Students ({detail?.students.length ?? 0})</h3>
-            <ul className="space-y-0.5">{detail?.students.map((s) => <li key={s.enrolmentId} className="flex justify-between gap-2"><span>{s.name}</span><span className="text-xs capitalize text-foreground-500">{(s.unitStatus ?? s.allocation).replace(/_/g, " ")}</span></li>)}</ul>
-            {detail && !detail.students.length ? <p className="text-foreground-500">No students are allocated yet.</p> : null}</div>
+            <ul className="space-y-0.5">{detail?.students.map((s) => <li key={s.enrolmentId} className="flex items-center justify-between gap-2"><span>{s.name}</span>
+              <span className="flex items-center gap-2"><span className="text-xs capitalize text-foreground-500">{(s.unitStatus ?? s.allocation).replace(/_/g, " ")}</span>
+              {canManage && s.allocation !== "completed" ? <button disabled={busy} className="text-xs font-semibold text-red-700 hover:underline" onClick={() => void removeStudent(batch, s.enrolmentId, s.name)}>Remove</button> : null}</span></li>)}</ul>
+            {detail && !detail.students.length ? <p className="text-foreground-500">No students are allocated yet.</p> : null}
+            {canManage && batch.status !== "cancelled" ? (adding ? <div className="mt-2 space-y-2 rounded-lg border border-background-200 p-3" aria-label="Add a student">
+              <label className="block text-xs font-medium text-foreground-700">Student<SearchableSelect id="batch-add-student" className={`${inputClass} mt-1`} value={adding.enrolment} onChange={(e) => setAdding({ ...adding, enrolment: e.target.value })}>
+                <option value="">Choose a student enrolled in this course</option>
+                {candidates.map((c) => <option key={c.enrolmentId} value={c.enrolmentId} disabled={c.done}>{c.name}{c.done ? " (already done or in this batch)" : c.current ? ` (moves from the ${fmtDate(c.current)} batch)` : ""}</option>)}</SearchableSelect></label>
+              <label className="block text-xs font-medium text-foreground-700">Reason<input id="batch-add-reason" className={`${inputClass} mt-1`} value={adding.reason} onChange={(e) => setAdding({ ...adding, reason: e.target.value })} placeholder="For example: catch-up, prerequisite, student request" /></label>
+              <label className="flex items-center gap-2 text-xs text-foreground-700"><input id="batch-add-override" type="checkbox" checked={adding.override} onChange={(e) => setAdding({ ...adding, override: e.target.checked })} />Allow going over the seat limit</label>
+              <div className="flex gap-2"><button disabled={busy || !adding.enrolment} className={btnPrimary} onClick={() => void addStudent(batch)}>Add to batch</button><button className={btn} onClick={() => setAdding(null)}>Cancel</button></div>
+              {!candidates.length ? <p className="text-xs text-foreground-500">No students are enrolled in this course yet.</p> : null}
+            </div> : <button className={`${btn} mt-2`} onClick={() => void openAdd(batch)}>Add student</button>) : null}</div>
           {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): unit documents go to the students of a unit batch; fixed, no configurable value. */}
           {/* CONTINUOUS-ENROLMENT 6.3: the unit's documents to sign, sent to this batch's students. */}
           {batchId ? <UnitDocumentsPanel key={batchId} unitBatchId={batchId} batchName="this batch" /> : null}

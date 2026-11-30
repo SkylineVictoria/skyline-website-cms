@@ -222,9 +222,33 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // READY-ONLY (owner, 2026-11-30): only courses whose master calendar is saved and whose week is booked (Weekly class times), per CoE / VoE.
+  const [ready, setReady] = useState<Record<string, { coe: boolean; voe: boolean }> | null>(null);
   useEffect(() => {
-    rto<RtoCourse[]>("course_list").then((c) => { setCourses(c); setF((x) => ({ ...x, course: x.course || c[0]?.id || "" })); }).catch((e: Error) => setError(e.message));
+    rto<RtoCourse[]>("course_list").then(async (c) => {
+      setCourses(c);
+      const has = (r: { data: unknown }) => !!(r.data as { saved?: boolean } | null)?.saved;
+      const booked = (r: { data: unknown }) => ((r.data as { times?: unknown[] } | null)?.times?.length ?? 0) > 0;
+      const out: Record<string, { coe: boolean; voe: boolean }> = {};
+      await Promise.all(c.map(async (x) => {
+        const [mc, mv, wc, wv] = await Promise.all([
+          supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: x.id } }),
+          supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId: x.id } }),
+          supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "coe" }),
+          supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "voe" }),
+        ]);
+        out[x.id] = { coe: has(mc) && booked(wc), voe: has(mv) && booked(wv) };
+      }));
+      setReady(out);
+      const first = (id: string) => out[id] && (out[id].coe || out[id].voe);
+      setF((x) => {
+        const course = first(x.course) ? x.course : c.find((y) => first(y.id))?.id ?? "";
+        const calendar = course && !out[course][x.calendar] ? (out[course].coe ? "coe" : "voe") : x.calendar;
+        return { ...x, course, calendar };
+      });
+    }).catch((e: Error) => setError(e.message));
   }, []);
+  const readyCourses = courses.filter((c) => ready?.[c.id] && (ready[c.id].coe || ready[c.id].voe));
   useEffect(() => {
     if (!f.course) return;
     let live = true;
@@ -255,12 +279,19 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   return (
     <section aria-label="New cohort" className="space-y-4 rounded-xl border border-primary-200 bg-primary-50 p-4">
       <h2 className="font-heading text-lg font-semibold text-foreground-950">New regular cohort</h2>
+      {ready === null ? <p className="text-sm text-foreground-500">Checking which courses are ready…</p> : !readyCourses.length ? <div className="rounded-lg border border-background-200 bg-background-50 p-4 text-sm text-foreground-700">
+        <p className="font-semibold text-foreground-900">No course is ready for a regular cohort yet</p>
+        <p className="mt-1">A course is ready once its CoE or VoE master calendar is saved and that week is booked in Weekly class times.</p>
+        <p className="mt-3 flex flex-wrap gap-2"><Link className={btn} to="/admin/lms/master-calendar">Master calendars</Link><Link className={btn} to="/admin/lms/setup-slots">Weekly class times</Link><button className={btn} onClick={onCancel}>Close</button></p>
+      </div> : null}
+      {ready && readyCourses.length ? <>
       <div className="grid gap-3 md:grid-cols-4">
         <label className="text-sm font-medium text-foreground-700 md:col-span-2">Course<SearchableSelect className={`${input} mt-1`} value={f.course} onChange={(e) => setF({ ...f, course: e.target.value })}>
-          {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>
+          {readyCourses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>
         <fieldset className="text-sm font-medium text-foreground-700"><legend>Master calendar</legend><div className="mt-1 flex gap-1">
           {(["voe", "coe"] as const).map((c) => <button key={c} type="button" aria-pressed={f.calendar === c} onClick={() => setF({ ...f, calendar: c })}
-            className={`flex-1 rounded-md border px-3 py-2 font-semibold ${f.calendar === c ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-background-50"}`}>{c.toUpperCase()}</button>)}</div></fieldset>
+            disabled={!ready?.[f.course]?.[c]} title={ready?.[f.course]?.[c] ? undefined : `The ${c.toUpperCase()} master calendar or its weekly class times are not finished for this course`}
+            className={`flex-1 rounded-md border px-3 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${f.calendar === c ? "border-primary-500 bg-primary-500 text-background-50" : "border-background-300 bg-background-50"}`}>{c.toUpperCase()}</button>)}</div></fieldset>
         <label className="text-sm font-medium text-foreground-700">Starts on or after<input id="cohort-start" type="date" className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
         <div className="text-sm font-medium text-foreground-700 md:col-span-2">Weekly class times <span className="font-normal text-foreground-500">(from Setup › Weekly class times)</span>
           <div className="mt-1 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm font-normal">
@@ -285,6 +316,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
           <input aria-label="Reason to go ahead despite the room clash" className={input} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="Reason" /></div> : null}
         <button disabled={busy || !plan.units.length || !f.name.trim() || (clashes > 0 && !f.reason.trim())} className={`${btnPrimary} px-4 py-2`} onClick={() => void create()}>Create cohort</button>
       </div> : null}
+      </> : null}
     </section>
   );
 }

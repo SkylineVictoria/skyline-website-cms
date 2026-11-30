@@ -72,7 +72,8 @@ export default function LmsAttendancePage() {
       const s = data as Sheet; setSheet(s);
       const stored = Object.fromEntries(s.students.filter((x) => x.status).map((x) => [x.enrolmentId, x.status as Mark]));
       // rule-policy: technical ui-prefill A new register for today or earlier is pre-filled Present on screen only; saving still goes through the attendance checks.
-      setMarks(s.state === "new" && s.date <= today() ? Object.fromEntries(s.students.map((x) => [x.enrolmentId, "present" as Mark])) : stored);
+      // Students not marked yet on a register that is not final start as Present (phase 4: registers default to Present).
+      setMarks(s.state !== "final" && s.date <= today() ? { ...Object.fromEntries(s.students.map((x) => [x.enrolmentId, "present" as Mark])), ...stored } : stored);
     });
     return () => { live = false; };
   }, [sessionId]);

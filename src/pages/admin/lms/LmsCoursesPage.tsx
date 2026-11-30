@@ -137,6 +137,8 @@ export default function LmsCoursesPage() {
   // hours (required), 4 the master calendar (start date and term breaks: every unit's dates are calculated), 5 its first
   // intake with its class timetable (the week grid, room and trainer). Students are added only through the enrolment wizard.
   // A step closed with X stays waiting (hidden): "Continue setup" on the unfinished course opens it again.
+  // ?setup=1 (Cohorts › Finish setup, owner 2026-11-30): open the setup wizard at the step the course is on.
+  const [autoSetup, setAutoSetup] = useState(false);
   const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "master" | "voe" | "classes"; intakeId?: string; startDate?: string; hidden?: boolean; load?: StudyLoad } | null>(null);
   const navigate = useNavigate();
   // Step 4 to 5 (owner, 2026-11-20: no intake screen): the intake is made by itself on the master calendar's dates, named
@@ -274,6 +276,7 @@ export default function LmsCoursesPage() {
     // The calendars are their own screens (LMS › Master calendar): an old link to the course's calendar tab opens it there.
     if (wanted === "master" || wanted === "voe") { navigate(`/admin/lms/master-calendar?course=${encodeURIComponent(params.get("course") ?? "")}${wanted === "voe" ? "&load=voe" : ""}`, { replace: true }); return; }
     if (wanted === "units") setTab(wanted);
+    if (params.get("setup")) setAutoSetup(true);
     setParams({}, { replace: true });
   }, [courses, params, setParams, navigate]);
   useEffect(() => {
@@ -388,6 +391,16 @@ export default function LmsCoursesPage() {
       setWizard({ courseId, step: setupStep });
     }).catch(() => undefined);
   };
+  useEffect(() => {
+    if (!autoSetup || !setupStep || !selected) return;
+    setAutoSetup(false);
+    if (setupStep !== "done") { continueSetup(); return; }
+    if (voeSaved === false) {
+      const courseId = selected.id;
+      void acquireLock(courseId).then(ok => { if (ok) { setTab("voe"); setWizard({ courseId, step: "voe" }); } }).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the course and its setup step are known
+  }, [autoSetup, setupStep, voeSaved, selected?.id]);
   const facts: [string, string][] = selected ? [
     ["Duration", detailLoading ? "…" : slitDuration || "—"], ["Delivery", selected.mode || "—"],
     ["Units", detail ? String(units.length) : "…"],

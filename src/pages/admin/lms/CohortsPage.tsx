@@ -37,6 +37,7 @@ export default function CohortsPage() {
   const [canManage, setCanManage] = useState(false);
   const [creating, setCreating] = useState<{ type: CohortType; course: string } | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [ready, setReady] = useState<Record<string, boolean> | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -48,7 +49,23 @@ export default function CohortsPage() {
   useEffect(() => {
     void load();
     rto<{ rtoManager: boolean; admin: boolean }>("me").then((me) => setCanManage(me.rtoManager || me.admin)).catch(() => undefined);
-    rto<RtoCourse[]>("course_list").then(setCourses).catch(() => undefined);
+    rto<RtoCourse[]>("course_list").then(async (list) => {
+      setCourses(list);
+      // Ready for a regular cohort: a CoE or VoE master calendar saved and that week booked (weekly / daily timetable).
+      const out: Record<string, boolean> = {};
+      await Promise.all(list.map(async (x) => {
+        const [mc, mv, wc, wv] = await Promise.all([
+          supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: x.id } }),
+          supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId: x.id } }),
+          supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "coe" }),
+          supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "voe" }),
+        ]);
+        const saved = (r: { data: unknown }) => !!(r.data as { saved?: boolean } | null)?.saved;
+        const booked = (r: { data: unknown }) => ((r.data as { times?: unknown[] } | null)?.times?.length ?? 0) > 0;
+        out[x.id] = (saved(mc) && booked(wc)) || (saved(mv) && booked(wv));
+      }));
+      setReady(out);
+    }).catch(() => undefined);
   }, [load]);
   const current = rows.find((r) => r.id === selected) ?? null;
   const remove = async (c: Cohort) => {
@@ -115,6 +132,7 @@ export default function CohortsPage() {
             <button type="button" aria-expanded={isOpen(g.id, has)} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen(g.id, has) }))} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">
               <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
               <span className="font-semibold text-foreground-950">{g.name}</span>
+              {ready && !ready[g.id] ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Setup not finished</span> : null}
               <span className="ml-auto text-xs text-foreground-600">{TYPES.map((t) => `${g.rows.filter((r) => r.type === t.id).length} ${t.label.toLowerCase()}`).join(" · ")}</span>
               <i className={`ri-arrow-down-s-line text-lg text-foreground-500 transition ${isOpen(g.id, has) ? "rotate-180" : ""}`} aria-hidden="true" />
             </button>
@@ -124,10 +142,16 @@ export default function CohortsPage() {
                 return <div key={t.id} className={`rounded-lg p-3 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground-900">{t.label} <span className="font-normal text-foreground-500">({list.length})</span></p>
-                    {canManage ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
+                    {canManage && (t.id !== "regular" || ready?.[g.id]) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
                       className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">+ {t.id === "regular" ? "Cohort" : "Batch"}</button> : null}
                   </div>
                   <p className="mb-2 text-[11px] text-foreground-500">{t.id === "regular" ? "Master calendar + weekly class times" : "Own dates and classes, one unit"}</p>
+                  {/* A course whose master calendar, weekly or daily timetable is not finished: no regular cohort; finish the setup first. */}
+                  {t.id === "regular" && ready && !ready[g.id] ? <div className="mb-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                    <p className="font-semibold">Setup not finished</p>
+                    <p className="mt-0.5">A regular cohort needs the course's master calendar and its weekly and daily timetables. Finish the setup first.</p>
+                    {canManage ? <Link to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link> : null}
+                  </div> : null}
                   <div className="space-y-2">{list.map(card)}{!list.length ? <p className="text-xs text-foreground-500">None yet.</p> : null}</div>
                 </div>;
               })}

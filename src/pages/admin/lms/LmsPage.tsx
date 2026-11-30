@@ -16,7 +16,6 @@ import LmsTimetableHub from "./timetable/LmsTimetableHub";
 import LmsTermBreaksPage from "./LmsTermBreaksPage";
 import SetupCourseMasterPage from "./SetupCourseMasterPage";
 import CohortsPage from "./CohortsPage";
-import SetupSlotsPage from "./SetupSlotsPage";
 import SetupCompliancePage from "./SetupCompliancePage";
 import LmsLocationsPage from "./LmsLocationsPage";
 import CreateTimetablePage from "./timetable/CreateTimetablePage";
@@ -113,7 +112,7 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "term-breaks") return <LmsTermBreaksPage />;
   if (area === "cohorts") return <CohortsPage />;
   if (area === "setup-course-master") return <SetupCourseMasterPage />;
-  if (area === "setup-slots") return <SetupSlotsPage />;
+  if (area === "setup-slots") return <LmsCourseCalendarsPage key="classes" kind="classes" />;
   if (area === "setup-compliance") return <SetupCompliancePage />;
   if (area === "locations") return <LmsLocationsPage />;
   // Course timetable templates are gone (owner, 2026-11-19): a timetable is made in Create timetable.

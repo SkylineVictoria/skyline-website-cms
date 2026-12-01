@@ -403,6 +403,14 @@ begin
   begin perform public.intake_enrol_student(gv, sx, null, null); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'an Admin cannot enrol a student without an application', t = 'refused', t);
   update public.cms_users set rto_manager = true where id = 'zz-ce-admin';
+  -- STUDY-REASON-AT-ASSIGN (20261201250000): an RTO Manager assigns a student with no application and no study reason from the card
+  begin perform public.intake_enrol_student(gv, sx, null, null, 'not-a-code'); t := 'accepted'; exception when check_violation then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'a study reason not on the AVETMISS list is refused', t = 'refused', t);
+  perform set_config('rto.carry_over_planning', '', true);
+  res := public.intake_enrol_student(gv, sx, null, null, '01');
+  perform set_config('rto.carry_over_planning', 'on', true);
+  perform pg_temp.chk('intake-enrol', 'with the study reason chosen on the card the student is enrolled (study reason 01) and in the intake',
+   (select home_cohort_id = rv and study_reason_code = '01' from public.intake_enrolments where id = (res->>'enrolmentId')::uuid), res::text);
   perform set_config('request.jwt.claims', '', true);
  end;
  -- REGULAR-WITHOUT-PREREQ (20261201220000): the Regular batch plan leaves out the course's prerequisite units (taught in the PreReq batch)
@@ -438,6 +446,28 @@ begin
  update public.cms_course_units set prerequisite_ids = array[a1] where id = a2;
  perform pg_temp.chk('prereq-only-prereq', 'a unit that becomes a prerequisite leaves the CoE master', (select array_agg(unit_id) from public.course_coe_units where course_id = cA) = array[a2],
   (select string_agg(unit_id, ',') from public.course_coe_units where course_id = cA));
+ -- PREREQ-ROLLING (20261201250000): the PreReq master runs the prerequisite units run after run on the start's weekday (not once per
+ -- master cycle), and a PreReq batch takes only runs from today.
+ declare v_starts date[]; gq uuid; iq uuid; pq uuid; v_fill jsonb; begin
+  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+   values (cB, 'coe', v_today - 14, 1, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}]');
+  update public.course_coe_units set end_date = v_today + 400 where course_id = cB; -- the course is not locked (its master runs on)
+  select array_agg(distinct r.start_date order by r.start_date) into v_starts from public.prereq_master_rows_auto(cB, 'coe') r;
+  perform pg_temp.chk('prereq-rolling', 'the PreReq master rolls: a run every week from its start to the master end',
+   cardinality(v_starts) >= 15 and v_starts[1] = v_today - 14 and v_starts[2] = v_today - 7 and v_starts[3] = v_today
+   and (select bool_and(extract(isodow from x) = extract(isodow from v_today - 14)) from unnest(v_starts) x), array_to_string(v_starts[1:4], ','));
+  insert into public.course_intakes(course_id, start_date, study_load) values (cB, v_today, 'coe') returning id into iq;
+  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'coe', 'ZZ CE B rolling', v_today) returning id into gq;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (iq, 'ZZR1', 'ZZ CE B rolling PreReq', cB, 'prerequisite', 'coe', gq, 'planned', v_today) returning id into pq;
+  v_fill := public.prereq_batch_fill(pq, v_today + 60);
+  perform pg_temp.chk('prereq-rolling', 'the PreReq batch takes the weekly runs from today only (no past classes)',
+   (select count(*) from public.intake_batch_units where batch_id = pq) between 8 and 10
+   and not exists (select 1 from public.intake_batch_units where batch_id = pq and start_date < v_today)
+   and not exists (select 1 from public.class_sessions where batch_id = pq and session_date < v_today), v_fill::text);
+  v_fill := public.prereq_batch_fill(pq, v_today + 60);
+  perform pg_temp.chk('prereq-rolling', 'filling again adds nothing', (v_fill->>'units')::integer = 0, v_fill::text);
+ end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

@@ -45,8 +45,8 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const look = LOOK[calendar];
   const [units, setUnits] = useState<{ unitId: string; code: string; name: string }[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
-  // PREREQ-FOLLOWS-MASTER (owner, 2026-12-01): the start, end and cycles come from the CoE / VoE master calendar (one run of the
-  // prerequisite units at the start of each master cycle, from the intake's start to the master calendar's end); only the week is set here.
+  // PREREQ-FOLLOWS-MASTER (owner, 2026-12-01): the start and end come from the CoE / VoE master calendar; PREREQ-ROLLING (owner, 2026-12-01):
+  // the prerequisite units run back to back, a new run each week, from the intake's start to the master calendar's end; only the week is set here.
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [cycles, setCycles] = useState(0);
@@ -77,6 +77,10 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
 
   const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const firstCycle = rows.filter((r) => r.cycle === 1);
+  const today = new Date().toISOString().slice(0, 10);
+  // each run's start (its first unit), from today
+  const nextRuns = Object.values(rows.reduce<Record<number, string>>((m, r) => ({ ...m, [r.cycle]: !m[r.cycle] || r.startDate < m[r.cycle] ? r.startDate : m[r.cycle] }), {}))
+    .filter((d) => d >= today).sort();
   const taken = useMemo(() => [...reserved, ...otherWeek], [reserved, otherWeek]);
   const av = useWeekAvailability(week, start, lastEnd || start, taken);
   // AUTO-WEEK (owner, 2026-12-01): the batch's week picked from what is free in Bookings: CoE 20 hours a week, VoE 40 (its pace).
@@ -130,7 +134,9 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${look.chip}`}>{calendar === "coe" ? "CoE" : "VoE"} PreReq</span>
         <span className="text-sm text-foreground-800">Starts <b>{start ? shortDate(start) : "—"}</b> <span className="text-xs text-foreground-500">(the intake's start)</span></span>
         <span className="text-sm text-foreground-800">Ends <b>{end ? shortDate(end) : "—"}</b> <span className="text-xs text-foreground-500">(the master calendar's end)</span></span>
-        <span className="text-sm text-foreground-800"><b>{cycles}</b> cycle{cycles === 1 ? "" : "s"} <span className="text-xs text-foreground-500">(one at the start of each {calendar === "coe" ? "CoE" : "VoE"} master cycle)</span></span>
+        {/* // rule-policy: technical prereq-rolling 2026-12-01 owner (PREREQ-ROLLING): "the prereq batch is rolling, like the regular timetable"; runs back to back; no configurable value. */}
+        <span className="text-sm text-foreground-800"><b>{cycles}</b> run{cycles === 1 ? "" : "s"} <span className="text-xs text-foreground-500">(rolling: a new run {nextRuns.length > 1 ? `every ${Math.round((Date.parse(nextRuns[1]) - Date.parse(nextRuns[0])) / 86400000)} days` : "back to back"}, students join any run)</span></span>
+        {nextRuns.length ? <span className="text-xs text-foreground-600">Next runs: {nextRuns.slice(0, 4).map((d) => shortDate(d)).join(" · ")}</span> : null}
         <span className="text-xs text-foreground-500">Prerequisite units only, back to back ({look.pace}).</span>
       </div>
       {/* WIZARD-ORDER (owner, 2026-12-01): the units table is the calendar page's; the batch page sets only the week. */}

@@ -64,7 +64,7 @@ import DrawSignature from "@/pages/agency/components/DrawSignature";
 import { logAdminAccess } from "@/pages/agency/lib/applicationPdf";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
-import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
+import { normalizePhone, phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 interface Props {
   applicationId: string;
@@ -1085,12 +1085,16 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       values.has_usi = usi || usiRequired() ? "Yes" : "No";
       values.usi_number = usi;
     } else if (target.id === "emergency") {
-      const phone = String(new FormData(questionFormRef.current ?? undefined).get("ec_phone") ?? "").trim();
+      // EC-PHONE-AU (owner 2026-12-01: "an Australian phone number should be entered easily"): the number as typed or as saved
+      // ("0412 345 678", "+61 412 345 678", "(03) 9123 4567") is checked in its international form, so a saved national number passes too.
+      const typedPhone = String(new FormData(questionFormRef.current ?? undefined).get("ec_phone") ?? "").trim();
+      const phone = typedPhone ? normalizePhone(typedPhone) ?? typedPhone : "";
       // The shared rule (also the staff onboarding wizard's): name, phone with its country code, relationship.
       const problems = emergencyContactProblems({ name: answers.ec_name ?? "", phone, relationship: answers.ec_relationship ?? "" }, "the student");
       // Business Rules (admissions.emergency_contact_required_details): a detail SLIT made optional may stay blank, but what is typed is checked.
       if (problems.name && (detailRequired("ec_name") || filled("ec_name"))) errors.ec_name = problems.name;
-      if (problems.phone && (detailRequired("ec_phone") || phone)) errors.ec_phone = problems.phone;
+      // rule-policy: technical phone-field EC-PHONE-AU: a typed number that is not valid shows the phone field's own reason; whether it is required is unchanged.
+      if (problems.phone && (detailRequired("ec_phone") || phone)) errors.ec_phone = (typedPhone && phoneProblem(typedPhone)) || problems.phone;
       if (problems.relationship) errors.ec_relationship = problems.relationship;
       values.ec_name = filled("ec_name");
       values.ec_phone = phone;

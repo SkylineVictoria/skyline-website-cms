@@ -161,7 +161,8 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
         className={`${baseFieldClass}${locked ? lockedClass : ""}`}
       />
       {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
-      <input ref={storedRef} name={name} type="text" tabIndex={-1} aria-hidden="true" required={required && !locked} defaultValue={value} className="sr-only" />
+      {/* EC-PHONE-AU: a saved national number ("0412 345 678") is kept in its international form, as the form checks it. */}
+      <input ref={storedRef} name={name} type="text" tabIndex={-1} aria-hidden="true" required={required && !locked} defaultValue={value ? normalizePhone(value) ?? value : value} className="sr-only" />
       <FieldError id={`${id}-error`} message={shown} />
     </>
   );

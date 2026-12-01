@@ -139,7 +139,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     <div>{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}</div>
     <div className="flex flex-wrap items-center gap-3">
       <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={onDetailed}>Set the calendars unit by unit instead</button>
-      {result ? <Button icon="ri-arrow-right-line" onClick={onDone}>Next: CoE Regular batch</Button>
+      {result ? <Button icon="ri-arrow-right-line" onClick={onDone}>Next: Master CoE calendar</Button>
         : <Button icon="ri-magic-line" disabled={!!busy || !start || notMonday || badCycles} onClick={() => void create()}>{busy ? "Creating…" : "Create Master Calendars with AI"}</Button>}
     </div>
   </div>;
@@ -173,7 +173,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {result ? <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
         <p className="font-semibold">The calendars are created from {shortDate(start)}, {cycles} cycle{cycles === 1 ? "" : "s"}.</p>
         <p>Master CoE calendar until {result.coeEnd ? shortDate(result.coeEnd) : "—"} · Master VoE calendar until {result.voeEnd ? shortDate(result.voeEnd) : "—"}{prereq?.length ? " · the PreReq calendars follow them" : ""}.</p>
-        <p className="mt-1 text-xs">Next: each batch's week of classes (days, rooms, trainers, times).</p>
+        <p className="mt-1 text-xs">Next: check each master calendar, then each batch's week of classes.</p>
       </div> : null}
     </div>
   </Modal>;

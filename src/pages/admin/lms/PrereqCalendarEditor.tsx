@@ -107,7 +107,8 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
         <span className="text-sm text-foreground-800"><b>{cycles}</b> cycle{cycles === 1 ? "" : "s"} <span className="text-xs text-foreground-500">(one at the start of each {calendar === "coe" ? "CoE" : "VoE"} master cycle)</span></span>
         <span className="text-xs text-foreground-500">Prerequisite units only, back to back ({look.pace}).</span>
       </div>
-      <section>
+      {/* WIZARD-ORDER (owner, 2026-12-01): the units table is the calendar page's; the batch page sets only the week. */}
+      {asBatch ? null : <section>
         <h3 className="mb-1 text-sm font-bold text-foreground-950">Units (first cycle)</h3>
         <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-background-100 text-xs uppercase text-foreground-500"><tr>
@@ -118,7 +119,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
               <td className="whitespace-nowrap px-2 py-1.5">{r.startDate ? shortDate(r.startDate) : "—"}</td><td className="whitespace-nowrap px-2 py-1.5">{r.endDate ? shortDate(r.endDate) : "—"}</td></tr>)}</tbody></table>
         </div>
         {lastEnd ? <p className="mt-1 text-xs text-foreground-600">The last run ends {shortDate(lastEnd)}.</p> : null}
-      </section>
+      </section>}
       {!asBatch ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">The {calendar === "coe" ? "CoE" : "VoE"} PreReq batch follows these dates; its week of classes is set on{" "}
         <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(course.id)}&load=${calendar}-prereq`}>Cohort / Intake › {calendar === "coe" ? "CoE" : "VoE"} PreReq batches</Link>.</p> : <>
       <section>
@@ -132,7 +133,8 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const blocked = busy || !canEdit || !units?.length || problems.length > 0;
   const footer = <div className="flex flex-wrap items-center justify-end gap-2">
     {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
-    {nextStep
+    {nextStep && !asBatch ? <Button icon="ri-arrow-right-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
+      : nextStep
       ? <Button icon="ri-save-line" disabled={busy || (units !== null && units.length > 0 && (blocked && (dirty || !savedAt)))}
           onClick={() => { if (!units?.length || (savedAt && !dirty)) nextStep.onClick(); else void save().then((ok) => { if (ok) nextStep.onClick(); }); }}>{busy ? "Saving…" : nextStep.label}</Button>
       : asBatch ? <Button icon="ri-save-line" disabled={blocked || (!dirty && savedAt)} onClick={() => void save()}>{busy ? "Saving…" : `Save the ${calendar === "coe" ? "CoE" : "VoE"} PreReq batch week`}</Button> : null}

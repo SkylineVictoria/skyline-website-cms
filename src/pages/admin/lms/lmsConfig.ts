@@ -99,7 +99,6 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/timetable-create", label: "Create class" },
     // rule-policy: technical simple-menu Link to the existing register screen.
     { route: "/admin/lms/attendance", label: "Attendance registers" },
-    { route: "/admin/bookings", label: "Bookings", configured: true },
     { route: "/admin/lms/locations", label: "Rooms" },
   ] },
   { id: "assessments", label: "Assessments", icon: "ri-file-list-3-line", route: "/admin/lms/assessments", badge: "toMark", links: [
@@ -108,5 +107,7 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   ] },
   { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion", links: [
     { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
+    // BOOKINGS-IN-REPORTS (owner, 2026-12-01): Bookings (room and trainer availability, meetings) sits under Reports.
+    { route: "/admin/bookings", label: "Bookings", configured: true },
   ] },
 ];

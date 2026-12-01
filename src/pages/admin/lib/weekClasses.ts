@@ -69,14 +69,15 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   const roomOpen = (id: string, wd: number, s: number, e: number) => {
     if (heldBy("roomId", id, wd, s, e)) return false;
     const h = roomHours[id];
-    if (h && h.avail.length && !covers(h.avail, wd, s, e)) return false;
+    // AVAILABILITY-ONLY (owner, 2026-12-01): a room with no availability in Bookings is not offered.
+    if (h && (!h.avail.length || !covers(h.avail, wd, s, e))) return false;
     if (h && overlapsUse(h.uses, wd, s, e)) return false;
     return !overlapsBusy(busyWin?.rooms[id], wd, s, e);
   };
   const trainerOpen = (id: string, wd: number, s: number, e: number) => {
     if (heldBy("trainerId", id, wd, s, e)) return false;
     const h = trainerHours[id];
-    if (h && !covers(h.avail.length ? h.avail : trainerFallback(), wd, s, e)) return false;
+    if (h && (!h.avail.length || !covers(h.avail, wd, s, e))) return false;
     if (h && overlapsUse(h.uses, wd, s, e)) return false;
     return !overlapsBusy(busyWin?.trainers[id], wd, s, e);
   };

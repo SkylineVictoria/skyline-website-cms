@@ -1,3 +1,4 @@
+import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -47,16 +48,22 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   const course = courses?.find((c) => c.id === courseId) ?? null;
   // A course on the CRICOS register runs CoE intakes first; otherwise VoE.
   const load: "coe" | "voe" = loadParam === "coe" || loadParam === "voe" ? loadParam : course?.cricos ? "coe" : "voe";
-  const setLoad = (l: "coe" | "voe") => setParams((p) => { p.set("load", l); return p; }, { replace: true });
-  const title = kind === "master" ? "CoE and VoE master calendars" : kind === "classes" ? "Weekly class times" : "Weekly calendar";
+  const setLoad = (l: string) => setParams((p) => { p.set("load", l); return p; }, { replace: true });
+  // MENU-REARRANGE / PREREQ-MASTER-CALENDARS (owner, 2026-12-01): Calendars › Master CoE, VoE, CoE PreReq and VoE PreReq calendars.
+  const prereq: "coe" | "voe" | null = kind === "master" && (loadParam === "coe-prereq" || loadParam === "voe-prereq") ? (loadParam.slice(0, 3) as "coe" | "voe") : null;
+  const choices = kind === "master"
+    ? [["coe", "CoE"], ["voe", "VoE"], ["coe-prereq", "CoE PreReq"], ["voe-prereq", "VoE PreReq"]] as const
+    : [["coe", "CoE"], ["voe", "VoE"]] as const;
+  const chosen = prereq ? `${prereq}-prereq` : load;
+  const title = kind === "master" ? "Master calendars" : kind === "classes" ? "Batches (CoE / VoE)" : "Weekly calendar";
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="font-heading text-2xl font-bold text-foreground-950">{title}</h1>
         <p className="text-sm text-foreground-500">{kind === "master"
-          ? "Each course's cycles and unit dates (CoE and VoE). Its intakes and batches follow them."
-          : kind === "classes" ? "Each course's CoE and VoE week: kind, room, trainer and times for every day, booked together."
+          ? "Each course's cycles and unit dates: CoE and VoE (without the prerequisite units), and the CoE and VoE PreReq calendars of the prerequisite units. Its intakes and batches follow them."
+          : kind === "classes" ? "Each course's CoE and VoE Regular batch week: kind, room, trainer and times for every day, booked together."
           : "The week of each course's open intakes: days, times, rooms and trainers."}</p>
       </div>
     </header>
@@ -70,13 +77,14 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
         </SearchableSelect>
       </label>
       <div className="inline-flex overflow-hidden rounded-lg border border-background-300 text-sm font-semibold" role="group" aria-label="CoE or VoE">
-        {([["coe", "CoE"], ["voe", "VoE"]] as const).map(([k, label]) => <button key={k} type="button" aria-pressed={load === k} onClick={() => setLoad(k)}
-          className={`px-5 py-2 ${load === k ? "bg-primary-600 text-white" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
+        {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={chosen === k} onClick={() => setLoad(k)}
+          className={`px-5 py-2 ${chosen === k ? "bg-primary-600 text-white" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
       </div>
     </section>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!course ? (courses ? null : <p className="text-sm text-foreground-500">Loading…</p>) : <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
-      {kind === "master"
+      {kind === "master" && prereq ? <PrereqCalendarEditor key={course.id + ":" + prereq} course={course} calendar={prereq} inline />
+        : kind === "master"
         ? (load === "coe" ? <MasterTimetableTab key={course.id + ":coe"} courseId={course.id} courseCode={course.code} />
           : <VoeTab key={course.id + ":voe"} course={course} canEdit={canEdit} />)
         : kind === "classes" ? (!detail || !loads ? <p className="text-sm text-foreground-500">Loading…</p>

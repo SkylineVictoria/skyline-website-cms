@@ -72,9 +72,11 @@ function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_W
   }
   // Courses & Units has no tab bar (owner, 2026-11-30): units and fees are shown inside each course (its Units and Fees tabs).
   if (workspace.id === "courses") return null;
+  // Calendars has no tab bar (MENU-REARRANGE): its page has its own CoE / VoE / PreReq switch.
+  if (workspace.id === "calendars") return null;
   const homeLabel = workspace.id === "courses" ? "Courses" : workspace.label;
   return <nav aria-label={`${workspace.label} pages`} className="mb-4 flex flex-wrap gap-1 border-b border-background-300">
-    {[{ route: workspace.route, label: homeLabel }, ...links.filter((link) => !link.configured || allowedRoutes.includes(link.route))].map(({ route, label }) => (
+    {[{ route: workspace.route, label: homeLabel }, ...links.filter((link) => !link.hidden && (!link.configured || allowedRoutes.includes(link.route)))].map(({ route, label }) => (
       <NavLink key={route} to={route} end className={({ isActive }) =>
         `border-b-2 px-3 py-2 text-sm font-semibold ${isActive ? "border-primary-500 text-primary-700 dark:text-primary-300" : "border-transparent text-foreground-700 hover:bg-background-100"}`}>
         {label}
@@ -88,7 +90,8 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   // Retired areas stay in the URL space so old links redirect instead of 404ing.
   const selected = LMS_MENU.find(x => x.id === area);
   if (!area || area === "dashboard") return <Navigate to="/admin/lms/courses" replace />;
-  if (area === "setup") return null;
+  // MENU-REARRANGE (owner, 2026-12-01): Setup is gone from the menu; its old address opens Courses.
+  if (area === "setup") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "courses") return <LmsCoursesPage />;
   if (area === "units") return <LmsUnitsPage />;
   if (area === "master-calendar") return <LmsCourseCalendarsPage key="master" kind="master" />;

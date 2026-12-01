@@ -81,15 +81,18 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
   };
   const lmsEntries: Entry[] = configured.length ? LMS_WORKSPACES.map(({ id, icon, route, label, badge, links }) => {
     used.add(route);
-    const related = links?.flatMap((link): Entry[] => {
+    type MenuLink = NonNullable<typeof links>[number];
+    const toEntries = (list: readonly MenuLink[] | undefined): Entry[] | undefined => list?.flatMap((link): Entry[] => {
       if (link.configured) {
         const entry = take(link.route, link.label);
         return entry && !link.hidden ? [entry] : [];
       }
       if (link.hidden) { used.add(link.route); return []; }
       used.add(link.route);
-      return [{ id: link.route, label: link.label, route: link.route, icon }];
+      // MENU-REARRANGE (owner, 2026-12-01): a link can hold its own links (Cohort / Intake › Batches › CoE batches).
+      return [{ id: link.route, label: link.label, route: link.route, icon, related: toEntries(link.links) }];
     });
+    const related = toEntries(links);
     return { id: `lms-${id}`, icon, route, label, related, badge: badge ? counts?.[badge] : undefined };
   }) : [];
   const workspacesByRoute = new Map(lmsEntries.map((entry) => [entry.route, entry]));
@@ -135,6 +138,8 @@ function isCurrent(entry: Entry, pathname: string, search: string): boolean {
   return Array.from(expected).every(([key, value]) => actual.get(key) === value);
 }
 
+/** LMS menu entries that list their pages under them (MENU-REARRANGE, owner 2026-12-01). */
+const NESTED = new Set(["lms-courses", "lms-calendars", "lms-cohorts"]);
 function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelated, nestRelated }: {
   entry: Entry; close: () => void; trail?: string; expanded?: boolean; onToggle?: () => void; expandRelated?: boolean;
   /** A link that also lists its related pages under it (Courses › Units). */
@@ -166,7 +171,7 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
             <div className="admin-nav-item admin-nav-group" data-current-branch={current} title={entry.label}>{content}</div>
           )}
           {open ? <ul className="admin-nav-children" aria-label={entry.label}>
-            {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} expandRelated={child.id === "lms-setup"} nestRelated={child.id === "lms-courses"} />)}
+            {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} nestRelated={NESTED.has(child.id)} />)}
           </ul> : null}
         </>
       ) : entry.route ? (
@@ -178,7 +183,7 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
         </Link>
       ) : null}
       {nestRelated && entry.related?.length ? <ul className="admin-nav-children" aria-label={entry.label}>
-        {entry.related.map((child) => <MenuEntry entry={{ ...child, related: undefined }} key={child.id} close={close} />)}
+        {entry.related.map((child) => <MenuEntry entry={child.related?.length ? child : { ...child, related: undefined }} key={child.id} close={close} nestRelated={!!child.related?.length} />)}
       </ul> : null}
     </li>
   </>);

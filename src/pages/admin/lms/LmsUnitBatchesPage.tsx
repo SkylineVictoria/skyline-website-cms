@@ -24,7 +24,8 @@ export default function LmsUnitBatchesPage() {
   const { courses, role, courseId, setCourseId, search, setSearch, error, setError } = useCoursesAndRole();
   const [rows, setRows] = useState<Batch[]>([]);
   const [unitId, setUnitId] = useState("");
-  const [filter, setFilter] = useState<"all" | BType>("all");
+  // Cohort / Intake › Batches › Catch-up batches opens this page with ?type=catchup (MENU-REARRANGE, owner 2026-12-01).
+  const [filter, setFilter] = useState<"all" | BType>(() => { const q = new URLSearchParams(window.location.search).get("type"); return q === "catchup" || q === "prerequisite" || q === "regular" ? q : "all"; });
   const [batchId, setBatchId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);

@@ -1,3 +1,4 @@
+import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { useImportAllowed } from "@/lib/axcelerateImport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -148,7 +149,8 @@ export default function LmsCoursesPage() {
   // A step closed with X stays waiting (hidden): "Continue setup" on the unfinished course opens it again.
   // ?setup=1 (Cohorts › Finish setup, owner 2026-11-30): open the setup wizard at the step the course is on.
   const [autoSetup, setAutoSetup] = useState(false);
-  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "master" | "voe" | "classes"; intakeId?: string; startDate?: string; hidden?: boolean; load?: StudyLoad } | null>(null);
+  // rule-policy: technical wizard-steps The course setup wizard steps (screens in order), including the CoE / VoE PreReq master calendars.
+  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "master" | "voe" | "classes" | "prereq-coe" | "prereq-voe"; intakeId?: string; startDate?: string; hidden?: boolean; load?: StudyLoad } | null>(null);
   const navigate = useNavigate();
   // Step 4 to 5 (owner, 2026-11-20: no intake screen): the intake is made by itself on the master calendar's dates, named
   // "Intake N", CoE (changed to VoE in the timetable form), and the weekly timetable opens. Without a saved master the old
@@ -213,7 +215,12 @@ export default function LmsCoursesPage() {
       // The setup is kept if this fails (it is not undone): the intakes can be created on Cohort / Intake.
       { const ob = await supabase.rpc("intake_onboard", { p_course: courseId }); if (ob.error) window.alert(`The course is set up, but its intakes were not created: ${ob.error.message} Create them on Cohort / Intake.`); }
       await releaseLock();
-      setDrafts(null); setWizard(null); setReloadKey(k => k + 1);
+      setDrafts(null); setReloadKey(k => k + 1);
+      // PREREQ-MASTER-CALENDARS (owner, 2026-12-01): a course with prerequisite units goes on to its CoE and VoE PreReq master calendars,
+      // which the intakes' Prerequisite batches follow.
+      const pre = await supabase.rpc("course_prereq_units", { p_course: courseId });
+      if (((pre.data as unknown[] | null) ?? []).length) { setWizard({ courseId, step: "prereq-coe" }); return; }
+      setWizard(null);
       if (firstId) navigate(`/admin/lms/intakes#${firstId}`);
     } catch (e) {
       await discard();
@@ -536,6 +543,13 @@ export default function LmsCoursesPage() {
         if (wizard.load !== "voe") { void openClasses(wizard.courseId, "voe"); return; }
         const id = wizard.intakeId; void releaseLock(); setWizard(null); if (id) navigate(`/admin/lms/intakes#${id}`);
       }} /> : null}
+    {(wizard?.step === "prereq-coe" || wizard?.step === "prereq-voe") && canEdit && selected?.id === wizard.courseId
+      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereq-voe" ? "voe" : "coe"} stepLabel="Course setup"
+        onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
+        backStep={wizard.step === "prereq-voe" ? { label: "Back: CoE PreReq master calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-coe" }) } : undefined}
+        nextStep={wizard.step === "prereq-coe"
+          ? { label: "Save and next: VoE PreReq master calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
+          : { label: "Save and finish", onClick: () => { setWizard(null); setReloadKey(k => k + 1); navigate("/admin/lms/intakes"); } }} /> : null}
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
       items={deletePreview === null ? ["Checking what is in this course…"] : deletePreview.length ? deletePreview : ["Only the course itself"]}
       confirmLabel={deletePreview === null ? "Checking…" : "Yes, delete everything"}

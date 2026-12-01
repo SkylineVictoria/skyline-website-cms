@@ -55,7 +55,8 @@ export function dependencyChain(area: LmsArea): readonly LmsDependency[] {
 }
 
 /** hidden: still owns its menu entry (so it is not listed elsewhere) but is not shown in the sidebar. */
-type WorkspaceLink = { route: string; label: string; configured?: true; hidden?: true };
+/** links: shown nested under this link in the sidebar (Cohort / Intake › Batches › CoE batches). */
+type WorkspaceLink = { route: string; label: string; configured?: true; hidden?: true; links?: readonly WorkspaceLink[] };
 type Workspace = {
   id: string;
   label: string;
@@ -68,34 +69,46 @@ type Workspace = {
 
 // rule-policy: technical simple-menu Links to existing LMS screens and their in-page navigation.
 export const LMS_WORKSPACES: readonly Workspace[] = [
-  { id: "enrolments", label: "Qualification / Enrolment", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
-  { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
-    { route: "/admin/lms/unit-batches", label: "Unit batches" },
+  // MENU-REARRANGE (owner, 2026-12-01: "remove Setup; Courses › Units; Calendars › Master CoE, Master VoE, Master CoE PreReq, Master VoE PreReq;
+  // Intake / Cohort › Batches › CoE batches, VoE batches, Catch-up batches; Qualification separate"). Setup's other pages moved: Holidays to
+  // Calendars, Rooms to Timetable, Compliance settings to Reports.
+  // Units sit under Courses in the sidebar (owner, 2026-11-30); fees are shown inside each course, so Course fees is not listed.
+  { id: "courses", label: "Courses", icon: "ri-book-open-line", route: "/admin/lms/courses", links: [
+    { route: "/admin/lms/units", label: "Units" },
+    { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
   ] },
+  // rule-policy: technical simple-menu Links to the existing master calendar screens (CoE, VoE and their PreReq calendars) and holidays.
+  { id: "calendars", label: "Calendars", icon: "ri-calendar-schedule-line", route: "/admin/lms/master-calendar", links: [
+    { route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" },
+    { route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" },
+    { route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" },
+    { route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" },
+    // rule-policy: technical simple-menu Link to the existing holiday calendar.
+    { route: "/admin/lms/term-breaks", label: "Holidays" },
+  ] },
+  { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
+    { route: "/admin/lms/setup-slots", label: "Batches", links: [
+      { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches" },
+      { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches" },
+      { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches" },
+    ] },
+    { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
+  ] },
+  // rule-policy: technical simple-menu Link to the existing Qualification / Enrolment screen (its badge counts pending enrolments).
+  { id: "enrolments", label: "Qualification / Enrolment", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
   // rule-policy: technical simple-menu Timetable destinations use the existing scheduling and attendance screens.
   { id: "timetable", label: "Timetable", icon: "ri-calendar-2-line", route: "/admin/lms/timetable", badge: "classesToday", links: [
     { route: "/admin/lms/timetable-create", label: "Create class" },
     // rule-policy: technical simple-menu Link to the existing register screen.
     { route: "/admin/lms/attendance", label: "Attendance registers" },
     { route: "/admin/bookings", label: "Bookings", configured: true },
+    { route: "/admin/lms/locations", label: "Rooms" },
   ] },
   { id: "assessments", label: "Assessments", icon: "ri-file-list-3-line", route: "/admin/lms/assessments", badge: "toMark", links: [
     { route: "/admin/assessments", label: "Assessment library", configured: true },
     { route: "/admin/lms/results", label: "Results" },
   ] },
-  // Units sit under Courses in the sidebar (owner, 2026-11-30); fees are shown inside each course, so Course fees is not listed.
-  { id: "courses", label: "Courses", icon: "ri-book-open-line", route: "/admin/lms/courses", links: [
-    { route: "/admin/lms/units", label: "Units" },
-    { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
-  ] },
-  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion" },
-  { id: "setup", label: "Setup", icon: "ri-tools-line", route: "/admin/lms/setup", links: [
-    { route: "/admin/lms/courses", label: "Courses" },
-    { route: "/admin/lms/master-calendar", label: "Master calendars (CoE / VoE)" },
-    { route: "/admin/lms/setup-slots", label: "Weekly class times" },
-    // rule-policy: technical simple-menu Link to the existing holiday calendar.
-    { route: "/admin/lms/term-breaks", label: "Holidays" },
-    { route: "/admin/lms/locations", label: "Rooms" },
+  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion", links: [
     { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
   ] },
 ];

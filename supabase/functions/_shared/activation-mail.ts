@@ -3,6 +3,7 @@
 // EF_HR_EMAIL_FROM, EF_HR_PUBLIC_SITE_URL) without importing the notification module (which pulls the PDF libraries).
 import { simpleEmailHtml } from "./email-html.ts";
 import { institutionTimeZone } from "./time-zone.ts";
+import { heldBackMessage, sendAllowed } from "./testing-mode.ts";
 
 const EMAIL = /^[^@\s<>",]+@[^@\s<>",]+\.[^@\s<>",]+$/;
 type Env = Record<string, string | undefined>;
@@ -29,6 +30,8 @@ export function activationSite(env: Env, redirectTo?: string): string | null {
 export async function sendAccountEmail(env: Env, mail: { to: string; subject: string; heading: string; paragraphs: string[]; button?: { label: string; url: string }; note?: string },
   request: typeof fetch = fetch): Promise<{ ok: true } | { error: string }> {
   if ((env.EF_NOTIFICATION_EMAIL_ENABLED ?? "").trim() !== "true") return { error: "email sending is switched off" };
+  // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+  if (!(await sendAllowed("email", mail.to, "account_email", mail.subject))) return { error: heldBackMessage(mail.to) }; // COMMS-TESTING-MODE
   const token = (env.EF_POSTMARK_SERVER_TOKEN ?? "").trim();
   if (!token) return { error: "EF_POSTMARK_SERVER_TOKEN is not set" };
   const from = activationFrom(env);
@@ -53,6 +56,8 @@ export async function sendAccountEmail(env: Env, mail: { to: string; subject: st
 export async function sendActivationEmail(env: Env, mail: { to: string; name: string; link: string; role?: string; agencyName?: string | null; expiresAt?: string },
   request: typeof fetch = fetch): Promise<{ ok: true } | { error: string }> {
   if ((env.EF_NOTIFICATION_EMAIL_ENABLED ?? "").trim() !== "true") return { error: "email sending is switched off" };
+  // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+  if (!(await sendAllowed("email", mail.to, "activation_email"))) return { error: heldBackMessage(mail.to) }; // COMMS-TESTING-MODE
   const token = (env.EF_POSTMARK_SERVER_TOKEN ?? "").trim();
   if (!token) return { error: "EF_POSTMARK_SERVER_TOKEN is not set" };
   const from = activationFrom(env);

@@ -5342,3 +5342,28 @@ test("Student picker (owner 2026-11-27): New student application picks the stude
   assert.deepEqual(prefillFromSearch("Jane Mary Doe"), { firstName: "Jane", lastName: "Mary Doe", email: "" });
   assert.deepEqual(prefillFromSearch("0412 000 111"), { firstName: "", lastName: "", email: "" });
 });
+
+// COMMS-TESTING-MODE (owner 2026-12-01): the Edge check fails OPEN while testing mode is off and CLOSED while it is on.
+test("testing mode: the send check fails open while testing mode is off, closed while on", async () => {
+  const tm = await load.import<typeof import("../supabase/functions/_shared/testing-mode.ts")>("../supabase/functions/_shared/testing-mode.ts");
+  const env = (name: string) => (name === "SUPABASE_URL" ? "https://example.supabase.co" : name === "SUPABASE_SERVICE_ROLE_KEY" ? "service-key" : "");
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  const fetchOf = (rpc: () => Response, table: () => Response = () => reply(500, {})) =>
+    (async (input: string | URL | Request) => (String(input).includes("/rpc/comms_send_check") ? rpc() : table())) as typeof fetch;
+  const quiet = console.error; console.error = () => undefined;
+  try {
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "someone@gmail.com", "t", null, null, fetchOf(() => reply(200, { allowed: false, enabled: true })), env), false, "ON, outside the list: held back");
+    assert.equal(await tm.sendAllowed("email", "someone@gmail.com", "t", null, null, fetchOf(() => reply(503, {})), env), false, "ON (remembered), check fails: closed");
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "someone@gmail.com", "t", null, null, fetchOf(() => reply(200, { allowed: true, enabled: false })), env), true, "OFF: sent");
+    assert.equal(await tm.sendAllowed("email", "someone@gmail.com", "t", null, null, fetchOf(() => reply(503, {})), env), true, "OFF (remembered), check fails: open");
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => reply(404, {}), () => reply(200, [{ enabled: true }])), env), false, "unknown, the settings row says ON: closed");
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => reply(404, {}), () => reply(200, [{ enabled: false }])), env), true, "unknown, the settings row says OFF: open");
+    tm.resetTestingModeMemory(null);
+    assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => { throw new Error("down"); }), env), true, "nothing can be read: open (logged)");
+    assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => reply(200, { allowed: false, enabled: true })), () => ""), true, "outside an Edge Function: no check");
+  } finally { console.error = quiet; tm.resetTestingModeMemory(null); }
+});

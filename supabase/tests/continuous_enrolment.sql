@@ -255,6 +255,23 @@ begin
   select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
   perform pg_temp.chk('GW', 'an admin-forced invite (Invite button, new WhatsApp link) still sends and is recorded', c0 = 2 and (select last_forced_at is not null from public.intake_group_welcome_sent where group_key = public.intake_group_welcome_key(iC) and channel = 'email' and address_norm = v_mail), c0::text);
  end;
+ -- TM (COMMS-TESTING-MODE, 2026-12-01): off = everything goes; on = only the allow-list, the rest held back (suppressed) and logged
+ declare v_d1 uuid; v_d2 uuid; v_d3 uuid; v_ans jsonb; begin
+  update public.comms_testing_mode set enabled = false where id;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm1@gmail.com', 'intake_group_invite', 'default', 'ZZ TM 1', 'b') returning id into v_d1;
+  perform pg_temp.chk('TM', 'testing mode off: an email to anyone stays pending (sent as before)', (select state from public.notification_deliveries where id = v_d1) = 'pending');
+  v_ans := public.comms_send_check('email', 'zz.ce.tm1@gmail.com', 'ce_suite');
+  perform pg_temp.chk('TM', 'off: the Edge check answers allowed and enabled = false (functions fail open)', v_ans = '{"allowed": true, "enabled": false}'::jsonb, v_ans::text);
+  update public.comms_testing_mode set enabled = true where id;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm2@gmail.com', 'intake_group_invite', 'default', 'ZZ TM 2', 'b') returning id into v_d2;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm3@slit.edu.au', 'intake_group_invite', 'default', 'ZZ TM 3', 'b') returning id into v_d3;
+  perform pg_temp.chk('TM', 'on: outside the list is held back (suppressed, testing_mode) and logged', (select state || '/' || state_reason from public.notification_deliveries where id = v_d2) = 'suppressed/testing_mode'
+    and exists (select 1 from public.comms_suppressed where ref_id = v_d2::text));
+  perform pg_temp.chk('TM', 'on: an allowed staff domain still goes', (select state from public.notification_deliveries where id = v_d3) = 'pending');
+  perform pg_temp.chk('TM', 'on: student.slit.edu.au is not covered by slit.edu.au', not public.comms_address_allowed('email', '12345678@student.slit.edu.au'));
+  v_ans := public.comms_send_check('email', 'zz.ce.tm2@gmail.com', 'ce_suite');
+  perform pg_temp.chk('TM', 'on: the Edge check answers not allowed and enabled = true (functions fail closed)', v_ans = '{"allowed": false, "enabled": true}'::jsonb, v_ans::text);
+ end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

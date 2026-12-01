@@ -16,6 +16,7 @@ import { contactCodeEmail, newCode, newLinkToken, sendText, sha256Hex } from "..
 import { readHrMailConfig, selectHrMailProvider } from "../_shared/hr-mail.ts";
 import { HR_MAIL_ENV } from "../_shared/hr-mail-drain.ts";
 import { normalizeMobile } from "../_shared/validation/phone.ts";
+import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
 
 const mailEnv: Record<string, string> = {};
 for (const key of HR_MAIL_ENV) mailEnv[key] = Deno.env.get(key) ?? "";
@@ -213,7 +214,11 @@ Deno.serve(async (req) => {
           // credential simply because another module wants to link the account.
           authUserId = existing.user.id;
         } else {
-          const { data: invited, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(email, { data: { name }, redirectTo });
+          // COMMS-TESTING-MODE: an address outside the allow-list gets no invitation email; the login is made without one (as on an invite error)
+          // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+          const { data: invited, error: inviteErr } = (await sendAllowed("email", email, "cms_user_invite"))
+            ? await admin.auth.admin.inviteUserByEmail(email, { data: { name }, redirectTo })
+            : { data: null, error: new Error(heldBackMessage(email)) };
           if (!inviteErr && invited?.user) { authUserId = invited.user.id; emailSent = true; }
           else {
             const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { name } });

@@ -17,6 +17,7 @@ import { MAX_OFFER_BYTES } from "../_shared/offer-rules.ts";
 import { loadLetterhead, signatorySignature } from "../_shared/letterhead.ts";
 import { loadRules, ruleNumber, ruleText } from "../_shared/business-rules.ts";
 import { setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
+import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
 // The PDF code (pdf-lib, the embedded fonts) is loaded only by the requests that make or check a PDF, so the worker boots light.
 const letterPdfModule = () => import("../_shared/offer-letter-pdf.ts");
 const offerPdfModule = () => import("../_shared/offer-pdf.ts");
@@ -145,6 +146,8 @@ Deno.serve(async (req) => {
       return { login: u ? { id: u.id, confirmed: Boolean(u.email_confirmed_at), invited: Boolean(u.invited_at), signedIn: Boolean(u.last_sign_in_at) } : null, error: null };
     },
     inviteLogin: async (email, name, redirectTo) => {
+      // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+      if (!(await sendAllowed("email", email, "staff_invite"))) return { userId: null, error: heldBackMessage(email) }; // COMMS-TESTING-MODE
       const { data, error } = await service.auth.admin.inviteUserByEmail(email, { data: { name, account_type: "staff" }, redirectTo });
       return { userId: data?.user?.id ?? null, error: error ? error.message : null };
     },

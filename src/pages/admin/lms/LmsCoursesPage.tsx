@@ -200,6 +200,9 @@ export default function LmsCoursesPage() {
         if (!firstId) firstId = out.intake.id;
       }
       await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId } });
+      // INTAKE-ON-ONBOARD (owner, 2026-12-01): the CoE and VoE intakes with their Regular, Prerequisite and Catch-up batches.
+      // The setup is kept if this fails (it is not undone): the intakes can be created on Cohort / Intake.
+      { const ob = await supabase.rpc("intake_onboard", { p_course: courseId }); if (ob.error) window.alert(`The course is set up, but its intakes were not created: ${ob.error.message} Create them on Cohort / Intake.`); }
       await releaseLock();
       setDrafts(null); setWizard(null); setReloadKey(k => k + 1);
       if (firstId) navigate(`/admin/lms/intakes#${firstId}`);

@@ -172,6 +172,20 @@ export default function CohortsPage() {
       : `${g.name} already runs until ${fmt(r.end)} (18 months ahead).`);
     await load();
   };
+  // INTAKE-ON-ONBOARD (owner, 2026-12-01): the course's CoE and VoE intakes, each from its master calendar's first start, with its
+  // Regular (master calendar + weekly class times), Prerequisite (when the course has prerequisite units) and Catch-up batches.
+  const [onboarding, setOnboarding] = useState("");
+  const onboard = async (courseId: string, code: string) => {
+    setOnboarding(courseId); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("intake_onboard", { p_course: courseId });
+    setOnboarding("");
+    if (e) { setError(e.message); return; }
+    const r = data as { created: { calendar: string; start: string }[]; skipped: { calendar: string; reason: string }[] };
+    setNotice(r.created.length ? `${code}: ${r.created.map(c => `${c.calendar.toUpperCase()} intake from ${fmt(c.start)}`).join(" and ")} created.`
+      + (r.skipped.filter(s => s.reason !== "has an intake").map(s => ` ${s.calendar.toUpperCase()}: ${s.reason}.`).join(""))
+      : `${code}: nothing to create (${r.skipped.map(s => `${s.calendar.toUpperCase()} ${s.reason}`).join(", ")}).`);
+    await load();
+  };
   const [addingCatchUp, setAddingCatchUp] = useState("");
   const addCatchUp = async (g: CohortGroup) => {
     setAddingCatchUp(g.id); setError(""); setNotice("");
@@ -342,15 +356,16 @@ export default function CohortsPage() {
                 return <>
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Intakes <span className="font-normal text-foreground-500">({regular.length}: one per calendar, students join any time)</span></p>
-                      {canManage && ready?.[g.id] && calendarsTaken.size < 2 ? <button type="button" onClick={() => { setCreating({ type: "regular", course: g.id }); setNotice(""); }}
-                        className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600">+ Cohort / Intake</button> : null}</div>
+                      {canManage && ready?.[g.id] && calendarsTaken.size < 2 ? <button type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
+                        title="Creates the CoE and VoE intakes from their master calendars' first start: Regular, Prerequisite (when the course has prerequisite units) and Catch-up batches"
+                        className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600 disabled:opacity-60">{onboarding === g.id ? "Creating…" : "+ Cohort / Intake"}</button> : null}</div>
                     {ready && !ready[g.id] ? <div className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
                       <p className="font-semibold">Setup not finished</p>
                       <p className="mt-0.5">A regular intake needs the course's master calendar and its weekly and daily timetables. Finish the setup first.</p>
                       {canManage ? <Link to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link> : null}
                     </div> : null}
                     {regular.map(groupCard)}
-                    {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No intake yet. Press + Cohort / Intake and pick its start date: it keeps running from there.</p> : null}
+                    {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No intake yet. Finishing the course setup creates them; or press + Cohort / Intake: the CoE and VoE intakes start on their master calendar's first day and keep running from there.</p> : null}
                   </div>
                   <div className="space-y-2">
                     <p className="text-sm font-semibold text-foreground-900">Students from aXcelerate</p>

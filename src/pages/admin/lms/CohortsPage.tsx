@@ -622,8 +622,8 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
         <div className={`mt-2 grid gap-2 ${pres.length ? "sm:grid-cols-2" : ""}`}>
           {pres.length ? <label className="text-xs font-semibold text-foreground-700">PreReq batch starts
             <select aria-label={`${st.name}: PreReq start`} value={pre?.date ?? ""} onChange={(e) => set({ pre: e.target.value, reg: undefined })} className={sel}>
-              {pres.map((x) => <option key={x.date} value={x.date}>{day(x.date)} · {x.units}</option>)}</select></label> : null}
-          <label className="text-xs font-semibold text-foreground-700">Regular batch starts
+              {pres.map((x) => <option key={x.date} value={x.date}>{day(x.date)}{x.end ? ` – ${day(x.end)}` : ""} · {x.units}</option>)}</select></label> : null}
+          <label className="text-xs font-semibold text-foreground-700">Regular batch starts{pre?.end ? <span className="font-normal text-foreground-500"> (after the PreReq ends {day(pre.end)})</span> : null}
             <select aria-label={`${st.name}: Regular start`} value={reg?.date ?? ""} disabled={!regs.length} onChange={(e) => set({ reg: e.target.value })} className={sel}>
               {regs.length ? regs.map((x) => <option key={x.date} value={x.date}>{day(x.date)} · {x.units}</option>) : <option value="">No start ahead</option>}</select></label>
           {needsReason ? <label className={`text-xs font-semibold text-foreground-700 ${pres.length ? "sm:col-span-2" : ""}`}>Study reason

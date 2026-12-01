@@ -378,6 +378,9 @@ begin
   perform pg_temp.chk('intake-enrol', 'the intake side offers its next Regular and PreReq starts',
    exists (select 1 from jsonb_array_elements(opts->'sides') x where x->>'groupId' = gv::text and jsonb_array_length(x->'regularStarts') = 2 and jsonb_array_length(x->'prereqStarts') = 2),
    (select x::text from jsonb_array_elements(opts->'sides') x where x->>'groupId' = gv::text));
+  -- REGULAR-AFTER-PREREQ (20261201260000): a Regular start before the chosen PreReq run has finished is refused
+  begin perform public.intake_enrol_student(gv, sv, base + 50, base + 45); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'a Regular start before the PreReq run ends is refused', t = 'refused', t);
   perform set_config('rto.carry_over_planning', '', true); -- as the screen calls it: without the suite's planning switch
   res := public.intake_enrol_student(gv, sv, base + 60, base + 45);
   perform set_config('rto.carry_over_planning', 'on', true);

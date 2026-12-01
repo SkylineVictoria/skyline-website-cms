@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { splitBySetup } from "@/pages/admin/lms/setupGate";
+import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
 import ListPane from "@/pages/admin/components/ListPane";
 import { useListPane } from "@/pages/admin/lib/listPane";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -27,6 +29,7 @@ const day = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU",
 export default function LmsAttendancePage() {
   const pane = useListPane("attendance");
   const [courses, setCourses] = useState<RtoCourse[]>([]);
+  const [unfinished, setUnfinished] = useState<RtoCourse[]>([]);
   const [courseId, setCourseId] = useState("");
   const [batches, setBatches] = useState<Batch[] | null>(null);
   const [batchId, setBatchId] = useState("");
@@ -39,7 +42,7 @@ export default function LmsAttendancePage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  useEffect(() => { rto<RtoCourse[]>("course_list").then((c) => { setCourses(c); setCourseId(c[0]?.id ?? ""); }).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { rto<RtoCourse[]>("course_list").then((all) => splitBySetup(all)).then(({ finished: c, unfinished: u }) => { setCourses(c); setUnfinished(u); setCourseId(c[0]?.id ?? ""); }).catch((e) => setError(e.message)); }, []);
   useEffect(() => {
     setBatches(null); setBatchId(""); if (!courseId) return; let live = true;
     void supabase.rpc("lms_batches_overview", { p_course: courseId }).then(({ data, error: e }) => {
@@ -105,6 +108,7 @@ export default function LmsAttendancePage() {
       <h1 className="font-heading text-2xl font-bold text-foreground-950">Attendance</h1>
       <p className="text-sm text-foreground-500">Choose a course, a unit batch and a class, then mark its students.</p>
     </header>
+    <UnfinishedSetup courses={unfinished} />
     {error && <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}<button className="underline" onClick={() => setError("")}>Dismiss</button></div>}
     {/* // rule-policy: technical continuous-enrolment-6-f2 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F2): attendance by unit batch and class; fixed, no configurable value. */}
     {message && <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{message}</p>}

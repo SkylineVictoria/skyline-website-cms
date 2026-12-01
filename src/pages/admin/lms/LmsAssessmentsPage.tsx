@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { splitBySetup } from "@/pages/admin/lms/setupGate";
+import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
 import ListPane from "@/pages/admin/components/ListPane";
 import { useListPane } from "@/pages/admin/lib/listPane";
 import { Link, useNavigate } from "react-router-dom";
@@ -11,6 +13,7 @@ import NewAssessmentDialog from "@/pages/admin/assessments/NewAssessmentDialog";
 export default function LmsAssessmentsPage() {
   const pane = useListPane("assessments");
   const [courses,setCourses] = useState<RtoCourse[]>([]);
+  const [unfinished,setUnfinished] = useState<RtoCourse[]>([]);
   const [units,setUnits] = useState<RtoUnit[]>([]);
   const [unitsLoading,setUnitsLoading] = useState(false);
   const [assessments,setAssessments] = useState<AssessmentRow[]>([]);
@@ -23,11 +26,12 @@ export default function LmsAssessmentsPage() {
   const navigate = useNavigate();
   const load=useCallback(async()=>{
     try {
-      const [c,a] = await Promise.all([
+      const [all,a] = await Promise.all([
         rto<RtoCourse[]>("course_list"),
         asmAdmin<AssessmentRow[]>("assessment_list",{includeArchived:false})
       ]);
-      setCourses(c);setAssessments(a);setCourseId(old=>c.some(x=>x.id===old)?old:c[0]?.id??"");setError("");
+      const { finished: c, unfinished: u } = await splitBySetup(all);
+      setCourses(c);setUnfinished(u);setAssessments(a);setCourseId(old=>c.some(x=>x.id===old)?old:c[0]?.id??"");setError("");
     }catch(e){setError(e instanceof Error?e.message:"Unable to load assessment records");}
   },[]);
   useEffect(()=>{void load();},[load]);
@@ -56,6 +60,7 @@ export default function LmsAssessmentsPage() {
       <div><h1 className="font-heading text-2xl font-bold text-foreground-950">Assessments</h1><p className="text-sm text-foreground-500">Assessments by course and unit.</p></div>
       <button type="button" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={!unitId} onClick={()=>setCreating(true)}>+ Add assessment</button>
     </header>
+    <UnfinishedSetup courses={unfinished} />
     {notice&&<p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}<button type="button" className="ml-3 underline" onClick={()=>setNotice("")}>Dismiss</button></p>}
     {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}<button className="ml-3 underline" onClick={()=>void load()}>Retry</button></p>}
 

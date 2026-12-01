@@ -2,6 +2,8 @@
 // (ClassWeekSetup: the week, room, trainer, seats, Create classes) on the course's ongoing intake of that load (CONTINUOUS-ENROLMENT 6 F2:
 // no intake to pick). Unit dates come from the master calendar; a course is offered for each study load that has one (6.4).
 import { useEffect, useMemo, useState } from "react";
+import { splitBySetup } from "@/pages/admin/lms/setupGate";
+import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
 import { Link, useSearchParams } from "react-router-dom";
 import { Card, PageHeader, Select } from "@/pages/admin/components/ui";
 import ClassWeekSetup from "@/pages/admin/components/rto/ClassWeekSetup";
@@ -11,6 +13,7 @@ import { rto, shortDate, sortIntakes, todayIso, type RtoCourse, type RtoIntake }
 export default function CreateTimetablePage() {
   const [params, setParams] = useSearchParams();
   const [courses, setCourses] = useState<RtoCourse[]>([]);
+  const [unfinished, setUnfinished] = useState<RtoCourse[]>([]);
   const [intakes, setIntakes] = useState<RtoIntake[]>([]);
   const [canEdit, setCanEdit] = useState(false);
   const [courseId, setCourseId] = useState(params.get("course") ?? "");
@@ -22,7 +25,7 @@ export default function CreateTimetablePage() {
     // CONTINUOUS-ENROLMENT 6.4: every course with a VoE or CoE master calendar gets its ongoing intake of that load first (RTO Managers
     // and Admins; nothing for other staff), so both study loads can be timetabled before a student of that load enrols.
     void Promise.resolve(supabase.rpc("course_timetable_intakes")).then(() => Promise.all([rto<RtoCourse[]>("course_list"), rto<RtoIntake[]>("intake_list"), rto<{ rtoManager: boolean }>("me")]))
-      .then(([c, i, me]) => { setCourses(c); setIntakes(i); setCanEdit(Boolean(me.rtoManager)); })
+      .then(async ([all, i, me]) => { const { finished: c, unfinished: u } = await splitBySetup(all); setCourses(c); setUnfinished(u); setIntakes(i); setCanEdit(Boolean(me.rtoManager)); })
       .catch((e) => setError(e instanceof Error ? e.message : "The page did not load."));
   }, []);
 
@@ -41,6 +44,7 @@ export default function CreateTimetablePage() {
   return (
     <div className="mx-auto max-w-6xl pb-10">
       <PageHeader title="Create timetable" description="Choose the course and VoE or CoE, choose the week, press Create classes. Unit dates come from the master calendar." />
+      <UnfinishedSetup courses={unfinished} />
       {error ? <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       <Card className="mb-4">
         <div className="flex items-start gap-3"><span className={step}>1</span>

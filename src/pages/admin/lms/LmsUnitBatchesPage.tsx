@@ -21,7 +21,7 @@ const STYLE: Record<BType, string> = { prerequisite: "bg-amber-100 text-amber-80
 
 /** LMS > Batches (one unit each): courses | units | available batches | batch details, students, trainer and delivery sessions. */
 export default function LmsUnitBatchesPage() {
-  const { courses, role, courseId, setCourseId, search, setSearch, error, setError } = useCoursesAndRole();
+  const { courses, unfinished, role, courseId, setCourseId, search, setSearch, error, setError } = useCoursesAndRole();
   const [rows, setRows] = useState<Batch[]>([]);
   const [unitId, setUnitId] = useState("");
   // Cohort / Intake › Batches › Catch-up batches opens this page with ?type=catchup (MENU-REARRANGE, owner 2026-12-01).
@@ -145,7 +145,7 @@ export default function LmsUnitBatchesPage() {
           </div>
         </div>
       </section> : undefined}>
-      <CourseColumn courses={courses} courseId={courseId} setCourseId={setCourseId} search={search} setSearch={setSearch} />
+      <CourseColumn courses={courses} unfinished={unfinished} courseId={courseId} setCourseId={setCourseId} search={search} setSearch={setSearch} />
       <Column n={2} title="Units">
         {units.map((u) => <Pick key={u.id} active={u.id === unitId} onClick={() => { setUnitId(u.id); setBatchId(""); }}><div className="font-semibold">{u.code}</div><div className="truncate text-xs text-foreground-500">{u.name} · {u.n} batch{u.n === 1 ? "" : "es"}</div></Pick>)}
         {!units.length ? <div className="space-y-2 p-2 text-sm text-foreground-500"><p>No batches for this course yet.</p>{canManage ? <button className={btnPrimary} onClick={() => setGen((g) => ({ ...g, open: true }))}>Generate batches</button> : null}</div> : null}

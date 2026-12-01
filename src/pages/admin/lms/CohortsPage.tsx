@@ -446,6 +446,18 @@ export default function CohortsPage() {
       </Modal>
       {/* INTAKE-ONLY (owner, 2026-12-01: "a cohort only shows when the course's setup is finished and its intake with its batches is
           created"): courses without an intake are not listed; a finished one is offered here to create its intakes. */}
+      {/* WIZARD-ONLY (owner 2026-12-01: "if setup is not finished we must bring the user to the wizard only, nothing else"): an
+          unfinished course shows nothing here but the way into its setup wizard. */}
+      {(() => {
+        const unfinished = ready ? groups.filter((g) => ready[g.id] === false) : [];
+        return unfinished.length ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-semibold">Setup not finished: finish the course setup wizard first.</p>
+          <div className="mt-2 flex flex-wrap gap-2">{unfinished.map((g) => canManage
+            ? <Link key={g.id} to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700">
+                Continue {g.code} setup <i className="ri-arrow-right-line" aria-hidden="true" /></Link>
+            : <span key={g.id} className="rounded-md bg-white px-3 py-1.5 text-xs font-semibold">{g.code}: an RTO Manager finishes its setup</span>)}</div>
+        </div> : null;
+      })()}
       {(() => {
         const waiting = groups.filter((g) => !cohortGroups.some((x) => x.courseId === g.id) && ready?.[g.id]);
         return canManage && waiting.length ? <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
@@ -456,7 +468,7 @@ export default function CohortsPage() {
         </div> : null;
       })()}
       <div className="space-y-3">
-        {groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id)).map((g) => {
+        {groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false)).map((g) => {
           const has = g.rows.length > 0 || cohortGroups.some((x) => x.courseId === g.id) || !!importWaiting[g.id];
           return <section key={g.id} className="rounded-xl border border-background-200 bg-background-50 shadow-sm">
             <button type="button" aria-expanded={isOpen(g.id, has)} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen(g.id, has) }))} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">

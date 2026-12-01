@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { splitBySetup } from "@/pages/admin/lms/setupGate";
+import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
@@ -15,6 +17,7 @@ const btn = "rounded-md border border-background-300 px-2.5 py-1 text-xs font-se
  * (every unit achieved: Competent, RPL or credit transfer) or a Statement of Attainment. */
 export default function LmsCompletionPage() {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
+  const [unfinished, setUnfinished] = useState<RtoCourse[]>([]);
   const [courseId, setCourseId] = useState("");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [busy, setBusy] = useState("");
@@ -22,7 +25,7 @@ export default function LmsCompletionPage() {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    rto<RtoCourse[]>("course_list").then((c) => { setCourses(c); setCourseId(c[0]?.id ?? ""); }).catch((e) => setError(e.message));
+    rto<RtoCourse[]>("course_list").then((all) => splitBySetup(all)).then(({ finished: c, unfinished: u }) => { setCourses(c); setUnfinished(u); setCourseId(c[0]?.id ?? ""); }).catch((e) => setError(e.message));
   }, []);
 
   const load = useCallback(async () => {
@@ -55,6 +58,7 @@ export default function LmsCompletionPage() {
         <h1 className="font-heading text-2xl font-bold text-foreground-950">Completion &amp; certificates</h1>
         <p className="text-sm text-foreground-500">When every unit is achieved (Competent, RPL granted or credit transfer), issue the certificate and record of results. A statement of attainment lists the units achieved so far. RTO Managers issue and revoke.</p>
       </header>
+      <UnfinishedSetup courses={unfinished} />
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-semibold text-foreground-500">Course<SearchableSelect className={select + " mt-1"} value={courseId} onChange={(e) => setCourseId(e.target.value)}>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchableSelect></label>
       </div>

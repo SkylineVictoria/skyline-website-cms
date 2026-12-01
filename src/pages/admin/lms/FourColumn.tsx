@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
 import type { RtoCourse } from "@/pages/admin/lib/rto";
 import { inputClass } from "./fourColumnKit";
 
@@ -35,12 +36,13 @@ export function Pick({ active, onClick, children }: { active: boolean; onClick: 
   return <button onClick={onClick} aria-pressed={active} className={`block w-full rounded-lg px-3 py-2 text-left text-sm ${active ? "bg-primary-100 font-semibold text-primary-900" : "text-foreground-800 hover:bg-background-100"}`}>{children}</button>;
 }
 
-export function CourseColumn({ courses, courseId, setCourseId, search, setSearch }: { courses: RtoCourse[]; courseId: string; setCourseId: (id: string) => void; search: string; setSearch: (s: string) => void }) {
+export function CourseColumn({ courses, courseId, setCourseId, search, setSearch, unfinished = [] }: { courses: RtoCourse[]; courseId: string; setCourseId: (id: string) => void; search: string; setSearch: (s: string) => void; unfinished?: RtoCourse[] }) {
   return (
     <Column n={1} title="Courses">
       <input aria-label="Search courses" placeholder="Search courses" className={`${inputClass} mb-1`} value={search} onChange={(e) => setSearch(e.target.value)} />
       {courses.map((c) => <Pick key={c.id} active={c.id === courseId} onClick={() => setCourseId(c.id)}><div className="font-semibold">{c.code}</div><div className="text-xs text-foreground-500">{c.name}</div></Pick>)}
       {!courses.length ? <p className="p-2 text-sm text-foreground-500">No courses.</p> : null}
+      {unfinished.length ? <div className="mt-2"><UnfinishedSetup courses={unfinished} /></div> : null}
     </Column>
   );
 }

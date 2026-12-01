@@ -8,7 +8,6 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
-import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -293,6 +292,7 @@ export default function CohortsPage() {
     const start = sides.map((g) => g.start).sort()[0];
     const CAL = (g: CohortGroup) => (g.calendar === "coe" ? "CoE" : "VoE");
     const waiting = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId) || !x.courses.length);
+    const inIntake = sides.reduce((n, g) => n + (g.homeStudents ?? 0), 0);
     const missing = (cal: "coe" | "voe") => <div className={`rounded-md p-2 ${cal === "coe" ? "bg-primary-50/60" : "bg-sky-50/70"}`}>
       <p className="mb-1 text-xs font-semibold text-foreground-800">{cal === "coe" ? "CoE" : "VoE"} batch</p>
       <p className="rounded border border-dashed border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900">Not set up yet: it needs the {cal === "coe" ? "CoE" : "VoE"} master calendar and the {cal === "coe" ? "CoE" : "VoE"} batch week: its classes, rooms, trainers and times.</p>
@@ -316,8 +316,9 @@ export default function CohortsPage() {
           <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${open ? "rotate-90" : ""}`} aria-hidden="true" />
           <span className="font-semibold text-foreground-950">{code} intake</span>
 
-          <span className="text-xs text-foreground-600">Starts <b>{fmt(start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
-          {waiting.length ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">{waiting.length} not assigned</span> : null}
+          {/* STUDENT-COUNTS (owner 2026-12-01: "2 not assigned should come with the student count"): students in the intake (each once) and those to assign. */}
+          <span className="w-full text-xs text-foreground-600 sm:w-auto">Starts <b>{fmt(start)}</b> · {inIntake} student{inIntake === 1 ? "" : "s"}
+            {waiting.length ? <b className="text-amber-800"> · {waiting.length} student{waiting.length === 1 ? "" : "s"} to assign</b> : null}</span>
         </button>
         {/* INTAKE-VIEW (owner, 2026-12-01): CoE shown first; VoE or All on a click, so the admin can pick. */}
         <div role="group" aria-label="Show" className="inline-flex overflow-hidden rounded-md border border-background-300 text-[11px] font-bold">
@@ -510,7 +511,9 @@ export default function CohortsPage() {
                 const mine = cohortGroups.filter((x) => x.courseId === g.id);
                 // rule-policy: technical course-students 2026-12-01 owner (COURSE-STUDENTS): count shown on the course card; fixed, no configurable value.
                 const n = mine.reduce((sum, x) => sum + (x.homeStudents ?? 0), 0);
-                return `${mine.length} intake${mine.length === 1 ? "" : "s"} · ${n} student${n === 1 ? "" : "s"}${importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}`; })()}</span>
+                // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students still to assign, shown on the course card; no configurable value.
+                const w = mine.length ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(g.id) || !x.courses.length).length : 0;
+                return `${mine.length} intake${mine.length === 1 ? "" : "s"} · ${n} student${n === 1 ? "" : "s"}${w ? ` · ${w} student${w === 1 ? "" : "s"} to assign` : ""}${importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}`; })()}</span>
               <i className={`ri-arrow-down-s-line text-lg text-foreground-500 transition ${isOpen(g.id, has) ? "rotate-180" : ""}`} aria-hidden="true" />
             </button>
             {isOpen(g.id, has) ? <div className="space-y-4 border-t border-background-200 p-4">
@@ -570,15 +573,14 @@ export default function CohortsPage() {
  * there; when details are missing it becomes Complete details (opens the student) with what is missing in one line. */
 function NotAssigned({ courseId, code, students, options, onEnrolled, onError }: { courseId: string; code: string; students: EnrolStudent[]; options: EnrolOptions;
   onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void }) {
-  const [pick, setPick] = useState<Record<string, { cal?: "coe" | "voe"; pre?: string; reg?: string; reason?: string }>>({});
-  const { codes } = useAvetmissCodes();
+  const [pick, setPick] = useState<Record<string, { cal?: "coe" | "voe"; pre?: string; reg?: string }>>({});
   const [busy, setBusy] = useState("");
   const sideOf = (cal: "coe" | "voe") => options.sides.find((x) => x.courseId === courseId && x.calendar === cal);
   const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  const enrol = async (st: EnrolStudent, side: EnrolSide, pre: EnrolStart | undefined, reg: EnrolStart | undefined, reason: string | undefined) => {
+  const enrol = async (st: EnrolStudent, side: EnrolSide, pre: EnrolStart | undefined, reg: EnrolStart | undefined) => {
     setBusy(st.studentId);
     // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): one call enrols and places from the chosen starts; no configurable value.
-    const { data, error } = await supabase.rpc("intake_enrol_student", { p_group: side.groupId, p_student: st.studentId, p_regular_from: reg?.date ?? null, p_prereq_from: pre?.date ?? null, p_study_reason: reason || null });
+    const { data, error } = await supabase.rpc("intake_enrol_student", { p_group: side.groupId, p_student: st.studentId, p_regular_from: reg?.date ?? null, p_prereq_from: pre?.date ?? null});
     setBusy("");
     if (error) { onError(`${st.name}: ${error.message}`); return; }
     const r = data as { prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number };
@@ -599,16 +601,15 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // the Regular units start once the prerequisite units have ended
       const regs = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
       const reg = regs.find((x) => x.date === p.reg) ?? regs[0];
-      const set = (v: Partial<{ cal: "coe" | "voe"; pre: string; reg: string; reason: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
-      // STUDY-REASON-AT-ASSIGN: a missing study reason is chosen here; anything else missing is completed on the student page
-      const needsReason = st.missing.includes("study reason");
-      const otherMissing = st.missing.filter((m) => m !== "study reason");
+      const set = (v: Partial<{ cal: "coe" | "voe"; pre: string; reg: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
+      // the owner (2026-12-01: "no need to put study reason here"): every missing detail, the study reason included, is completed on the student page
+      const otherMissing = st.missing;
       const noApp = !st.applications.includes(courseId) && !options.canDirect;
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): what blocks Assign batch, as the database checks it; no configurable value.
-      const why = noApp ? "Needs an application for this course." : needsReason && !p.reason ? "Choose the study reason." : !side ? `This intake has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
+      const why = noApp ? "Needs an application for this course." : !side ? `This intake has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): missing details first (Complete details), then Assign batch; no configurable value.
       const action = !otherMissing.length
-        ? <button type="button" disabled={!!busy || !!why} onClick={() => side && void enrol(st, side, pre, reg, p.reason)} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>
+        ? <button type="button" disabled={!!busy || !!why} onClick={() => side && void enrol(st, side, pre, reg)} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>
         : <Link to={`/admin/students/${st.studentId}`} className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-700">Complete details</Link>;
       return <li key={st.studentId} className="rounded-lg border border-background-200 bg-white p-3 shadow-sm">
         <div className="flex items-start gap-2">
@@ -626,10 +627,6 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
           <label className="text-xs font-semibold text-foreground-700">Regular batch starts{pre?.end ? <span className="font-normal text-foreground-500"> (after the PreReq ends {day(pre.end)})</span> : null}
             <select aria-label={`${st.name}: Regular start`} value={reg?.date ?? ""} disabled={!regs.length} onChange={(e) => set({ reg: e.target.value })} className={sel}>
               {regs.length ? regs.map((x) => <option key={x.date} value={x.date}>{day(x.date)} · {x.units}</option>) : <option value="">No start ahead</option>}</select></label>
-          {needsReason ? <label className={`text-xs font-semibold text-foreground-700 ${pres.length ? "sm:col-span-2" : ""}`}>Study reason
-            <select aria-label={`${st.name}: study reason`} value={p.reason ?? ""} onChange={(e) => set({ reason: e.target.value })} className={sel}>
-              <option value="">Choose…</option>
-              {avetmissOptions(codes, "study_reason").map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}</select></label> : null}
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {action}

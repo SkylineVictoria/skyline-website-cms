@@ -553,7 +553,8 @@ export default function LmsCoursesPage() {
         if (wizard.load === "voe") return finishWizard(wizard.courseId, wizard.startDate as string, next);
         void openClasses(wizard.courseId, "voe");
       } }} courseId={wizard.courseId} load={wizard.load ?? "coe"} canEdit={canEdit}
-      saveLabel={wizard.load === "voe" ? "Finish: create the CoE and VoE intakes" : "Next: VoE regular batch"}
+      // FINISH-LAST (owner, 2026-12-01): with PreReq batches still to set, the VoE batch does not say Finish.
+      saveLabel={wizard.load === "voe" ? (hasPre ? "Save and next: CoE PreReq batch" : "Finish: create the CoE and VoE intakes") : "Next: VoE regular batch"}
       backLabel={wizard.load === "voe" ? "Back: CoE regular batch" : hasPre ? "Back: VoE PreReq calendar" : "Back: VoE master calendar"}
       onBack={() => { if (wizard.load === "voe") void openClasses(wizard.courseId, "coe"); else if (hasPre) setWizard({ courseId: wizard.courseId, step: "prereqcal-voe" }); else { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } setReloadKey(k => k + 1); }}
       // Closed before Finish: nothing was created; the course stays unfinished and says so. The lock is released.

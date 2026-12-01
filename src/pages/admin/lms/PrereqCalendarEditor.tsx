@@ -9,7 +9,7 @@ import { shortDate } from "@/pages/admin/lib/rto";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import { Link } from "react-router-dom";
-import { useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { autoWeek, useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
 type Calendar = "coe" | "voe";
 type PlanRow = { cycle: number; unitId: string; code: string; name: string; hours: number | null; weeks: number; startDate: string; endDate: string };
@@ -72,6 +72,25 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const firstCycle = rows.filter((r) => r.cycle === 1);
   const av = useWeekAvailability(week, start, lastEnd || start);
+  // AUTO-WEEK (owner, 2026-12-01): the batch's week picked from what is free in Bookings: CoE 20 hours a week, VoE 40 (its pace).
+  // rule-policy: technical prereq-pace The PreReq week aims at the calendar's weekly study load: CoE 20, VoE lms.voe_weekly_study_hours (40).
+  const target = calendar === "voe" ? 40 : 20;
+  const weekLoad = `${weekHours(week)} of ${target} h a week`;
+  const [autoNote, setAutoNote] = useState("");
+  const fillWeek = () => {
+    const w = autoWeek(av, target);
+    if (!w.length) { setAutoNote("No room and trainer are free for a 4-hour class on a weekday: add rooms or trainer availability in Bookings, or set the week by hand."); return; }
+    setWeek(w); setDirty(true);
+    const h = weekHours(w);
+    // rule-policy: technical prereq-pace Says how much of the weekly study load the auto-filled week reaches.
+    setAutoNote(h < target ? `Filled ${h} of ${target} hours a week: not enough is free. Check the rest by hand.` : `Filled with free rooms, trainers and times (${h} hours a week). Check it and save.`);
+  };
+  const [autoDone, setAutoDone] = useState(false);
+  useEffect(() => {
+    if (!asBatch || autoDone || savedAt || units === null || !units.length || !av.loaded || !canEdit) return;
+    setAutoDone(true); fillWeek();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fills once, when Bookings are read and the week was never saved
+  }, [asBatch, autoDone, savedAt, units, av.loaded, canEdit]);
   const problems = useMemo(() => {
     const out: string[] = [];
     if (!start) out.push(`Save the ${calendar === "coe" ? "CoE" : "VoE"} master calendar first: this calendar follows its cycles.`);
@@ -123,7 +142,13 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       {!asBatch ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">The {calendar === "coe" ? "CoE" : "VoE"} PreReq batch follows these dates; its week of classes is set on{" "}
         <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(course.id)}&load=${calendar}-prereq`}>Cohort / Intake › {calendar === "coe" ? "CoE" : "VoE"} PreReq batches</Link>.</p> : <>
       <section>
-        <h3 className="mb-1 text-sm font-bold text-foreground-950">Prerequisite batch: classes each week <span className="font-normal text-foreground-500">({weekHours(week)} h a week)</span></h3>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-foreground-950">Prerequisite batch: classes each week <span className="font-normal text-foreground-500">({weekLoad})</span></h3>
+          {canEdit ? <button type="button" disabled={busy || !av.loaded} onClick={fillWeek}
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+            <i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Auto-fill with AI (free rooms, trainers, times)" : "Reading Bookings…"}</button> : null}
+        </div>
+        {autoNote ? <p className="mb-1 text-xs text-foreground-600">{autoNote}</p> : null}
         <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} />
       </section>
       {problems.length && (dirty || !savedAt) ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}

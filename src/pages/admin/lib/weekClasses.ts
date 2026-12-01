@@ -61,20 +61,23 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string) {
   const overlapsUse = (uses: RoomUse[], wd: number, s: number, e: number) => uses.some((u) => u.weekday === wd % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s && inRange(u));
   const overlapsBusy = (list: BusyWindow[] | undefined, wd: number, s: number, e: number) => (list ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= end);
   const covers = (rows: AvailabilityRow[], wd: number, s: number, e: number) => rows.some((r) => r.weekday === wd % 7 && toMin(r.start) <= s && toMin(r.end) >= e);
-  const roomFree = (id: string, i: number, wd: number, s: number, e: number) => {
-    if (week.some((o, k) => k !== i && o.roomId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s)) return false;
+  /** Open and not booked elsewhere (Bookings, other cohorts' weeks, classes on these dates), whatever this week holds. */
+  const roomOpen = (id: string, wd: number, s: number, e: number) => {
     const h = roomHours[id];
     if (h && h.avail.length && !covers(h.avail, wd, s, e)) return false;
     if (h && overlapsUse(h.uses, wd, s, e)) return false;
     return !overlapsBusy(busyWin?.rooms[id], wd, s, e);
   };
-  const trainerFree = (id: string, i: number, wd: number, s: number, e: number) => {
-    if (week.some((o, k) => k !== i && o.trainerId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s)) return false;
+  const trainerOpen = (id: string, wd: number, s: number, e: number) => {
     const h = trainerHours[id];
     if (h && !covers(h.avail.length ? h.avail : trainerFallback(), wd, s, e)) return false;
     if (h && overlapsUse(h.uses, wd, s, e)) return false;
     return !overlapsBusy(busyWin?.trainers[id], wd, s, e);
   };
+  const roomFree = (id: string, i: number, wd: number, s: number, e: number) =>
+    !week.some((o, k) => k !== i && o.roomId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s) && roomOpen(id, wd, s, e);
+  const trainerFree = (id: string, i: number, wd: number, s: number, e: number) =>
+    !week.some((o, k) => k !== i && o.trainerId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s) && trainerOpen(id, wd, s, e);
   /** Can row i run from s to e: not over another class of its day, and its room / trainer (or, when none is picked, at least one) free then. */
   const slotFree = (w: WeekRow, i: number, s: number, e: number) =>
     !week.some((o, k) => k !== i && o.weekday === w.weekday && toMin(o.start) < e && toMin(o.end) > s)
@@ -87,7 +90,10 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string) {
     for (const t of CLASS_TIMES) { if (t <= w.start) continue; if (!slotFree(w, i, toMin(w.start), toMin(t))) break; out.push(t); }
     return out;
   };
-  return { rooms, staff, roomFree, trainerFree, startTimes, endTimes };
+  // Every room's and trainer's Bookings and the other cohorts' weeks are read: auto-fill waits for them.
+  // rule-policy: technical auto-week Auto-fill picks a week of classes from what Bookings show as free.
+  const loaded = busyWin !== null && rooms.length > 0 && staff.length > 0 && rooms.every((r) => roomHours[r.id]) && staff.every((s) => trainerHours[s.id]);
+  return { rooms, staff, roomFree, trainerFree, roomOpen, trainerOpen, startTimes, endTimes, loaded };
 }
 
 /** What stops the week from being saved: times, overlaps, and each class's room and trainer picked and free. */
@@ -110,3 +116,32 @@ export function weekProblems(week: WeekRow[], av: WeekAvailability): string[] {
 /** Hours a week of the classes (for the weekly limits). */
 export const weekHours = (week: WeekRow[]) => week.reduce((n, w) => n + (w.start && w.end && w.end > w.start ? (toMin(w.end) - toMin(w.start)) / 60 : 0), 0);
 
+
+/**
+ * AUTO-WEEK (owner, 2026-12-01: "let it help pick the timing, room and trainer based on availability"): a week of classes for `hours` a week,
+ * Monday to Friday, in 4-hour blocks (morning first, then afternoon, then evening), each with the first room and trainer free then in Bookings
+ * (one trainer kept for the week where possible). Returns fewer hours when not enough is free.
+ */
+export function autoWeek(av: WeekAvailability, hours: number): WeekRow[] {
+  const blocks: [string, string][] = [["09:00", "13:00"], ["14:00", "18:00"], ["18:00", "22:00"]];
+  // rule-policy: technical auto-week Auto-fill picks a week of classes from what Bookings show as free.
+  const perDay = Math.max(1, Math.ceil(hours / 4 / 5));
+  const out: WeekRow[] = [];
+  let lead: string | undefined;
+  const clash = (wd: number, s: number, e: number, key: "roomId" | "trainerId", id: string) => out.some((o) => o[key] === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s);
+  for (let wd = 1; wd <= 5; wd++) {
+    let placed = 0;
+    for (const [st, en] of blocks) {
+      if (placed >= perDay || weekHours(out) >= hours) break;
+      const s = toMin(st), e = toMin(en);
+      const room = av.rooms.find((r) => !clash(wd, s, e, "roomId", r.id) && av.roomOpen(r.id, wd, s, e));
+      const order = lead ? [...av.staff.filter((x) => x.id === lead), ...av.staff.filter((x) => x.id !== lead)] : av.staff;
+      const trainer = order.find((x) => !clash(wd, s, e, "trainerId", x.id) && av.trainerOpen(x.id, wd, s, e));
+      if (!room || !trainer) continue;
+      lead = lead ?? trainer.id;
+      out.push({ weekday: wd, start: st, end: en, type: "theory", roomId: room.id, trainerId: trainer.id });
+      placed++;
+    }
+  }
+  return out;
+}

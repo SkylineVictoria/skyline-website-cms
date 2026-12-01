@@ -14,6 +14,7 @@ import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
+import UsiBulkVerify from "@/pages/admin/components/UsiBulkVerify";
 
 export default function AllApplicationsPage() {
   const paths = useApplicationPaths();
@@ -63,7 +64,8 @@ export default function AllApplicationsPage() {
       <PageHeading
         eyebrow="All Applications"
         title="All applications"
-        action={<div className="flex flex-wrap items-center gap-2"><AxcelerateRecordImport kind="students" label="Import from aXcelerate" /><Link to={paths.create} className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"><i className="ri-add-line" aria-hidden="true" />+ New Application</Link></div>}
+        // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+        action={<div className="flex flex-wrap items-center gap-2">{paths.area === "cms" ? <UsiBulkVerify /> : null}<AxcelerateRecordImport kind="students" label="Import from aXcelerate" /><Link to={paths.create} className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"><i className="ri-add-line" aria-hidden="true" />+ New Application</Link></div>}
         /* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): wording only, intake becomes start date; fixed, no configurable value. */
         description="Every application across every agency — search, filter by agency, agent, course, start date and status, and open any application for review."
       />

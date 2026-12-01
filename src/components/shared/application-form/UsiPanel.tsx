@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { cleanUsiDocument, USI_DOCUMENTS, usiDocument, usiDocumentProblems, type UsiDocumentField } from "../../../../supabase/functions/_shared/validation/usi-documents";
-import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiState, usiVerify, type Match, type UsiState } from "@/lib/usi";
+import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiServiceStatus, usiState, usiVerify, type Match, type UsiServiceStatus, type UsiState } from "@/lib/usi";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
 type Tone = "ok" | "warn" | "bad" | "info";
@@ -58,6 +58,19 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   const [countries, setCountries] = useState<{ code: string; name: string }[] | null>(null);
   const [countryCode, setCountryCode] = useState("");
   const [needCountry, setNeedCountry] = useState(false);
+
+  // USI-PROD: test mode and whether this application may reach the Registry (the server refuses the same cases).
+  const [svc, setSvc] = useState<UsiServiceStatus | null>(null);
+  const [svcError, setSvcError] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setSvc(null); setSvcError(false);
+    // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+    usiServiceStatus(applicationId).then((r) => { if (live) setSvc(r); }, () => { if (live) setSvcError(true); });
+    return () => { live = false; };
+  }, [applicationId]);
+  const registryOpen = !!svc?.canUseRegistry;
+  const createOpen = registryOpen && !!svc?.canCreate;
 
   const reload = useCallback(() => usiState(applicationId).then((s) => { setState(s); setLoadError(""); }, (e: Error) => setLoadError(e.message)), [applicationId]);
   useEffect(() => { void reload(); }, [reload]);
@@ -166,17 +179,32 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
 
   if (loadError) return <p className="text-xs text-foreground-500 md:col-span-2" data-testid="usi-panel-error">USI check unavailable: {loadError}</p>;
   return (
-    <section className="space-y-3 rounded-lg border border-background-200 p-3 text-sm md:col-span-2" aria-label="USI check" data-testid="usi-panel">
+    <section className="space-y-3 rounded-lg border border-background-200 p-3 text-sm md:col-span-2" aria-label="USI check" data-testid="usi-panel" data-usi-gate={svc ? (registryOpen ? "open" : "closed") : svcError ? "closed" : "loading"}>
       <div className="flex flex-wrap items-center gap-2">
         <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONE[b.tone]}`} data-testid="usi-status">{b.text}</span>
         {forThisUsi && state?.environment === "test" ? <span className="rounded-full border border-amber-300 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800" title="Checked against the USI test environment (3PT), not the live Registry">Test environment</span> : null}
         <span className="ml-auto" />
         {canAct && state?.canVerify ? (
-          <button type="button" className={PRIMARY} disabled={!!busy || !current || !!formatProblem} onClick={verify} data-testid="usi-verify">
+          <button type="button" className={PRIMARY} disabled={!!busy || !current || !!formatProblem || !registryOpen} onClick={verify} data-testid="usi-verify">
             <i className={busy === "verify" ? "ri-loader-4-line animate-spin" : "ri-shield-check-line"} aria-hidden="true" />{busy === "verify" ? "Checking…" : "Verify"}
           </button>
         ) : null}
       </div>
+
+      {state && !isStaff ? (
+        <p className="text-xs text-foreground-600" data-testid="usi-auto-note">The USI is checked automatically when the application is submitted. Our admissions team checks it again if needed.</p>
+      ) : null}
+
+      {svcError ? (
+        /* // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own. */
+        <p role="status" className={`rounded-md border p-2.5 text-xs ${TONE.warn}`} data-testid="usi-service-unavailable">USI checks are paused: the USI service status could not be read. Try again later.</p>
+      ) : svc?.testMode ? (
+        /* // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own. */
+        <div role="status" className={`rounded-md border p-2.5 text-xs ${TONE.warn}`} data-testid="usi-test-mode">
+          <p className="font-semibold">USI checks are in test mode, results are not real.</p>
+          <p className="mt-0.5">{registryOpen ? "This is a TEST application: Verify, Find and Create use the USI test environment." : "Verify, Find and Create are switched off for this application because it is not a TEST application."}</p>
+        </div>
+      ) : null}
 
       {forThisUsi && state?.verifiedAt && state.status !== "stale" ? (
         <div className="text-xs text-foreground-700">
@@ -223,7 +251,7 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
           {path === "locate" ? (
             <div className="space-y-1">
               <p className="text-xs text-foreground-600">Skyline searches the USI Registry with the student's name, date of birth, gender, town or city of birth and email from this application.</p>
-              <button type="button" className={PRIMARY} disabled={!permitted || !!busy || !state?.canLocate} onClick={locate} data-testid="usi-locate">
+              <button type="button" className={PRIMARY} disabled={!permitted || !!busy || !state?.canLocate || !registryOpen} onClick={locate} data-testid="usi-locate">
                 <i className={busy === "locate" ? "ri-loader-4-line animate-spin" : "ri-search-line"} aria-hidden="true" />{busy === "locate" ? "Searching…" : "Find the USI"}
               </button>
             </div>
@@ -258,10 +286,11 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
                   </SearchableSelect>
                 </label>
               ) : null}
-              <button type="button" className={PRIMARY} disabled={!permitted || !!busy || !state?.canCreate} onClick={create} data-testid="usi-create">
+              <button type="button" className={PRIMARY} disabled={!permitted || !!busy || !state?.canCreate || !createOpen} onClick={create} data-testid="usi-create">
                 <i className={busy === "create" ? "ri-loader-4-line animate-spin" : "ri-user-add-line"} aria-hidden="true" />{busy === "create" ? "Creating…" : "Create the USI"}
               </button>
               {!permitted ? <p className="text-xs text-foreground-500">Tick the student's permission above first.</p> : null}
+              {svc && !svc.testMode && !svc.canCreate && svc.reason ? <p className="text-xs text-foreground-500" data-testid="usi-create-blocked">{svc.reason}</p> : null}
             </div>
           ) : null}
         </div>

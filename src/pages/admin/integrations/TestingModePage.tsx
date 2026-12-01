@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, EmptyState, Field, PageHeader, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { parseList, saveTestingMode, suppressedMessages, testingModeOverview, type SuppressedMessage, type TestingModeOverview } from "@/lib/testingMode";
+import HeldForReview from "./HeldForReview";
 
 const when = (iso: string) => new Date(iso).toLocaleString();
 
@@ -99,6 +100,7 @@ export default function TestingModePage() {
             )}
           </Card>
 
+          <HeldForReview />
           <Card>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="font-heading text-lg font-bold text-foreground-950">Held back</h2>

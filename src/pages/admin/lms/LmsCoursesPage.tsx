@@ -190,7 +190,12 @@ export default function LmsCoursesPage() {
   const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek } | null>(null);
   const [finishing, setFinishing] = useState(false);
   /** Daily timetable of one kind: an existing intake of that kind opens as before (editing); otherwise the draft screen opens. */
+  // OPENING (owner, 2026-12-01: "the CoE regular batch didn't open on one click; the second click opened it"): the batch screen reads the lock,
+  // the course and the master calendar first; meanwhile an overlay says so and further clicks wait.
+  const [opening, setOpening] = useState("");
   const openClasses = async (courseId: string, load: StudyLoad) => {
+    if (opening) return;
+    setOpening(`Opening the ${load === "voe" ? "VoE" : "CoE"} batch…`);
     try {
       if (!await acquireLock(courseId)) return; // another manager's wizard session holds the course
       const [course, loads] = await Promise.all([rto<CourseDetail>("course_get", { courseId }), loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>))]);
@@ -201,6 +206,7 @@ export default function LmsCoursesPage() {
       if (!master?.saved || !master.startDate) { setWizard({ courseId, step: "quick" }); return; }
       setWizard({ courseId, step: "classes", startDate: master.startDate, load });
     } catch (e) { setDetailError(e instanceof Error ? e.message : "The intake could not be read."); }
+    finally { setOpening(""); }
   };
   /** Finish: both intakes are created now, each with its booked week and dated classes; nothing is left behind if a step fails. */
   const finishWizard = async (courseId: string, startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek }) => {
@@ -490,6 +496,9 @@ export default function LmsCoursesPage() {
       </ul>
       <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
     </Modal>
+    {opening ? <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/20" role="alert" aria-busy="true">
+      <p className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm font-semibold text-foreground-900 shadow-xl"><i className="ri-loader-4-line animate-spin text-lg text-primary-600" aria-hidden="true" />{opening}</p>
+    </div> : null}
     {crmImport && canEdit ? <AxcelerateRecordImport kind="courses" startOpen onClose={() => setCrmImport(false)} onDone={() => setReloadKey(k => k + 1)} /> : null}
     <CourseFromDocuments open={fromDocs && canEdit} courses={courses} onClose={() => setFromDocs(false)}
       // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
@@ -525,7 +534,8 @@ export default function LmsCoursesPage() {
         onDetailed={(start, cycles) => { setWizard({ courseId: wizard.courseId, step: "master", startDate: start || undefined, cycles }); setTab("master"); setReloadKey(k => k + 1); }}
         // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
         backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
-        onDone={() => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); setReloadKey(k => k + 1); }} /> : null}
+        // BATCHES-AFTER-CALENDARS (owner, 2026-12-01: "once the calendars are created we must select the batches; no need to create the calendars again").
+        onDone={() => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
         onStudyLoad={load => setWizardLoad({ courseId: selected.id, load })} registeredWeeks={registeredWeeks(selected.duration)}
@@ -559,8 +569,8 @@ export default function LmsCoursesPage() {
       } }} courseId={wizard.courseId} load={wizard.load ?? "coe"} canEdit={canEdit}
       // FINISH-LAST (owner, 2026-12-01): with PreReq batches still to set, the VoE batch does not say Finish.
       saveLabel={wizard.load === "voe" ? (hasPre ? "Save and next: CoE PreReq batch" : "Finish: create the CoE and VoE intakes") : "Next: VoE regular batch"}
-      backLabel={wizard.load === "voe" ? "Back: CoE regular batch" : hasPre ? "Back: VoE PreReq calendar" : "Back: VoE master calendar"}
-      onBack={() => { if (wizard.load === "voe") void openClasses(wizard.courseId, "coe"); else if (hasPre) setWizard({ courseId: wizard.courseId, step: "prereqcal-voe" }); else { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } setReloadKey(k => k + 1); }}
+      backLabel={wizard.load === "voe" ? "Back: CoE regular batch" : "Back: master calendars"}
+      onBack={() => { if (wizard.load === "voe") void openClasses(wizard.courseId, "coe"); else setWizard({ courseId: wizard.courseId, step: "quick" }); setReloadKey(k => k + 1); }}
       // Closed before Finish: nothing was created; the course stays unfinished and says so. The lock is released.
       onClose={() => { void releaseLock(); setWizard(null); setReloadKey(k => k + 1); }}
       onSaved={() => {

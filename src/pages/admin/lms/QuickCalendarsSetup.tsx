@@ -63,6 +63,15 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       setBreaks(((b.data ?? []) as { label: string; start_date: string; end_date: string }[]).map((x) => ({ label: x.label, startDate: x.start_date, endDate: x.end_date })));
       setPrereq(((p.data ?? []) as { code: string }[]));
       setRows(((m.data as { rows?: MasterRow[] } | null)?.rows) ?? []);
+      // Calendars already created (Back from the CoE batch): shown as created, with Next.
+      const got = m.data as { saved?: boolean; startDate?: string | null } | null;
+      if (got?.saved && got.startDate) {
+        const savedStart = got.startDate;
+        void Promise.all([
+          supabase.rpc("master_last_end", { p_course: course.id, p_calendar: "coe" }),
+          supabase.rpc("master_last_end", { p_course: course.id, p_calendar: "voe" }),
+        ]).then(([c, v]) => { if (live && v.data) { setStart(savedStart); setResult({ coeEnd: (c.data as string | null) ?? "", voeEnd: (v.data as string | null) ?? "" }); } });
+      }
     });
     return () => { live = false; };
   }, [course.id]);
@@ -147,9 +156,9 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const footer = <div className="flex flex-wrap items-center justify-between gap-2">
     <div>{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}</div>
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>Set the calendars unit by unit instead</button>
-      {result ? <Button icon="ri-arrow-right-line" onClick={onDone}>Next: Master CoE calendar</Button>
-        : <Button icon="ri-magic-line" disabled={!!busy || !start || notMonday || badCycles} onClick={() => void create()}>{busy ? "Creating…" : "Create Master Calendars with AI"}</Button>}
+      {result ? null : <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>Set the calendars unit by unit instead</button>}
+      {result ? <Button icon="ri-arrow-right-line" onClick={onDone}>Next: CoE batch</Button>
+        : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles} onClick={() => void create()}>{busy ? "Creating…" : "Create Master Calendars with AI"}</Button>}
     </div>
   </div>;
 
@@ -165,10 +174,12 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
           <span className="mt-1 block"><BreakDateField label="Start date of the master calendars" className="border-2 border-primary-300 font-semibold" value={start} disabled={!!busy || !!result} breaks={breaks} mondaysOnly
             breakNote="the calendars cannot start in a term break" onChange={setStart} /></span>
           <span className="mt-1 block text-xs font-normal text-foreground-500">A Monday; the intakes start then.</span></label>
-        <label className="text-sm font-semibold text-foreground-800">2. Cycles
+        {/* CYCLES-AFTER-START (owner, 2026-12-01): the cycles show once the start date is picked, filled with the most that fit. */}
+        {showFit ? <label className="text-sm font-semibold text-foreground-800">2. Cycles
           <input type="number" min={1} max={cycleCap} disabled={!!busy || !!result} value={cycles} onChange={(e) => setCycles(Number(e.target.value))}
             className="mt-1 block w-24 rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm font-normal" />
           <span className="mt-1 block text-xs font-normal text-foreground-500">How many times the units run{atMost}.</span></label>
+          : <p className="text-sm font-semibold text-foreground-800">2. Cycles<span className="mt-1 block max-w-56 text-xs font-normal text-foreground-500">{start ? "Working out how many cycles fit…" : "Pick the start date first: the cycles that fit show then."}</span></p>}
       </div>
       {showFit ? <div className="rounded-lg border border-background-200 bg-background-50 p-3 text-sm text-foreground-800" aria-live="polite">
         <p>{fitText}</p>
@@ -182,7 +193,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {result ? <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
         <p className="font-semibold">The calendars are created from {shortDate(start)}, {cycles} cycle{cycles === 1 ? "" : "s"}.</p>
         <p>Master CoE calendar until {result.coeEnd ? shortDate(result.coeEnd) : "—"} · Master VoE calendar until {result.voeEnd ? shortDate(result.voeEnd) : "—"}{prereq?.length ? " · the PreReq calendars follow them" : ""}.</p>
-        <p className="mt-1 text-xs">Next: check each master calendar, then each batch's week of classes.</p>
+        <p className="mt-1 text-xs">Next: each batch's week of classes (CoE, VoE, then the PreReq batches). The calendars are under Cohort / Intake › batches if you want to check them.</p>
       </div> : null}
     </div>
   </Modal>;

@@ -11,7 +11,7 @@
 import type { Box, PageModel } from "./pageModel";
 import { findCandidates, pageChrome, textRows, type Candidate } from "./candidates";
 import { detectTemplate, type DetectInput } from "./detect";
-import { toFraction, TRAINER_PAGES, type AutoKey, type FieldKind, type FieldRole, type PageKind, type PdfTemplate, type Rect, type TemplateField, type TemplatePage, type TemplateQuestion, type TemplateTask } from "./model";
+import { SMS_ENTRY_BOX, toFraction, TRAINER_PAGES, type AutoKey, type FieldKind, type FieldRole, type PageKind, type PdfTemplate, type Rect, type TemplateField, type TemplatePage, type TemplateQuestion, type TemplateTask } from "./model";
 
 export const GENERIC_DETECTOR_VERSION = "asm-pdf-generic/1";
 
@@ -208,6 +208,8 @@ export function detectGeneric(models: PageModel[], pdf: DetectInput, at = new Da
     for (const c of cs) {
       if (settledBy[c.id]) continue;
       const label = clean(c.left || (c.table && c.table.row > 0 ? "" : c.column));
+      // office use "entered into the Student Management System — Initial / Updated": not a field, never sent to the classifier
+      if (SMS_ENTRY_BOX.test(label) || SMS_ENTRY_BOX.test(clean(c.tickLabel ?? ""))) { settledBy[c.id] = "none"; continue; }
       const rk = label ? recordKey(label) : null;
       if (rk && !(aud === "trainer" && rk === "trainer_name" && false)) {
         add(c, { role: "auto", kind: "auto", questionKey: null, label, dataKey: rk });

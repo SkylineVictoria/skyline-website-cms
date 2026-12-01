@@ -563,7 +563,13 @@ test("PDF-WORKBOOK CPCCPD2012 marking on the workbook: the trainer marks, return
   const attempt2 = sql(`select id from public.asm_attempts where assignment_id = '${cpcAssignment}' and attempt_no = 2`);
   await signInStaff(page, trainer.email, `/staff/assessments/attempts/${attempt2}`);
   await expect(page.getByTestId("pdf-marking")).toBeVisible({ timeout: 30_000 });
-  for (const key of CPC_KEYS) await markQuestion(page, key, "S");
+  // ASM-RESUBMISSION-CARRY: the 13 questions Satisfactory in attempt 1 are carried and locked; only 2.3 (Not Satisfactory) is marked
+  await expect(page.locator("[data-testid=marking-question] [data-carried=true]")).toHaveCount(13, { timeout: 30_000 });
+  for (const key of CPC_KEYS) {
+    if (await page.locator(`[data-testid=marking-question][data-key='${key}'] [data-carried=true]`).count()) continue;
+    await markQuestion(page, key, "S");
+  }
+  await expect(page.locator("[data-testid=marking-question][data-key='2.3']").getByTestId("mark-status")).toHaveAttribute("data-outcome", "S");
   await expect(page.getByTestId("marking-missing")).toContainText("page 43");
   await page.getByTestId("marking-view-pages").click();
   await tickEvidence(page, "yes");
@@ -759,7 +765,8 @@ test("ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; t
   const cpcUnit = sql(`select id from public.cms_course_units where course_id = '${cpcCourse}' and code = 'CPCCPD2012' limit 1`) || sql(`insert into public.cms_course_units(id, course_id, code, name) values ('unit-cpccpd2012-${RUN}', '${cpcCourse}', 'CPCCPD2012', 'Use painting and decorating tools and equipment') returning id`).split("\n")[0];
   const cpcIntake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${cpcCourse}', date '2026-01-05', date '2026-12-18', 'ZZ CPC ${RUN}') returning id`).split("\n")[0];
   sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${cpcIntake}', '${cpcUnit}', date '2026-01-05', date '2026-12-18')`);
-  sql(`update public.cms_courses set status = 'Published' where id = '${cpcCourse}'`);
+  // a CPC30620 made by an earlier test of the run has no training.gov.au details: fill them, or publishing it is refused (AVETMISS)
+  sql(`update public.cms_courses set tga_field_of_education_code = coalesce(tga_field_of_education_code, '0403'), tga_anzsco_code = coalesce(tga_anzsco_code, '332211'), tga_qualification_level = coalesce(tga_qualification_level, 'Certificate III'), status = 'Published' where id = '${cpcCourse}'`);
   const g = person("asm-gourav");
   const gAuth = await createAuthUser(g.email);
   const gourav = sql(`alter table hr.staff_profiles disable trigger staff_status_guard;

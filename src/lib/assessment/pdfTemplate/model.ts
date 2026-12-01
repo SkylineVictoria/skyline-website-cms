@@ -16,14 +16,21 @@ export type FieldRole = typeof FIELD_ROLES[number];
  *   text        free text (an answer box, a feedback box, a form value)
  *   table_cell  one cell of a table the student fills in (row / column kept)
  *   yes_no      one option of a two-way choice (Satisfactory Yes / No, S / NS, Competent / NYC): fields of one `group`, `option` yes | no
- *   checkbox    a tick on its own (a reasonable adjustment strategy, "Initial / Updated")
+ *   checkbox    a tick on its own (a reasonable adjustment strategy)
  *   signature   a signature (one student signature fills every student signature field; the trainer signs separately)
  *   date        a date
  *   rating      one option of a rating row (Appendix B): fields of one `group`, `option` 1..5
  *   auto        a value from the record (`dataKey`)
  */
-export const FIELD_KINDS = ["text", "table_cell", "yes_no", "checkbox", "signature", "date", "rating", "auto"] as const;
+export const FIELD_KINDS =["text", "table_cell", "yes_no", "checkbox", "signature", "date", "rating", "auto"] as const;
 export type FieldKind = typeof FIELD_KINDS[number];
+
+/**
+ * ASM-SMS-ENTRY-UNMAPPED (owner 2026-12-01): the office-use "entered into the Student Management System / Database — Initial: /
+ * Updated:" boxes are not fields (not the trainer's ticks, no attempt column) until the client decides who records them (Skyline on
+ * the unit outcome, or an admin after entering it in aXcelerate). The detectors leave them blank; the stamped PDF prints nothing there.
+ */
+export const SMS_ENTRY_BOX = /^(initial|updated)\s*:?$/i;
 
 /** Values an auto field takes from the enrolment / attempt (filled when the PDF is shown or stamped). */
 export const AUTO_KEYS = {

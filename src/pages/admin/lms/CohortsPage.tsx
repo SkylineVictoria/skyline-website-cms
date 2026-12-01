@@ -177,8 +177,11 @@ export default function CohortsPage() {
   // INTAKE-ON-ONBOARD (owner, 2026-12-01): the course's CoE and VoE intakes, each from its master calendar's first start, with its
   // Regular (master calendar + weekly class times), Prerequisite (when the course has prerequisite units) and Catch-up batches.
   const [onboarding, setOnboarding] = useState("");
+  // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "after the wizard finished we need to create the intakes and batches"): after creating, the
+  // course's go-live check says what is still missing (for example a CoE batch week never saved), with Continue setup.
+  const [stillMissing, setStillMissing] = useState<{ courseId: string; code: string; missing: string[] } | null>(null);
   const onboard = async (courseId: string, code: string) => {
-    setOnboarding(courseId); setError(""); setNotice("");
+    setOnboarding(courseId); setError(""); setNotice(""); setStillMissing(null);
     const { data, error: e } = await supabase.rpc("intake_onboard", { p_course: courseId });
     setOnboarding("");
     if (e) { setError(e.message); return; }
@@ -186,6 +189,11 @@ export default function CohortsPage() {
     setNotice(r.created.length ? `${code}: ${r.created.map(c => `${c.calendar.toUpperCase()} intake from ${fmt(c.start)}`).join(" and ")} created.`
       + (r.skipped.filter(s => s.reason !== "has an intake").map(s => ` ${s.calendar.toUpperCase()}: ${s.reason}.`).join(""))
       : `${code}: nothing to create (${r.skipped.map(s => `${s.calendar.toUpperCase()} ${s.reason}`).join(", ")}).`);
+    const live = await supabase.rpc("course_go_live", { p_course: courseId });
+    const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
+    // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): report after creating the intakes; fixed, no configurable value.
+    if (report && !report.active && report.missing?.length) setStillMissing({ courseId, code, missing: report.missing });
+    else if (report?.active) setNotice((n) => `${n} ${code} is live: students can be enrolled.`);
     await load();
   };
   const [addingCatchUp, setAddingCatchUp] = useState("");
@@ -428,6 +436,11 @@ export default function CohortsPage() {
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
+      {stillMissing ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+        <p className="font-semibold">{stillMissing.code} is not live yet. Still to do:</p>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5">{stillMissing.missing.map((m) => <li key={m}>{m}</li>)}</ul>
+        <Link to={`/admin/lms/courses?course=${encodeURIComponent(stillMissing.courseId)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700">Continue setup</Link>
+      </div> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
         title={creating?.type === "regular" ? `New cohort / intake${(() => { const code = courses.find((x) => x.id === creating.course)?.code; return code ? ` · ${code}` : ""; })()}` : creating?.assign ? `Catch-up for ${creating.assign.student} · ${creating.assign.code}` : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>

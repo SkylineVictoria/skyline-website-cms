@@ -126,7 +126,9 @@ export default function CohortsPage() {
     }).sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || a.code.localeCompare(b.code));
   }, [rows, courses]);
   const isOpen = (id: string, has: boolean) => open[id] ?? has;
-  const grouped = useMemo(() => new Set(cohortGroups.flatMap((g) => Object.values(g.batches))), [cohortGroups]);
+  // An intake's batches, all its catch-up batches included (an intake can have several): they are not "older batches" (owner, 2026-12-01:
+  // Himani's second catch-up batch showed under Older batches as if it were outside the course).
+  const grouped = useMemo(() => new Set(cohortGroups.flatMap((g) => [...Object.values(g.batches), ...(g.catchUps ?? [])].filter(Boolean) as string[])), [cohortGroups]);
   const placeImported = async (course: string) => {
     setPlacing(course); setError(""); setNotice("");
     const { data, error: e } = await supabase.rpc("imported_place_course", { p_course: course });

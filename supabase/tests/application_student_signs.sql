@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(156);
+select plan(163);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -43,7 +43,7 @@ insert into public.enrollment_students(id, agency_id, full_name, email, status) 
  ('d5100000-0000-0000-0000-000000000005', 'a5100000-0000-0000-0000-000000000001', 'No Password', 'nopass.signs@example.test', 'Active');
 insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, data) values
  ('e5100000-0000-0000-0000-000000000002', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
-  'd5100000-0000-0000-0000-000000000002', 'draft', '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","agent_agency":"Signs Agency","preferred_intake":"Feb 2027","mobile":"0400000000"}}'),
+  'd5100000-0000-0000-0000-000000000002', 'draft', '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","agent_agency":"Signs Agency","preferred_intake":"Feb 2027","mobile":"0400000000","usi_number":"BNGH7C75FN"}}'),
  ('e5100000-0000-0000-0000-000000000003', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
   'd5100000-0000-0000-0000-000000000003', 'draft', format('{"values":{"first_name":"Minor","dob":"%s"}}', (current_date - interval '16 years')::date)::jsonb),
  ('e5100000-0000-0000-0000-000000000005', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
@@ -206,6 +206,8 @@ select lives_ok($$select public.portal_submit_v2('e5100000-0000-0000-0000-000000
   'student signs and submits');
 reset role;
 select is(pg_temp.status('e5100000-0000-0000-0000-000000000002'), 'submitted', 'adult: submitted at once');
+-- USI-AUTO-SUBMIT (owner 2026-12-01): the first submit queues one automatic USI check (never verified before)
+select is((select status || '/' || usi || '/' || (reverify_next_at is not null)::text from public.application_usi where application_id = 'e5100000-0000-0000-0000-000000000002'), 'stale/BNGH7C75FN/true', 'USI the first submit queues one automatic check of the USI');
 select ok(skyline_private.student_account_established('b5100000-0000-0000-0000-000000000002', 'd5100000-0000-0000-0000-000000000002'), 'after a submission the next link asks to sign in');
 select is((select count(*)::int from public.enrollment_application_consents where application_id = 'e5100000-0000-0000-0000-000000000002'
   and signer_role = 'student' and signer_user_id = 'b5100000-0000-0000-0000-000000000002' and text_hash ~ '^[a-f0-9]{64}$'), 3, 'three consent rows with signer and text hash');
@@ -485,5 +487,21 @@ select throws_ok($$select public.portal_student_save(null, 'a6100000-0000-0000-0
 reset role;
 select is((select count(*)::int from public.enrollment_students where email like 'zz.nophone.%' and phone is null and not (details ? 'mobile')), 2, 'stored with no mobile');
 select ok((select prosrc like '%application_mobile_required'', false)%' from pg_proc where proname = 'wizard_application_progress'), 'progress: the mobile counts only when the rule is published as required');
+-- USI-ADMIN-ONLY (owner 2026-12-01): manual Verify / Locate / Create for an Admin or RTO Manager only, never in Switch view
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI an agent can no longer verify');
+select ok(not coalesce((public.usi_state('e5100000-0000-0000-0000-000000000002')->>'canVerify')::boolean, false), 'USI the agent''s panel has no Verify');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select ok(public.usi_staff_can_use(), 'USI an Admin outside Switch view may use the USI service');
+select ok(exists (select 1 from public.usi_bulk_candidates(25) c where c.application_id = 'e5100000-0000-0000-0000-000000000002' and c.usi = 'BNGH7C75FN'), 'USI bulk verify lists the submitted application with an unverified USI');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select * from public.usi_bulk_candidates(25)$$, '42501', null, 'USI an agent cannot list or bulk verify');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+reset role;
+insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type) values ('b5100000-0000-0000-0000-000000000006', 'Other Admin', 'staff', 'b5100000-0000-0000-0000-000000000004', 'Staff Signs', 'staff');
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e510000-0000-4000-8000-000000000001', 'b5100000-0000-0000-0000-000000000004', now(), now());
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI refused in Switch view');
+reset role;
 select * from finish();
 rollback;

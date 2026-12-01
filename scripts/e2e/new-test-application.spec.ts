@@ -17,6 +17,8 @@ import { SPECIMEN, SPECIMEN_FILE, specimenPassportPng } from "./fixtures/specime
 // /admin/applications/<id>?wizard=1, and skips the upload when the passport was already read. E2E_NEW=1 starts a new application.
 // 4. Marks the application is_test (the UI cannot): with E2E_TARGET=local-stack through the local service key; with E2E_TARGET=hosted
 //    it prints the SQL to run (nothing in this script holds a hosted key).
+// 5. The USI panel's test-mode gate (USI-PROD): outside production it shows the test-mode notice, and Verify / Find / Create stay
+//    usable only on a TEST application (the page's "Test data" badge); a non-TEST application has them switched off.
 // If the passport reader refuses the specimen, the test stops with the reader's own message: it is never bypassed.
 //   E2E_TARGET=... E2E_ADMIN_EMAIL=... E2E_ADMIN_PASSWORD=... [E2E_BUSINESS=PURVA E2E_AGENT=Gourav] npx playwright test -c scripts/e2e/playwright.config.ts new-test-application
 
@@ -60,6 +62,37 @@ async function readerProblem(page: Page): Promise<string> {
   const notices = page.locator('[role="alert"], [data-tone="error"], .text-red-700, .text-red-800');
   const texts = (await notices.allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   return texts.join(" | ");
+}
+
+/**
+ * The USI step of the application form (?stage=N#unique-student-identifier-usi, tried per stage) and its gate (USI-PROD): the panel's
+ * data-usi-gate is "open" only for a TEST application while the service is in test mode, and the notice says the results are not real.
+ */
+async function checkUsiGate(page: Page, applicationId: string) {
+  await page.goto(`/admin/applications/${applicationId}`);
+  await expect(page.getByTestId("application-meta")).toBeVisible({ timeout: 60_000 });
+  const isTest = await page.getByText("Test data", { exact: true }).first().isVisible();
+  const panel = page.getByTestId("usi-panel").first();
+  // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+  for (let stage = 1; stage <= 8 && !(await panel.isVisible()); stage++) {
+    // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+    await page.goto(`/admin/applications/${applicationId}?stage=${stage}#unique-student-identifier-usi`);
+    await panel.waitFor({ state: "visible", timeout: 8_000 }).catch(() => undefined);
+  }
+  await expect(panel, "the USI step shows the USI panel").toBeVisible();
+  // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+  await expect(panel, "the USI service status loads").not.toHaveAttribute("data-usi-gate", "loading", { timeout: 30_000 });
+  const gate = await panel.getAttribute("data-usi-gate");
+  const testMode = await panel.getByTestId("usi-test-mode").isVisible();
+  if (testMode) {
+    await expect(panel.getByTestId("usi-test-mode")).toContainText("USI checks are in test mode, results are not real.");
+    expect(gate, isTest ? "a TEST application may use the USI test environment" : "a real application is switched off in test mode").toBe(isTest ? "open" : "closed");
+    if (!isTest) await expect(panel.getByTestId("usi-verify")).toBeDisabled();
+  } else {
+    await expect(panel.getByTestId("usi-service-unavailable"), "the USI service status answered").toHaveCount(0);
+    expect(gate, "production: every application may use the Registry").toBe("open");
+  }
+  console.log(`USI gate: ${testMode ? "test mode" : "production"}, ${isTest ? "TEST" : "real"} application, gate ${gate}.`);
 }
 
 /** Signs in as the TEST admin (E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD; never stored). */
@@ -159,7 +192,8 @@ test("new TEST application with the specimen passport (USI testing)", async ({ p
   } else {
     console.log(`Hosted: mark it TEST with\n  ${sql}`);
   }
-  await page.goto(`/admin/applications/${applicationId}`);
+  // 5. The USI panel's test-mode gate.
+  await checkUsiGate(page, applicationId);
   console.log(`Link: ${new URL(`/admin/applications/${applicationId}`, baseURL).toString()}`);
 });
 

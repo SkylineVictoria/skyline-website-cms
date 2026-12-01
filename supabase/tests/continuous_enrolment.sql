@@ -342,11 +342,71 @@ begin
  perform pg_temp.chk('setup-gate', 'course_setup_ready is not open to anonymous callers', not has_function_privilege('anon', 'public.course_setup_ready(text)', 'execute'));
  perform pg_temp.chk('setup-gate', 'a course with units only is not ready (no masters, no batch weeks)', not public.course_setup_ready(cC) and cardinality(public.course_setup_gaps(cC)) >= 2,
   array_to_string(public.course_setup_gaps(cC), ' '));
- -- REGULAR-WITHOUT-PREREQ (20261201220000): the Regular batch plan leaves out the course's prerequisite units (taught in the PreReq batch)
- -- and does not list them as missing; course B's master has its prerequisite BP and its regular unit BQ.
  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000a1', 'zz.ce.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
  insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
   values ('zz-ce-admin', 'ZZ CE Admin', 'zz.ce.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000a1', false, true);
+ -- INTAKE-ENROL (20261201240000): students not in an intake show in the intake as not assigned; enrolling one places them from the chosen
+ -- PreReq and Regular starts in one call; an Admin without the RTO Manager permission needs the application.
+ declare iv uuid; gv uuid; rv uuid; pv uuid; sv uuid; sx uuid; sx2 uuid; av uuid; ev uuid; opts jsonb; res jsonb; begin
+  insert into public.course_intakes(course_id, start_date, study_load) values (cB, base, 'voe') returning id into iv;
+  insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'voe', 'ZZ CE B intake', base) returning id into gv;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (iv, 'ZZV', 'ZZ CE B VoE', cB, 'regular', 'voe', gv, 'planned', base) returning id into rv;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (iv, 'ZZP', 'ZZ CE B PreReq', cB, 'prerequisite', 'voe', gv, 'planned', base) returning id into pv;
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+   (rv, bq, 'regular', cB, base + 20, base + 40, 5, 1), (rv, bq, 'regular', cB, base + 60, base + 80, 5, 2),
+   (pv, bp, 'prerequisite', cB, base, base + 10, 5, 1), (pv, bp, 'prerequisite', cB, base + 45, base + 55, 5, 2);
+  sv := pg_temp.mk_student(v_agency, 'ZZ CE Enrol Me'); sx := pg_temp.mk_student(v_agency, 'ZZ CE No Course');
+  update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sv;
+  insert into public.enrollment_applications(agency_id, student_id) values (v_agency, sv) returning id into av;
+  insert into public.enrollment_application_courses(application_id, course_id) values (av, cB);
+  sx2 := pg_temp.mk_student(v_agency, 'ZZ CE Enrol First');
+  update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sx2;
+  insert into public.enrollment_applications(agency_id, student_id) values (v_agency, sx2) returning id into av;
+  insert into public.enrollment_application_courses(application_id, course_id) values (av, cB);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  opts := public.intake_enrol_options();
+  perform pg_temp.chk('intake-enrol', 'a student with an application shows as not assigned for that course, on the VoE calendar',
+   exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sv::text and x->'courses' ? cB and x->>'calendar' = 'voe'));
+  perform pg_temp.chk('intake-enrol', 'a student with no course yet shows as not assigned with no course',
+   exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sx::text and jsonb_array_length(x->'courses') = 0));
+  perform pg_temp.chk('intake-enrol', 'what the enrolment still needs is listed (study reason), and nothing for a ready student',
+   exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sx::text and x->'missing' ? 'study reason')
+   and exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sv::text and jsonb_array_length(x->'missing') = 0),
+   (select string_agg(x->>'missing', ' | ') from jsonb_array_elements(opts->'students') x where x->>'studentId' in (sv::text, sx::text)));
+  perform pg_temp.chk('intake-enrol', 'the intake side offers its next Regular and PreReq starts',
+   exists (select 1 from jsonb_array_elements(opts->'sides') x where x->>'groupId' = gv::text and jsonb_array_length(x->'regularStarts') = 2 and jsonb_array_length(x->'prereqStarts') = 2),
+   (select x::text from jsonb_array_elements(opts->'sides') x where x->>'groupId' = gv::text));
+  perform set_config('rto.carry_over_planning', '', true); -- as the screen calls it: without the suite's planning switch
+  res := public.intake_enrol_student(gv, sv, base + 60, base + 45);
+  perform set_config('rto.carry_over_planning', 'on', true);
+  ev := (res->>'enrolmentId')::uuid;
+  perform pg_temp.chk('intake-enrol', 'enrolled and placed: home in the Regular batch', (select home_cohort_id from public.intake_enrolments where id = ev) = rv, res::text);
+  perform pg_temp.chk('intake-enrol', 'the prerequisite unit is placed from the chosen PreReq start',
+   (select string_agg(u.start_date::text, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bp) = (base + 45)::text,
+   (select string_agg(a.unit_id || '@' || u.start_date, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active'));
+  perform pg_temp.chk('intake-enrol', 'the Regular unit is placed from the chosen Regular start',
+   (select string_agg(u.start_date::text, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bq) = (base + 60)::text);
+  -- the first starts: each unit once, in its first run from the chosen start (not moved on to a later cycle's run)
+  perform set_config('rto.carry_over_planning', '', true);
+  res := public.intake_enrol_student(gv, sx2, base + 20, base);
+  perform set_config('rto.carry_over_planning', 'on', true);
+  perform pg_temp.chk('intake-enrol', 'the first PreReq and Regular starts are kept (each unit placed once, in its first run)',
+   (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+     where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active') = bp || '@0,' || bq || '@20',
+   (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+     where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active'));
+  begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
+  update public.cms_users set rto_manager = false where id = 'zz-ce-admin';
+  begin perform public.intake_enrol_student(gv, sx, null, null); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'an Admin cannot enrol a student without an application', t = 'refused', t);
+  update public.cms_users set rto_manager = true where id = 'zz-ce-admin';
+  perform set_config('request.jwt.claims', '', true);
+ end;
+ -- REGULAR-WITHOUT-PREREQ (20261201220000): the Regular batch plan leaves out the course's prerequisite units (taught in the PreReq batch)
+ -- and does not list them as missing; course B's master has its prerequisite BP and its regular unit BQ.
  insert into public.course_voe_calendars(course_id, method, start_date) values (cB, 'manual', base);
  insert into public.course_voe_units(course_id, unit_id, sort, rates, start_date, end_date) values (cB, bp, 1, '{}', base, base + 10), (cB, bq, 2, '{}', base + 20, base + 40);
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);

@@ -31,6 +31,13 @@ interface IntakeCalendar {
     outside?: { code: string; name: string | null; decision: "pending" | "credit_transfer" | "added_to_course" | "ignored"; courseUnit: string | null }[] }[];
 }
 type AssignTarget = { enrolmentId: string; unitId: string; student: string; code: string };
+// INTAKE-ENROL (owner 2026-12-01): students not in an intake, shown inside each intake as Not assigned; Enrol with the PreReq and Regular start.
+// rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
+interface EnrolStudent { studentId: string; name: string; number: string | null; calendar: "coe" | "voe"; courses: string[]; applications: string[]; missing: string[] }
+interface EnrolStart { date: string; end?: string; units: string }
+// rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
+interface EnrolSide { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: EnrolStart[]; prereqStarts: EnrolStart[]; hasPrereq: boolean }
+interface EnrolOptions { canDirect: boolean; students: EnrolStudent[]; sides: EnrolSide[] }
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
 interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
 interface DetailUnit { batchId: string; unitId: string; code: string; name: string; start: string; end: string; sessions: number; status: string; trainer: string | null; current: boolean; done: boolean; fromMaster: boolean; prerequisites: string[]; holidays: string[] }
@@ -66,13 +73,16 @@ export default function CohortsPage() {
   const [hasPrereq, setHasPrereq] = useState<Record<string, boolean>>({});
   // IMPORTED-INTAKE (owner, 2026-12-01): students imported from aXcelerate go to the course's Imported cohort / intake.
   const [importWaiting, setImportWaiting] = useState<Record<string, number>>({});
+  const [enrolOpts, setEnrolOpts] = useState<EnrolOptions | null>(null);
   const [placing, setPlacing] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
-    const [{ data, error: e }, g, w] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting")]);
+    const [{ data, error: e }, g, w, eo] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting"),
+      supabase.rpc("intake_enrol_options")]);
     setImportWaiting(w.error ? {} : (w.data ?? {}) as Record<string, number>);
+    setEnrolOpts(eo.error ? null : eo.data as EnrolOptions);
     if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); return; }
     setRows((data ?? []) as Cohort[]);
     const list = (g.data ?? []) as CohortGroup[];
@@ -281,6 +291,7 @@ export default function CohortsPage() {
     const open = folded[key] === false;
     const start = sides.map((g) => g.start).sort()[0];
     const CAL = (g: CohortGroup) => (g.calendar === "coe" ? "CoE" : "VoE");
+    const waiting = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId) || !x.courses.length);
     const missing = (cal: "coe" | "voe") => <div className={`rounded-md p-2 ${cal === "coe" ? "bg-primary-50/60" : "bg-sky-50/70"}`}>
       <p className="mb-1 text-xs font-semibold text-foreground-800">{cal === "coe" ? "CoE" : "VoE"} batch</p>
       <p className="rounded border border-dashed border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900">Not set up yet: it needs the {cal === "coe" ? "CoE" : "VoE"} master calendar and the {cal === "coe" ? "CoE" : "VoE"} batch week: its classes, rooms, trainers and times.</p>
@@ -305,6 +316,7 @@ export default function CohortsPage() {
           <span className="font-semibold text-foreground-950">{code} intake</span>
 
           <span className="text-xs text-foreground-600">Starts <b>{fmt(start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
+          {waiting.length ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">{waiting.length} not assigned</span> : null}
         </button>
         {/* INTAKE-VIEW (owner, 2026-12-01): CoE shown first; VoE or All on a click, so the admin can pick. */}
         <div role="group" aria-label="Show" className="inline-flex overflow-hidden rounded-md border border-background-300 text-[11px] font-bold">
@@ -320,6 +332,9 @@ export default function CohortsPage() {
       {/* INTAKE-TABLE (owner, 2026-12-01): a proper group-by without clutter, and Active / Inactive in one click from a drop-down:
           one table, grouped by CoE and VoE, a row per batch (Regular, PreReq, Catch-up) with what it follows, its dates, students,
           classes and an Active / Inactive status. */}
+      {/* // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): Not assigned shown to Admins / RTO Managers inside the open intake; no configurable value. */}
+      {open && canManage && waiting.length && enrolOpts ? <NotAssigned courseId={courseId} code={code} students={waiting} options={enrolOpts}
+        onEnrolled={async (label) => { setError(""); setNotice(label); await load(); }} onError={(m) => { setNotice(""); setError(m); }} /> : null}
       {open ? <div className="overflow-x-auto p-3"><table className="w-full min-w-[760px] text-left text-sm">
         <thead className="text-[11px] uppercase text-foreground-500"><tr>
           <th className="px-2 py-1.5">Batch</th><th className="px-2 py-1.5">Follows</th><th className="px-2 py-1.5">Dates</th>
@@ -548,6 +563,59 @@ export default function CohortsPage() {
 }
 
 /** New Prerequisite / Catch-up batch (owner, 2026-11-30): made on the fly, no master calendar: course, unit, dates, its classes each week, seats. */
+/** INTAKE-ENROL (owner 2026-12-01: "enrol student inside the intake; select only the regular batch start and the prereq start, so a batch is
+ * assigned in 2 clicks"; "first it has to come in the intake as not assigned"). Each student not in an intake: their calendar, the PreReq
+ * start (when the course has prerequisite units) and the Regular start, preselected to the next ones; Enrol enrols and places them. */
+function NotAssigned({ courseId, code, students, options, onEnrolled, onError }: { courseId: string; code: string; students: EnrolStudent[]; options: EnrolOptions;
+  onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void }) {
+  const [pick, setPick] = useState<Record<string, { cal?: "coe" | "voe"; pre?: string; reg?: string }>>({});
+  const [busy, setBusy] = useState("");
+  const sideOf = (cal: "coe" | "voe") => options.sides.find((x) => x.courseId === courseId && x.calendar === cal);
+  const enrol = async (st: EnrolStudent, side: EnrolSide, pre: EnrolStart | undefined, reg: EnrolStart | undefined) => {
+    setBusy(st.studentId);
+    // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): one call enrols and places from the chosen starts; no configurable value.
+    const { data, error } = await supabase.rpc("intake_enrol_student", { p_group: side.groupId, p_student: st.studentId, p_regular_from: reg?.date ?? null, p_prereq_from: pre?.date ?? null });
+    setBusy("");
+    if (error) { onError(`${st.name}: ${error.message}`); return; }
+    const r = data as { prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number };
+    // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): result wording only; no configurable value.
+    await onEnrolled(`${st.name} enrolled in ${code} (${side.calendar === "coe" ? "CoE" : "VoE"}): ${r.prerequisite ?? 0} PreReq, ${(r.regular ?? 0) + (r.nextCycle ?? 0)} Regular unit${(r.regular ?? 0) + (r.nextCycle ?? 0) === 1 ? "" : "s"} placed${r.waiting ? `, ${r.waiting} waiting for a later cycle` : ""}.`);
+  };
+  const sel = "rounded-md border border-background-300 bg-white px-2 py-1 text-xs";
+  return <div className="border-b border-amber-200 bg-amber-50/60 px-3 py-2" data-testid="not-assigned">
+    <p className="mb-1.5 text-xs font-bold uppercase tracking-wide text-amber-900">Not assigned · {students.length}</p>
+    <ul className="space-y-1.5">{students.map((st) => {
+      const p = pick[st.studentId] ?? {};
+      const cal = p.cal ?? st.calendar;
+      const side = sideOf(cal);
+      const pres = side?.hasPrereq ? side.prereqStarts : [];
+      const pre = pres.find((x) => x.date === p.pre) ?? pres[0];
+      // the Regular units start once the prerequisite units have ended
+      const regs = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
+      const reg = regs.find((x) => x.date === p.reg) ?? regs[0];
+      const set = (v: Partial<{ cal: "coe" | "voe"; pre: string; reg: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
+      const noApp = !st.applications.includes(courseId);
+      const blocked = st.missing.length ? `Needs ${st.missing.join(", ")}` : noApp && !options.canDirect ? "Needs an application for this course" : !side ? `No ${cal === "coe" ? "CoE" : "VoE"} side in this intake` : !regs.length ? "No Regular start ahead: use Keep running" : "";
+      return <li key={st.studentId} className="flex flex-wrap items-center gap-2 rounded-md bg-white px-2 py-1.5 text-sm shadow-sm">
+        <Link to={`/admin/students/${st.studentId}`} className="min-w-[10rem] flex-1 font-semibold text-foreground-950 hover:text-primary-700">{st.name}
+          {st.number ? <span className="ml-1 text-xs font-normal text-foreground-500">{st.number}</span> : null}
+          {!st.courses.length ? <span className="ml-1.5 rounded bg-background-100 px-1.5 text-[11px] font-normal text-foreground-600">No course yet</span> : null}</Link>
+        <select aria-label={`${st.name}: calendar`} value={cal} onChange={(e) => set({ cal: e.target.value as "coe" | "voe", pre: undefined, reg: undefined })} className={sel}>
+          <option value="coe">CoE</option><option value="voe">VoE</option></select>
+        {pres.length ? <label className="text-xs text-foreground-600">PreReq{" "}
+          <select aria-label={`${st.name}: PreReq start`} value={pre?.date ?? ""} onChange={(e) => set({ pre: e.target.value, reg: undefined })} className={sel}>
+            {pres.map((x) => <option key={x.date} value={x.date}>{fmt(x.date)} · {x.units}</option>)}</select></label> : null}
+        {regs.length ? <label className="text-xs text-foreground-600">Regular{" "}
+          <select aria-label={`${st.name}: Regular start`} value={reg?.date ?? ""} onChange={(e) => set({ reg: e.target.value })} className={sel}>
+            {regs.map((x) => <option key={x.date} value={x.date}>{fmt(x.date)} · {x.units}</option>)}</select></label> : null}
+        {/* // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): what blocks Enrol, as the database checks it; no configurable value. */}
+        {blocked ? <span className="text-xs font-semibold text-amber-900">{blocked}{st.missing.length ? <> · <Link to={`/admin/students/${st.studentId}`} className="text-primary-700 hover:underline">Open student</Link></> : null}</span>
+          : <button type="button" disabled={!!busy} onClick={() => side && void enrol(st, side, pre, reg)} className={btnPrimary}>{busy === st.studentId ? "Enrolling…" : "Enrol"}</button>}
+      </li>;
+    })}</ul>
+  </div>;
+}
+
 function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated, onCancel }: { type: CohortType; initialCourse?: string; group?: CohortGroup; assign?: AssignTarget; batchId?: string; onCreated: (label: string) => void; onCancel: () => void }) {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [units, setUnits] = useState<{ id: string; code: string; name: string }[]>([]);

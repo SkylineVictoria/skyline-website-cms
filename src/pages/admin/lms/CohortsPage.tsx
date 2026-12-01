@@ -478,6 +478,14 @@ export default function CohortsPage() {
           created"): courses without an intake are not listed; a finished one is offered here to create its intakes. */}
       {/* WIZARD-ONLY (owner 2026-12-01: "if setup is not finished we must bring the user to the wizard only, nothing else"): an
           unfinished course shows nothing here but the way into its setup wizard. */}
+      {/* STUDENT-COUNTS (owner 2026-12-01: "move the count of students waiting to the top so users see how many are in the queue"). */}
+      {(() => {
+        // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students waiting for a batch, at the top of the page; no configurable value.
+        const n = enrolOpts?.students.length ?? 0;
+        return n && canManage ? <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="assign-queue">
+          <i className="ri-user-add-line mr-1" aria-hidden="true" /><b>{n} student{n === 1 ? "" : "s"} waiting for a batch.</b> Open the course marked &ldquo;to assign&rdquo;, then Assign batch.
+        </p> : null;
+      })()}
       {(() => {
         const unfinished = ready ? groups.filter((g) => ready[g.id] === false) : [];
         return unfinished.length ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
@@ -500,20 +508,21 @@ export default function CohortsPage() {
       <div className="space-y-3">
         {groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false)).map((g) => {
           const has = g.rows.length > 0 || cohortGroups.some((x) => x.courseId === g.id) || !!importWaiting[g.id];
+          // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): "move the count of students waiting to the top"; no configurable value.
+          const toAssign = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(g.id) || !x.courses.length).length;
           return <section key={g.id} className="rounded-xl border border-background-200 bg-background-50 shadow-sm">
             <button type="button" aria-expanded={isOpen(g.id, has)} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen(g.id, has) }))} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">
               <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
               <span className="font-semibold text-foreground-950">{g.name}</span>
               {ready && !ready[g.id] ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Setup not finished</span> : null}
+              {toAssign ? <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white">{toAssign} to assign</span> : null}
               <span className="ml-auto text-xs text-foreground-600">{(() => {
                 // COURSE-STUDENTS (owner 2026-12-01: "it says 0 imported; it must show how many students are in this course"): the students of
                 // the course's intakes (imported ones included), and those still waiting to be placed.
                 const mine = cohortGroups.filter((x) => x.courseId === g.id);
                 // rule-policy: technical course-students 2026-12-01 owner (COURSE-STUDENTS): count shown on the course card; fixed, no configurable value.
                 const n = mine.reduce((sum, x) => sum + (x.homeStudents ?? 0), 0);
-                // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students still to assign, shown on the course card; no configurable value.
-                const w = mine.length ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(g.id) || !x.courses.length).length : 0;
-                return `${mine.length} intake${mine.length === 1 ? "" : "s"} · ${n} student${n === 1 ? "" : "s"}${w ? ` · ${w} student${w === 1 ? "" : "s"} to assign` : ""}${importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}`; })()}</span>
+                return `${mine.length} intake${mine.length === 1 ? "" : "s"} · ${n} student${n === 1 ? "" : "s"}${importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}`; })()}</span>
               <i className={`ri-arrow-down-s-line text-lg text-foreground-500 transition ${isOpen(g.id, has) ? "rotate-180" : ""}`} aria-hidden="true" />
             </button>
             {isOpen(g.id, has) ? <div className="space-y-4 border-t border-background-200 p-4">

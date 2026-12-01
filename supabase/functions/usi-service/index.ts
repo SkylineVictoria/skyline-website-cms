@@ -5,8 +5,13 @@
 //     | { action: 'create', applicationId, document: { type, values }, overrides?: { townCityOfBirth?, countryOfBirthCode? } } | { action: 'countries' }
 //   who may run what, consent and the limits are decided by public.usi_access with the caller's own JWT; the student's details come
 //   from the application, never from the request. Results go through public.usi_record (service role), which also writes the audit.
-//   the service role (pg_net from usi_reverify_dispatch, or an operator): { action: 'reverify' } (automatic re-checks),
-//     { action: 'status' } (configuration, no secrets), { action: 'selftest' } (the kit's 3PT cases; refused outside the test environment).
+//     | { action: 'status', applicationId? } (environment, configured, and whether this application may use the Registry; no secrets)
+//   Test mode (USI-PROD, 2026-11-23, owner): outside the production environment the Registry is used only for TEST applications
+//   (enrollment_applications.is_test), so a test-registry USI never reaches a real student; in production a TEST application cannot Create.
+//   the service role (pg_net from usi_reverify_dispatch, or an operator): { action: 'reverify' } (automatic re-checks, same test-mode rule),
+//     { action: 'status' } (configuration, no secrets), { action: 'selftest' } (the kit's 3PT cases; refused outside the test environment),
+//     { action: 'smoke', usi, firstName, familyName | singleName, dateOfBirth, consent: true } (production only: status, GetCountries and
+//     one Verify of a USI whose holder agreed; nothing created, nothing written to the database; refused in the test environment).
 // Secrets: EF_USI_ENVIRONMENT (test | production), EF_USI_KEYSTORE_XML (the keystore XML, or base64 of it), EF_USI_CREDENTIAL_ID,
 // EF_USI_CREDENTIAL_PASSWORD, EF_USI_ORG_CODE, EF_USI_STS_URL, EF_USI_SERVICE_URL. A test configuration can only reach the 3PT hosts and
 // a production one only the production hosts (checkUsiConfig).
@@ -66,6 +71,34 @@ async function record(service: SupabaseClient, callId: number, result: Record<st
   if (error) console.error('usi_record failed', error.code);
 }
 
+/* ------------------------------------------------------------------ test mode */
+const TEST_MODE = 'USI checks are in test mode: they run only on TEST applications, so a test-registry USI never reaches a real student.';
+const TEST_APPLICATION = 'This is a TEST application: a real USI cannot be created for it.';
+const isProduction = () => config().environment === 'production';
+
+/** enrollment_applications.is_test, read with the service role (null: no such application). */
+async function isTestApplication(service: SupabaseClient, applicationId: string): Promise<boolean | null> {
+  // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+  const { data, error } = await service.from('enrollment_applications').select('is_test').eq('id', applicationId).maybeSingle();
+  if (error) throw new Error('The application could not be read.');
+  return data ? data.is_test === true : null;
+}
+
+/** Why this operation may not reach the Registry for this application, or null when it may. */
+function testModeProblem(isTest: boolean, op: 'verify' | 'locate' | 'create'): { error: string; code: string } | null {
+  if (!isProduction() && !isTest) return { error: TEST_MODE, code: 'test_mode' };
+  if (isProduction() && isTest && op === 'create') return { error: TEST_APPLICATION, code: 'test_application' };
+  return null;
+}
+
+/** The gate before any call or limit is used. */
+async function gate(service: SupabaseClient, applicationId: string, op: 'verify' | 'locate' | 'create') {
+  const isTest = await isTestApplication(service, applicationId);
+  if (isTest === null) return json({ error: 'You cannot use the USI service for this application' }, 403);
+  const problem = testModeProblem(isTest, op);
+  return problem ? json(problem, 403) : null;
+}
+
 /** usi_access as the caller; a refusal becomes the HTTP answer. */
 async function access(caller: SupabaseClient, applicationId: string, op: 'verify' | 'locate' | 'create') {
   const { data, error } = await caller.rpc('usi_access', { p_application: applicationId, p_op: op });
@@ -103,10 +136,42 @@ async function verifyAction(caller: SupabaseClient, service: SupabaseClient, bod
   if (!usiNumber) return json({ error: 'Enter the USI first.', code: 'missing_usi' }, 400);
   const problem = validateUsi(usiNumber);
   if (problem) return json({ error: problem, code: 'invalid_usi' }, 400);   // checked here, before any call or limit is used
+  const blocked = await gate(service, applicationId, 'verify');
+  if (blocked) return blocked;
   const { refused, grant } = await access(caller, applicationId, 'verify');
   if (refused) return refused;
   const r = await runVerify(service, grant!.callId, usiNumber, grant!.values);
   return json(r.body, r.status);
+}
+
+/** Bulk verify (Admin / RTO Manager, USI-ADMIN-ONLY 2026-12-01): each application is checked like a single Verify, with the USI already on
+ *  the application; usi_access refuses everyone else and Switch view for each item, and the run stops at the first rate limit. */
+async function bulkVerifyAction(caller: SupabaseClient, service: SupabaseClient, body: Record<string, unknown>) {
+  const ids = Array.isArray(body.applicationIds) ? [...new Set(body.applicationIds.map(String))] : [];
+  if (!ids.length || ids.length > 25 || ids.some((id) => !uuidRe.test(id))) return json({ error: 'Choose between 1 and 25 applications.' }, 400);
+  const results: Array<Record<string, unknown>> = [];
+  for (const applicationId of ids) {
+    const blocked = await gate(service, applicationId, 'verify');
+    if (blocked) { results.push({ applicationId, ...(await blocked.json()) }); continue; }
+    const { refused, grant } = await access(caller, applicationId, 'verify');
+    if (refused) {
+      const r = await refused.json();
+      results.push({ applicationId, ...r });
+      // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+      if (refused.status === 429) break;
+      continue;
+    }
+    const usiNumber = normalizeUsi(String(grant!.values?.usi_number ?? ''));
+    const problem = !usiNumber ? 'No USI on the application.' : validateUsi(usiNumber);
+    if (problem) {
+      await record(service, grant!.callId, { outcome: 'error', errorCode: usiNumber ? 'invalid_usi' : 'missing_usi', error: problem });
+      results.push({ applicationId, error: problem, code: usiNumber ? 'invalid_usi' : 'missing_usi' });
+      continue;
+    }
+    const r = await runVerify(service, grant!.callId, usiNumber, grant!.values);
+    results.push({ applicationId, ...r.body });
+  }
+  return json({ results, stopped: results.length < ids.length });
 }
 
 /** After a USI was found or created: verify it at once (as the same person, within their verify limit). */
@@ -120,6 +185,8 @@ async function followUpVerify(caller: SupabaseClient, service: SupabaseClient, a
 async function locateAction(caller: SupabaseClient, service: SupabaseClient, body: Record<string, unknown>) {
   const applicationId = String(body.applicationId ?? '');
   if (!uuidRe.test(applicationId)) return json({ error: 'Choose an application.' }, 400);
+  const blocked = await gate(service, applicationId, 'locate');
+  if (blocked) return blocked;
   const { refused, grant } = await access(caller, applicationId, 'locate');
   if (refused) return refused;
   const v = grant!.values;
@@ -153,6 +220,8 @@ async function createAction(caller: SupabaseClient, service: SupabaseClient, bod
   const docProblems = usiDocumentProblems(type, doc.values ?? {});
   if (Object.keys(docProblems).length) return json({ error: 'Complete the identity document.', code: 'document_required', problems: docProblems }, 422);
   const documentXml = usiDocumentXml(type, doc.values ?? {});
+  const blocked = await gate(service, applicationId, 'create');
+  if (blocked) return blocked;
   const { refused, grant } = await access(caller, applicationId, 'create');
   if (refused) return refused;
   const v = grant!.values, callId = grant!.callId, client = usi();
@@ -203,6 +272,14 @@ async function reverify(service: SupabaseClient) {
   const work = (data ?? []) as { callId: number; applicationId: string; usi: string; values: Values }[];
   const tally: Record<string, number> = {};
   for (const w of work) {
+    // Test mode: a real student's re-check is not sent to the test Registry (the claimed call is closed with the reason).
+    const isTest = await isTestApplication(service, w.applicationId);
+    const problem = testModeProblem(isTest === true, 'verify');
+    if (problem) {
+      await record(service, w.callId, { outcome: 'error', errorCode: problem.code, error: problem.error });
+      tally[problem.code] = (tally[problem.code] ?? 0) + 1;
+      continue;
+    }
     const r = await runVerify(service, w.callId, w.usi, w.values);
     const key = r.status === 200 ? String((r.body as { outcome: string }).outcome) : 'error';
     tally[key] = (tally[key] ?? 0) + 1;
@@ -316,6 +393,48 @@ async function selftest() {
   return json({ environment: cfg.environment, runtime: { deno: Deno.version.deno }, crypto, tokenRequests: fetches, passed: results.filter((r) => r.pass).length, total: results.length, results, failures });
 }
 
+/** Configuration as the status answers it (no secrets). */
+function configStatus() {
+  const cfg = config();
+  let problem = '';
+  try { new UsiClient(cfg); } catch (e) { problem = (e as Error).message; }
+  return { cfg, configured: !problem, problem: problem || null };
+}
+
+/**
+ * Production smoke test (USI-PROD): status, GetCountries and one Verify of a USI whose holder agreed to the check. No Create, no Locate,
+ * nothing written to the database; the answer carries the outcome and the per-field match only (no names, no date of birth, no USI).
+ */
+async function smoke(body: Record<string, unknown>) {
+  const { cfg, configured, problem } = configStatus();
+  if (cfg.environment !== 'production') return json({ error: 'The smoke test runs only in the production environment (use selftest in test).' }, 403);
+  // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+  if (body.consent !== true) return json({ error: 'Send consent: true: the USI holder must agree to this check.', code: 'consent_required' }, 400);
+  const usiNumber = normalizeUsi(String(body.usi ?? ''));
+  const usiProblem = usiNumber ? validateUsi(usiNumber) : 'Enter the USI first.';
+  const str = (k: string) => String(body[k] ?? '').trim();
+  const dateOfBirth = str('dateOfBirth');
+  const names = str('singleName') ? { singleName: str('singleName') } : { firstName: str('firstName'), familyName: str('familyName') };
+  const missing = [usiProblem, !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth) && 'dateOfBirth as YYYY-MM-DD',
+    !('singleName' in names) && !(names.firstName && names.familyName) && 'firstName and familyName, or singleName'].filter(Boolean);
+  if (missing.length) return json({ error: `Check: ${missing.join('; ')}.`, code: 'invalid_input' }, 400);
+  // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+  const steps: { step: string; ok: boolean; detail?: unknown }[] = [{ step: 'status', ok: configured, detail: { environment: cfg.environment, orgCode: cfg.orgCode || null, problem } }];
+  if (!configured) return json({ environment: cfg.environment, passed: false, steps });
+  const client = new UsiClient(cfg);
+  try {
+    const list = await client.countries();
+    steps.push({ step: 'GetCountries', ok: list.some((c) => c.code === '1101'), detail: { count: list.length } });
+  } catch (e) { steps.push({ step: 'GetCountries', ok: false, detail: { code: errorCode(e), error: errorText(e) } }); }
+  try {
+    const r = await client.verify({ usi: usiNumber, ...names, dateOfBirth });
+    const outcome = verifyOutcome(r);
+    // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+    steps.push({ step: 'Verify', ok: outcome === 'valid', detail: { outcome, usiStatus: r.usiStatus, matches: { firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth } } });
+  } catch (e) { steps.push({ step: 'Verify', ok: false, detail: { code: errorCode(e), error: errorText(e) } }); }
+  return json({ environment: cfg.environment, passed: steps.every((s) => s.ok), steps });
+}
+
 /* ------------------------------------------------------------------ entry */
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -328,14 +447,13 @@ Deno.serve(async (req: Request) => {
 
   if (isServiceCaller(authorization, serviceKey, url)) {
     if (action === 'status') {
-      const cfg = config();
-      let problem = '';
-      try { new UsiClient(cfg); } catch (e) { problem = (e as Error).message; }
-      return json({ configured: !problem, problem: problem || null, environment: cfg.environment || null, orgCode: cfg.orgCode || null, tokenCached: shared?.tokenCached ?? false, tokenFetches });
+      const { cfg, configured, problem } = configStatus();
+      return json({ configured, problem, environment: cfg.environment || null, orgCode: cfg.orgCode || null, tokenCached: shared?.tokenCached ?? false, tokenFetches });
     }
     try {
       if (action === 'reverify') return await reverify(service);
       if (action === 'selftest') return await selftest();
+      if (action === 'smoke') return await smoke(body);
     } catch (e) {
       console.error('service action failed', errorCode(e));
       return json({ error: friendly(e), code: errorCode(e) }, 500);
@@ -350,7 +468,25 @@ Deno.serve(async (req: Request) => {
   const { data: user, error: userError } = await caller.auth.getUser();
   if (userError || !user?.user) return json({ error: 'Sign in first.' }, 401);
   try {
+    // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+    if (action === 'status') {
+      // What the panel needs to show test mode and switch the buttons off; is_test is read as the caller (RLS), so only an application
+      // the caller can see answers anything about itself.
+      const { cfg, configured } = configStatus();
+      const environment = cfg.environment || null, applicationId = String(body.applicationId ?? '');
+      let isTest: boolean | null = null;
+      if (uuidRe.test(applicationId)) {
+        // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+        const { data } = await caller.from('enrollment_applications').select('is_test').eq('id', applicationId).maybeSingle();
+        isTest = data ? data.is_test === true : null;
+      }
+      const problem = isTest === null ? null : testModeProblem(isTest, 'verify');
+      const createProblem = isTest === null ? null : testModeProblem(isTest, 'create');
+      return json({ environment, configured, testMode: environment !== 'production', isTest,
+        canUseRegistry: isTest !== null && !problem, canCreate: isTest !== null && !createProblem, reason: (problem ?? createProblem)?.error ?? null });
+    }
     if (action === 'verify') return await verifyAction(caller, service, body);
+    if (action === 'bulk_verify') return await bulkVerifyAction(caller, service, body);
     if (action === 'locate') return await locateAction(caller, service, body);
     if (action === 'create') return await createAction(caller, service, body);
     if (action === 'countries') return json({ countries: (await countries(usi())).filter((c) => c.current).map((c) => ({ code: c.code, name: c.name })) });

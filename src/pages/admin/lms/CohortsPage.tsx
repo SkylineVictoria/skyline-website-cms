@@ -475,8 +475,13 @@ export default function CohortsPage() {
               <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
               <span className="font-semibold text-foreground-950">{g.name}</span>
               {ready && !ready[g.id] ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Setup not finished</span> : null}
-              <span className="ml-auto text-xs text-foreground-600">{(() => { const r = cohortGroups.filter((x) => x.courseId === g.id && !x.imported).length, i = cohortGroups.filter((x) => x.courseId === g.id && x.imported).length;
-                return `${r} regular intake${r === 1 ? "" : "s"} · ${i} imported${importWaiting[g.id] ? ` · ${importWaiting[g.id]} to place` : ""}`; })()}</span>
+              <span className="ml-auto text-xs text-foreground-600">{(() => {
+                // COURSE-STUDENTS (owner 2026-12-01: "it says 0 imported; it must show how many students are in this course"): the students of
+                // the course's intakes (imported ones included), and those still waiting to be placed.
+                const mine = cohortGroups.filter((x) => x.courseId === g.id);
+                // rule-policy: technical course-students 2026-12-01 owner (COURSE-STUDENTS): count shown on the course card; fixed, no configurable value.
+                const n = mine.reduce((sum, x) => sum + (x.homeStudents ?? 0), 0);
+                return `${mine.length} intake${mine.length === 1 ? "" : "s"} · ${n} student${n === 1 ? "" : "s"}${importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}`; })()}</span>
               <i className={`ri-arrow-down-s-line text-lg text-foreground-500 transition ${isOpen(g.id, has) ? "rotate-180" : ""}`} aria-hidden="true" />
             </button>
             {isOpen(g.id, has) ? <div className="space-y-4 border-t border-background-200 p-4">

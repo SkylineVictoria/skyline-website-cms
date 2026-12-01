@@ -10,8 +10,9 @@ select lives_ok($$select count(*) from public.avetmiss_full_audit()$$, 'the full
 select ok((select bool_and(severity in ('critical', 'warning')) from public.avetmiss_full_audit()) is not false, 'every finding has a severity');
 select ok((select bool_and(rule ~ '^AVM-[A-Z]+-[0-9]{3}$') from public.avetmiss_full_audit()) is not false, 'every finding names its rule');
 select has_table('public', 'avetmiss_outcome_reconcile', 'unmatched assessment results are kept for staff');
-select ok(pg_get_functiondef('public.asm_outcome_to_avetmiss'::regproc) like '%if v_matches <> 1 then%', 'a result applies to exactly one unit enrolment');
-select ok(pg_get_functiondef('public.asm_outcome_to_avetmiss'::regproc) like '%not in (''40'', ''41'', ''51'', ''52'', ''60'', ''61'')%', 'withdrawal, RPL, credit transfer and superseded outcomes are never overwritten');
+-- UNIT-ENROLMENT-FROM-ALLOCATION (20261201030000): the rule moved unchanged into asm_outcome_apply, which the sign-off trigger calls
+select ok(pg_get_functiondef('public.asm_outcome_apply(uuid,boolean)'::regprocedure) like '%if v_matches <> 1 then%' and pg_get_functiondef('public.asm_outcome_to_avetmiss'::regproc) like '%asm_outcome_apply(new.id, true)%', 'a result applies to exactly one unit enrolment');
+select ok(pg_get_functiondef('public.asm_outcome_apply(uuid,boolean)'::regprocedure) like '%not in (''40'', ''41'', ''51'', ''52'', ''60'', ''61'')%', 'withdrawal, RPL, credit transfer and superseded outcomes are never overwritten');
 select is((select count(*)::int from public.avetmiss_guard_gaps()), 0, 'no AVETMISS column without a guard');
 select ok(exists (select 1 from pg_trigger where tgname = 'asm_outcome_to_avetmiss'), 'the sign-off trigger is installed');
 

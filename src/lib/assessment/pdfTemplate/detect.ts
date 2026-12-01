@@ -13,7 +13,7 @@
  */
 import type { Box, DrawnRect, PageModel, PageText } from "./pageModel";
 import { tablesOf } from "./student";
-import { AUTO_KEYS, TRAINER_PAGES, type FieldStep, toFraction, type AutoKey, type FieldKind, type FieldRole, type PageKind, type PdfTemplate, type Rect, type TemplateField, type TemplatePage, type TemplateQuestion, type TemplateTask } from "./model";
+import { AUTO_KEYS, SMS_ENTRY_BOX, TRAINER_PAGES, type FieldStep, toFraction, type AutoKey, type FieldKind, type FieldRole, type PageKind, type PdfTemplate, type Rect, type TemplateField, type TemplatePage, type TemplateQuestion, type TemplateTask } from "./model";
 
 export const DETECTOR_VERSION = "asm-pdf-detect/1";
 
@@ -320,6 +320,8 @@ export function detectTemplate(models: PageModel[], pdf: DetectInput, at = new D
         continue;
       }
       used.add(s);
+      // office use "entered into the Student Management System — Initial / Updated": not a field (SMS_ENTRY_BOX)
+      if (SMS_ENTRY_BOX.test(word)) continue;
       // "4. Assessment Submission Method": ticked from the record (online through the LMS), never by hand
       const method = submissionOption(word);
       if (method && /Assessment Submission Method/i.test(all)) { add({ page: no, ...pad(s, 1.5), role: "auto", kind: "auto", questionKey: null, label: word, dataKey: "submission_method", option: method }); continue; }
@@ -473,7 +475,7 @@ function labelled(p: Page, page: number, label: string, box: Box, role: FieldRol
     if (sig) return { ...base, role: "auto", kind: "auto", dataKey: "signed_date", slot: sig.slot, ...(sig.slot === "ack" ? { step: "acknowledge" as const } : {}) };
     return { ...base, role, kind: "date" };
   }
-  if (/^(initial|updated)$/i.test(clean(words))) return { ...base, role: "trainer", kind: "checkbox" };
+  if (SMS_ENTRY_BOX.test(clean(words)) || SMS_ENTRY_BOX.test(clean(label))) return null;
   return { ...base, role, kind: "text" };
 }
 

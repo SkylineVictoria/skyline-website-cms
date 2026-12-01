@@ -3,10 +3,11 @@ import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButt
 import { supabase } from "@/pages/admin/lib/supabase";
 import { generateClassSessions, loadClassSessions, rto, type RtoCourse, type RtoIntake } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import VicBreaksReview from "./VicBreaksReview";
 
 /** Every break belongs to one course (owner, 2026-11-26; migration 20261127040517). courseId null only on a database without course_id. */
-interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null }
-type Draft = { id: string | null; label: string; startDate: string; endDate: string; courseId: string | null };
+interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null }
+type Draft = { id: string | null; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null };
 
 const DAY = 86_400_000;
 const parse = (s: string) => new Date(s + "T00:00:00Z");
@@ -25,24 +26,32 @@ export default function LmsTermBreaksPage() {
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [showPast, setShowPast] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  // Import from the Victorian school calendar (owner, 2026-11-30): the school holidays become term breaks of one course or every course.
+  // The course comes from the page filter (Every course = all courses); VicBreaksReview lists the holidays to change and apply.
+  const [vic, setVic] = useState<{ courseId: string; from: string; to: string } | null>(null);
 
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [perCourse, setPerCourse] = useState(true);
   const [filter, setFilter] = useState("");
+  // LMS-RESTRUCTURE phase 1: a holiday may apply to every course (no course) and to one campus (location) or all.
+  const [campuses, setCampuses] = useState<{ id: string; name: string }[]>([]);
   const load = useCallback(async () => {
-    type Row = { id: string; label: string; start_date: string; end_date: string; course_id?: string | null };
+    type Row = { id: string; label: string; start_date: string; end_date: string; course_id?: string | null; location_id?: string | null };
     let res: { data: unknown[] | null; error: { message: string } | null } =
-      await supabase.from("academic_breaks").select("id, label, start_date, end_date, course_id").order("start_date");
+      await supabase.from("academic_breaks").select("id, label, start_date, end_date, course_id, location_id").order("start_date");
+    if (res.error && /location_id/i.test(res.error.message)) res = await supabase.from("academic_breaks").select("id, label, start_date, end_date, course_id").order("start_date");
     // Before the COURSE-BREAKS update (migration 20261116140000) every break is for every course.
     if (res.error && /course_id/i.test(res.error.message)) {
       setPerCourse(false);
       res = await supabase.from("academic_breaks").select("id, label, start_date, end_date").order("start_date");
     }
     if (res.error) throw new Error(res.error.message);
-    setRows(((res.data ?? []) as Row[]).map(b => ({ id: b.id, label: b.label, startDate: b.start_date, endDate: b.end_date, courseId: b.course_id ?? null })));
+    setRows(((res.data ?? []) as Row[]).map(b => ({ id: b.id, label: b.label, startDate: b.start_date, endDate: b.end_date, courseId: b.course_id ?? null, locationId: b.location_id ?? null })));
   }, []);
   useEffect(() => {
-    Promise.all([load(), rto<{ rtoManager: boolean }>("me").then(me => setCanEdit(me.rtoManager)), rto<RtoCourse[]>("course_list").then(setCourses)])
+    Promise.all([load(), rto<{ rtoManager: boolean; admin: boolean }>("me").then(me => setCanEdit(me.rtoManager || me.admin)),
+      supabase.from("locations").select("id, name").eq("is_active", true).order("sort").then(({ data }) => setCampuses((data ?? []) as { id: string; name: string }[])), rto<RtoCourse[]>("course_list").then(setCourses)])
       .catch(e => setError(e instanceof Error ? e.message : "Unable to load term breaks"))
       .finally(() => setLoading(false));
   }, [load]);
@@ -67,10 +76,9 @@ export default function LmsTermBreaksPage() {
     for (const id of ids) { try { await generateClassSessions(id); done += 1; } catch { /* an intake without class times has nothing to plan */ } }
     return done;
   };
-  const replanNote = (n: number) => n ? ` Classes updated for ${n} intake${n === 1 ? "" : "s"}.` : "";
+  const replanNote = (n: number) => n ? ` Classes updated for ${n} cohort${n === 1 ? "" : "s"}.` : "";
 
-  const draftProblem = !draft ? "" : perCourse && !draft.courseId ? "Choose the course."
-    : !draft.label.trim() ? "Enter a name."
+  const draftProblem = !draft ? "" : !draft.label.trim() ? "Enter a name."
     : draft.label.trim().length > 80 ? "The name can be at most 80 characters."
     : !draft.startDate || !draft.endDate ? "Enter the first and last day."
     : draft.endDate < draft.startDate ? "The last day must be on or after the first day." : "";
@@ -79,7 +87,7 @@ export default function LmsTermBreaksPage() {
   const save = async () => {
     if (!draft || draftProblem || busy) return;
     setBusy(true); setError(""); setNotice("");
-    const values = { label: draft.label.trim(), start_date: draft.startDate, end_date: draft.endDate, ...(perCourse ? { course_id: draft.courseId } : {}) };
+    const values = { label: draft.label.trim(), start_date: draft.startDate, end_date: draft.endDate, ...(perCourse ? { course_id: draft.courseId, location_id: draft.locationId } : {}) };
     try {
       const { error: e } = draft.id
         ? await supabase.from("academic_breaks").update(values).eq("id", draft.id)
@@ -113,11 +121,14 @@ export default function LmsTermBreaksPage() {
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
         <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Term breaks</h1>
-        <p className="mt-2 text-sm text-foreground-600">No classes are held on these days. Each break is for one course only. When you add, change or delete a break, every running intake's classes move automatically. Public holidays come from HR (confirmed holidays only) and are skipped too.</p>
+        <p className="mt-2 text-sm text-foreground-600">No classes are held on these days. Each break is for one course only. When you add, change or delete a break, every running cohort's classes move automatically. Public holidays come from HR (confirmed holidays only) and are skipped too.</p>
       </div>
       <div className="flex flex-wrap gap-2">
       <AxcelerateImportButton entities={["breaks"]} label="Import breaks from aXcelerate" onDone={() => void load()} />
-      {canEdit && !draft && <button type="button" onClick={() => { setDraft({ id: null, label: "", startDate: "", endDate: "", courseId: filter || null }); setNotice(""); }}
+      {canEdit && perCourse && !vic && <button type="button" onClick={() => { setVic({ courseId: filter, from: today, to: new Date(parse(today).getTime() + 365 * DAY).toISOString().slice(0, 10) }); setNotice(""); }}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-background-300 bg-background-50 px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100">
+        <i className="ri-sparkling-2-line" aria-hidden="true" />Fill term breaks with Victorian holidays</button>}
+      {canEdit && !draft && <button type="button" onClick={() => { setDraft({ id: null, label: "", startDate: "", endDate: "", courseId: filter || null, locationId: null }); setNotice(""); }}
         className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Add break</button>}
       </div>
     </div>
@@ -125,12 +136,19 @@ export default function LmsTermBreaksPage() {
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
     {notice && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
 
+    {vic && courses.length ? <VicBreaksReview courseIds={vic.courseId ? [vic.courseId] : courses.map(c => c.id)} from={vic.from} to={vic.to} onClose={() => setVic(null)}
+      onApplied={async added => { await load(); const n = added ? await replanClasses() : 0; setNotice(added ? `${added} school holiday break${added === 1 ? "" : "s"} added from the Victorian school calendar.${replanNote(n)}` : "The term breaks already match the Victorian school calendar."); }} /> : null}
     {draft && <section className={card + " p-5"} aria-label={draft.id ? "Edit break" : "Add break"}>
       <h2 className="font-heading text-lg font-bold text-foreground-950">{draft.id ? "Edit break" : "Add break"}</h2>
       {perCourse && <label className="mt-3 block text-sm font-medium text-foreground-800">Applies to
         <SearchableSelect className={inputClass + " mt-1"} value={draft.courseId ?? ""} onChange={e => setDraft(d => d && { ...d, courseId: e.target.value || null })}>
-          <option value="">Choose a course</option>
+          <option value="">All courses</option>
           {courses.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+        </SearchableSelect></label>}
+      {perCourse && campuses.length > 0 && <label className="mt-3 block text-sm font-medium text-foreground-800">Campus
+        <SearchableSelect className={inputClass + " mt-1"} value={draft.locationId ?? ""} onChange={e => setDraft(d => d && { ...d, locationId: e.target.value || null })}>
+          <option value="">All campuses</option>
+          {campuses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </SearchableSelect></label>}
       <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_180px]">
         <label className="block text-sm font-medium text-foreground-800">Name
@@ -164,27 +182,50 @@ export default function LmsTermBreaksPage() {
       </div>
       {loading ? <p className="py-8 text-center text-sm text-foreground-500">Loading…</p>
       : !shown.length ? <p className="py-8 text-center text-sm text-foreground-500">{canEdit ? "No breaks yet. Add the term breaks for the year." : "No breaks set."}</p>
-      : <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm">
-        <thead><tr className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500">
-          <th className="px-2 py-2 font-semibold">Break</th><th className="px-2 py-2 font-semibold">Applies to</th><th className="px-2 py-2 font-semibold">First day</th><th className="px-2 py-2 font-semibold">Last day</th>
-          <th className="px-2 py-2 text-right font-semibold">Days</th><th className="px-2 py-2" /></tr></thead>
-        <tbody>{shown.map(r => {
-          const clash = overlaps(r);
-          const now = r.startDate <= today && today <= r.endDate;
-          return <tr key={r.id} className={`border-b border-background-100 ${r.endDate < today ? "text-foreground-400" : ""}`}>
-            <td className="px-2 py-2 font-semibold text-foreground-900">{r.label}
-              {now && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Now</span>}
-              {clash.length > 0 && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" title={clash.map(o => o.label).join(", ")}>Overlaps</span>}</td>
-            <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.courseId ? "bg-primary-50 text-primary-800" : "bg-background-200 text-foreground-700"}`} title={r.courseId ? courses.find(c => c.id === r.courseId)?.name : undefined}>{courseLabel(r.courseId)}</span></td>
-            <td className="px-2 py-2">{fmt(r.startDate)}</td>
-            <td className="px-2 py-2">{fmt(r.endDate)}</td>
-            <td className="px-2 py-2 text-right">{days(r.startDate, r.endDate)}</td>
-            <td className="px-2 py-2 text-right whitespace-nowrap">{canEdit && <>
-              <button type="button" disabled={busy} onClick={() => { setDraft({ ...r }); setNotice(""); }} className="text-xs font-semibold text-primary-700 hover:underline">Edit</button>
-              <button type="button" disabled={busy} onClick={() => void remove(r)} className="ml-3 text-xs font-semibold text-red-700 hover:underline">Delete</button></>}</td>
-          </tr>;
-        })}</tbody>
-      </table></div>}
+      : <div className="mt-3 space-y-3">{(() => {
+        // One section per course (breaks for every course first), each listing its breaks in date order.
+        const groups = new Map<string, BreakRow[]>();
+        for (const r of shown) { const key = r.courseId ?? ""; groups.set(key, [...(groups.get(key) ?? []), r]); }
+        const keys = [...groups.keys()].sort((x, y) => (x === "" ? -1 : y === "" ? 1 : courseLabel(x).localeCompare(courseLabel(y))));
+        const single = keys.length === 1;
+        return keys.map(key => {
+          const list = groups.get(key) ?? [];
+          const course = key ? courses.find(c => c.id === key) : undefined;
+          const open = single || openGroups.has(key);
+          const next = list.find(r => r.endDate >= today);
+          const toggle = () => setOpenGroups(s => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+          return <div key={key || "all"} className="overflow-hidden rounded-xl border border-background-200">
+            <button type="button" onClick={toggle} disabled={single} aria-expanded={open}
+              className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 bg-background-100/70 px-4 py-3 text-left hover:bg-background-100 disabled:cursor-default">
+              <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{key ? course?.code ?? "Course" : "All courses"}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold text-foreground-900">{key ? course?.name ?? "" : "Breaks for every course"}</span>
+              <span className="text-xs text-foreground-600">{list.length} break{list.length === 1 ? "" : "s"}{next ? ` · next ${fmt(next.startDate)}` : ""}</span>
+              {single ? null : <i className={"ri-arrow-down-s-line text-lg text-foreground-500 transition-transform " + (open ? "rotate-180" : "")} aria-hidden="true" />}
+            </button>
+            {open ? <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm">
+              <thead><tr className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500">
+                <th className="px-4 py-2 font-semibold">Break</th><th className="px-2 py-2 font-semibold">First day</th><th className="px-2 py-2 font-semibold">Last day</th>
+                <th className="px-2 py-2 text-right font-semibold">Days</th><th className="px-4 py-2" /></tr></thead>
+              <tbody>{list.map(r => {
+                const clash = overlaps(r);
+                const now = r.startDate <= today && today <= r.endDate;
+                return <tr key={r.id} className={`border-b border-background-100 last:border-0 ${r.endDate < today ? "text-foreground-400" : ""}`}>
+                  <td className="px-4 py-2 font-semibold text-foreground-900">{r.label}
+                    {r.locationId ? <span className="ml-2 text-xs font-normal text-foreground-500">{campuses.find(c => c.id === r.locationId)?.name ?? "One campus"}</span> : null}
+                    {now && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Now</span>}
+                    {clash.length > 0 && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" title={clash.map(o => o.label).join(", ")}>Overlaps</span>}</td>
+                  <td className="px-2 py-2">{fmt(r.startDate)}</td>
+                  <td className="px-2 py-2">{fmt(r.endDate)}</td>
+                  <td className="px-2 py-2 text-right">{days(r.startDate, r.endDate)}</td>
+                  <td className="whitespace-nowrap px-4 py-2 text-right">{canEdit && <>
+                    <button type="button" disabled={busy} onClick={() => { setDraft({ ...r }); setNotice(""); }} className="text-xs font-semibold text-primary-700 hover:underline">Edit</button>
+                    <button type="button" disabled={busy} onClick={() => void remove(r)} className="ml-3 text-xs font-semibold text-red-700 hover:underline">Delete</button></>}</td>
+                </tr>;
+              })}</tbody>
+            </table></div> : null}
+          </div>;
+        });
+      })()}</div>}
     </section>
   </div>;
 }

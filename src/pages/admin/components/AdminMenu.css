@@ -196,3 +196,10 @@
 .admin-nav-children .admin-nav-item { font-size: .8125rem; }
 .admin-nav-children .admin-nav-label { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; }
 .admin-nav-children .admin-nav-children { margin-left: .55rem; padding-left: .25rem; }
+
+/* LMS-RESTRUCTURE phase 3: live counts and the separator above Setup and the office modules. */
+.admin-nav-badge { flex: none; margin-left: auto; min-width: 1.4rem; padding: 0 .4rem; border-radius: 999px; background: var(--nav-accent); color: var(--nav-bg);
+  font-size: .7rem; font-weight: 700; line-height: 1.25rem; text-align: center; font-variant-numeric: tabular-nums; }
+.admin-nav-module .admin-nav-badge { margin-left: .4rem; }
+.admin-nav-divider { list-style: none; height: 0; margin: .5rem .75rem; border-top: 1px solid var(--nav-line); }
+.admin-nav[data-collapsed="true"] .admin-nav-badge { position: absolute; top: .15rem; right: .15rem; min-width: 1rem; padding: 0 .25rem; font-size: .6rem; line-height: 1rem; }

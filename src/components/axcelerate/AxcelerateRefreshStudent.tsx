@@ -30,7 +30,7 @@ export default function AxcelerateRefreshStudent({ studentId, onDone }: { studen
   const result = run?.cursor?.results?.[0];
   return <>
     <Button size="sm" variant="outline" icon="ri-refresh-line" onClick={() => { setOpen(true); setRun(null); setError(''); }} data-testid="axcelerate-refresh-student">Refresh from aXcelerate</Button>
-    <Modal open={open} title="Refresh from aXcelerate" keepOpen={busy} onClose={() => { if (!busy) setOpen(false); }}
+    <Modal closable={!busy} open={open} title="Refresh from aXcelerate" keepOpen={busy} onClose={() => { if (!busy) setOpen(false); }}
       footer={<>
         <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>Close</Button>
         {!run || run.status !== 'done' ? <Button disabled={busy} onClick={() => void refresh()} data-testid="axcelerate-refresh-start">{busy ? 'Importing…' : 'Refresh now'}</Button> : null}

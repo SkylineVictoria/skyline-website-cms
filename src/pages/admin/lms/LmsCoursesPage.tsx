@@ -1,11 +1,17 @@
+import QuickCalendarsSetup from "@/pages/admin/lms/QuickCalendarsSetup";
+import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
+import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
+import { useImportAllowed } from "@/lib/axcelerateImport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ListPane from "@/pages/admin/components/ListPane";
 import { paneGrid, useListPane, type Pane } from "@/pages/admin/lib/listPane";
 import { courseWeeksLabel, generateClassSessions, HOURS_PER_WEEK, intakeDefaultName, registeredWeeks, loadIntakeLoads, loadUnitHours, rto, rtoFlow, setIntakeLoad, shownHours, type CourseDetail, type IntakeDetail, type RtoCourse, type StudyLoad, type UnitHours } from "@/pages/admin/lib/rto";
-import TrainingGovCourseImport, { SavedTrainingGovDetails } from "./TrainingGovCourseImport";
+import TrainingGovCourseImport, { TrainingGovOverview } from "./TrainingGovCourseImport";
+import CricosOverview from "./CricosOverview";
+import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import { CourseFacts } from "@/pages/admin/components/rto/CourseSteps";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { DangerDialog } from "@/pages/admin/components/ui";
+import { Button, DangerDialog, Modal } from "@/pages/admin/components/ui";
 import { invokeTga } from "@/pages/admin/lib/tga";
 import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSection";
 import TrainingGovBulkSync from "@/pages/admin/components/rto/TrainingGovBulkSync";
@@ -78,7 +84,7 @@ const PURGE_LABELS: Record<string, string> = {
   "intake_enrolment_units": "student unit placement", "intake_units": "intake unit", "intake_class_times": "weekly class time", "intake_trainers": "intake trainer",
   "unit_contents": "learning content item", "lms_unit_resources": "unit resource", "asm_assessments": "assessment", "asm_submissions": "submission",
   "asm_unit_outcomes": "unit result", "course_completions": "certificate / statement", "class_attendance": "attendance mark", "attendance_marks": "attendance mark",
-  "course_fee_items": "fee line", "course_fee_setups": "fee setup", "course_coe_units": "CoE master timetable row", "course_voe_units": "VoE master timetable row", "intake_batches": "class batch", "batch_students": "batch membership", "enrollment_application_courses": "application course choice",
+  "course_fee_items": "fee line", "course_fee_setups": "fee setup", "course_coe_units": "CoE master calendar row", "course_voe_units": "VoE master calendar row", "intake_batches": "class batch", "batch_students": "batch membership", "enrollment_application_courses": "application course choice",
   "rto_enrolment_units": "student unit", "lms_intake_students": "intake allocation", "course_term_breaks": "term break", "intake_groups": "intake group",
 };
 /** Our own labels are singular ("class" -> "classes"); labels made from a table name are already plural and stay as they are. */
@@ -101,14 +107,15 @@ export default function LmsCoursesPage() {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [addingCourse, setAddingCourse] = useState<null | "tga">(null);
   const [selectedId, setSelectedId] = useState("");
-  const savedPane = useListPane("courses");
+  // COURSES-LIST-OPEN (owner, 2026-12-01: "not all courses are displayed"): the course list starts open (a new key, so an earlier fold is not kept).
+  const savedPane = useListPane("courses-open", false);
   const [addMenu, setAddMenu] = useState(false);
-  // The Master timetable is a wide table: on that tab the course list is folded unless it is opened there.
+  // The Master calendar is a wide table: on that tab the course list is folded unless it is opened there.
   const [masterList, setMasterList] = useState(false);
   const [detail, setDetail] = useState<CourseDetail | null>(null);
-  /** Whether the selected course's master timetable (wizard step 4) is saved; null while unknown. */
+  /** Whether the selected course's master calendar (wizard step 4) is saved; null while unknown. */
   const [masterSaved, setMasterSaved] = useState<boolean | null>(null);
-  // Whether the course's VoE weekly calendar is saved (null: not read yet, or not available on this database).
+  // Whether the course's VoE master calendar is saved (null: not read yet, or not available on this database).
   const [voeSaved, setVoeSaved] = useState<boolean | null>(null);
   const [unitHours, setUnitHours] = useState<Record<string, UnitHours>>({});
   const [query, setQuery] = useState("");
@@ -126,17 +133,39 @@ export default function LmsCoursesPage() {
   const [editing, setEditing] = useState(false);
   const [bulkSync, setBulkSync] = useState(false);
   const [fromDocs, setFromDocs] = useState(false);
+  // CRM-COURSE-IMPORT (owner, 2026-12-01: "allow importing a course and its units as the student import from the CRM does"): aXcelerate's
+  // course import (the course, its units, classes and trainers; a missing course is created as a Draft), from the Add course menu.
+  const [crmImport, setCrmImport] = useState(false);
+  // FINISH-ASK (owner, 2026-12-01: "you can't use this course until you create the intake with the VoE and CoE master calendars and the
+  // VoE and CoE batches: continue creating it or save and finish the setup later?"): the course id asked about.
+  const [finishAsk, setFinishAsk] = useState("");
+  const crmAllowed = useImportAllowed();
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState<string[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   // New course wizard: 1 course (Add course / Sync), 2 units in the Add units popup (packaging rules met), 3 the units' SLIT
-  // hours (required), 4 the master timetable (start date and term breaks: every unit's dates are calculated), 5 its first
+  // hours (required), 4 the master calendar (start date and term breaks: every unit's dates are calculated), 5 its first
   // intake with its class timetable (the week grid, room and trainer). Students are added only through the enrolment wizard.
   // A step closed with X stays waiting (hidden): "Continue setup" on the unfinished course opens it again.
-  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "master" | "voe" | "classes"; intakeId?: string; startDate?: string; hidden?: boolean; load?: StudyLoad } | null>(null);
+  // ?setup=1 (Cohorts › Finish setup, owner 2026-11-30): open the setup wizard at the step the course is on.
+  const [autoSetup, setAutoSetup] = useState(false);
+  // rule-policy: technical wizard-steps The course setup wizard steps (screens in order), including the CoE / VoE PreReq master calendars.
+  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "master" | "voe" | "classes" | "prereq-coe" | "prereq-voe" | "quick" | "prereqcal-coe" | "prereqcal-voe"; intakeId?: string; startDate?: string; cycles?: number; hidden?: boolean; load?: StudyLoad } | null>(null);
+  // WIZARD-ORDER (owner, 2026-12-01): a course with prerequisite units gets the CoE / VoE PreReq calendars after each master calendar.
+  const [prereqOf, setPrereqOf] = useState<Record<string, boolean>>({});
+  const wizardCourse = wizard?.courseId;
+  useEffect(() => {
+    if (!wizardCourse || wizardCourse in prereqOf) return;
+    void supabase.rpc("course_prereq_units", { p_course: wizardCourse }).then(({ data }) => setPrereqOf((m) => ({ ...m, [wizardCourse]: ((data as unknown[] | null) ?? []).length > 0 })));
+  }, [wizardCourse, prereqOf]);
+  const hasPre = !!(wizardCourse && prereqOf[wizardCourse]);
+  // QUICK-REMEMBER (owner, 2026-12-01): the start date and cycles picked on the quick screen, per course, for the Master CoE calendar.
+  const [quickPick, setQuickPick] = useState<Record<string, { start: string; cycles: number }>>({});
+  const rememberPick = useCallback((courseId: string, start: string, cycles: number) =>
+    setQuickPick((m) => (m[courseId]?.start === start && m[courseId]?.cycles === cycles ? m : { ...m, [courseId]: { start, cycles } })), []);
   const navigate = useNavigate();
-  // Step 4 to 5 (owner, 2026-11-20: no intake screen): the intake is made by itself on the master timetable's dates, named
+  // Step 4 to 5 (owner, 2026-11-20: no intake screen): the intake is made by itself on the master calendar's dates, named
   // "Intake N", CoE (changed to VoE in the timetable form), and the weekly timetable opens. Without a saved master the old
   // intake form opens instead.
   // CoE / VoE, chosen first on step 4 and kept for the course's wizard (saved on the intake when it is made).
@@ -157,11 +186,16 @@ export default function LmsCoursesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per step 4 of a course
   }, [wizard?.step, wizard?.courseId]);
   // One-time create (owner, 2026-11-21): NO database drafts. The CoE and VoE intakes do not exist during the wizard: the two daily timetables are kept
-  // here in the browser and Finish creates both intakes on the master timetable's start date, books their classes and opens them together.
-  const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek } | null>(null);
+  // here in the browser and Finish creates both intakes on the master calendar's start date, books their classes and opens them together.
+  const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek; startDate?: string } | null>(null);
   const [finishing, setFinishing] = useState(false);
   /** Daily timetable of one kind: an existing intake of that kind opens as before (editing); otherwise the draft screen opens. */
+  // OPENING (owner, 2026-12-01: "the CoE regular batch didn't open on one click; the second click opened it"): the batch screen reads the lock,
+  // the course and the master calendar first; meanwhile an overlay says so and further clicks wait.
+  const [opening, setOpening] = useState("");
   const openClasses = async (courseId: string, load: StudyLoad) => {
+    if (opening) return;
+    setOpening(`Opening the ${load === "voe" ? "VoE" : "CoE"} batch…`);
     try {
       if (!await acquireLock(courseId)) return; // another manager's wizard session holds the course
       const [course, loads] = await Promise.all([rto<CourseDetail>("course_get", { courseId }), loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>))]);
@@ -169,14 +203,30 @@ export default function LmsCoursesPage() {
       if (open) { setWizard({ courseId, step: "classes", intakeId: open.id, load }); return; }
       const { data } = await supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } });
       const master = data as { saved?: boolean; startDate?: string | null } | null;
-      if (!master?.saved || !master.startDate) { setTab("master"); setWizard({ courseId, step: "master" }); return; }
+      if (!master?.saved || !master.startDate) { setWizard({ courseId, step: "quick" }); return; }
       setWizard({ courseId, step: "classes", startDate: master.startDate, load });
     } catch (e) { setDetailError(e instanceof Error ? e.message : "The intake could not be read."); }
+    finally { setOpening(""); }
   };
   /** Finish: both intakes are created now, each with its booked week and dated classes; nothing is left behind if a step fails. */
+  /** The course's CoE and VoE intakes with their batches, one request per calendar; the course goes live when everything is set. */
+  const createIntakes = async (courseId: string) => {
+    const failed: string[] = [];
+    for (const cal of ["coe", "voe"] as const) {
+      setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake and its batches…`);
+      const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
+      if (ob.error) failed.push(`${cal.toUpperCase()}: ${ob.error.message}`);
+    }
+    setOpening("");
+    if (failed.length) window.alert(`The course is set up, but not every intake was created (${failed.join("; ")}). Create them on Cohort / Intake.`);
+    await releaseLock();
+    setWizard(null); setReloadKey(k => k + 1);
+  };
   const finishWizard = async (courseId: string, startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek }) => {
     if (finishing) return;
     setFinishing(true);
+    // HOLD-SCREEN (owner, 2026-12-01: "while the intakes are created, hold the screen showing it is creating so the user does not keep clicking").
+    setOpening("Getting ready…");
     const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId } });
     try {
       await discard();
@@ -186,6 +236,7 @@ export default function LmsCoursesPage() {
       for (const load of ["coe", "voe"] as const) {
         const week = weeks[load];
         if (!week) continue;
+        setOpening(`Booking the ${load === "coe" ? "CoE" : "VoE"} batch week and its classes…`);
         const name = intakeDefaultName(course.course.code, load, startDate, names);
         names.push(name);
         const out = await rto<IntakeDetail>("intake_save", { courseId, startDate, status: "open", generate: true, wizard: true, campus: course.course.campus ?? "", name });
@@ -195,14 +246,18 @@ export default function LmsCoursesPage() {
         if (!firstId) firstId = out.intake.id;
       }
       await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId } });
-      await releaseLock();
-      setDrafts(null); setWizard(null); setReloadKey(k => k + 1);
-      if (firstId) navigate(`/admin/lms/intakes#${firstId}`);
+      // INTAKE-ON-ONBOARD (owner, 2026-12-01): the CoE and VoE intakes with their Regular, Prerequisite and Catch-up batches.
+      // The setup is kept if this fails (it is not undone): the intakes can be created on Cohort / Intake.
+      // INTAKES-AT-FINISH (owner, 2026-12-01: "only once the wizard is finished create the intakes and batches and make the course active"):
+      // this runs at the very end (after the PreReq batches when the course has them), one calendar per request (each within the time limit).
+      await createIntakes(courseId);
+      setDrafts(null);
+      if (firstId) navigate("/admin/lms/cohorts");
     } catch (e) {
       await discard();
       // Shown inside the timetable screen (it is open), which stays so the week can be changed.
       throw new Error(`The intakes were not created: ${e instanceof Error ? e.message : "error"} Change the timetable and finish again; nothing was saved.`);
-    } finally { setFinishing(false); setReloadKey(k => k + 1); }
+    } finally { setOpening(""); setFinishing(false); setReloadKey(k => k + 1); }
   };
   // Wizard lock: only one manager runs a course's wizard at a time (20261121180000). The page acquires the lock when the
   // wizard opens, pings while it is open and releases it on Finish or when the page closes; a crashed page stops pinging
@@ -264,13 +319,14 @@ export default function LmsCoursesPage() {
       .then(({ data, error }) => { if (live && !error) setVoeSaved(!!(data as { saved?: boolean } | null)?.saved); });
     return () => { live = false; };
   }, [selectedId, reloadKey]);
-  // A link such as the dashboard's "Open master timetable" names the course and the tab.
+  // A link such as the dashboard's "Open master calendar" names the course and the tab.
   useEffect(() => {
     const wanted = params.get("tab");
     if (!params.get("course") || !courses.length) return;
     // The calendars are their own screens (LMS › Master calendar): an old link to the course's calendar tab opens it there.
     if (wanted === "master" || wanted === "voe") { navigate(`/admin/lms/master-calendar?course=${encodeURIComponent(params.get("course") ?? "")}${wanted === "voe" ? "&load=voe" : ""}`, { replace: true }); return; }
     if (wanted === "units") setTab(wanted);
+    if (params.get("setup")) setAutoSetup(true);
     setParams({}, { replace: true });
   }, [courses, params, setParams, navigate]);
   useEffect(() => {
@@ -368,12 +424,12 @@ export default function LmsCoursesPage() {
     setTab(next === "none" ? "overview" : "units"); setWizard(next === "none" ? null : { courseId, step: next === "intake" ? "master" : next });
     setReloadKey(k => k + 1); void load(courseId);
   };
-  // A new (inactive) course is finished only through the wizard (owner, 2026-11-20): units, their hours, the master timetable,
+  // A new (inactive) course is finished only through the wizard (owner, 2026-11-20): units, their hours, the master calendar,
   // then an intake with its weekly class times. Until then it cannot be made active, and the course shows where to carry on.
   const classesDone = (detail?.batches ?? []).some(b => b.classDays.length > 0);
   const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
     : !units.length ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
-  const SETUP_TEXT = { units: "Step 2 of 3 · Units", hours: "Step 3 of 3 · Hours", master: "CoE weekly calendar", classes: "CoE and VoE daily timetables" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 3 · Units", hours: "Step 3 of 3 · Hours", master: "CoE master calendar", classes: "CoE and VoE regular batchs" } as const;
   const continueSetup = () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
@@ -381,16 +437,26 @@ export default function LmsCoursesPage() {
     if (setupStep === "classes") { void openClasses(courseId, "coe"); return; }
     void acquireLock(courseId).then(ok => {
       if (!ok) return;
-      if (setupStep === "master") setTab("master");
-      setWizard({ courseId, step: setupStep });
+      // QUICK-CALENDARS (owner, 2026-12-01): the master calendars start with the two-value screen (start date, cycles).
+      setWizard({ courseId, step: setupStep === "master" ? "quick" : setupStep });
     }).catch(() => undefined);
   };
+  useEffect(() => {
+    if (!autoSetup || !setupStep || !selected) return;
+    setAutoSetup(false);
+    if (setupStep !== "done") { continueSetup(); return; }
+    if (voeSaved === false) {
+      const courseId = selected.id;
+      void acquireLock(courseId).then(ok => { if (ok) { setTab("voe"); setWizard({ courseId, step: "voe" }); } }).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the course and its setup step are known
+  }, [autoSetup, setupStep, voeSaved, selected?.id]);
   const facts: [string, string][] = selected ? [
-    ["Duration", detailLoading ? "…" : slitDuration || "—"], ["Delivery", selected.mode || "—"], ["Campus", selected.campus || "—"],
+    ["Duration", detailLoading ? "…" : slitDuration || "—"], ["Delivery", selected.mode || "—"],
     ["Units", detail ? String(units.length) : "…"],
     ["SLIT hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"],
   ] : [];
-  /** The wizard is unfinished until both weekly calendars are saved and the weekly classes are booked. */
+  /** The wizard is unfinished until both master calendars are saved and the weekly classes are booked. */
   const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone));
   // The course page shows the course and its units (owner, 2026-11-28: "no need to show weekly and daily in courses"). The weekly and
   // daily calendars are on each intake (Intakes › an intake › Weekly and daily calendars); here only while the setup wizard needs them.
@@ -401,6 +467,14 @@ export default function LmsCoursesPage() {
   const menuItem = "flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-background-100 disabled:opacity-50";
 
   const pane: Pane = tab === "prereq" ? { folded: !masterList, toggle: () => setMasterList(v => !v), grid: paneGrid(!masterList) } : savedPane;
+  /** The three ways to add a course: the Add course menu and the empty page's cards. */
+  const addWays = [
+    { icon: "ri-search-line", label: "Add a course", hint: "Find a qualification on Training.gov.au and add it.", detail: "Search by code or name; the core units, packaging rules and nominal hours come with it.", run: () => setAddingCourse("tga") },
+    { icon: "ri-refresh-line", label: "Sync from Training.gov.au", hint: "Import one qualification from SLIT's scope of registration.", detail: "Pick from the qualifications SLIT is registered to deliver.", run: () => setBulkSync(true) },
+    { icon: "ri-file-upload-line", label: "Add from documents", hint: "Upload course documents; the qualification and units are found in them.", detail: "Drop in training and assessment documents; each file is filed under its unit.", run: () => setFromDocs(true) },
+    ...(crmAllowed ? [{ icon: "ri-download-cloud-2-line", label: "Import from aXcelerate (CRM)", hint: "Bring in a course with its units, as the student import does.", detail: "Search aXcelerate by code or name; the course comes with its units, classes and trainers (a new course is a Draft).", run: () => setCrmImport(true) }] : []),
+  ];
+  const noCourses = !loading && !error && courses.length === 0;
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
       <div className="min-w-0">
@@ -414,11 +488,7 @@ export default function LmsCoursesPage() {
           <i className="ri-add-line" aria-hidden="true" />Add course<i className={"ri-arrow-down-s-line transition-transform " + (addMenu ? "rotate-180" : "")} aria-hidden="true" /></button>
         {addMenu ? <div className="fixed inset-0 z-10" aria-hidden="true" onClick={() => setAddMenu(false)} /> : null}
         {addMenu ? <div role="menu" className="absolute right-0 top-11 z-20 w-80 overflow-hidden rounded-xl border border-background-200 bg-background-50 py-1 shadow-lg">
-          {([
-            ["ri-search-line", "Add a course", "Find a qualification on Training.gov.au and add it.", () => setAddingCourse("tga")],
-            ["ri-refresh-line", "Sync from Training.gov.au", "Import one qualification from SLIT's scope of registration.", () => setBulkSync(true)],
-            ["ri-file-upload-line", "Add from documents", "Upload course documents; the qualification and units are found in them.", () => setFromDocs(true)],
-          ] as const).map(([ic, label, hint, run]) => <button key={label} type="button" role="menuitem" onClick={() => { setAddMenu(false); run(); }}
+          {addWays.map(({ icon: ic, label, hint, run }) => <button key={label} type="button" role="menuitem" onClick={() => { setAddMenu(false); run(); }}
             className="flex w-full items-start gap-3 px-3 py-2.5 text-left hover:bg-background-100">
             <i className={ic + " mt-0.5 text-lg text-primary-600"} aria-hidden="true" />
             <span><span className="block text-sm font-semibold text-foreground-950">{label}</span><span className="block text-xs text-foreground-500">{hint}</span></span>
@@ -427,8 +497,28 @@ export default function LmsCoursesPage() {
       </div> : null}
     </header>
 
+    <Modal open={!!finishAsk} title="Finish the course setup?" width="max-w-lg" onClose={() => setFinishAsk("")}
+      footer={<div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={() => { setFinishAsk(""); setWizard(null); setTab("overview"); setReloadKey(k => k + 1); }}>Save and finish setup later</Button>
+        <Button icon="ri-arrow-right-line" onClick={() => { const id = finishAsk; setFinishAsk(""); setWizard({ courseId: id, step: "quick" }); setReloadKey(k => k + 1); }}>Continue: master calendars</Button>
+      </div>}>
+      <p className="text-sm text-foreground-800">The course and its unit hours are saved. You can't use <b>{courses.find(c => c.id === finishAsk)?.code ?? "this course"}</b> until its intakes are created, which needs:</p>
+      <ul className="mt-2 list-disc space-y-0.5 pl-6 text-sm text-foreground-800">
+        <li>CoE master calendar</li><li>VoE master calendar</li><li>CoE Regular Batch (its weekly class times)</li><li>VoE Regular Batch (its weekly class times)</li><li>CoE and VoE PreReq batches, when the course has prerequisite units</li>
+      </ul>
+      <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
+    </Modal>
+    {opening ? <div className="fixed inset-0 z-[200] flex cursor-wait items-center justify-center bg-black/40" role="alertdialog" aria-modal="true" aria-busy="true" aria-label={opening}
+      onClickCapture={(e) => { e.stopPropagation(); e.preventDefault(); }} onKeyDownCapture={(e) => { e.stopPropagation(); e.preventDefault(); }}>
+      <div className="w-[min(92vw,26rem)] rounded-xl bg-white p-5 text-center shadow-2xl">
+        <i className="ri-loader-4-line block animate-spin text-4xl text-primary-600" aria-hidden="true" />
+        <p className="mt-3 text-base font-semibold text-foreground-950">{opening}</p>
+        <p className="mt-1 text-sm text-foreground-600">Please wait: this can take a little while. Don't close the page or click again.</p>
+      </div>
+    </div> : null}
+    {crmImport && canEdit ? <AxcelerateRecordImport kind="courses" startOpen onClose={() => setCrmImport(false)} onDone={() => setReloadKey(k => k + 1)} /> : null}
     <CourseFromDocuments open={fromDocs && canEdit} courses={courses} onClose={() => setFromDocs(false)}
-      // Units and hours settled by the documents: straight to the CoE weekly calendar; otherwise the step still to do.
+      // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
       onCreated={(courseId, next, message) => {
         setFromDocs(false);
         if (next === "units") { reloadAfterAdd(courseId, "units"); setSyncNote([message]); return; }
@@ -450,40 +540,56 @@ export default function LmsCoursesPage() {
         nextStep={{ label: "Next: unit hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "hours" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 3 · Hours" onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
-        // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE weekly calendars and
+        // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE master calendars and
         // the weekly classes follow from the course page (Continue setup and the calendar tabs).
-        nextStep={{ label: "Finish and save course", onClick: () => { setWizard(null); setTab("overview"); setReloadKey(k => k + 1); } }}
+        // FINISH-ASK (owner, 2026-12-01): finishing asks whether to go on to the calendars and batches now or later.
+        nextStep={{ label: "Finish and save course", onClick: () => setFinishAsk(wizard.courseId) }}
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
+    {wizard?.step === "quick" && canEdit && selected?.id === wizard.courseId
+      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup" picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
+        onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
+        onDetailed={(start, cycles) => { setWizard({ courseId: wizard.courseId, step: "master", startDate: start || undefined, cycles }); setTab("master"); setReloadKey(k => k + 1); }}
+        // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
+        backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
+        // BATCHES-AFTER-CALENDARS (owner, 2026-12-01: "once the calendars are created we must select the batches; no need to create the calendars again").
+        onDone={() => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
-      ? <StartDateBreaksEditor course={selected} stepLabel="Course setup"
+      ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
         onStudyLoad={load => setWizardLoad({ courseId: selected.id, load })} registeredWeeks={registeredWeeks(selected.duration)}
         // With an intake already on the course this is the last step: closing ends the wizard.
         onClose={() => { setWizard(w => (w && !detail?.intakes.length ? { ...w, hidden: true } : null)); setReloadKey(k => k + 1); }}
-        // VoE weekly calendar next (owner, 2026-11-20), then rooms.
-        nextStep={{ label: "Next: VoE weekly calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }}
-        backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }} /> : null}
+        // VoE master calendar next (owner, 2026-11-20), then rooms.
+        nextStep={hasPre ? { label: "Next: CoE PreReq calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereqcal-coe" }) }
+          : { label: "Next: VoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }}
+        // QUICK-TO-DETAILED (owner, 2026-12-01: "clicking hours takes me back to the wrong screen"): the step before is the start date and cycles screen.
+        backStep={{ label: "Back: start date and cycles", onClick: () => { setWizard({ courseId: wizard.courseId, step: "quick" }); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "voe" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <VoeCalendarEditor course={selected} stepLabel="Course setup"
         onClose={() => { setWizard(w => (w && !detail?.intakes.length ? { ...w, hidden: true } : null)); setReloadKey(k => k + 1); }}
-        backStep={{ label: "Back: CoE weekly calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); setReloadKey(k => k + 1); } }}
+        backStep={hasPre ? { label: "Back: CoE PreReq calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereqcal-coe" }) }
+          : { label: "Back: CoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); setReloadKey(k => k + 1); } }}
         // The last step: the wizard ends; rooms, trainers and class times are set later from the course ("Continue setup").
         // Next: the daily timetables, the CoE intake's weekly classes then the VoE intake's (owner, 2026-11-21); or finish here.
-        nextStep={{ label: "Save and next: CoE daily timetable", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); } }}
+        nextStep={hasPre ? { label: "Save and next: VoE PreReq calendar", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "prereqcal-voe" }); } }
+          : { label: "Save and next: CoE regular batch", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); } }}
         dailyStep={{ label: "Save and finish", onClick: () => { setWizard(null); setTab("voe"); setReloadKey(k => k + 1); } }} /> : null}
     {/* Last step, in the wizard itself: the intake's class timetable (the same form as Timetable › Create timetable). */}
     {/* Weekly classes, one screen for CoE then one for VoE: kind, room, trainer and times on one row, booked together. */}
     {wizard?.step === "classes" && (wizard.intakeId || wizard.startDate) && canEdit ? <WeeklyClassBookingDialog key={wizard.intakeId ?? `${wizard.courseId}-${wizard.load}`}
-      title={`Course setup · ${wizard.load === "voe" ? "VoE" : "CoE"} daily timetable · ${courses.find(c => c.id === wizard.courseId)?.code ?? ""}`}
+      title={`Course setup · ${wizard.load === "voe" ? "VoE" : "CoE"} Regular Batch · ${courses.find(c => c.id === wizard.courseId)?.code ?? ""}`}
       intakeId={wizard.intakeId ?? null} draft={wizard.intakeId || !wizard.startDate ? undefined : { startDate: wizard.startDate, initial: wizard.load === "voe" ? (drafts?.courseId === wizard.courseId ? drafts.voe : undefined) : (drafts?.courseId === wizard.courseId ? drafts.coe : undefined), others: wizard.load === "voe" && drafts?.courseId === wizard.courseId ? drafts.coe : undefined, onDraft: (week) => {
         // Nothing is saved yet: the week is kept here; the VoE screen's Finish creates both intakes.
         const next = { ...(drafts?.courseId === wizard.courseId ? drafts : { courseId: wizard.courseId }), [wizard.load === "voe" ? "voe" : "coe"]: week };
         setDrafts(next);
+        // INTAKES-AT-FINISH: with PreReq batches still to set, the weeks are kept and the intakes wait for the last screen.
+        if (wizard.load === "voe" && hasPre) { setDrafts({ ...next, startDate: wizard.startDate }); setWizard({ courseId: wizard.courseId, step: "prereq-coe" }); return; }
         if (wizard.load === "voe") return finishWizard(wizard.courseId, wizard.startDate as string, next);
         void openClasses(wizard.courseId, "voe");
       } }} courseId={wizard.courseId} load={wizard.load ?? "coe"} canEdit={canEdit}
-      saveLabel={wizard.load === "voe" ? "Finish: create the CoE and VoE intakes" : "Next: VoE daily timetable"}
-      backLabel={wizard.load === "voe" ? "Back: CoE daily timetable" : "Back: VoE weekly calendar"}
-      onBack={() => { if (wizard.load === "voe") void openClasses(wizard.courseId, "coe"); else { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } setReloadKey(k => k + 1); }}
+      // FINISH-LAST (owner, 2026-12-01): with PreReq batches still to set, the VoE batch does not say Finish.
+      saveLabel={wizard.load === "voe" ? (hasPre ? "Save and next: CoE PreReq batch" : "Finish: create the CoE and VoE intakes") : "Next: VoE regular batch"}
+      backLabel={wizard.load === "voe" ? "Back: CoE regular batch" : "Back: master calendars"}
+      onBack={() => { if (wizard.load === "voe") void openClasses(wizard.courseId, "coe"); else setWizard({ courseId: wizard.courseId, step: "quick" }); setReloadKey(k => k + 1); }}
       // Closed before Finish: nothing was created; the course stays unfinished and says so. The lock is released.
       onClose={() => { void releaseLock(); setWizard(null); setReloadKey(k => k + 1); }}
       onSaved={() => {
@@ -491,6 +597,28 @@ export default function LmsCoursesPage() {
         if (wizard.load !== "voe") { void openClasses(wizard.courseId, "voe"); return; }
         const id = wizard.intakeId; void releaseLock(); setWizard(null); if (id) navigate(`/admin/lms/intakes#${id}`);
       }} /> : null}
+    {(wizard?.step === "prereqcal-coe" || wizard?.step === "prereqcal-voe") && canEdit && selected?.id === wizard.courseId
+      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereqcal-voe" ? "voe" : "coe"} stepLabel="Course setup" mode="calendar"
+        onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
+        backStep={wizard.step === "prereqcal-coe" ? { label: "Back: CoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); } }
+          : { label: "Back: VoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }}
+        nextStep={wizard.step === "prereqcal-coe" ? { label: "Next: VoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }
+          : { label: "Next: CoE regular batch", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); } }} /> : null}
+    {(wizard?.step === "prereq-coe" || wizard?.step === "prereq-voe") && canEdit && selected?.id === wizard.courseId
+      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereq-voe" ? "voe" : "coe"} stepLabel="Course setup"
+        onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
+        reserved={drafts?.courseId === wizard.courseId ? [...(drafts.coe?.sessions ?? []), ...(drafts.voe?.sessions ?? [])].map((s) => ({ weekday: s.weekday, start: s.startTime.slice(0, 5), end: s.endTime.slice(0, 5), roomId: s.roomId, trainerId: s.trainerId })) : []}
+        backStep={wizard.step === "prereq-voe" ? { label: "Back: CoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-coe" }) }
+          : drafts?.courseId === wizard.courseId && drafts.startDate ? { label: "Back: VoE batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "classes", startDate: drafts.startDate, load: "voe" }) } : undefined}
+        nextStep={wizard.step === "prereq-coe"
+          ? { label: "Save and next: VoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
+          // INTAKES-AT-FINISH: the last screen creates the intakes and batches (the course goes live when everything is set).
+          : { label: "Finish: create the intakes and batches", onClick: () => {
+            const id = wizard.courseId;
+            if (drafts?.courseId === id && drafts.startDate) { void finishWizard(id, drafts.startDate, drafts).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
+            // The weeks were booked earlier (the wizard was resumed): only the intakes are made.
+            void createIntakes(id).then(() => navigate("/admin/lms/cohorts"));
+          } }} /> : null}
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
       items={deletePreview === null ? ["Checking what is in this course…"] : deletePreview.length ? deletePreview : ["Only the course itself"]}
       confirmLabel={deletePreview === null ? "Checking…" : "Yes, delete everything"}
@@ -498,8 +626,50 @@ export default function LmsCoursesPage() {
     {addingCourse === "tga" && canEdit && <TrainingGovCourseImport onClose={() => setAddingCourse(null)} onSaved={reloadAfterAdd} />}
     {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error} <button className="ml-3 underline" onClick={() => void load()}>Retry</button></div> : null}
 
+    {noCourses && addingCourse !== "tga" ? <section className="relative overflow-hidden rounded-2xl border border-background-200 bg-background-50 shadow-sm">
+      <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-primary-100/70 blur-3xl" aria-hidden="true" />
+      <div className="pointer-events-none absolute -bottom-28 -left-20 h-72 w-72 rounded-full bg-primary-50 blur-3xl" aria-hidden="true" />
+      <div className="relative px-6 py-10 sm:px-10 sm:py-12">
+        <div className="mx-auto max-w-2xl text-center">
+          <div className="relative mx-auto mb-6 h-20 w-28" aria-hidden="true">
+            <span className="absolute left-0 top-4 flex h-14 w-14 -rotate-12 items-center justify-center rounded-2xl border border-background-200 bg-background-50 text-2xl text-foreground-400 shadow-sm"><i className="ri-government-line" /></span>
+            <span className="absolute right-0 top-4 flex h-14 w-14 rotate-12 items-center justify-center rounded-2xl border border-background-200 bg-background-50 text-2xl text-foreground-400 shadow-sm"><i className="ri-earth-line" /></span>
+            <span className="absolute left-1/2 top-0 flex h-16 w-16 -translate-x-1/2 items-center justify-center rounded-2xl bg-primary-600 text-3xl text-white shadow-lg ring-4 ring-background-50"><i className="ri-graduation-cap-line" /></span>
+          </div>
+          <h2 className="font-heading text-2xl font-bold text-foreground-950 sm:text-3xl">Build your course catalogue</h2>
+          <p className="mt-2 text-sm leading-relaxed text-foreground-600 sm:text-base">{canEdit
+            ? "No courses yet. Add your first qualification and Skyline fills in its Training.gov.au and CRICOS details for you."
+            : "No courses yet. An RTO Manager adds them; they will appear here as soon as they do."}</p>
+        </div>
+        {canEdit ? <div className="mx-auto mt-8 grid max-w-5xl gap-4 md:grid-cols-3">
+          {addWays.map((way, index) => <button key={way.label} type="button" onClick={way.run}
+            className={"group flex flex-col rounded-xl border p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 "
+              + (index === 1 ? "border-primary-300 bg-primary-50/60 hover:border-primary-400" : "border-background-200 bg-background-50 hover:border-primary-300")}>
+            <span className={"flex h-11 w-11 items-center justify-center rounded-xl text-xl " + (index === 1 ? "bg-primary-600 text-white" : "bg-primary-100 text-primary-700")}><i className={way.icon} aria-hidden="true" /></span>
+            <span className="mt-4 flex flex-wrap items-center gap-2 font-heading text-base font-semibold text-foreground-950">{way.label}{index === 1 ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-2xs font-semibold text-white">Recommended</span> : null}</span>
+            <span className="mt-1 text-sm text-foreground-600">{way.detail}</span>
+            <span className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-semibold text-primary-700">Start<i className="ri-arrow-right-line transition-transform group-hover:translate-x-1" aria-hidden="true" /></span>
+          </button>)}
+        </div> : null}
+        <div className="mx-auto mt-10 max-w-5xl border-t border-background-200 pt-8">
+          <p className="text-center text-xs font-semibold uppercase tracking-wider text-foreground-500">How a course is set up</p>
+          <ol className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {([["ri-book-open-line", "Qualification", "Code, name and details read from Training.gov.au and CRICOS."],
+              ["ri-stack-line", "Units and hours", "Core units added; choose electives under the packaging rules."],
+              ["ri-calendar-2-line", "Master calendars", "CoE and VoE calendars give every unit its dates."],
+              ["ri-team-line", "Cohorts and classes", "Open cohorts, set weekly class times, then make it active."]] as const).map(([icon, title, text], index) =>
+              <li key={title} className="flex gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-background-300 bg-background-50 text-sm font-bold text-foreground-700">{index + 1}</span>
+                <span className="min-w-0"><span className="flex items-center gap-1.5 text-sm font-semibold text-foreground-900"><i className={icon + " text-primary-600"} aria-hidden="true" />{title}</span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-foreground-500">{text}</span></span>
+              </li>)}
+          </ol>
+        </div>
+      </div>
+    </section> : null}
+
     {/* A narrow course list (codes and names) leaves the room to the course itself. */}
-    <div className={"grid items-start gap-5 " + (pane.folded ? pane.grid : "lg:grid-cols-[250px_minmax(0,1fr)]")}>
+    <div className={(noCourses ? "hidden " : "") + "grid items-start gap-5 " + (pane.folded ? pane.grid : "lg:grid-cols-[250px_minmax(0,1fr)]")}>
       <ListPane pane={pane} label="Courses" current={selected?.code}>
       <section className={card + " p-3"}>
         <label className="relative block"><span className="sr-only">Search courses</span>
@@ -515,7 +685,9 @@ export default function LmsCoursesPage() {
           <span className="ml-auto text-foreground-500">{visible.length} course{visible.length === 1 ? "" : "s"}</span>
         </div>
         <div className="mt-3 max-h-[70vh] space-y-1 overflow-auto">
-          {loading ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : visible.length === 0 ? <p className="p-3 text-sm text-foreground-500">No matching courses.</p> : visible.map(c =>
+          {loading ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : visible.length === 0 ? <div className="px-3 py-8 text-center"><i className="ri-search-eye-line text-3xl text-foreground-300" aria-hidden="true" />
+            <p className="mt-2 text-sm font-medium text-foreground-700">No matching courses</p>
+            {query || activeOnly || campus ? <button type="button" onClick={() => { setQuery(""); setActiveOnly(false); setCampus(""); }} className="mt-2 text-xs font-semibold text-primary-700 underline">Clear search and filters</button> : null}</div> : visible.map(c =>
             <button key={c.id} type="button" aria-pressed={selectedId === c.id} onClick={() => pick(c.id)}
               className={"flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left transition-colors " + (selectedId === c.id ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100")}>
               <span className={"mt-1.5 h-2 w-2 shrink-0 rounded-full " + (c.isActive ? "bg-green-500" : "bg-background-300")} title={c.isActive ? "Active" : "Inactive"} />
@@ -527,38 +699,37 @@ export default function LmsCoursesPage() {
       </ListPane>
 
       <section className={card + " min-w-0 p-5"}>
-        {!selected ? <p className="py-20 text-center text-foreground-500">{loading ? "Loading…" : "Select a course."}</p> : <>
+        {!selected ? <div className="flex flex-col items-center py-20 text-center">{loading ? <p className="text-foreground-500">Loading…</p> : <>
+          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-50 text-2xl text-primary-600"><i className="ri-cursor-line" aria-hidden="true" /></span>
+          <p className="mt-3 font-heading text-base font-semibold text-foreground-900">Select a course</p>
+          <p className="mt-1 max-w-sm text-sm text-foreground-500">Pick a course on the left to see its Training.gov.au and CRICOS details and its units.</p></>}</div> : <>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold uppercase tracking-wide text-primary-700">{selected.code}</p>
               <h2 className="line-clamp-2 font-heading text-lg font-bold leading-snug text-foreground-950" title={selected.name}>{selected.name}</h2>
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
                 <span className={"rounded-full px-2 py-0.5 " + (selected.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{selected.isActive ? "Active" : "Inactive"}</span>
-                {selected.status === "Draft" ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600" title="Not published on the website">Website draft</span> : null}
-                <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS " + selected.cricos : "No CRICOS code"}</span>
-                {!selected.isActive && setupStep && setupStep !== "done" ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900" title={`Next: ${SETUP_TEXT[setupStep]}. Use Continue setup; the course can be made active once it is finished.`}>Setup not finished</span> : null}
+                <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS Code " + selected.cricos : "No CRICOS Code"}</span>
+                {!selected.isActive && setupStep && setupStep !== "done" ? <button type="button" onClick={() => continueSetup()} disabled={!canEdit || !detail}
+                  title={canEdit ? `Next: ${SETUP_TEXT[setupStep]}. Click to continue the setup.` : `Next: ${SETUP_TEXT[setupStep]}.`}
+                  className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 hover:bg-amber-200 disabled:cursor-default disabled:hover:bg-amber-100">Setup not finished{canEdit ? <i className="ri-arrow-right-line" aria-hidden="true" /> : null}</button> : null}
               </div>
             </div>
             {canEdit ? <div className="relative flex shrink-0 items-center gap-2">
               {editing ? <span className="text-xs text-foreground-500" role="status">{saving ? "Saving…" : savedAt ? "Saved " + savedAt : "Changes save automatically"}</span> : null}
-              {wizardUnfinished && !editing
-                ? <button type="button" onClick={() => { setMenuOpen(false); continueSetup(); }} disabled={!detail}
-                  title="Resume the course setup at its next unfinished step"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-                  <i className="ri-magic-line" aria-hidden="true" />Continue setup</button>
-                : <button type="button" onClick={() => { setEditing(v => !v); setMenuOpen(false); }} disabled={!detail}
-                  className={"rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 " + (editing ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 text-foreground-800 hover:bg-background-100")}>
-                  {editing ? "Done" : "Edit"}</button>}
+              <button type="button" onClick={() => { setEditing(v => !v); setMenuOpen(false); }} disabled={!detail}
+                className={"rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50 " + (editing ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 text-foreground-800 hover:bg-background-100")}>
+                {editing ? "Done" : "Edit"}</button>
               <button type="button" aria-label="More actions" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}
                 className="rounded-lg border border-background-300 px-2.5 py-2 text-foreground-700 hover:bg-background-100"><i className="ri-more-2-fill" aria-hidden="true" /></button>
               {menuOpen ? <div className="fixed inset-0 z-10" aria-hidden="true" onClick={() => setMenuOpen(false)} /> : null}
               {menuOpen ? <div className="absolute right-0 top-11 z-20 w-64 overflow-hidden rounded-lg border border-background-200 bg-background-50 py-1 shadow-lg">
                 <button type="button" className={menuItem} disabled={syncing || saving} onClick={() => { setMenuOpen(false); void sync(); }}>
                   <i className="ri-refresh-line" aria-hidden="true" />Sync with Training.gov.au and CRICOS</button>
-                {wizardUnfinished ? <button type="button" className={menuItem} disabled={!detail} onClick={() => { setMenuOpen(false); setEditing(true); }}>
-                  <i className="ri-edit-line" aria-hidden="true" />Edit course details</button> : null}
-                <button type="button" className={menuItem} disabled={saving || !detail || (!selected.isActive && setupStep !== "done")}
-                  title={!selected.isActive && setupStep !== "done" ? "Finish the new course wizard first." : undefined}
+                {wizardUnfinished ? <button type="button" className={menuItem} disabled={!detail} title="Resume the course setup at its next unfinished step" onClick={() => { setMenuOpen(false); continueSetup(); }}>
+                  <i className="ri-magic-line" aria-hidden="true" />Continue setup</button> : null}
+                <button type="button" className={menuItem} disabled={saving || !detail}
+                  title={!selected.isActive && setupStep !== "done" ? "Setup is not finished yet: the course can still be made active." : undefined}
                   onClick={() => { setMenuOpen(false); void save("course_save", { isActive: !selected.isActive }); }}>
                   <i className={selected.isActive ? "ri-pause-circle-line" : "ri-play-circle-line"} aria-hidden="true" />Mark as {selected.isActive ? "inactive" : "active"}</button>
                 <button type="button" className={menuItem + " text-red-700"} disabled={saving} onClick={() => { setMenuOpen(false); void remove(); }}>
@@ -591,34 +762,11 @@ export default function LmsCoursesPage() {
                 className={"-mb-px border-b-2 px-1 py-2 text-sm font-semibold " + (shownTab === t.id ? "border-primary-600 text-primary-700" : "border-transparent text-foreground-500 hover:text-foreground-800")}>{t.label}</button>)}
             </div>
             <div role="tabpanel" className="pt-4">
-              {shownTab === "overview" ? <div className="space-y-4">
-                {/* Organised in groups; the summary strip above already shows duration, delivery, campus, units and hours. */}
-                {(() => { const rows = ([["Variant", selected.variantLabel ?? ""],
-                    ["Category", selected.category], ["Training package", selected.trainingPackage], ["CRICOS code", selected.cricos], ["CRICOS registered duration", selected.duration],
-                    ["training.gov.au", selected.tgaUrl ?? ""]] as [string, string][]).filter(([, value]) => value && value.trim());
-                  return <section className="rounded-xl border border-background-200 bg-background-50">
-                    <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
-                      <i className="ri-graduation-cap-line text-primary-600" aria-hidden="true" />Qualification</h3>
-                    {!rows.length ? <p className="px-4 py-3 text-sm text-foreground-500">No category, training package or CRICOS details yet: use ⋯ › Sync with Training.gov.au and CRICOS, or Edit.</p> : null}
-                    {rows.length ? <dl className="grid gap-x-8 gap-y-4 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">{rows.map(([label, value]) => <div key={label} className="min-w-0">
-                      <dt className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}</dt>
-                      <dd className="break-words font-medium text-foreground-950">{label === "training.gov.au" ? <a className="text-primary-700 underline" href={value} target="_blank" rel="noreferrer">{value}</a> : value}</dd>
-                    </div>)}</dl> : null}
-                    {slitDuration ? <p className="border-t border-background-200 px-4 py-2.5 text-xs text-foreground-500">Duration: {slitHours.toLocaleString()} SLIT hours ÷ {HOURS_PER_WEEK} hours a week = {slitDuration}.</p> : null}
-                  </section>; })()}
-                {detail ? <details className="group rounded-xl border border-background-200 bg-background-50">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-heading text-sm font-semibold text-foreground-900 hover:bg-background-100 [&::-webkit-details-marker]:hidden">
-                    <i className="ri-earth-line text-primary-600" aria-hidden="true" />CRICOS
-                    <i className="ri-arrow-down-s-line ml-auto text-lg text-foreground-400 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
-                  <div className="border-t border-background-200 p-4"><CricosCourseSection key={selectedId + ":view:" + reloadKey} courseId={selectedId} readOnly /></div>
-                </details> : null}
-                {detail ? <details className="group rounded-xl border border-background-200 bg-background-50">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-heading text-sm font-semibold text-foreground-900 hover:bg-background-100 [&::-webkit-details-marker]:hidden">
-                    <i className="ri-government-line text-primary-600" aria-hidden="true" />Training.gov.au
-                    <i className="ri-arrow-down-s-line ml-auto text-lg text-foreground-400 transition-transform group-open:rotate-180" aria-hidden="true" /></summary>
-                  <div className="border-t border-background-200 p-4"><SavedTrainingGovDetails key={selectedId + ":" + reloadKey} courseId={selectedId} units={detail.units} /></div>
-                </details> : null}
-              </div> : null}
+              {/* Fees sit in the Overview (owner, 2026-11-30), above the Training.gov.au and CRICOS details. */}
+              {shownTab === "overview" && detail && selected ? <section className="mb-4"><h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-money-dollar-circle-line text-primary-600" aria-hidden="true" />Fees</h3>
+                <CourseFeesPage key={selectedId + ":fees:" + reloadKey} courseId={selectedId} /></section> : null}
+              {shownTab === "overview" && detail && selected ? <TrainingGovOverview key={selectedId + ":" + reloadKey} courseId={selectedId} courseCode={selected.code} units={detail.units} /> : null}
+              {shownTab === "overview" && detail && selected ? <div className="mt-4"><CricosOverview key={selectedId + ":cricos:" + reloadKey} courseId={selectedId} cricosCode={selected.cricos ?? ""} /></div> : null}
               {shownTab === "units" && selectedId ? <LmsUnitsPage key={selectedId + ":" + reloadKey} embeddedCourseId={selectedId} /> : null}
             </div>
           </>}

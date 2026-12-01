@@ -54,7 +54,7 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved 
   const hourly = form.payBasis === "hourly";
 
   return (
-    <Modal open width="max-w-2xl" title="Offer details" onClose={() => { if (!busy) onClose(); }}
+    <Modal closable={!busy} open width="max-w-2xl" title="Offer details" onClose={() => { if (!busy) onClose(); }}
       footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={() => void save()} data-testid="pay-details-save">{busy ? "Saving…" : "Save pay details"}</Button></>}>
       <div className="space-y-4" data-testid="pay-details-dialog">
         <p className="text-sm text-foreground-700">These details fill the offer letter (Full time or Part time letter by job type; company details come from Website settings) and set the person up for payroll. Nothing is sent when you save: the offer goes once their documents are approved.</p>

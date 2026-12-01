@@ -129,7 +129,7 @@ export default function JobsPage() {
       <dl className="my-4"><HrValue label="Description">{view.description}</HrValue></dl>
       {view.status === "open" ? <Link className="text-sm font-medium text-primary-700 hover:underline" to={jobPath(view.id)} target="_blank" rel="noopener noreferrer">View on Careers</Link> : null}
     </Modal> : null}
-    {confirm ? <Modal open title={`${label(confirm)} job`} onClose={() => { if (!busy) setConfirm(null); }} footer={<>
+    {confirm ? <Modal closable={!busy} open title={`${label(confirm)} job`} onClose={() => { if (!busy) setConfirm(null); }} footer={<>
       <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Cancel</Button>
       <Button disabled={busy} onClick={() => void changeStatus()}>{busy ? "Saving…" : label(confirm)}</Button>
     </>}>
@@ -169,7 +169,7 @@ function JobWizard({ id, initial, onClose, onSaved }: { id: string | null; initi
   };
 
   return (
-    <Modal open title={id ? "Edit job post" : "New job post"} onClose={() => { if (!busy) onClose(); }}
+    <Modal closable={!busy} open title={id ? "Edit job post" : "New job post"} onClose={() => { if (!busy) onClose(); }}
       footer={<>
         <Button variant="outline" disabled={busy} onClick={step === 0 ? onClose : () => setStep((s) => s - 1)}>{step === 0 ? "Cancel" : "Back"}</Button>
         {step < STEPS.length - 1

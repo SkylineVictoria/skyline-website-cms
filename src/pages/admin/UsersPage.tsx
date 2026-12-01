@@ -13,6 +13,7 @@ import DraftResume from "@/pages/admin/components/DraftResume";
 import { useSlotDraft } from "@/pages/admin/lib/useSlotDraft";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 const PERMISSIONS: { area: string; admin: boolean; editor: boolean }[] = [
   { area: "Dashboard", admin: true, editor: true },
@@ -368,7 +369,7 @@ export default function UsersPage() {
             </Field>
             {!editing && (
               <Field label="Mobile (optional)" hint="The invitation also goes by text. Opened from the text, they confirm their email with a code.">
-                <TextInput value={inviteMobile} onChange={(e) => setInviteMobile(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="04xx xxx xxx" data-testid="invite-mobile" />
+                <PhoneInput id="invite-mobile" name="invite_mobile" kind="mobile" value={inviteMobile} onChange={setInviteMobile} testId="invite-mobile" />
               </Field>
             )}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

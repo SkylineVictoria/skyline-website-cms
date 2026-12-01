@@ -3,7 +3,7 @@
 // Edge Function secret EF_ABR_GUID (ABR_GUID is read too) and never sent to the browser. Without a GUID nothing here is called: the lookup
 // reports `not_configured` and Add business keeps its earlier behaviour. Runtime-neutral (the function, the offline tests and the CMS types).
 import { lookupAgencyAbn, normalizeAbn, validateAbn, type AgencyAbnDetails } from "./abn.ts";
-import { DEFAULT_DIAL, parseStoredPhone, validatePhone } from "./identifiers.ts";
+import { normalizePhone } from "./phone.ts";
 
 /** What staff confirm on Add business and the F04 prefill uses: the register's values, editable before the business is saved. */
 export interface AbrDetails {
@@ -268,15 +268,11 @@ export async function lookupAbrCached(abn: string, guid: string | null | undefin
 }
 
 /**
- * A phone as E.164 ("+61412345678"): an international number with a known code, or an Australian number written nationally (0412 345 678,
- * 03 9123 4567). Anything else, or a number of the wrong length: null.
+ * A phone as E.164 ("+61412345678"): any valid number with its country code, or an Australian number written nationally (0412 345 678,
+ * 03 9123 4567, 1300 123 456). Anything else: null.
  */
 export function phoneE164(raw: string | null | undefined): string | null {
-  const text = String(raw ?? "").trim();
-  if (!text) return null;
-  const parsed = parseStoredPhone(text) ?? (/^0\d{9}$/.test(text.replace(/[\s().-]/g, "")) ? { dial: DEFAULT_DIAL, national: text.replace(/[\s().-]/g, "").slice(1) } : null);
-  if (!parsed || validatePhone(parsed.dial, parsed.national)) return null;
-  return `+${parsed.dial}${parsed.national}`;
+  return normalizePhone(raw);
 }
 const personName = (value: unknown) => str(value).toLowerCase().replace(/[^a-zÀ-ɏ ]/g, "").replace(/\s+/g, " ").trim();
 

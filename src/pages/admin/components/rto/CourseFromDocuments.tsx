@@ -402,7 +402,7 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
       if (next === "master") {
         setSyncing("Confirming the unit hours…");
         try {
-          if (await confirmHours(courseId, detail)) lines.push("Unit hours confirmed from the nominal hours. Next: the CoE and VoE weekly calendars, then the daily timetables.");
+          if (await confirmHours(courseId, detail)) lines.push("Unit hours confirmed from the nominal hours. Next: the CoE and VoE master calendars, then the regular batches.");
           else { next = "hours"; lines.push("Some units have no nominal hours: enter them in the hours step."); }
         } catch (e) { next = "hours"; lines.push(`Unit hours not confirmed: ${e instanceof Error ? e.message : "error"}.`); }
       }
@@ -419,7 +419,7 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
 
   const finish = () => { if (!done) return; const d = done; reset(); onCreated(d.courseId, d.next, d.message); };
   const close = () => { if (syncing) return; if (done) { finish(); return; } reset(); onClose(); };
-  const NEXT_LABEL: Record<FromDocsNext, string> = { master: "Continue: CoE weekly calendar", units: "Continue: choose the electives", hours: "Continue: unit hours" };
+  const NEXT_LABEL: Record<FromDocsNext, string> = { master: "Continue: CoE master calendar", units: "Continue: choose the electives", hours: "Continue: unit hours" };
   const STATUS_LABEL: Record<Outcome["status"], string> = { saved: "Saved", already: "Already on the unit", failed: "Not saved", unmatched: "No unit found" };
   const busy = !!syncing || checking || reading;
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { emailSections } from "@/pages/admin/lib/emailMenu";
-import { LMS_MENU } from "@/pages/admin/lms/lmsConfig";
+import { LMS_WORKSPACES } from "@/pages/admin/lms/lmsConfig";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
@@ -15,20 +15,20 @@ type Entry = {
   external?: boolean;
   configured?: MenuNode;
   children?: Entry[];
+  related?: Entry[];
+  /** LMS-RESTRUCTURE phase 3: live count of things needing action, and a separator drawn above the entry. */
+  badge?: number;
+  divider?: boolean;
 };
+type Counts = { alerts: number; pendingEnrolments: number; classesToday: number; toMark: number };
 
 const dashboard: Entry = { id: "dashboard", label: "Dashboard", icon: "ri-dashboard-3-line", route: "/admin" };
 const publicWebsite: Entry = { id: "public_website", label: "View public website", icon: "ri-global-line", route: "/" };
 
 // SIMPLE-MENU (owner 2026-11-29: "remove unwanted screens and calendars ... so a dumb admin can follow navigation"): the sidebar is
 // grouped by task with plain names. Each link keeps its access from the configured menu (admin_menu_items) or, for LMS screens, from
-// LMS_MENU as before. Hidden from the sidebar (their addresses still work): LMS › Courses (Courses is the one course list), Units (inside
-// each course), Weekly calendar and Master timetable (Course calendar and Timetable cover them), the Sign status tabs and the integration
-// sub-pages (tabs on their own page). Anything the layout below does not place is listed under "Other", so no page disappears.
-const lms = (id: string, label?: string): Entry | null => {
-  const entry = LMS_MENU.find((item) => item.id === id);
-  return entry ? { id: `lms-${entry.id}`, label: label ?? entry.label, icon: entry.icon, route: entry.route } : null;
-};
+// LMS workspace links. Weekly calendar, the old Master calendar address, the Sign status tabs and integration sub-pages
+// still work by URL. Unplaced links from the configured menu are listed under "Other".
 const email: Entry = { id: "email-management", label: "Email", icon: "ri-mail-settings-line", route: "/admin/email-management" };
 
 function fromMenu(node: MenuNode): Entry {
@@ -46,16 +46,11 @@ function leaves(entries: Entry[], into = new Map<string, Entry>()): Map<string, 
 }
 
 type Slot = string | Entry | null | { route: string; label: string };
-const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
-  { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", items: [
+type MenuGroup = { id: string; label: string; icon: string; items: Slot[]; divider?: boolean };
+
+const OFFICE_LAYOUT: MenuGroup[] = [
+  { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
     "/admin/applications", "/admin/students", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
-  { id: "learning-management", label: "Courses & Classes", icon: "ri-graduation-cap-line", items: [
-    { route: "/admin/course-fees", label: "Courses" }, lms("master-calendar", "Course calendar"), lms("tt-calendar", "Timetable"),
-    lms("timetable-create", "Create classes"), lms("unit-batches"), lms("enrolments"), "/admin/qualifications", "/admin/bookings"] },
-  { id: "teaching", label: "Teaching", icon: "ri-presentation-line", items: [
-    // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
-    lms("attendance"), lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results"),
-    lms("completion", "Completion & certificates")] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }, "/admin/signing/templates"] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
@@ -65,7 +60,7 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
     "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export", "/admin/staff/templates"] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
-    "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses", lms("timetable-settings", "Timetable settings"),
+    "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
     { route: "/admin/integrations", label: "Integrations" }, "/admin/activity", "/agency/audit-log", "/admin/knowledge"] },
 ];
 /** Website links shown under Settings instead. */
@@ -73,9 +68,9 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
 const LATER = new Set(["/admin/settings/application-statuses"]);
 /** Not in the sidebar on purpose (see SIMPLE-MENU above); never listed under "Other". */
 const HIDDEN = new Set(["/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
-  "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes"]);
+  "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications"]);
 
-function groupedModules(configured: Entry[]): Entry[] {
+function groupedModules(configured: Entry[], counts: Counts | null = null): Entry[] {
   const byRoute = leaves(configured);
   const used = new Set<string>();
   const take = (route: string, label?: string): Entry | null => {
@@ -84,8 +79,30 @@ function groupedModules(configured: Entry[]): Entry[] {
     used.add(route);
     return label ? { ...entry, label } : entry;
   };
+  const lmsEntries: Entry[] = configured.length ? LMS_WORKSPACES.map(({ id, icon, route, label, badge, links }) => {
+    used.add(route);
+    type MenuLink = NonNullable<typeof links>[number];
+    const toEntries = (list: readonly MenuLink[] | undefined): Entry[] | undefined => list?.flatMap((link): Entry[] => {
+      if (link.configured) {
+        const entry = take(link.route, link.label);
+        return entry && !link.hidden ? [entry] : [];
+      }
+      if (link.hidden) { used.add(link.route); return []; }
+      used.add(link.route);
+      // MENU-REARRANGE (owner, 2026-12-01): a link can hold its own links (Cohort / Intake › Batches › CoE batches).
+      return [{ id: link.route, label: link.label, route: link.route, icon, related: toEntries(link.links) }];
+    });
+    const related = toEntries(links);
+    return { id: `lms-${id}`, icon, route, label, related, badge: badge ? counts?.[badge] : undefined };
+  }) : [];
+  const workspacesByRoute = new Map(lmsEntries.map((entry) => [entry.route, entry]));
+  const nestedRoutes = new Set(lmsEntries.flatMap((entry) => entry.related?.map((link) => link.route) ?? []));
+  const lmsGroups = lmsEntries.filter((entry) => !nestedRoutes.has(entry.route)).map((entry) => ({
+    ...entry,
+    related: entry.related?.map((link) => workspacesByRoute.get(link.route) ?? link),
+  }));
   const websiteNode = configured.find((item) => item.id === "website");
-  const groups = LAYOUT.map(({ id, label, icon, items }) => {
+  const groups = OFFICE_LAYOUT.flatMap(({ id, label, icon, items, divider }): Entry[] => {
     const children = items.flatMap((slot): Entry[] => {
       if (!slot) return [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
@@ -97,8 +114,12 @@ function groupedModules(configured: Entry[]): Entry[] {
       if ("id" in slot) return configured.length ? [slot] : [];
       const e = take(slot.route, slot.label); return e ? [e] : [];
     });
-    return children.length ? [{ id, label, icon, children }] : [];
-  }).flat();
+    if (!children.length) return [];
+    return [{ id, label, icon, children, divider }];
+  });
+  if (lmsGroups.length) groups.unshift({
+    id: "learning-management", label: "Learning Management System", icon: "ri-graduation-cap-line", children: lmsGroups,
+  });
   const other = [...byRoute.values()].filter((entry) => entry.route && !used.has(entry.route) && !HIDDEN.has(entry.route)
     && entry.route !== "/admin" && entry.route !== "/");
   return other.length ? [...groups, { id: "other-modules", label: "Other", icon: "ri-more-2-line", children: other }] : groups;
@@ -106,57 +127,94 @@ function groupedModules(configured: Entry[]): Entry[] {
 
 function isCurrent(entry: Entry, pathname: string, search: string): boolean {
   if (entry.children?.length) return entry.children.some((child) => isCurrent(child, pathname, search));
+  if (entry.related?.some((child) => isCurrent(child, pathname, search))) return true;
   if (entry.configured) return menuActive(entry.configured, pathname);
   const [path, query] = (entry.route ?? "").split("?");
   if (path !== pathname) return false;
   const actual = new URLSearchParams(search);
-  if (!query) return entry.id !== "lms-tt-calendar" || actual.get("view") !== "students";
+  if (!query) return true;
   const expected = new URLSearchParams(query);
   if (path === "/admin/email-management") return expected.get("section") === (actual.get("section") || "accounts");
   return Array.from(expected).every(([key, value]) => actual.get(key) === value);
 }
 
-function MenuEntry({ entry, close, trail, expanded = true, onToggle }: {
-  entry: Entry; close: () => void; trail?: string; expanded?: boolean; onToggle?: () => void;
+/** LMS menu entries that list their pages under them (MENU-REARRANGE, owner 2026-12-01). */
+const NESTED = new Set(["lms-courses", "lms-cohorts", "lms-reports"]);
+function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelated, nestRelated }: {
+  entry: Entry; close: () => void; trail?: string; expanded?: boolean; onToggle?: () => void; expandRelated?: boolean;
+  /** A link that also lists its related pages under it (Courses › Units). */
+  nestRelated?: boolean;
 }) {
   const { pathname, search } = useLocation();
   const current = isCurrent(entry, pathname, search);
+  const [submenu, setSubmenu] = useState<{ pathname: string; open: boolean } | null>(null);
+  const children = expandRelated ? entry.related : entry.children;
+  const open = expandRelated ? (submenu?.pathname === pathname ? submenu.open : current) : expanded;
+  const toggle = expandRelated ? () => setSubmenu({ pathname, open: !open }) : onToggle;
+  // MENU-EXPAND (owner, 2026-12-01: "make Courses, Calendars and Cohort / Intake expandable; if you click on any view let it stay"): an entry
+  // that lists its pages under it folds with its chevron; the choice is kept in this browser, so moving between pages does not change it.
+  const nestKey = "menu-open:" + entry.id;
+  const [nestOpen, setNestOpen] = useState<boolean>(() => { try { return window.localStorage.getItem(nestKey) !== "closed"; } catch { return true; } });
+  // MENU-FOLD (owner, 2026-12-01: "Calendars is not expandable"): it folds even while one of its pages is open.
+  const showNested = nestOpen;
+  const chevronTurn = showNested ? "rotate-90" : "";
+  const toggleNested = () => setNestOpen((v) => {
+    const next = !v;
+    try { window.localStorage.setItem(nestKey, next ? "open" : "closed"); } catch { /* private mode: not kept */ }
+    return next;
+  });
   const content = <>
     <i className={`${entry.icon} admin-nav-icon`} aria-hidden="true" />
     <span className="admin-nav-label">{entry.label}{trail ? <small>{trail}</small> : null}</span>
+    {entry.badge ? <span className="admin-nav-badge" aria-label={`${entry.badge} need action`}>{entry.badge > 99 ? "99+" : entry.badge}</span> : null}
   </>;
-  return (
+  return (<>
+    {entry.divider ? <li className="admin-nav-divider" role="separator" aria-hidden="true" /> : null}
     <li>
-      {entry.children?.length ? (
+      {children?.length ? (
         <>
-          {onToggle ? (
-            <button type="button" className="admin-nav-item admin-nav-module" aria-expanded={expanded}
-              data-current-branch={current} title={entry.label} onClick={onToggle}>
+          {toggle ? (
+            <button type="button" className="admin-nav-item admin-nav-module" aria-expanded={open}
+              data-current-branch={current} title={entry.label} onClick={toggle}>
               {content}
               <i className="ri-arrow-right-s-line admin-nav-chevron" aria-hidden="true" />
             </button>
           ) : (
             <div className="admin-nav-item admin-nav-group" data-current-branch={current} title={entry.label}>{content}</div>
           )}
-          {expanded ? <ul className="admin-nav-children" aria-label={entry.label}>
-            {entry.children.map((child) => <MenuEntry entry={child} key={child.id} close={close} />)}
+          {open ? <ul className="admin-nav-children" aria-label={entry.label}>
+            {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} nestRelated={NESTED.has(child.id)} />)}
           </ul> : null}
         </>
+      ) : entry.route && nestRelated && entry.related?.length ? (
+        <div className="flex items-center">
+          <Link to={entry.route} className="admin-nav-item min-w-0 flex-1" aria-current={current ? (entry.route !== pathname ? "location" : "page") : undefined}
+            data-current-branch={current} title={entry.label} onClick={close}>{content}</Link>
+          <button type="button" aria-expanded={showNested} aria-label={`${showNested ? "Fold" : "Open"} ${entry.label}`} onClick={toggleNested}
+            className="flex h-8 w-8 flex-none items-center justify-center rounded-md text-foreground-500 hover:bg-background-200">
+            <i className={`ri-arrow-right-s-line text-base ${chevronTurn}`} aria-hidden="true" /></button>
+        </div>
       ) : entry.route ? (
-        <Link to={entry.route} className="admin-nav-item" aria-current={current ? "page" : undefined} title={entry.label} onClick={close}
+        <Link to={entry.route} className="admin-nav-item" aria-current={current ? (entry.related?.length && entry.route !== pathname ? "location" : "page") : undefined}
+          data-current-branch={current} title={entry.label} onClick={close}
           target={entry.external ? "_blank" : undefined} rel={entry.external ? "noopener noreferrer" : undefined}>
           {content}
           {entry.external ? <i className="ri-arrow-right-up-line admin-nav-chevron" aria-hidden="true" /> : null}
         </Link>
       ) : null}
+      {nestRelated && entry.related?.length && showNested ? <ul className="admin-nav-children" aria-label={entry.label}>
+        {entry.related.map((child) => <MenuEntry entry={child.related?.length ? child : { ...child, related: undefined }} key={child.id} close={close} nestRelated={!!child.related?.length} />)}
+      </ul> : null}
     </li>
-  );
+  </>);
 }
 
 function destinations(entries: Entry[], parents: string[] = []): { entry: Entry; trail: string }[] {
-  return entries.flatMap((entry) => entry.children?.length
-    ? destinations(entry.children, [...parents, entry.label])
-    : entry.route ? [{ entry, trail: parents.join(" › ") }] : []);
+  return entries.flatMap((entry) => {
+    if (entry.children?.length) return destinations(entry.children, [...parents, entry.label]);
+    if (!entry.route) return [];
+    return [{ entry, trail: parents.join(" › ") }, ...destinations(entry.related ?? [], [...parents, entry.label])];
+  });
 }
 
 export default function AdminMenu({ close, collapsed = false }: { close: () => void; collapsed?: boolean }) {
@@ -192,10 +250,30 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     return () => { cancelled = true; controller.abort(); window.clearTimeout(timer); };
   }, [identity, attempt, user]);
 
+  // LMS-RESTRUCTURE phase 3: live counts for the workspace badges and who is signed in (a trainer who is not an Admin or RTO Manager gets the
+  // trainer menu). Either call failing only hides the badges.
+  const [counts, setCounts] = useState<Counts | null>(null);
+  const [me, setMe] = useState<{ admin: boolean; rtoManager: boolean; trainer: boolean } | null>(null);
+  useEffect(() => {
+    if (!user || user.mustChangePassword) return;
+    let live = true;
+    void supabase.rpc("lms_me").then(({ data }) => { if (live && data) setMe(data as typeof me); });
+    const fetchCounts = () => void supabase.rpc("lms_menu_counts").then(({ data }) => { if (live && data) setCounts(data as Counts); });
+    fetchCounts();
+    const timer = window.setInterval(fetchCounts, 120000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [identity, user]);
+  const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
+
   const nodes = result?.identity === identity ? menuTree(result.rows).map(fromMenu) : null;
   const main = nodes?.filter((entry) => entry.route !== "/") ?? [dashboard];
-  const dashboardEntries = main.filter((entry) => entry.route === "/admin");
-  const menu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin")) : [])];
+  const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: counts?.alerts }));
+  const trainerMenu: Entry[] = [
+    // rule-policy: technical simple-menu One shortcut to the existing trainer timetable and register screen.
+    { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable", badge: counts?.classesToday },
+    { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
+  ];
+  const menu = trainerOnly ? trainerMenu : [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts) : [])];
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches = terms.length ? destinations([...menu, ...footer]).filter(({ entry, trail }) =>

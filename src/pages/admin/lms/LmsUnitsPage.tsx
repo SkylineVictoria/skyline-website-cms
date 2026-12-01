@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import BulkResourceWorkspace from "./BulkResourceWorkspace";
 import UnitResourcesPanel from "./UnitResourcesPanel";
 import UnitContentPanel from "./UnitContentPanel";
@@ -33,6 +33,7 @@ async function pendingBulkFiles(): Promise<ImportFile[]> {
 const readOnlyClass = "w-full cursor-not-allowed rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm text-foreground-600";
 /** Hours SLIT enters by hand: white, outlined, bold, so they stand out from the greyed fields. */
 const hoursInputClass = "w-full rounded-lg border-2 border-primary-300 bg-background-50 px-3 py-2 text-base font-semibold text-foreground-950 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-200 disabled:border-background-200 disabled:bg-background-100";
+const HOUR_HEADS = ["Nominal", "SLIT hours", "Theory", "Practical", "Assessment", "Weeks"] as const;
 const HOUR_PARTS = [["theoryHours", "Theory hrs", "theoryPercent"], ["practicalHours", "Practical hrs", "practicalPercent"], ["assessmentHours", "Assessment hrs", "assessmentPercent"]] as const;
 /** The suggested split (Business Rule lms.unit_hours_split, 40 / 40 / 20 today). */
 const hoursSplit = () => ruleObject("lms.unit_hours_split", { theoryPercent: 40, practicalPercent: 40, assessmentPercent: 20 });
@@ -53,6 +54,11 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   const [hoursBusy, setHoursBusy] = useState(false);
   const [editingHours, setEditingHours] = useState(false);
   const [courseId, setCourseId] = useState("");
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const wantedCourse = embeddedCourseId ? "" : params.get("course") ?? "";
+  const wantedUnit = embeddedCourseId ? "" : params.get("unit") ?? "";
+  const wantedTab = params.get("tab");
   const [type, setType] = useState("all");
   const [status, setStatus] = useState("all");
   const [selected, setSelected] = useState<Entry | null>(null);
@@ -77,7 +83,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       const [list, me] = await Promise.all([rto<RtoCourse[]>("course_list"), rto<{rtoManager:boolean; admin?:boolean}>("me")]);
       setCourses(list); setCanEdit(me.rtoManager);
       setCanEditContent(me.rtoManager || me.admin === true);
-      setCourseId(prev => embeddedCourseId ?? (list.some(c => c.id === prev) ? prev : (list[0]?.id ?? "")));
+      setCourseId(prev => embeddedCourseId ?? (list.some(c => c.id === prev) ? prev : list.some(c => c.id === wantedCourse) ? wantedCourse : (list[0]?.id ?? "")));
       const wanted = embeddedCourseId ? list.filter(c => c.id === embeddedCourseId) : list;
       const results = await Promise.allSettled(wanted.map(c => rto<CourseDetail>("course_get", {courseId:c.id})));
       const loaded = results.filter((r):r is PromiseFulfilledResult<CourseDetail> => r.status === "fulfilled").map(r => r.value);
@@ -86,7 +92,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       setError(failed ? `Unable to load units from ${failed} course(s). Showing available records only.` : "");
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load units."); }
     finally { setLoading(false); }
-  }, [embeddedCourseId]);
+  }, [embeddedCourseId, wantedCourse]);
   useEffect(() => { void load(); }, [load]);
   const refreshHours = useCallback(async (id: string) => {
     if (!id) return;
@@ -158,10 +164,52 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reloaded when the course or its units change
   }, [courseId, docsKey, drawerTab, selected, canManageResources, bulk]);
   /** Open a unit on one of its document tabs. */
-  const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { open(entry); setDrawerTab(tab); };
+  const unitPage = (entry: Entry, tab?: string) => navigate(`/admin/lms/units?course=${encodeURIComponent(entry.course.id)}${entry.unit.id ? `&unit=${encodeURIComponent(entry.unit.id)}` : ""}${tab ? `&tab=${tab}` : ""}`);
+  const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { if (embeddedCourseId) { unitPage(entry, tab); return; } open(entry); setDrawerTab(tab); };
   const shownCourses = courses.filter(c => (c.code+" "+c.name).toLowerCase().includes(courseQuery.toLowerCase()));
   const uniqueCount = new Set(rows.map(r => r.unit.code.trim().toLowerCase())).size;
   const hoursOf = (u: RtoUnit) => shownHours(u.id ? hours[u.id] : undefined, u.nominalHours);
+  // Hours typed straight into the course's units table (owner, 2026-11-30: "editable on a single page"): kept per unit until Save.
+  const [hourEdits, setHourEdits] = useState<Record<string, HoursSplit>>({});
+  const [hourSaving, setHourSaving] = useState(false);
+  const [hourSaveError, setHourSaveError] = useState("");
+  const editedHours = (u: RtoUnit) => (u.id ? hourEdits[u.id] : undefined) ?? hoursOf(u);
+  const editHours = (u: RtoUnit, patch: Partial<HoursSplit>) => {
+    if (!u.id) return;
+    const base = editedHours(u) ?? suggestHours(0);
+    setHourEdits(all => ({ ...all, [u.id as string]: { slitHours: base.slitHours, theoryHours: base.theoryHours, practicalHours: base.practicalHours, assessmentHours: base.assessmentHours, ...patch } }));
+    setHourSaveError("");
+  };
+  /** A part changed: the next part takes up the difference so the three always add up to the SLIT hours (theory -> assessment,
+   *  practical -> assessment, assessment -> practical); a part never goes above what the SLIT hours leave for it. */
+  const editPart = (u: RtoUnit, key: "theoryHours" | "practicalHours" | "assessmentHours", value: number) => {
+    const base = editedHours(u) ?? suggestHours(0);
+    const other = key === "assessmentHours" ? "practicalHours" : "assessmentHours";
+    const fixed = (["theoryHours", "practicalHours", "assessmentHours"] as const).filter(k => k !== key && k !== other).reduce((s, k) => s + base[k], 0);
+    const room = Math.max(0, base.slitHours - fixed);
+    const next = Math.min(Math.max(0, value), room);
+    editHours(u, { [key]: next, [other]: room - next } as Partial<HoursSplit>);
+  };
+  const hourRowBad = (h: HoursSplit) => h.slitHours <= 0 || h.theoryHours + h.practicalHours + h.assessmentHours !== h.slitHours;
+  const pendingHours = Object.entries(hourEdits);
+  const saveTypedHours = async () => {
+    if (hourSaving || !courseId || !pendingHours.length) return;
+    if (pendingHours.some(([, h]) => hourRowBad(h))) { setHourSaveError("Fix the red rows: SLIT hours above 0, and theory + practical + assessment equal to them."); return; }
+    setHourSaving(true); setHourSaveError("");
+    try {
+      const durations = new Map<string, number>();
+      for (let i = 0; i < pendingHours.length; i += 6) {
+        const done = await Promise.all(pendingHours.slice(i, i + 6).map(async ([unitId, h]) => ({ unitId, h, out: await saveUnitHours(unitId, h) })));
+        for (const { unitId, h, out } of done) durations.set(out.unitId ?? unitId, weeksForHours(out.slitHours ?? h.slitHours));
+      }
+      const course = details.find(d => d.course.id === courseId);
+      // Each unit's duration follows its SLIT hours, as the Unit hours editor saves it.
+      if (course && durations.size) await rto("units_save", { courseId, units: course.units.map(u => (u.id && durations.has(u.id) ? { ...u, defaultWeeks: durations.get(u.id) } : u)) });
+      setHourEdits({});
+      await refreshHours(courseId); await reloadCourse(courseId);
+    } catch (e) { setHourSaveError(e instanceof Error ? e.message : "The hours were not saved."); }
+    finally { setHourSaving(false); }
+  };
   const open = useCallback((entry: Entry) => {
     const shown = shownHours(entry.unit.id ? hours[entry.unit.id] : undefined, entry.unit.nominalHours);
     setSelected(entry); setAdding(false); setDraft({...entry.unit}); setNotice("");
@@ -171,10 +219,13 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   }, [embeddedCourseId, hours]);
   useEffect(() => {
     if (embeddedCourseId || selected || picking || !courseId) return;
-    const first = rows.find(row => row.course.id === courseId && row.unit.isActive)
+    const asked = wantedUnit ? rows.find(row => row.course.id === courseId && row.unit.id === wantedUnit) : undefined;
+    const first = asked ?? rows.find(row => row.course.id === courseId && row.unit.isActive)
       ?? rows.find(row => row.course.id === courseId);
-    if (first) open(first);
-  }, [courseId, embeddedCourseId, open, picking, rows, selected]);
+    if (!first) return;
+    open(first);
+    if (asked && (wantedTab === "learning" || wantedTab === "resources" || wantedTab === "assessments" || wantedTab === "details")) setDrawerTab(wantedTab);
+  }, [courseId, embeddedCourseId, open, picking, rows, selected, wantedUnit, wantedTab]);
   const hoursSum = hoursDraft ? hoursDraft.theoryHours + hoursDraft.practicalHours + hoursDraft.assessmentHours : 0;
   const hoursValid = !!hoursDraft && [hoursDraft.slitHours, hoursDraft.theoryHours, hoursDraft.practicalHours, hoursDraft.assessmentHours]
     .every(n => Number.isInteger(n) && n >= 0) && hoursSum === hoursDraft.slitHours;
@@ -460,23 +511,42 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         // Columns with nothing to show are left out (prerequisites, documents), so the table fits beside the course list.
         const showNeeds = paged.some(r => r.unit.id && needs[r.unit.id]?.length);
         const showDocCol = showDocs || paged.some(r => { const d = r.unit.id ? docs[r.unit.id] : undefined; return !!d && d.learning.length + d.resources.length + d.assessments.length + d.pending.length > 0; });
-        const heads = ["Code", "Unit", "Type", ...(showNeeds ? ["Needs first"] : []), ...(showDocCol ? ["Documents"] : []), "Hours", "Status"];
-        return <div className="mt-3 overflow-x-auto rounded-lg border border-background-200"><table className="w-full min-w-[720px] text-left text-sm">
-        <thead className="bg-background-100"><tr className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{heads.map(x=><th key={x} className={"px-3 py-2" + (x === "Hours" ? " text-right" : "")}>{x}</th>)}</tr></thead>
-        <tbody>{paged.map(r=><tr key={r.course.id + ":" + r.index} onClick={()=>open(r)} onKeyDown={e=>{if(e.key==="Enter")open(r);}} tabIndex={0} role="button" aria-label={`Open ${r.unit.code} for ${r.course.code}`}
-          className={"cursor-pointer border-t border-background-200 hover:bg-background-100 focus:bg-primary-50 " + (r.unit.isActive ? "" : "text-foreground-400")}>
+        const heads = ["Code", "Unit", "Type", ...(showNeeds ? ["Needs first"] : []), ...(showDocCol ? ["Documents"] : []), ...HOUR_HEADS, "Status"];
+        return <div className="mt-3 overflow-x-auto rounded-lg border border-background-200"><table className="w-full min-w-[960px] text-left text-sm">
+        <thead className="bg-background-100"><tr className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{heads.map(x=><th key={x} className={"whitespace-nowrap px-3 py-2" + ((HOUR_HEADS as readonly string[]).includes(x) ? " text-right" : "")}>{x}</th>)}</tr></thead>
+        <tbody>{paged.map(r=><tr key={r.course.id + ":" + r.index}
+          className={"border-t border-background-200 hover:bg-background-100/60 " + (r.unit.isActive ? "" : "text-foreground-400")}>
           <td className="whitespace-nowrap px-3 py-2 font-semibold">{r.unit.code}</td>
-          <td className="px-3 py-2">{r.unit.name}</td>
+          <td className="px-3 py-2"><button type="button" onClick={() => (embeddedCourseId ? unitPage(r) : open(r))} aria-label={`Open ${r.unit.code} ${r.unit.name}`}
+            className="text-left font-medium text-primary-700 hover:underline focus:underline focus:outline-none">{r.unit.name}</button></td>
           <td className="whitespace-nowrap px-3 py-2"><span className="capitalize">{r.unit.unitType}</span>{r.unit.isActive && activeNeeded.has(r.unit.id ?? "") ? <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800" title="Another unit needs this one first, so it is taught earlier">Prerequisite</span> : null}</td>
           {showNeeds ? <td className="px-3 py-2 text-xs">{r.unit.id && needs[r.unit.id]?.length ? <span className="block max-w-xs space-y-0.5">{needs[r.unit.id].map(n => <span key={n.id} className="block"><b className="text-amber-800">{n.code}</b> <span className="text-foreground-600">{r.course && details.find(d => d.course.id === r.course.id)?.units.find(u => u.id === n.id)?.name}</span></span>)}</span> : <span className="text-foreground-400">—</span>}</td> : null}
           {showDocCol ? <td className="px-3 py-2 text-xs">{documentSummary(r)}</td> : null}
-          {(() => { const h = hoursOf(r.unit);
-            return <td className="whitespace-nowrap px-3 py-2 text-right">
-              <span className={h && !h.confirmed ? "italic text-foreground-500" : "font-semibold"}>{h ? h.slitHours : "—"}</span><span className="text-foreground-500"> SLIT · {r.unit.nominalHours ?? "—"} nominal</span>
-              {h ? <span className="block text-xs text-foreground-500">{HOUR_PARTS.map(([key, label]) => `${label.replace(/ hrs$/i, "")} ${h[key]}`).join(" · ")}</span> : null}
-            </td>; })()}
+          {(() => { const h = hoursOf(r.unit); const num = "whitespace-nowrap px-3 py-2 text-right tabular-nums";
+            const editable = canEdit && !!selectedCourse && !!r.unit.id && r.unit.isActive;
+            const e = editable ? editedHours(r.unit) : h;
+            const changed = !!(r.unit.id && hourEdits[r.unit.id]);
+            const wrong = editable && changed && !!e && hourRowBad(e);
+            const stop = { onClick: (ev: React.MouseEvent) => ev.stopPropagation(), onKeyDown: (ev: React.KeyboardEvent) => ev.stopPropagation() };
+            const input = (value: number, label: string, onValue: (n: number) => void, main = false) => <input inputMode="numeric" aria-label={`${r.unit.code} ${label}`} {...stop}
+              value={value || (main ? "" : 0)} onChange={ev => onValue(ev.target.value.trim() === "" ? 0 : Math.max(0, Math.round(Number(ev.target.value) || 0)))}
+              className={"w-16 rounded-md bg-background-50 px-2 py-1 text-right text-sm " + (main ? "border-2 border-primary-300 font-semibold" : "border border-background-300") + (wrong ? " border-red-400" : "")} />;
+            return <>
+              <td className={num + " text-foreground-500"}>{r.unit.nominalHours ?? "—"}</td>
+              <td className={num}>{editable && e ? input(e.slitHours, "SLIT hours", n => editHours(r.unit, suggestHours(n)), true)
+                : h ? <span className={h.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h.slitHours}</span> : "—"}</td>
+              {HOUR_PARTS.map(([key, label]) => <td key={key} className={num}>{editable && e ? input(e[key], label.replace(/ hrs$/i, ""), n => editPart(r.unit, key, n)) : h ? h[key] : "—"}</td>)}
+              <td className={num + (wrong ? " font-semibold text-red-700" : " text-foreground-700")}>{wrong && e ? (e.slitHours <= 0 ? "Enter hours" : `${e.theoryHours + e.practicalHours + e.assessmentHours} of ${e.slitHours}`) : e && e.slitHours ? weeksForHours(e.slitHours) : "—"}</td>
+            </>; })()}
           <td className="px-3 py-2"><span className={"rounded-full px-2 py-0.5 text-xs font-semibold " + (r.unit.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{r.unit.isActive ? "Active" : "Inactive"}</span></td>
         </tr>)}</tbody></table>
+        {pendingHours.length ? <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-primary-200 bg-primary-50 px-3 py-2.5">
+          <span className="text-sm text-foreground-800"><b>{pendingHours.length}</b> unit{pendingHours.length === 1 ? "" : "s"} changed{hourSaveError ? <span className="ml-2 font-semibold text-red-700">{hourSaveError}</span> : null}</span>
+          <span className="flex gap-2">
+            <button type="button" disabled={hourSaving} onClick={() => { setHourEdits({}); setHourSaveError(""); }} className="rounded-lg border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Cancel</button>
+            <button type="button" disabled={hourSaving} onClick={() => void saveTypedHours()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{hourSaving ? "Saving…" : "Save hours"}</button>
+          </span>
+        </div> : null}
         {loading ? <p className="py-10 text-center text-sm text-foreground-500">Loading units…</p> : !filtered.length ? <p className="py-10 text-center text-sm text-foreground-500">{rows.some(r => r.course.id === courseId) ? "No matching units." : "No units yet. Use Add units to pick them from Training.gov.au."}</p> : null}
       </div>; })()}
       {pageCount > 1 ? <div className="mt-3 flex items-center justify-between text-xs text-foreground-500">

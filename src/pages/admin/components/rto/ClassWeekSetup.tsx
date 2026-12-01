@@ -309,13 +309,14 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
     const own = roomPicks.filter((x) => x.id === id && (!type || roomsFor(type).includes(x)));
     if (own.length && !own.some((p) => inWindow(p, weekday, s, e))) return false;
     const h = roomHours[id];
-    return !h || ((h.avail.length === 0 || covers(h.avail, weekday, s, e)) && !busyElsewhere(h.uses, weekday, s, e));
+    // AVAILABILITY-ONLY (owner, 2026-12-01): a room with no availability in Bookings is not offered.
+    return !h || (h.avail.length > 0 && covers(h.avail, weekday, s, e) && !busyElsewhere(h.uses, weekday, s, e));
   };
   const trainerFree = (id: string, weekday: number, s: number, e: number, type?: SessionType) => {
     const own = trainerPicks.filter((x) => x.id === id && (!type || trainersFor(type).includes(x)));
     if (own.length && !own.some((p) => inWindow(p, weekday, s, e))) return false;
     const h = trainerHours[id];
-    return covers(h?.avail.length ? h.avail : TRAINER_DEFAULT, weekday, s, e) && !busyElsewhere(h?.uses ?? [], weekday, s, e);
+    return (!!h?.avail.length && covers(h.avail, weekday, s, e)) && !busyElsewhere(h?.uses ?? [], weekday, s, e);
   };
   const roomsFor = (t: SessionType) => {
     const fit = roomPicks.filter((r) => (t === "practical" ? r.practical : r.theory));
@@ -324,7 +325,7 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
   /** Free in Bookings (or Mon–Sun 9 am – 10 pm) and not teaching another intake then, whatever this course's booking says. */
   const trainerOpen = (id: string, weekday: number, s: number, e: number) => {
     const h = trainerHours[id];
-    return covers(h?.avail.length ? h.avail : TRAINER_DEFAULT, weekday, s, e) && !busyElsewhere(h?.uses ?? [], weekday, s, e);
+    return (!!h?.avail.length && covers(h.avail, weekday, s, e)) && !busyElsewhere(h?.uses ?? [], weekday, s, e);
   };
   /** The trainer for a class: one booked for its type and time; else one of this course's trainers for its type who is free; else any of them free. */
   const trainerAt = (t: SessionType, weekday: number, s: number, e: number) =>
@@ -391,6 +392,7 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
       const h = roomHours[r.id];
       const use = h?.uses.find((u) => u.intakeId !== intakeId && u.weekday === weekday % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s);
       if (use) return `${roomName(r.id)} is used by ${use.courseCode} ${use.intake} then`;
+      if (h && !h.avail.length) return `${roomName(r.id)} has no availability set (Bookings)`;
       if (h?.avail.length && !covers(h.avail, weekday, s, e)) return `${roomName(r.id)} is closed then (Bookings)`;
     }
     const ts = trainersFor(t);
@@ -642,7 +644,7 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
         </Select> : null}
         {roomPicks.length ? hoursLine(roomTotal, roomPicks) : null}
         {roomsMissing.length ? <p role="alert" className="text-sm font-semibold text-amber-800">Add {roomsMissing.join(" and ")}: the units have {roomsMissing.join(" and ").replace(/a (\w+) room/g, "$1")} hours.</p> : null}
-        {detail && !rooms.length ? <p className="text-sm text-foreground-600">No rooms yet: add one in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/timetable-settings?tab=locations">Timetable settings</Link>.</p> : null}
+        {detail && !rooms.length ? <p className="text-sm text-foreground-600">No rooms yet: add one in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/lms/locations">Timetable › Rooms</Link>.</p> : null}
       </section> : null}
 
       {page === "trainers" ? <section className="space-y-3">

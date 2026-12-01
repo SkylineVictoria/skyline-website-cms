@@ -17,9 +17,10 @@ import { StaffAdminError, staffAdminActions, type StaffEmployment } from "@/lib/
 import { EMPLOYMENT_TYPE_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import {
-  EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, formatMobile, getEmployee, removeEmployeeDocument, setEmployeeStatus, type EmployeeDetail,
+  EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, getEmployee, removeEmployeeDocument, setEmployeeStatus, type EmployeeDetail,
 } from "@/lib/employeesApi";
 import { STAFF_EMPLOYEES_PATH } from "@/pages/admin/lib/staffRoutes";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 const fullName = (e: EmployeeDetail) => [e.firstName, e.lastName].filter(Boolean).join(" ") || e.email;
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
@@ -141,7 +142,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
             <h2 className="mb-3 text-base font-semibold text-foreground-950">Contact</h2>
             <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {row("Email", <span className="break-all">{employee.email}</span>)}
-              {row("Mobile", formatMobile(employee.phone))}
+              {row("Mobile", formatPhone(employee.phone))}
               {row("Added", date(employee.createdAt))}
               {row("Status", <Badge tone={active ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[employee.status]}</Badge>)}
             </dl>
@@ -202,7 +203,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       {editingEmployment ? <EmploymentDialog profileId={employee.id} employment={(employee.employment ?? null) as StaffEmployment | null} onClose={() => setEditingEmployment(false)}
         onSaved={() => { setEditingEmployment(false); setNotice("The employment details were saved."); void load(); }} /> : null}
       {confirmLink ? (
-        <Modal open title={employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"} onClose={() => { if (!busy) setConfirmLink(false); }}
+        <Modal closable={!busy} open title={employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"} onClose={() => { if (!busy) setConfirmLink(false); }}
           footer={<><Button variant="outline" disabled={busy} onClick={() => setConfirmLink(false)}>Cancel</Button>
             <Button disabled={busy} data-testid="employee-login-link-confirm" onClick={() => { setConfirmLink(false); void act(async () => {
               const result = await staffAdminActions.inviteLogin(employee.id);
@@ -228,7 +229,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       {editing ? <EmployeeFormDialog id={employee.id} initial={{ firstName: employee.firstName, lastName: employee.lastName, email: employee.email, phone: employee.phone }}
         onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice("Details saved."); setBankVersion((v) => v + 1); void load(); }} /> : null}
       {confirmStatus ? (
-        <Modal open title={active ? "Make inactive" : "Make active"} onClose={() => { if (!busy) setConfirmStatus(false); }}
+        <Modal closable={!busy} open title={active ? "Make inactive" : "Make active"} onClose={() => { if (!busy) setConfirmStatus(false); }}
           footer={<><Button variant="outline" disabled={busy} onClick={() => setConfirmStatus(false)}>Cancel</Button>
             <Button disabled={busy} data-testid="employee-status-confirm" onClick={() => { setConfirmStatus(false); void act(() => setEmployeeStatus(employee.id, active ? "inactive" : "active"), active ? "Marked inactive." : "Marked active."); }}>{active ? "Make inactive" : "Make active"}</Button></>}>
           <p className="text-sm">{active ? `Mark ${fullName(employee)} as inactive? Their record and documents are kept; you can make them active again at any time.` : `Mark ${fullName(employee)} as active again?`}</p>

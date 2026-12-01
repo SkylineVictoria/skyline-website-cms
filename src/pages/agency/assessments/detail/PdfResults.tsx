@@ -18,7 +18,7 @@ const PRIMARY = "inline-flex cursor-pointer items-center justify-center gap-1.5 
 const SECONDARY = "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-background-300 bg-white px-4 py-2.5 text-sm font-semibold text-foreground-800 hover:border-primary-300 disabled:opacity-50";
 
 export default function PdfResults({ attemptId, unit, receipt, otherAttempts, nextOpen }: {
-  attemptId: string; unit: string; receipt: string | null; otherAttempts: { id: string; attemptNo: number; state: string }[]; nextOpen: boolean;
+  attemptId: string; unit: string; receipt: string | null; otherAttempts: { id: string; attemptNo: number; state: string; round?: number }[]; nextOpen: boolean;
 }) {
   const [bundle, setBundle] = useState<PdfBundle | null>(null);
   const [error, setError] = useState("");
@@ -70,7 +70,7 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
           <ul className="mt-2 divide-y divide-background-100">{t.questions.filter((q) => String(q.task) === tk.number).map((q) => { const m = a.results.find((x) => x.questionId === q.key && !x.criterionId); return <li key={q.key} className="flex items-start gap-3 py-2 text-sm">
             <span className="w-28 shrink-0 font-semibold text-foreground-900">{reviewName(t, q)}</span>
             <span className="min-w-0 flex-1 text-foreground-700"><span className="line-clamp-1">{q.label}</span>{m?.feedback ? <span className="mt-0.5 block whitespace-pre-wrap text-foreground-600">{m.feedback}</span> : null}</span>
-            {m?.outcome ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${m.outcome === "S" ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`}>{m.outcome === "S" ? "Yes" : "No"}</span> : null}
+            {m?.outcome ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${m.outcome === "S" ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`}>{m.outcome === "S" ? "Yes" : "No"}{m.carried ? ` · attempt ${m.carried.attemptNo}` : ""}</span> : null}
           </li>; })}</ul>
         </section>;
       })}
@@ -89,7 +89,7 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
         : ` Official record: the copy stored at sign-off (SHA-256 ${a.output.pdfSha256.slice(0, 16)}…).`}</span> : null}</p>
       {pdf ? <div className="rounded-xl bg-background-200 p-2" data-testid="stamped-workbook"><PdfPages source={pdf} maxWidth={820} lazy /></div> : null}
     </div>
-    {otherAttempts.length ? <p className="text-sm text-foreground-600">Other attempts: {otherAttempts.map((x) => <Link key={x.id} to={`?results=${x.id}`} className="mr-2 underline">Attempt {x.attemptNo}</Link>)}</p> : null}
+    {otherAttempts.length ? <p className="text-sm text-foreground-600">Other attempts: {otherAttempts.map((x) => <Link key={x.id} to={`?results=${x.id}`} className="mr-2 underline">Attempt {x.attemptNo}{otherAttempts.some((o) => (o.round ?? 1) > 1) ? ` (round ${x.round ?? 1})` : ""}</Link>)}</p> : null}
   </div>;
 }
 

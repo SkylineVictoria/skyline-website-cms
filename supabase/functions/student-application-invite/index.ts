@@ -4,7 +4,9 @@ import { loadRules } from "../_shared/business-rules.ts";
 import { tokenRoles } from "../_shared/microsoft365.ts";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { simpleEmailHtml } from "../_shared/email-html.ts";
-import { createClickSendProvider, normalizePhoneNumber } from "../_shared/notification/sms.ts";
+import { createClickSendProvider } from "../_shared/notification/sms.ts";
+import { normalizeMobile } from "../_shared/validation/phone.ts";
+import { heldBackMessage, sendAllowed, TESTING_MODE_CODE } from "../_shared/testing-mode.ts";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
@@ -84,6 +86,9 @@ function brandOf(template: Record<string, unknown>): Brand {
 
 /** Sends one message through Microsoft Graph from the configured mailbox (an alias resolved once on a 404). */
 async function sendMail(ports: Ports, sender: string, recipient: string, subject: string, text: string, html: string) {
+  // COMMS-TESTING-MODE: an address outside the allow-list gets nothing (logged as suppressed)
+  // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+  if (!(await sendAllowed("email", recipient, "student_invitation", subject))) return { accepted: false, message: heldBackMessage(recipient) };
   const boundary = `slit-${crypto.randomUUID()}`;
   const mime = [
     `From: ${sender}`, `To: ${recipient}`, `Subject: =?UTF-8?B?${encode(subject)}?=`,
@@ -216,8 +221,10 @@ async function textLink(admin: any, kind: "student" | "guardian", id: string, li
     const record = (outcome: string, code: string, to = "") => admin.rpc("invite_sms_record", { p_application: target.applicationId, p_who: kind,
       p_outcome: outcome, p_code: code, p_last_digits: to.slice(-3) }).then(() => undefined, () => undefined);
     if (!settings?.username || !settings?.apiKey) { await record("skipped", "not_connected"); return "not_connected"; }
-    const to = normalizePhoneNumber(String(target.mobile ?? ""));
+    const to = normalizeMobile(String(target.mobile ?? ""));
     if (!to) { await record("skipped", "no_mobile"); return "no_mobile"; }
+    // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+    if (!(await sendAllowed("sms", to, "student_invitation_sms"))) { await record("skipped", TESTING_MODE_CODE, to); return "skipped"; } // COMMS-TESTING-MODE
     const provider = createClickSendProvider({ username: settings.username, apiKey: settings.apiKey, senderId: settings.from ?? undefined });
     const outcome = await provider.send({ deliveryId: id, to, body: `${wording(String(target.name ?? "").trim(), String(target.studentName ?? ""))}\n${link}` });
     if (outcome.kind === "accepted") {
@@ -297,8 +304,10 @@ Deno.serve(async (request) => {
     try {
       if (target.kind === "phone") {
         const { data: settings } = await admin.rpc("invite_sms_settings");
-        const to = normalizePhoneNumber(String(target.to));
+        const to = normalizeMobile(String(target.to));
         if (!settings?.username || !to) return json({ error: "A text cannot be sent at the moment. Ask SLIT to check the text message connection." }, 502);
+        // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+        if (!(await sendAllowed("sms", to, "verification_code_sms"))) return json({ error: heldBackMessage(to) }, 409); // COMMS-TESTING-MODE
         const sent = await createClickSendProvider({ username: settings.username, apiKey: settings.apiKey, senderId: settings.from ?? undefined })
           .send({ deliveryId: who.user.id, to, body: `SLIT: your code is ${code}. It works for 10 minutes.` });
         return sent.kind === "accepted" ? json({ ok: true, kind: "phone" }) : json({ error: "The text could not be sent. Try again in a minute." }, 502);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { integrationRequest, isEnvironmentManaged, type Snapshot } from './api';
 import { Button } from '@/pages/admin/components/ui';
 import { useToast } from '@/pages/admin/components/toastContext';
@@ -471,6 +471,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
         <Button variant="outline" icon="ri-history-line" aria-pressed={panel === 'activity'}
           onClick={() => openPanel(panel === 'activity' ? 'provider' : 'activity')}>Activity</Button>
         {/* // rule-policy: security integration-settings-access Uses the existing administrator privilege. */}
+        {isAdmin && <Link to="/admin/integrations/testing-mode"><Button variant="outline" icon="ri-shield-check-line">Testing mode</Button></Link>}
         {isAdmin && <Button variant="outline" icon="ri-settings-3-line" aria-pressed={panel === 'settings'}
           onClick={() => openPanel(panel === 'settings' ? 'provider' : 'settings')}>Settings</Button>}
       </>

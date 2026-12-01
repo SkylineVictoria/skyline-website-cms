@@ -1,93 +1,213 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
-import { Badge, Button, Card, PageHeader, StatusBadge } from "@/pages/admin/components/ui";
+import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { ListMessage, SearchBox } from "@/pages/admin/components/ListControls";
-import { ChipFilter } from "@/pages/admin/components/rto/shared";
-import { money, rto, shortDate, stepPath, type RtoCourse } from "@/pages/admin/lib/rto";
-import RoomsBoard from "@/pages/admin/components/rto/RoomsBoard";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { DEFAULT_FEE_CENTS, FEE_TYPES, feeTotal, money, rto, toCents, type FeeItem, type FeeType, type GstTreatment, type RtoCourse } from "@/pages/admin/lib/rto";
 
-type View = "courses" | "rooms";
+/** One price of a course: the course price, or the CoE / VoE price when that study load has its own. */
+interface Price { label: string; own: boolean; items: FeeItem[] }
+interface FeeRow { course_id: string; intake_id: string | null; item_type: FeeType; label: string; amount_cents: number; included_in_total: boolean | null; refundable: boolean | null; gst_treatment: GstTreatment }
 
-/** Master Data › Courses: the one course list. A course's facts, units, fees, intakes, class setup and website content open from here. */
-export default function CourseFeesPage() {
-  const [rows, setRows] = useState<RtoCourse[] | null>(null);
+const sum = (items: FeeItem[], types: FeeType[]) => {
+  const lines = items.filter(i => types.includes(i.type));
+  return lines.length ? lines.reduce((total, i) => total + (Number(i.amountCents) || 0), 0) : null;
+};
+const cell = (cents: number | null, discount = false) => cents === null
+  ? <span className="text-foreground-400">—</span>
+  : <span className={discount ? "text-green-700" : ""}>{discount ? "−" : ""}{money(cents)}</span>;
+const dollars = (cents: number | null) => (cents ? (cents / 100).toFixed(2).replace(/\.00$/, "") : "");
+const typeLabel = (type: FeeType) => FEE_TYPES.find(t => t.id === type)?.label ?? type;
+
+/** The boxes a course price is edited with (owner, 2026-11-30): the tuition fee, and the non-tuition fees (application, registration,
+ *  material). Application covers the application / enrolment fee line. Other lines (deposit, OSHC, …) are kept as they are. */
+const BOXES = [
+  { key: "tuition", label: "Tuition fee", types: ["tuition"] as FeeType[], group: "tuition" },
+  { key: "application", label: "Application fee", types: ["application", "enrolment"] as FeeType[], group: "non" },
+  { key: "registration", label: "Registration fee", types: ["registration"] as FeeType[], group: "non" },
+  { key: "material", label: "Material fee", types: ["material"] as FeeType[], group: "non" },
+] as const;
+type BoxKey = (typeof BOXES)[number]["key"];
+const NON_TUITION: FeeType[] = ["application", "enrolment", "registration", "material"];
+
+/** Sets one fee type's amount on the lines (the first line of those types, a new line when there is none, removed at 0). */
+function withAmount(items: FeeItem[], types: FeeType[], cents: number): FeeItem[] {
+  const index = items.findIndex(i => types.includes(i.type));
+  if (cents <= 0) return index < 0 ? items : items.filter((_, k) => k !== index);
+  if (index >= 0) return items.map((i, k) => (k === index ? { ...i, amountCents: cents } : i));
+  return [...items, { type: types[0], label: typeLabel(types[0]), amountCents: cents }];
+}
+
+/** Course › Overview › Fees (owner, 2026-11-30): tuition and non-tuition fees typed in place; saved as the course's fee lines (rto_admin fees_save). */
+function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { courseId: string; items: FeeItem[]; canEdit: boolean; onSaved: () => void }) {
+  const [items, setItems] = useState<FeeItem[]>(saved);
+  const [typed, setTyped] = useState<Partial<Record<BoxKey, string>>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // A course without fees starts with the suggested non-tuition fees (Business rule finance.course_fee_suggestions), ready to save.
+  useEffect(() => {
+    setItems(saved);
+    setTyped(saved.length || !canEdit ? {} : {
+      application: dollars(DEFAULT_FEE_CENTS.application ?? 0) || "0",
+      registration: dollars(DEFAULT_FEE_CENTS.registration ?? 0) || "0",
+      material: dollars(DEFAULT_FEE_CENTS.material ?? 0) || "0",
+    });
+  }, [saved, canEdit]);
+  const dirty = Object.keys(typed).length > 0;
+  const shown = (key: BoxKey) => typed[key] ?? dollars(sum(items, BOXES.find(b => b.key === key)?.types ?? []));
+  const change = (key: BoxKey, value: string) => { setTyped(t => ({ ...t, [key]: value })); setError(""); };
+
+  const build = (): FeeItem[] | string => {
+    let next = items;
+    for (const box of BOXES) {
+      if (typed[box.key] === undefined) continue;
+      const cents = (typed[box.key] ?? "").trim() === "" ? 0 : toCents(typed[box.key] ?? "");
+      if (cents === null) return `${box.label}: enter an amount such as 250 or 250.50.`;
+      next = withAmount(next, box.types, cents);
+    }
+    return next;
+  };
+  const preview = dirty ? build() : items;
+  const now = typeof preview === "string" ? items : preview;
+  const tuition = sum(now, ["tuition"]) ?? 0;
+  const nonTuition = sum(now, NON_TUITION) ?? 0;
+  const save = async () => {
+    const next = build();
+    if (typeof next === "string") { setError(next); return; }
+    setBusy(true); setError("");
+    try { await rto("fees_save", { courseId, items: next }); setTyped({}); onSaved(); }
+    catch (e) { setError(e instanceof Error ? e.message : "The fees were not saved."); }
+    finally { setBusy(false); }
+  };
+
+  const input = (key: BoxKey, label: string, main = false) => <label key={key} className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}
+    <span className="mt-1 flex items-center gap-1 normal-case tracking-normal">
+      <span className="text-sm text-foreground-500">$</span>
+      <input inputMode="decimal" aria-label={label} disabled={!canEdit || busy} value={shown(key)} placeholder="0" onChange={e => change(key, e.target.value)}
+        className={"w-28 rounded-md bg-background-50 px-2 py-1.5 text-right text-sm tabular-nums " + (main ? "border-2 border-primary-300 font-semibold" : "border border-background-300")} />
+    </span>
+  </label>;
+  return <div>
+    <div className="grid gap-4 p-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+      <div className="rounded-lg border border-background-200 p-3">
+        <p className="mb-2 text-sm font-semibold text-foreground-900">Tuition</p>
+        {input("tuition", "Tuition fee", true)}
+      </div>
+      <div className="rounded-lg border border-background-200 p-3">
+        <p className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-sm font-semibold text-foreground-900">Non-tuition fees
+          <span className="text-xs font-normal text-foreground-600">Subtotal <b className="tabular-nums text-foreground-900">{money(nonTuition)}</b></span></p>
+        <div className="flex flex-wrap gap-4">{BOXES.filter(b => b.group === "non").map(b => input(b.key, b.label))}</div>
+      </div>
+      <div className="flex flex-col justify-center rounded-lg bg-primary-50 px-4 py-3">
+        <p className="text-xs font-medium uppercase tracking-wide text-primary-800">Total fees</p>
+        <p className="font-heading text-2xl font-bold tabular-nums text-foreground-950">{money(feeTotal(now))}</p>
+      </div>
+    </div>
+    <p className="px-4 pb-3 text-xs text-foreground-500">Total fees = tuition fee + non-tuition fees. Business (agent) commission is paid on the tuition fee only{tuition ? ` (${money(tuition)})` : ""}; non-tuition fees earn no commission.</p>
+    {dirty ? <div className="flex flex-wrap items-center justify-between gap-3 border-t border-primary-200 bg-primary-50 px-4 py-2.5">
+      <span className="text-sm text-foreground-800">{typeof preview === "string" ? <span className="font-semibold text-red-700">{preview}</span>
+        : !saved.length ? <>Suggested starting fees: check them and save. New total <b>{money(feeTotal(preview))}</b></> : <>New total <b>{money(feeTotal(preview))}</b></>}{error ? <span className="ml-2 font-semibold text-red-700">{error}</span> : null}</span>
+      <span className="flex gap-2">
+        <button type="button" disabled={busy} onClick={() => { setTyped({}); setError(""); }} className="rounded-lg border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Cancel</button>
+        <button type="button" disabled={busy || typeof preview === "string"} onClick={() => void save()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save fees"}</button>
+      </span>
+    </div> : null}
+  </div>;
+}
+
+/**
+ * Courses › a course › Overview › Fees (courseId) and the all-courses list: Tuition fee, Non-tuition fees (application, registration,
+ * material) and Total fees. Inside a course the course price is edited in place; a CoE / VoE price of its own shows under it.
+ */
+export default function CourseFeesPage({ courseId }: { courseId?: string } = {}) {
+  const [courses, setCourses] = useState<RtoCourse[] | null>(null);
+  const [prices, setPrices] = useState<Map<string, Price[]>>(new Map());
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("");
-  const [active, setActive] = useState<"" | "active" | "inactive">("");
-  const [published, setPublished] = useState<"" | "Published" | "Draft">("");
-  const [view, setView] = useState<View>(() => { const v = new URLSearchParams(window.location.search).get("view"); return v === "rooms" ? v : "courses"; });
-  const switchView = (v: View) => { setView(v); window.history.replaceState(null, "", v === "courses" ? window.location.pathname : `?view=${v}`); };
-  const [rtoManager, setRtoManager] = useState(false);
-  useEffect(() => { rto<{ rtoManager: boolean }>("me").then((m) => setRtoManager(m.rtoManager)).catch(() => undefined); }, []);
+  const [canEdit, setCanEdit] = useState(false);
+  useEffect(() => { rto<{ rtoManager: boolean }>("me").then(m => setCanEdit(m.rtoManager)).catch(() => undefined); }, []);
 
   const load = useCallback(async () => {
-    try { setRows(await rto<RtoCourse[]>("course_list")); setError(""); }
-    catch (e) { setError(e instanceof Error ? e.message : "Courses did not load."); setRows([]); }
-  }, []);
+    try {
+      let feeQuery = supabase.from("course_fee_items").select("course_id,intake_id,item_type,label,amount_cents,included_in_total,refundable,gst_treatment").order("sort");
+      if (courseId) feeQuery = feeQuery.eq("course_id", courseId);
+      const [list, fees] = await Promise.all([rto<RtoCourse[]>("course_list"), feeQuery]);
+      if (fees.error) throw new Error(fees.error.message);
+      const rows = (fees.data ?? []) as FeeRow[];
+      // A CoE / VoE price is kept on the study load's ongoing group; read only its load to label it.
+      const groupIds = [...new Set(rows.map(r => r.intake_id).filter((id): id is string => !!id))];
+      const loads = new Map<string, string>();
+      if (groupIds.length) {
+        const { data } = await supabase.from("course_intakes").select("id,study_load").in("id", groupIds);
+        for (const g of (data ?? []) as { id: string; study_load: string | null }[]) loads.set(g.id, g.study_load ?? "");
+      }
+      const byCourse = new Map<string, Map<string, Price>>();
+      for (const r of rows) {
+        const key = r.intake_id ?? "";
+        const course = byCourse.get(r.course_id) ?? new Map<string, Price>();
+        const load = r.intake_id ? (loads.get(r.intake_id) ?? "").toUpperCase() : "";
+        const price = course.get(key) ?? { label: r.intake_id ? `${load || "Other"} price` : "Course price", own: !!r.intake_id, items: [] };
+        price.items.push({ type: r.item_type, label: r.label, amountCents: Number(r.amount_cents) || 0, includedInTotal: r.included_in_total ?? undefined, refundable: r.refundable ?? undefined, gstTreatment: r.gst_treatment });
+        course.set(key, price); byCourse.set(r.course_id, course);
+      }
+      setPrices(new Map([...byCourse].map(([id, m]) => [id, [...m.entries()].sort(([a], [b]) => (a === "" ? -1 : b === "" ? 1 : 0)).map(([, p]) => p)])));
+      setCourses(list); setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Course fees did not load."); setCourses([]); }
+  }, [courseId]);
   useEffect(() => { void load(); }, [load]);
 
-  const categories = useMemo(() => [...new Set((rows ?? []).map((r) => r.category).filter(Boolean))].sort().map((c) => ({ id: c, label: c })), [rows]);
-  const shown = useMemo(() => {
+  const shownCourses = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (rows ?? []).filter((r) => (!q || `${r.label} ${r.cricos} ${r.category}`.toLowerCase().includes(q))
-      && (!category || r.category === category) && (!active || (active === "active") === r.isActive) && (!published || r.status === published));
-  }, [rows, search, category, active, published]);
+    return (courses ?? []).filter(c => (!courseId || c.id === courseId) && (!q || `${c.code} ${c.name} ${c.label}`.toLowerCase().includes(q)));
+  }, [courses, search, courseId]);
 
-  return (
-    <div data-testid="course-fees-page">
-      <PageHeader title="Courses" description={view === "rooms" ? "Which intake is in which room, week by week." : "One record per course: open a course to set it up step by step (details, units & timetable, fees, website)."} />
-      <div className="mb-4 inline-flex rounded-full border border-background-300 bg-background-50 p-0.5" role="tablist" aria-label="View">
-        {([["courses", "Courses"], ["rooms", "Rooms"]] as const).map(([v, label]) => (
-          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => switchView(v)}
-            className={`rounded-full px-4 py-1.5 text-label font-medium ${view === v ? "bg-primary-500 text-background-50" : "text-foreground-700 hover:bg-background-100"}`}>{label}</button>
-        ))}
-      </div>
-      {view === "rooms" ? <RoomsBoard canEdit={rtoManager} /> : null}
-      {view === "rooms" ? null : <>
-      <div className="sticky top-0 z-10 -mx-1 mb-4 space-y-3 bg-background-100/95 px-1 py-2 backdrop-blur">
-        <SearchBox label="Search courses" value={search} onSearch={setSearch} placeholder="Search code, name, CRICOS or category" />
-        <div className="flex flex-wrap gap-x-5 gap-y-2">
-          <ChipFilter label="Category" value={category} options={categories} onChange={setCategory} />
-          <ChipFilter label="Status" value={active} options={[{ id: "active", label: "Active" }, { id: "inactive", label: "Inactive" }]} onChange={(v) => setActive(v as typeof active)} />
-          <ChipFilter label="Website" value={published} options={[{ id: "Published", label: "Published" }, { id: "Draft", label: "Draft" }]} onChange={(v) => setPublished(v as typeof published)} />
-        </div>
-      </div>
-      <Card>
-        {error ? (
-          <ListMessage icon="ri-error-warning-line" title="Courses did not load" text={error} action={<Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>} />
-        ) : rows && shown.length === 0 ? (
-          <ListMessage icon="ri-book-2-line" title={rows.length ? "No courses match" : "No courses yet"} text={rows.length ? "Clear a filter or check the spelling." : "Add a course in Website › Course Catalogue."} />
-        ) : (
-          <ResponsiveTable aria-busy={!rows}>
-            <thead>
-              <tr>
-                <th className="w-[44%]">Course</th>
-                <th className="w-[14%]">Units</th>
-                <th className="w-[16%]">Next intake</th>
-                <th className="w-[14%] text-right">Total fees</th>
-                <th className="w-[12%] text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {!rows ? <tr><td colSpan={5} className="py-10 text-center text-foreground-500">Loading courses…</td></tr> : shown.map((r) => (
-                <tr key={r.id} className="align-top" data-testid="course-fee-row">
-                  <td>
-                    <Link to={stepPath(r.id, "details")} className="font-medium text-foreground-900 hover:text-primary-600">{r.label}</Link>
-                    <p className="text-xs text-foreground-500">{[r.category, r.cricos && `CRICOS ${r.cricos}`, r.duration].filter(Boolean).join(" · ")}</p>
-                  </td>
-                  <td className="text-sm tabular-nums text-foreground-700">{r.activeUnits}{r.units !== r.activeUnits ? <span className="text-foreground-400"> / {r.units}</span> : null}</td>
-                  <td className="text-sm text-foreground-700">{r.nextIntake ? shortDate(r.nextIntake) : <span className="text-foreground-400">None open</span>}</td>
-                  <td className="whitespace-nowrap text-right tabular-nums"><span className="font-semibold">{r.totalCents ? money(r.totalCents) : "—"}</span>{r.depositCents ? <span className="block text-xs text-foreground-500">Deposit {money(r.depositCents)}</span> : null}</td>
-                  <td className="text-right"><div className="flex flex-col items-end gap-1"><StatusBadge status={r.status} />{r.isActive ? null : <Badge>Inactive</Badge>}</div></td>
-                </tr>
-              ))}
-            </tbody>
-          </ResponsiveTable>
-        )}
-      </Card>
-      </>}
+  // Inside a course: the course price as boxes, then any CoE / VoE price of its own.
+  if (courseId) {
+    if (error) return <Card><ListMessage icon="ri-error-warning-line" title="Fees did not load" text={error} action={<Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>} /></Card>;
+    if (!courses) return <Card><p className="px-4 py-6 text-center text-sm text-foreground-500">Loading fees…</p></Card>;
+    const list = prices.get(courseId) ?? [];
+    const coursePrice = list.find(p => !p.own)?.items ?? [];
+    const own = list.filter(p => p.own);
+    return <Card>
+      <CoursePriceEditor courseId={courseId} items={coursePrice} canEdit={canEdit} onSaved={() => void load()} />
+      {own.length ? <div className="border-t border-background-200 px-4 py-3 text-sm">
+        {own.map(p => <p key={p.label} className="text-foreground-700"><b>{p.label}</b>: total {money(feeTotal(p.items))}
+          {[["Tuition", sum(p.items, ["tuition"])], ["Non-tuition", sum(p.items, NON_TUITION)]]
+            .filter(([, v]) => v !== null).map(([l, v]) => ` · ${l} ${money(v as number)}`).join("")}</p>)}
+      </div> : null}
+    </Card>;
+  }
+
+  const head = "whitespace-nowrap text-right";
+  return <div data-testid="course-fees-page" className="space-y-4">
+    <div>
+      <h1 className="font-heading text-2xl font-bold text-foreground-950">Course fees</h1>
+      <p className="text-sm text-foreground-500">Tuition, non-tuition and total fees of every course. Change them on the course's Overview.</p>
     </div>
-  );
+    <SearchBox label="Search courses" value={search} onSearch={setSearch} placeholder="Search course code or name" />
+    <Card>
+      {error ? <ListMessage icon="ri-error-warning-line" title="Course fees did not load" text={error} action={<Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>} />
+        : courses && shownCourses.length === 0 ? <ListMessage icon="ri-money-dollar-circle-line" title={courses.length ? "No courses match" : "No courses yet"} text={courses.length ? "Check the spelling." : "Add a course first; its fees show here."} />
+        : <ResponsiveTable aria-busy={!courses}>
+          <thead><tr>
+            <th className="w-[30%]">Course</th>
+            <th className={head}>Tuition fee</th><th className={head}>Non-tuition fees</th><th className={head}>Total fees</th>
+          </tr></thead>
+          <tbody>
+            {!courses ? <tr><td colSpan={4} className="py-10 text-center text-foreground-500">Loading course fees…</td></tr> : shownCourses.flatMap(c => {
+              const list = prices.get(c.id) ?? [{ label: "Course price", own: false, items: [] }];
+              return list.map((p, index) => <tr key={c.id + ":" + p.label} className={"align-top " + (index ? "bg-background-100/50" : "")} data-testid="course-fee-row">
+                <td>{index === 0 ? <>
+                  <span className="font-medium text-foreground-900">{c.code} {c.name}</span>
+                  {!c.isActive ? <Badge>Inactive</Badge> : null}
+                </> : <span className="pl-3 text-xs font-medium text-foreground-600">↳ {p.label}</span>}</td>
+                <td className="whitespace-nowrap text-right tabular-nums">{cell(sum(p.items, ["tuition"]))}</td>
+                <td className="whitespace-nowrap text-right tabular-nums">{cell(sum(p.items, NON_TUITION))}</td>
+                <td className="whitespace-nowrap text-right font-semibold tabular-nums">{p.items.length ? money(feeTotal(p.items)) : <span className="font-normal text-foreground-400">Not set</span>}</td>
+              </tr>);
+            })}
+          </tbody>
+        </ResponsiveTable>}
+    </Card>
+  </div>;
 }

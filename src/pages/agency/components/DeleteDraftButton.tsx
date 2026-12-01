@@ -23,7 +23,7 @@ export default function DeleteDraftButton({ applicationId, onDeleted, submitted 
         <i className="ri-delete-bin-line text-sm" aria-hidden="true" />
         Delete application
       </button>
-      <Modal open={open} title="Delete this application?" onClose={() => { if (!busy) setOpen(false); }}
+      <Modal closable={!busy} open={open} title="Delete this application?" onClose={() => { if (!busy) setOpen(false); }}
         footer={<>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Keep it</Button>
           <Button type="button" variant="danger" disabled={busy} onClick={() => void remove()} data-testid="draft-delete-confirm">{busy ? "Deleting…" : "Delete application"}</Button>

@@ -50,7 +50,7 @@ export function CourseFacts({ course, readOnly, busy, onSave, autosave = false }
   );
 }
 
-/** The master timetable at a glance: each active unit as a bar as long as its weeks, in delivery order. */
+/** The master calendar at a glance: each active unit as a bar as long as its weeks, in delivery order. */
 export function TimetablePreview({ units }: { units: RtoUnit[] }) {
   const active = units.filter((u) => u.isActive && u.code.trim());
   const weeks = active.reduce((s, u) => s + (u.defaultWeeks || 0), 0);
@@ -60,7 +60,7 @@ export function TimetablePreview({ units }: { units: RtoUnit[] }) {
   return (
     <Card className="p-4">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="font-heading text-sm font-semibold text-foreground-950">Master timetable</h3>
+        <h3 className="font-heading text-sm font-semibold text-foreground-950">Master calendar</h3>
         <p className="text-xs text-foreground-600"><strong className="text-foreground-900">{weeks} weeks</strong> (about {Math.round(weeks / 4.345)} months) · {active.length} units{hours ? ` · ${hours} hours` : ""}{core !== weeks ? ` · core only ${core} weeks` : ""}</p>
       </div>
       <div className="flex h-6 w-full overflow-hidden rounded" role="img" aria-label={`${weeks} weeks across ${active.length} units`}>
@@ -87,7 +87,7 @@ function WeeksInput({ value, onChange, disabled }: { value: number; onChange: (w
   );
 }
 
-/** Units & Timetable: the course's master timetable (units with weeks and hours, order, core / elective, active). */
+/** Units & Timetable: the course's master calendar (units with weeks and hours, order, core / elective, active). */
 export function UnitsTab({ units, readOnly, busy, onSave, autosave = false }: { units: RtoUnit[]; readOnly: boolean; busy: boolean; onSave: (units: RtoUnit[]) => void; autosave?: boolean }) {
   const [rows, setRows] = useState<RtoUnit[]>(units);
   const rowsRef = useRef(rows);

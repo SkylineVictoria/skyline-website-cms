@@ -158,7 +158,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
   })();
 
   return (
-    <Modal open width="max-w-5xl" title={title} onClose={() => { if (!busy) onClose(); }} footer={footer}>
+    <Modal closable={!busy} open width="max-w-5xl" title={title} onClose={() => { if (!busy) onClose(); }} footer={footer}>
       <div className="space-y-4" data-testid="offer-send-dialog">
         {blocked ? <p role="alert" className={ALERT} data-testid="offer-blocked">{blocked}</p> : null}
         {!resend ? <ol className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground-600" aria-label="Steps">

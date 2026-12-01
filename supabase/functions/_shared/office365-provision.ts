@@ -22,6 +22,7 @@
 
 import { ruleText, type RuleValues } from "./business-rules.ts";
 import { textEmailHtml } from "./email-html.ts";
+import { heldBackMessage, sendAllowed, TESTING_MODE_CODE } from "./testing-mode.ts";
 
 export type PersonKind = "student" | "employee" | "trainer" | "agent";
 export const KINDS: readonly PersonKind[] = ["student", "employee", "trainer", "agent"];
@@ -365,6 +366,9 @@ export async function provision(ports: Ports, kind: PersonKind, personId: string
     // 0. The login can be emailed: the sender mailbox exists (else nothing is created).
     const noSender = await senderProblem(graph, sender);
     if (noSender) return { status: 409, body: { code: "sender_missing", sender, error: noSender } };
+    // COMMS-TESTING-MODE: the welcome (with the temporary password) cannot go to an address outside the allow-list, so nothing is created or reset
+    // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+    if (!opts.dryRun && !(await sendAllowed("email", personal, "o365_welcome", "Your email account"))) return { status: 409, body: { code: TESTING_MODE_CODE, error: heldBackMessage(personal) } };
     // 1. Licence seats first: nothing is created when no seat is free (a retry whose user already has the licence is fine).
     const licence = await seats(graph, plan.sku);
     if (!licence) return { status: 409, body: { error: `The tenant has no ${plan.licenceName} (${plan.sku}) licence.`, code: "licence_not_found" } };
@@ -500,6 +504,9 @@ export async function resend(ports: Ports, kind: PersonKind, personId: string, o
     // The sender first: without it no licence, group or password is changed (the password is only reset when it can be emailed).
     const noSender = await senderProblem(graph, sender);
     if (noSender) return { status: 409, body: { code: "sender_missing", sender, error: noSender } };
+    // COMMS-TESTING-MODE: the welcome (with the temporary password) cannot go to an address outside the allow-list, so nothing is created or reset
+    // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+    if (!opts.dryRun && !(await sendAllowed("email", personal, "o365_welcome", "Your email account"))) return { status: 409, body: { code: TESTING_MODE_CODE, error: heldBackMessage(personal) } };
     const licence = await seats(graph, plan.sku);
     const has = await graph("GET", `/users/${encodeURIComponent(u.id)}/licenseDetails?$select=skuId`);
     if (!has.ok) { await has.body?.cancel(); throw new Error(graphError(has.status, "microsoft_unavailable")); }

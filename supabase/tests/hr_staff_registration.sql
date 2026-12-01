@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(695);
+select plan(699);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -1037,10 +1037,14 @@ reset role;
 -- ---------------------------------------------------------------- onboarding wizard (20261112090000): shared rules, bank details, ticks
 -- The shared person rules in SQL (the same messages as supabase/functions/_shared/validation/person.ts; staff-lab.mjs `wizard` compares both sides).
 select is(hr.v_phone_problem('+61412345678', 'missing'), '', 'an Australian mobile with its country code is valid');
-select is(hr.v_phone_problem('+61 412 345 67', 'missing'), 'Enter a 10-digit Australian number starting with 0, e.g. 041 234 5678.', 'a short Australian number');
+select is(hr.v_phone_problem('+61 412 345 67', 'missing'), 'Enter a 10-digit Australian number starting with 0, e.g. 0412 345 678.', 'a short Australian number (20261130090000: 4-3-3 example)');
+select is(hr.v_phone_problem('+61 0412 345 678', 'missing'), '', 'a trunk 0 after +61 is accepted, as in the shared module');
+select is(hr.v_phone_store('+61 0412 345 678'), '+61412345678', '...and stored without it');
 select is(hr.v_phone_problem('0412345678', 'missing'), 'missing', 'a number without a country code is not accepted');
-select is(hr.v_phone_problem('+33123456789', 'missing'), 'missing', 'a country that is not in the shared picker');
-select is(hr.v_phone_problem('+9198765', 'missing'), 'Enter a valid phone number for the selected country.', 'too short for another country');
+select is(hr.v_phone_problem('+33123456789', 'missing'), '', 'any country with its code (20261130090000; was the nine of the old picker)');
+select is(hr.v_phone_problem('+86 138 0013 8000', 'missing'), '', 'another country outside the old picker, written with spaces');
+select is(hr.v_phone_problem('+91987', 'missing'), 'Enter a valid phone number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.', 'too short for E.164');
+select is(hr.v_phone_problem('+9198765432101234', 'missing'), 'Enter a valid phone number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.', 'longer than 15 digits');
 select is(hr.v_name_problem('  ', 'first name'), 'Enter your first name.', 'a blank name');
 select is(hr.v_name_problem(repeat('a', 101), 'last name'), 'The last name must be 100 characters or fewer.', 'a name over 100 characters');
 select is(hr.v_dob_problem('', date '2026-11-10'), 'Enter your date of birth.', 'a blank date of birth');

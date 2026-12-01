@@ -1,4 +1,4 @@
-// Master timetable of a course (LMS > Courses > a course > Master timetable): one start date gives every unit its start
+// Master calendar of a course (LMS > Courses > a course > Master calendar): one start date gives every unit its start
 // and end date, in whole 7-day weeks, one unit after another, with term breaks left out. Staff change a unit's weeks, move
 // units up and down and add term breaks; the server (public.rto_master_timetable) calculates the dates and refuses an
 // order that puts a unit before one it needs.
@@ -7,7 +7,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { LOAD_HOURS, shortDate } from "@/pages/admin/lib/rto";
 import MasterCyclesPanel, { FillSchoolBreaksButton } from "./MasterCyclesPanel";
 import CourseHolidaysPanel from "./CourseHolidaysPanel";
-import { COE_HOURS, CyclesUnavailable, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
+import { COE_HOURS, CyclesUnavailable, MAX_WEEKS, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
 
 interface Row {
   unitId: string; code: string; name: string; unitType: string; hours: number | null; weeks: number;
@@ -61,11 +61,13 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  // Qualification cycles (all scheduled at once): saved with the master timetable.
-  const [cycles, setCycles] = useState(1);
+  // Qualification cycles (all scheduled at once): saved with the master calendar.
+  // A course without a saved plan starts at 10 cycles (owner, 2026-11-30); a saved plan keeps its own.
+  const [cycles, setCycles] = useState(10);
   const [plan, setPlan] = useState<CyclePlan | null>(null);
-  const [breakDraft, setBreakDraft] = useState<{ label: string; startDate: string; endDate: string } | null>(null);
   const request = useRef(0);
+  // The start date the term breaks were filled for: the Fill button is greyed out until the start date changes.
+  const [filledFor, setFilledFor] = useState<string | null>(null);
 
   const apply = (data: Master) => {
     setMaster(data);
@@ -83,21 +85,23 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     setError("");
     try {
       const data = await call("get", { courseId }); apply(data); setStart(data.startDate ?? ""); setDirty(false);
+      setFilledFor(data.breaks.some(b => b.courseId === courseId) ? data.startDate : null);
       const cyclePlan = await cyclesCall("get", { courseId }).catch(() => null);
-      if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.cyclesPlanned); }
+      if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.saved ? cyclePlan.cyclesPlanned : 10); }
       // A unit listed before one of its prerequisites is moved after it; staff save to keep the new order.
       const current = data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) }));
-      // Weeks are fixed at SLIT hours ÷ 20 (CoE, owner 2026-11-20), and the prerequisite units come first.
-      const sorted = prerequisitesFirst(data.rows.map(row => ({ unitId: row.unitId, weeks: fixedWeeks(row.hours, Number(row.weeks)) })), new Map(data.rows.map(row => [row.unitId, row])));
+      // The prerequisite units come first. Weeks start at SLIT hours ÷ 20 (CoE) for a unit without weeks yet; weeks staff set by
+      // changing a unit's dates are kept (owner, 2026-11-30: start / end date pickers per unit).
+      const sorted = prerequisitesFirst(data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) > 0 ? Number(row.weeks) : fixedWeeks(row.hours, Number(row.weeks)) })), new Map(data.rows.map(row => [row.unitId, row])));
       const moved = sorted.some((item, i) => item.unitId !== current[i].unitId);
       const reweeked = sorted.some(item => item.weeks !== current.find(row => row.unitId === item.unitId)?.weeks);
       if (moved || reweeked) {
         setOrder(sorted); setDirty(true);
-        setNotice([moved ? "Prerequisite units were moved to the start of the course." : "", reweeked ? `Unit weeks were set to their SLIT hours ÷ ${COE_HOURS}.` : "", "Save to keep this."].filter(Boolean).join(" "));
+        setNotice([moved ? "Prerequisite units were moved to the start of the course." : "", reweeked ? `Units without weeks were given their SLIT hours ÷ ${COE_HOURS}.` : "", "Save to keep this."].filter(Boolean).join(" "));
         if (sorted.every(row => row.weeks > 0)) void preview(data.startDate ?? "", sorted);
       }
     }
-    catch (e) { setError(e instanceof Error ? e.message : "The master timetable could not be loaded."); }
+    catch (e) { setError(e instanceof Error ? e.message : "The master calendar could not be loaded."); }
   }, [courseId, preview]);
   useEffect(() => { void load(); }, [load]);
 
@@ -114,6 +118,41 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     const [upper, lower] = by < 0 ? [other, self] : [self, other];
     return needs(upper, lower) || (isPrereq(upper, byId.values()) && !isPrereq(lower, byId.values()));
   };
+  /** Teaching days from `from` to `to` (both included): days inside a term break of this course are not counted, as on the server. */
+  const teachingDays = (from: string, to: string) => {
+    const breaks = master?.breaks ?? [];
+    let count = 0;
+    for (let t = Date.parse(from + "T00:00:00Z"), end = Date.parse(to + "T00:00:00Z"); t <= end; t += 86400000) {
+      const day = new Date(t).toISOString().slice(0, 10);
+      if (!breaks.some(b => day >= b.startDate && day <= b.endDate)) count++;
+    }
+    return count;
+  };
+  const dayBefore = (date: string) => new Date(Date.parse(date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+  /** Weeks (to 0.1, as stored) of a unit running on these teaching days. */
+  const weeksFor = (teaching: number) => Math.round((teaching / 7) * 10) / 10;
+  /** A new end date changes the unit's weeks; the units after it move. */
+  const changeEnd = (index: number, endDate: string) => {
+    const row = byId.get(order[index].unitId);
+    if (!row?.startDate || !endDate) return;
+    if (endDate < row.startDate) { setError(`${row.code} cannot end before it starts (${shortDate(row.startDate)}).`); return; }
+    const weeks = weeksFor(teachingDays(row.startDate, endDate));
+    if (!(weeks > 0) || weeks > MAX_WEEKS) { setError(`${row.code} must run between 1 day and ${MAX_WEEKS} weeks (term breaks not counted).`); return; }
+    setError("");
+    change(start, order.map((item, i) => i === index ? { ...item, weeks } : item));
+  };
+  /** A new start date: the first unit's is the course start; any other moves the end of the unit before it (its weeks change). */
+  const changeStart = (index: number, startDate: string) => {
+    if (!startDate) return;
+    if (index === 0) { setError(""); change(startDate, order); return; }
+    const before = byId.get(order[index - 1].unitId);
+    if (!before?.startDate) return;
+    if (startDate <= before.startDate) { setError(`The start date must be after ${before.code} starts (${shortDate(before.startDate)}). Move the unit up instead.`); return; }
+    const weeks = weeksFor(teachingDays(before.startDate, dayBefore(startDate)));
+    if (!(weeks > 0) || weeks > MAX_WEEKS) { setError(`${before.code} would run for no teaching days or more than ${MAX_WEEKS} weeks.`); return; }
+    setError("");
+    change(start, order.map((item, i) => i === index - 1 ? { ...item, weeks } : item));
+  };
   const move = (index: number, by: -1 | 1) => {
     const to = index + by;
     if (moveBlocked(index, by)) return;
@@ -128,28 +167,17 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     try {
       const data = await call("save", { courseId, startDate: start, rows: order }); apply(data);
       // Saving keeps only the current cycle: the later ones are built again for the cycles chosen (and the term breaks now).
-      let note = "Master timetable saved.";
+      let note = "Master calendar saved.";
       try { setPlan(await cyclesCall("set", { courseId, cycles })); }
       catch (e) { if (!(e instanceof CyclesUnavailable)) throw e; note += " " + e.message; }
       setDirty(false); setNotice(note); onSaved?.();
     }
-    catch (e) { setError(e instanceof Error ? e.message : "The master timetable was not saved."); }
+    catch (e) { setError(e instanceof Error ? e.message : "The master calendar was not saved."); }
     finally { setBusy(false); }
   };
 
 
 
-  const breakProblem = !breakDraft ? "" : !breakDraft.label.trim() ? "Enter a name." : !breakDraft.startDate || !breakDraft.endDate ? "Enter the first and last day."
-    : breakDraft.endDate < breakDraft.startDate ? "The last day must be on or after the first day." : "";
-  const addBreak = async () => {
-    if (!breakDraft || breakProblem || busy) return;
-    setBusy(true); setError("");
-    const { error: e } = await supabase.from("academic_breaks").insert({ label: breakDraft.label.trim(), start_date: breakDraft.startDate, end_date: breakDraft.endDate, course_id: courseId });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    setBreakDraft(null); setDirty(true);
-    await preview(start, order);
-  };
   const removeBreak = async (item: Break) => {
     if (busy || !window.confirm(`Remove the term break "${item.label}" (${shortDate(item.startDate)} to ${shortDate(item.endDate)})? The unit dates will move.`)) return;
     setBusy(true); setError("");
@@ -175,7 +203,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     return out;
   }, [order, byId, master, start]);
 
-  if (!master) return <p className="py-10 text-center text-sm text-foreground-500">{error || "Loading the master timetable…"}</p>;
+  if (!master) return <p className="py-10 text-center text-sm text-foreground-500">{error || "Loading the master calendar…"}</p>;
   const canEdit = master.canEdit;
   const totalWeeks = order.reduce((sum, row) => sum + (row.weeks || 0), 0);
   const totalHours = master.rows.reduce((sum, row) => sum + (row.hours ?? 0), 0);
@@ -206,12 +234,13 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
           className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
       </div> : null}
     </div>
+    {/* How many cycles (or calendar till): right under the start date, as in the course setup (owner, 2026-11-30). */}
+    <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setDirty(true); setNotice(""); }} start={start} cycleEnd={master.endDate} plan={plan}
+      canEdit={canEdit} busy={busy} />
     {canEdit ? <div className="flex flex-wrap items-center gap-1">
-      <button type="button" disabled={busy} onClick={() => setBreakDraft({ label: "Term break", startDate: "", endDate: "" })} className={small}>
-        <i className="ri-calendar-close-line" aria-hidden="true" />Add term break</button>
-      {canEdit ? <FillSchoolBreaksButton courseId={courseId} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy}
-        onAdded={async () => { setDirty(true); setNotice("Term breaks added: save to move the dates past them."); if (order.every(row => row.weeks > 0)) await preview(start, order); }} /> : null}
-      {!start ? <span className="ml-2 text-xs text-foreground-500">Enter the start date: every unit gets its dates. Add term breaks first.</span> : null}
+      {canEdit ? <FillSchoolBreaksButton courseId={courseId} from={start} to={planTill(start, master.endDate, cycles, plan).till} disabled={busy} filled={!!start && filledFor === start}
+        onAdded={async () => { setFilledFor(start); setDirty(true); setNotice("Term breaks added: save to move the dates past them."); if (order.every(row => row.weeks > 0)) await preview(start, order); }} /> : null}
+      {!start ? <span className="ml-2 text-xs text-foreground-500">Enter the start date: every unit gets its dates. Fill the term breaks first.</span> : null}
     </div> : null}
 
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
@@ -221,14 +250,6 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     {master.rows.some(row => !row.inMaster) && master.saved ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
       Units added to the course since the last save are at the end of the list. Move them if needed, then save.</p> : null}
 
-    {breakDraft ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-background-200 bg-background-100 p-3">
-      <label className="text-xs font-medium text-foreground-700">Name<input className={input + " mt-1 block w-44"} value={breakDraft.label} maxLength={80} onChange={e => setBreakDraft({ ...breakDraft, label: e.target.value })} /></label>
-      <label className="text-xs font-medium text-foreground-700">First day<input type="date" className={input + " mt-1 block"} value={breakDraft.startDate} onChange={e => setBreakDraft({ ...breakDraft, startDate: e.target.value })} /></label>
-      <label className="text-xs font-medium text-foreground-700">Last day<input type="date" className={input + " mt-1 block"} value={breakDraft.endDate} min={breakDraft.startDate || undefined} onChange={e => setBreakDraft({ ...breakDraft, endDate: e.target.value })} /></label>
-      <button type="button" disabled={busy || !!breakProblem} onClick={() => void addBreak()} className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Add for {courseCode}</button>
-      <button type="button" disabled={busy} onClick={() => setBreakDraft(null)} className="rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100">Cancel</button>
-      {breakProblem && (breakDraft.startDate || breakDraft.endDate) ? <span className="text-xs text-red-700">{breakProblem}</span> : null}
-    </div> : null}
 
     <CourseHolidaysPanel courseId={courseId} courseCode={courseCode} from={start} to={planTill(start, master.endDate, cycles, plan).till} canEdit={canEdit} />
 
@@ -260,8 +281,15 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
           <td className="px-2 py-2.5 text-right tabular-nums">{line.row.hours ?? "—"}</td>
           <td className="px-2 py-2 text-right">{weeksLabel(order[line.index]?.weeks ?? Number(line.row.weeks))}</td>
           <td className={"px-2 py-2.5 text-right tabular-nums " + ((perWeek(line.row, line.index) ?? 0) > maxWeek ? "font-semibold text-red-700" : "text-foreground-700")}>{perWeek(line.row, line.index)?.toFixed(1).replace(/\.0$/, "") ?? "—"}</td>
-          <td className="whitespace-nowrap px-2 py-2.5 font-medium text-foreground-950">{line.row.startDate ? shortDate(line.row.startDate) : "—"}</td>
-          <td className="whitespace-nowrap px-2 py-2.5 font-medium text-foreground-950">{line.row.endDate ? shortDate(line.row.endDate) : "—"}</td>
+          {canEdit && line.row.startDate && line.row.endDate ? <>
+            <td className="whitespace-nowrap px-2 py-1.5"><input type="date" aria-label={`${line.row.code} start date`} className={input + " py-1"} value={line.row.startDate} disabled={busy}
+              title={line.index === 0 ? "The course start date" : "Moves the end of the unit before (its weeks change)"} onChange={e => changeStart(line.index, e.target.value)} /></td>
+            <td className="whitespace-nowrap px-2 py-1.5"><input type="date" aria-label={`${line.row.code} end date`} className={input + " py-1"} value={line.row.endDate} min={line.row.startDate} disabled={busy}
+              title="Changes this unit's weeks; the units after it move" onChange={e => changeEnd(line.index, e.target.value)} /></td>
+          </> : <>
+            <td className="whitespace-nowrap px-2 py-2.5 font-medium text-foreground-950">{line.row.startDate ? shortDate(line.row.startDate) : "—"}</td>
+            <td className="whitespace-nowrap px-2 py-2.5 font-medium text-foreground-950">{line.row.endDate ? shortDate(line.row.endDate) : "—"}</td>
+          </>}
           {canEdit ? <td className="whitespace-nowrap px-2 py-2 text-right">
             <button type="button" disabled={busy || moveBlocked(line.index, -1)} title={line.index > 0 && moveBlocked(line.index, -1) ? "Prerequisite units are taught first, and a unit stays after the units it needs." : undefined} onClick={() => move(line.index, -1)} aria-label={`Move ${line.row.code} up`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-up-line" aria-hidden="true" /></button>
             <button type="button" disabled={busy || moveBlocked(line.index, 1)} title={line.index < order.length - 1 && moveBlocked(line.index, 1) ? "Prerequisite units are taught first, and a unit stays after the units it needs." : undefined} onClick={() => move(line.index, 1)} aria-label={`Move ${line.row.code} down`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-down-line" aria-hidden="true" /></button>
@@ -269,9 +297,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
         </tr>)}</tbody>
       </table>
     </div>}
-    <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setDirty(true); setNotice(""); }} start={start} cycleEnd={master.endDate} plan={plan}
-      canEdit={canEdit} busy={busy} />
-    <p className="text-xs text-foreground-500">Units run one after another in whole 7-day weeks, weekends included; days inside a term break are not counted. A unit marked * needs the units in the Pre-requisite column first.
+    <p className="text-xs text-foreground-500">Units run one after another, weekends included; days inside a term break are not counted. Change a unit's end date to change its weeks (the units after it move); change its start date to move the end of the unit before it. A unit marked * needs the units in the Pre-requisite column first.
       Every open intake of the course follows these dates, and an intake's class times must give at least the most hours a week shown above{need > maxWeek ? ` (more than ${maxWeek} hours a week cannot be timetabled)` : ""}.</p>
   </div>;
 }

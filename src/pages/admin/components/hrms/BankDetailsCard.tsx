@@ -81,7 +81,7 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
       {footer ? <div className="mt-3 border-t border-background-200 pt-3">{footer}</div> : null}
       {error && !editing && !removing ? <p role="alert" className="mt-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       {editing ? (
-        <Modal open title="Bank details" onClose={() => { if (!busy) setEditing(null); }}
+        <Modal closable={!busy} open title="Bank details" onClose={() => { if (!busy) setEditing(null); }}
           footer={<><Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
             <Button disabled={busy} onClick={() => void save()} data-testid="bank-save">{busy ? "Saving…" : "Save"}</Button></>}>
           <div className="space-y-3">
@@ -92,7 +92,7 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
         </Modal>
       ) : null}
       {removing ? (
-        <Modal open title="Remove the bank details?" onClose={() => { if (!busy) setRemoving(false); }}
+        <Modal closable={!busy} open title="Remove the bank details?" onClose={() => { if (!busy) setRemoving(false); }}
           footer={<><Button variant="outline" disabled={busy} onClick={() => setRemoving(false)}>Cancel</Button>
             <Button variant="danger" disabled={busy} onClick={() => void remove()} data-testid="bank-remove-confirm">{busy ? "Removing…" : "Remove"}</Button></>}>
           <p className="text-sm text-foreground-700">The saved account is deleted and cannot be brought back. Add the details again when you have them.</p>

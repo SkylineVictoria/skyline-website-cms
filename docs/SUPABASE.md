@@ -99,6 +99,24 @@ Supabase secrets are project-wide; the prefix gives no function isolation. Exist
 Notification email needs only EF_NOTIFICATION_EMAIL_ENABLED and EF_POSTMARK_SERVER_TOKEN. Sender address/name come from the database (migration 87); the scheduler/pg_cron job must call the function with `Authorization: Bearer <service-role key>` read from Supabase Vault at run time (never stored in the repo); unused secrets to delete in Supabase: EF_NOTIFICATION_WORKER_SECRET, EF_POSTMARK_FROM_EMAIL, EF_POSTMARK_FROM_NAME, EF_POSTMARK_WEBHOOK_USER, EF_POSTMARK_WEBHOOK_PASSWORD. Later, for the other workers only: DOCUMENT_EXTRACTION_WORKER_SECRET and PUBLIC_ASSISTANT_WORKER_SECRET are still used by their pg_net schedulers (`x-worker-secret` from Vault) and would need the same Bearer service-role change on both sides; unchanged here.
 | Planned: EF_STRIPE_SECRET_KEY, EF_STRIPE_WEBHOOK_SECRET (P10) | none yet | not consumed |
 
+## Phone numbers (PHONE-AU, owner 2026-11-30; follow-up migration 20261130090000; functions deployed, see EDGE_FUNCTION_VERSIONS.md)
+- One module for the browser and the Edge Functions: `_shared/validation/phone.ts` (libphonenumber-js, full metadata). Stored values are E.164;
+  Australian numbers are shown nationally, others internationally. Every function that reaches it has `"libphonenumber-js/max":
+  "npm:libphonenumber-js@1.12.43/max"` in its deno.json (cms-admin-users, document-classify, document-signing, guest-documents,
+  letterhead-designer, notification-delivery, portal-admin-users, portal-invite-activate, staff-admin, staff-onboarding, staff-register,
+  student-application-invite, student-office365, usi-service, validated-document-upload); a new function importing it needs the same entry. Check functions with `--node-modules-dir=none` to see
+  what the deploy bundler sees (the root node_modules otherwise hides a missing map entry).
+- The database checks stay E.164-shaped. Migration `20261130090000_staff_phone_any_e164` (PHONE-AU follow-up): hr.v_phone_problem and
+  hr_admin_emp_save accept any E.164 number (`+`, first digit 1-9, 7-15 digits; +61 = nine digits not starting with 0) with the messages
+  "... e.g. 0412 345 678." / the module's PHONE_MESSAGE; no stored row is read or rewritten.
+- Shown formatted at render time (stored values unchanged): signing prefill from hr.sign_subject (document-signing subjectValues and the
+  compose screen, formatPhoneValues after the query), offer-letter values (letterResolver), email footers (email-html), letterheads
+  (letterhead-design), the application-form PDF (institute.phone / contact_line) and HR template company_phone.
+- DELIBERATE EXCEPTION to E.164 storage: `cms_settings.phone` (CMS › Global › Contact Information › Main phone) is checked with the shared
+  PhoneInput but saved in national display form ("03 9125 1661"), owner decision 2026-11-30. Reason: database functions print it as
+  stored without a TypeScript step (email_brand / DB-built emails, application_letter_values, avetmiss_nat_build, agency onboarding
+  follow-up), so E.164 there would print "+61391251661". Do not convert it to E.164 unless those readers format it first.
+
 ## Signed application (SIGNED-APPLICATION, owner 2026-11-27; migration `20261128015517_signed_application_locked_and_view`; notification-delivery change NOT DEPLOYED yet)
 - Lock: `skyline_private.application_is_signed` (past Draft / Action required, or handoff waiting_guardian) + trigger `signed_application_lock` on `enrollment_applications` (data.values / academicQualifications refused, 42501). `portal_lock_draft` saves Draft / Action required only (SLIT admins included). Personal details live on the student record (application_data overlays it), which stays editable.
 - What was signed: `skyline_private.application_signed_parts(app, version)`; `public.application_signed_copy(app)` (card; no IP / user agent / hashes); `public.application_signed_copy_file(app)` (the stored PDF).
@@ -1501,3 +1519,113 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
   Progress 2026-11-29: 6.4 done (suites, audit, lab screen check). 20261129460000 course_timetable_intakes() (RTO Manager / Admin; Create timetable calls it on open) makes the ongoing VoE / CoE intake of every course with that master timetable; course_bridge_intake drops a copied " (VoE)" / " (CoE)" suffix. 20261129470000 fills BSB80120's TGA classification (level 211, recognition 11, FOE 0701, ANZSCO 223311).
 - 6.5 Retirement: only after 6.4 and the owner's approval, with a verified backup and a rollback path: drop the intake tables and functions in dependency order. Irreversible.
   Audit 2026-11-29 (hosted): course_intakes is the bridge every enrolment uses, and the intake tables hold live records (BSB80120 unit results in lms_unit_students, the enrolment, timetable, batches), so a full drop needs a re-keying project first. Owner chose to drop only the two empty tables (intake_enrolment_units, rto_placement_overrides), on condition no function used them: 16 live functions do (admin_student_timeline, admin_student_delete, rto_auto_place_one, rto_staff_place, avetmiss_full_audit, ...), so nothing was dropped. Intakes stay as hidden plumbing behind the course / unit batch screens.
+
+## LMS restructure phase 1 and batch admin control (20261130010000-20261130030000)
+- batch_admin() = Admin or RTO Manager; every batch_* and scheduling action uses it. batch_update(batch, name, start, end, trainer, classroom, capacity, reason) records trainer / room / date changes in batch_delivery_deviations (dates of a master-linked batch through the existing deviation trigger). batch_move_student(enrolment, batch, reason, override) releases the open place of that unit and allocates the new batch in one transaction. batch_edit_options() lists trainers (hr.staff_roles 'trainer') and active rooms.
+- timetable_slots (name, days_of_week 1-7, start/end time, location, room, is_active): staff read, Admin / RTO Manager write; changes logged to lms_audit_log by trigger.
+- academic_breaks.course_id may be empty (all courses), location_id = campus (empty = all). Old class generators still read breaks by course only; phase 2's generator reads both.
+- lms_audit_log: append-only (trigger refuses update / delete); written by lms_audit() and by setup triggers; Admin / RTO Manager read.
+- compliance_settings: owner defaults marked needs_verification; compliance_setting_set (Admin) validates the type and logs the change; read with compliance_int / compliance_num / compliance_text(key, default).
+
+## LMS restructure phase 2: cohorts (20261130040000)
+- Cohort = intake_batches row on the course's ongoing CoE / VoE intake (course_bridge_intake), so class sessions, clash checks and AVETMISS location triggers work unchanged.
+- cohort_plan(course, 'coe'|'voe', start, slot): each course unit once at its first master start on or after the date; class days from cohort_class_days. cohort_create(...) creates cohort, unit batches (linked to their master start) and class sessions in one transaction; room clashes need p_override_reason (lms_audit_log).
+- Membership: batch_students.role; intake_enrolments.home_cohort_id (one home cohort). cohort_add_member / cohort_remove_member place or release seats through batch_move_student / batch_allocations. scheduling_run_internal returns skipped for enrolments with a home cohort.
+- Occurrence uniqueness is per cohort: unique (coe_schedule_id | voe_schedule_id, coalesce(batch_id, nil)) where not cancelled.
+
+## LMS restructure phase 3: menu counts and Enrolments workspace (20261130050000)
+- lms_me(), lms_menu_counts() (badges; trainer-only users count their own classes / attempts), enrolments_workspace(), enrolment_workspace_extra(enrolment). All read-only; enrolment actions stay on qualification_set_status / qualification_undo / qualification_document_add / qualification_task_close.
+
+## LMS restructure phase 4: registers (20261130060000)
+- enrolment_paused_on(enrolment, date); class_session_roll leaves out paused days; trainer_session_attendance returns students[].role and offRegister[]. Saving stays on trainer_session_attendance_save.
+
+## ASM-END-DATE-RESET: end date, extensions, attempt reset (20261130230000, APPLIED hosted 2026-11-30)
+- asm_student_end(assignment, student) = Late until, else due date, moved later only by the student's extension (asm_assignment_students.due_at). asm_next_attempt caps every new attempt's due date at it; a trainer / admin date after it is refused (asm_due_within_end, 23514).
+- asm_admin assignment_student_set: a later end date needs `reason`; audited as student_extension (oldEndAt, oldDueAt, newDueAt, reason). Student list carries endAt, extensionNeeded, resets.
+- asm_admin assignment_attempt_reset_preview / assignment_attempt_reset ({id: assignment, studentId, mode keep|remove, reason}): table asm_attempt_resets; attempts count after the latest reset and are numbered within their round (asm_attempt_round_no / asm_attempt_round, JSON attemptNo; absoluteAttemptNo = stored). Remove hides earlier attempts (asm_attempt_hidden: RLS, student / trainer helpers, bundle, history); deletes them only for a test student (ZZ / @blackhole.postmarkapp.com) under asm.reset_delete_ids, files queued in storage_cleanup_queue. Refused while an attempt waits for marking, on a final S, on a current C unit outcome, or with no attempt since the last reset. Audited as attempt_reset.
+- The limit override is gone: asm_next_attempt ignores p_override (old attempt_limit_override audit rows remain). asm_outcome_to_avetmiss counts the current round for 30 / 70.
+
+## ASM-MARKING-CONSISTENCY: the overall result follows the marks (20261130235000, APPLIED hosted 2026-11-30)
+- asm_checklist_role(field): an Evidence Outcome row's role, the template field's outcomeRole ("required" / "record", set per row on the PDF template tab) else its wording (plagiarism / collusion / cheating, covering all the questions, all the templates / report, role-play, length / depth / format = required; timeframe, AI tools, verbal-questioning authenticity = record). Same rule as output.ts checklistRole.
+- asm_marking_outcome(template, attempt) -> {outcome S | NYS | null, reasons, message}: NYS when a question is Not Satisfactory or a required row is No; S when every question is S and every ticked row is answered with the required ones Yes.
+- asm_trainer mark_return refuses a contradicting decision (ok false, code outcome_mismatch), both ways. Marking screen: side-panel checklist card with progress, clickable "Before the result can be released" items, the contradicting button disabled with the reason.
+
+## Resubmission carry and locks (20261201019000)
+- A resubmission opened from the previous decided attempt of the same round (asm_open_attempt -> asm_carry_forward) copies each Satisfactory question's marks as locked rows (asm_results.carried_from_attempt_id, origin_attempt_id / origin_round_no / origin_marked_by / origin_marked_at) and records the carry in asm_attempt_carry (source, questions, evaluation_locked, skipped, via open / backfill). A reset round's first attempt has no source.
+- Locks in the database: asm_results_carry_lock (a carried mark cannot change or be deleted; an unchanged save keeps it), asm_attempts_carry_lock (the student's carried answers / learner evaluation and the trainer's checklist ticks of a carried question), asm_evidence_carry_lock (files of a carried question). asm_attempt_json returns `carry` and each result's `carried`.
+- Backfill for attempts already open (draft / submitted / marking): asm_carry_forward(id, 'backfill') per attempt (insert-only, idempotent); hosted had none to carry at release.
+
+## Exception closed by an allocation (20261201020000)
+- batch_allocations_close_exceptions: an allocation that is (or becomes) active / suspended / completed resolves the open no_prerequisite_batch / no_regular_batch / no_catchup_batch / capacity_full exceptions of that enrolment and unit, with a note naming the batch and dates. Conflicts, break reviews and calendar notices stay open. Manual resolve with a reason: LMS-EXC-01 (backlog; RPC scheduling_exception_resolve exists).
+
+## Unit enrolment from the allocation (20261201030000)
+- batch_allocations_unit_enrolment -> unit_enrolment_ensure(enrolment, unit): reuses any lms_unit_students row for the student + course + unit (any intake, any source), else creates it from existing data (unit batch dates, enrolment funding, course delivery mode, location from avetmiss_batch_location, which now also reads the allocated unit batch's classroom); a missing AVETMISS value leaves no row and the allocation stands. Then unit_enrolment_apply_parked applies a trainer outcome parked as no_unit_enrolment (asm_outcome_apply, the unchanged rule moved out of asm_outcome_to_avetmiss) and closes its reconcile rows.
+- aXcelerate-linked students are skipped: unit_enrolment_from_skyline_allowed(student) (AVETMISS.md AVM-ACT-04; lifting it is AVM-SRC-01).
+
+## NAT end date on the institution's day (20261201040000)
+- avetmiss_nat_problems: "final outcome NN needs its actual end date (not in the future)" compares with course_intake_today() (general.time_zone), not current_date (UTC). The outcome-85 check and avetmiss_nat_build's 85 / 70 choice still use current_date.
+
+## Cohort containers (20261130235500)
+- cohort_groups + intake_batches.group_id; cohort_group_create(course, calendar, start, name, capacity, override_reason), cohort_group_unit_add(group, type, unit, start, end, week), cohort_group_delete(group), cohort_groups_overview(); cohort_change_start keeps the container.
+
+## LMS restructure phase 5: pause and return (20261130235900)
+- enrolment_pauses (trigger on intake_enrolment_status_history), enrolment_catch_ups, enrolment_on_catch_up, enrolment_return_plan(enrolment, date), enrolment_return_complete(enrolment, date, plan, rejoin, note), cohort_close_if_finished (+ triggers on student_units / batch_allocations), cohort_exceptions(cohort); enrolments_workspace / enrolment_workspace_extra return pause and catch-up fields.
+
+## Prerequisite batches with all prerequisite units (20261201001000)
+- course_prereq_units(course), prereq_batch_plan(course, start), prereq_batch_create(course, start, week, capacity, group); cohort_group_create skips the Prerequisite batch for a course without prerequisite units.
+
+## Imported cohort / intake (20261201002000)
+- cohort_groups.imported; enrolment_calendar, imported_cohort_for, imported_place, imported_place_safe, trigger imported_place_after_run on axcelerate_import_runs (status -> done), imported_place_course(course), imported_waiting(); cohort_groups_overview returns imported, unitsFinished, unitsTotal, catchUp.
+
+## VoE shared week (20261201003000)
+- cohort_create: booked-week classes are made once per day and time, overlapping ones skipped, and shared in turn by units running on the same day (VoE).
+
+## Catch-up assignment (20261201004000)
+- cohort_catch_up_needed(group), catch_up_assign(group, enrolment, unit, start, end, week).
+
+## One intake per student, intake calendar (20261201005000)
+- trigger batch_students_keep_intake_home (aXcelerate import keeps a cohort / intake home), imported_place archives other homes, cohort_group_calendar(group).
+
+## Units outside the course, enrolment calendar, CoE / VoE from the enrolment (20261201006000, 20261201007000)
+- enrolment_outside_units + outside_unit_decide(id, decision, course unit, note, start, end); axcelerate_import_unit_results keeps units not in the course; enrolment_full_calendar(enrolment); enrolment_calendar uses enrolment_type first.
+
+## Move a unit back to the Regular batch (20261201008000)
+- regular_assign(group, enrolment, unit); enrolment_full_calendar returns regularStart / regularEnd.
+
+## Imported students wait for the course setup (20261201009000) and the import asks before building setup (20261201010000)
+- course_import_setup(course, calendar), imported_setup_status(); imported_place waits (waiting 'setup') until the setup matches the master calendar.
+- axcelerate_import_setup_choice(yes / no) before an import; tables axcelerate_import_choices, axcelerate_new_courses. Master calendars and weekly class times come from aXcelerate only for a course the import created with Yes; a course already in Skyline is never changed (no units, hours, calendars or class times).
+
+## The import's CoE / VoE (20261201011000, 20261201012000)
+- axcelerate_import_setup_choice(p_import, p_calendars text[]) replaces the one-argument version. Only the ticked master calendars are built for a course the import creates; axcelerate_student_calendar decides a student's CoE / VoE; tables axcelerate_run_students, columns calendars on axcelerate_import_choices / axcelerate_new_courses.
+- 20261201013000: the master calendar question is asked after the run (axcelerate_run_new_courses, axcelerate_course_setup_decide); axcelerate_import_setup_choice is no longer used by the screens.
+- 20261201014000 progress_tracking: problems on finished units are closed (triggers on scheduling_exceptions / student_units); enrolment_full_calendar returns resultDate / outcomeCode.
+- 20261201015000 missed_hours: enrolment_missed(enrolment), session_hours(); enrolment_return_plan returns hours / missedHours / unitHours.
+- 20261201016000 unit_batch_options: enrolment_unit_batch_options(enrolment, unit, from) for the enrolment calendar's Move to batch.
+- 20261201017000 catch_up_preview(group, enrolment, unit, start, end, week, hours): preview of a catch-up placement (classes, hours, suggested end, clashes).
+- 20261201018000 catch_up_guided: catch_up_need, catch_up_dates, catch_up_slots(group, enrolment, unit, start, hours), catch_up_place(...) (checked placement; deferred students are placed by the Return wizard).
+- 20261201050000 status_dates + 20261201051000 status_dates_fix: qualification_status_date_problems (checked by qualification_set_status), qualification_status_missed.
+- 20261201052000 catch_up_many_and_joiner: several Catch-up batches per intake (catch_up_batch_create, catch_up_batch_unit_add), mid-intake joiner order in cohort_add_member, catchUps in cohort_groups_overview.
+- 20261201053000 one_rolling_intake: one live intake per course and calendar; intake_batch_units.cycle; intake_roll_forward(group, until).
+- 20261201054000 catch_up_consolidate: one catch-up batch for several missed units; catch_up_place makes a batch of its own.
+- 20261201055000 regular_master_only: triggers regular_master_guard on intake_batch_units / class_sessions (an intake's Regular batch changes only by the system: lms.master_sync).
+
+## Class-group welcome once (20261201071000, applied hosted 2026-12-01)
+- 20261201071000 intake_group_welcome_once: table intake_group_welcome_sent (group = the intake title the student sees, channel, address; backfilled from every welcome queued or sent: 5 email + 1 text on hosted); intake_group_invite leaves out addresses that already had the group's welcome (unless forced by an admin: Invite button, new WhatsApp link); intake_group_queue records each welcome and skips an automatic repeat (intake_group_deliveries status already_invited). Cause: admin purges + re-imports made new student records, and the invited marker was only set with a WhatsApp link.
+
+## Testing mode (20261201072000, applied hosted 2026-12-01, OFF on hosted)
+- 20261201072000 comms_testing_mode: tables comms_testing_mode (one row; OFF by default on release, owner 2026-12-01; allow_domains exact domain match: slit.edu.au, example.test, blackhole.postmarkapp.com, so student.slit.edu.au is not covered; allow_emails; allow_phones), comms_testing_mode_audit, comms_suppressed; comms_address_allowed(channel, address); comms_send_check(...) returns {allowed, enabled} and logs a held-back message (service role); comms_testing_mode_sweep(); triggers a00_testing_mode on notification_deliveries / notification_sms_deliveries (held back = state suppressed, state_reason testing_mode); comm_channel_post checks the phone; comms_testing_mode_admin(get | save | suppressed) (Admin; reason required; "TURN OFF" to turn off), comms_testing_mode_status() (CMS staff, banner). The lab turns it on after replay (Integrations › Testing mode or comms_testing_mode_admin save).
+- Edge Functions: _shared/testing-mode.ts sendAllowed() (REST call to comms_send_check with the function's service key) before every direct send: Postmark provider (_shared/notification/delivery.ts: worker, HR mail, CMS / staff link emails, document signing), activation-mail.ts, email-sender, support-ticket-mail, office365-provision.ts (create / resend: nothing created or reset when the welcome cannot go), student-application-invite (Graph email, ClickSend texts), contact-links.ts (text), invite-delivery.ts, portal-admin-users, cms-admin-users, staff-admin (Supabase Auth invite / reset emails). When the check cannot be made it fails OPEN while testing mode is off and CLOSED while on (the isolate remembers "enabled"; unknown = open, logged). Not covered (owner: no Auth hook): emails a person asks for themself in the browser (Forgot password, sign-in code, self-register code).
+
+## Assessment notifications held for review (20261201075000, applied hosted 2026-12-01)
+- 20261201075000 asm_notify_hold_once: comms_testing_mode.hold_events (default {assessment_*}; independent of testing mode on / off); asm_held_notifications (held / released / discarded, who, when, why); asm_notify_once (reassigned / due_soon / overdue once per assignment and email address, the login without one; backfilled from sent notifications: 0 on hosted); comms_event_held(event); asm_notify stores a held event instead of the in-app row and email; comms_hold_admin(get | save_events | release | discard) (Admin, reason required; Release creates the in-app notification and queues its email then, testing mode still checks it). Screen: Integrations › Testing mode › Held for review.
+
+## Simplified assignment (20261201076000, applied hosted 2026-12-01; auto-assign OFF on every assessment, late days 7)
+- 20261201076000 asm_assign_simple_auto (renumbered from 073000: the other session took that version): asm_assessments.auto_assign (off by default; asm_admin auto_assign_set), asm_assignments.auto_created / late_until_from_rule / closed_by_batch; business rule lms.assessment_late_days_after_batch_end (draft, 7 until SLIT publishes; asm_late_days_after_batch_end() via business_rule_evaluate); asm_batch_window(batch); trigger a01_asm_late_default; asm_auto_assign(assessment); trigger zz_asm_batch_assignments on intake_batch_units (dates follow the batch, a cancelled batch cancels or closes its assignments, live again reopens); assignment_create unit-batch loop stores sessions and the due entry; asm_assignment_eligible counts completed allocations.
+
+## Extensions, hand-added students, no-assessor warning (20261201090000, applied hosted 2026-12-01)
+- 20261201090000 asm_extension_due_add_student: asm_due_for = the later of the student's own date (extension) and the assignment's due date; asm_assignment_students.due_changed_at + trigger a10_asm_assignment_students_changed (a changed student date clears that student's due_soon / overdue asm_notify_once rows; a hand-added student gets 'published'); asm_due_sweep counts only reminders after due_changed_at; asm_batch_assignment_sync moves first-attempt drafts to asm_due_for; asm_assignment_student_candidates(assignment, query) and asm_intake_trainer_counts(intakes) (Admin / RTO Manager). Screens: assignment drawer › Add a student; Assign dialog no-assessor warning; assessor picker shows email.
+
+
+## One-student assignments and date overrides (20261201095000, applied hosted 2026-12-01)
+- 20261201095000 asm_single_student: asm_assignments.only_student_id (one-student assignment: no unit batch, reassign_rule keep, the student's intake kept for lists; unique per version and student; the intake unique index excludes it); asm_assignment_students.available_from / late_until / dates_override / override_reason (audited exact override; without it an extension is the later date); asm_available_for, asm_late_until_for (used by asm_student open / list / submit and asm_attempts_dates); asm_due_for exact under an override; asm_student_end = greatest(due, late-until); asm_assignment_eligible gains the one-student branch; intake trainers excluded for one-student rows in asm_trainer_on_assignment, asm_notify_trainers, asm_assignment_json (+ onlyStudent), asm_attempt_history, asm_pdf_snapshot_take; intake joiners skip them (asm_batch_enrolment_change); asm_admin's intake on-conflict follows the narrowed index; asm_single_student_options(assessment, query), asm_assign_single_student(data), asm_student_dates_override(data) (Admin / RTO Manager, reason, asm_audit_log). Late-until = end + lms.assessment_late_days_after_batch_end when late work is allowed. Screen: Assign dialog › A single student (exception); the drawer's Add a student button removed (assignment_student_set addedManually stays).

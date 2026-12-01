@@ -20,7 +20,7 @@ export default function AttemptDrawer({ attemptId, onClose, onChanged }: { attem
   const [pdf, setPdf] = useState<Uint8Array | null>(null);
   const [drawing, setDrawing] = useState(false);
   const [error, setError] = useState("");
-  const [reason, setReason] = useState(""); const [overrideLimit, setOverrideLimit] = useState(false);
+  const [reason, setReason] = useState("");
   const load = async () => {
     try {
       setAttempt(await asmAdmin<Attempt>("attempt_get", { id: attemptId }));
@@ -59,8 +59,8 @@ export default function AttemptDrawer({ attemptId, onClose, onChanged }: { attem
             <div className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 p-2 text-sm">
               <span className="text-foreground-700">Authorised overrides:</span>
               <TextInput className="min-w-[12rem] flex-1" placeholder="Reason (recorded in the audit log)" value={reason} onChange={(e) => setReason(e.target.value)} />
-              <label className="flex items-center gap-1 text-xs text-foreground-700"><input type="checkbox" checked={overrideLimit} onChange={(e) => setOverrideLimit(e.target.checked)} /> Allow beyond the attempt limit (audited)</label>
-              <Button size="sm" variant="outline" disabled={!reason} onClick={() => void act("attempt_reopen", { reason, overrideLimit }, "A further attempt was opened.")}>Reopen for the student</Button>
+              {/* // rule-policy: technical asm-reopen-within-limit ASM-END-DATE-RESET (owner 2026-11-30): reopen stays within the attempt limit; past it the student row's Reset attempts gives a fresh set. */}
+              <Button size="sm" variant="outline" disabled={!reason} title="Within the attempt limit; past it, use Reset attempts on the student's row" onClick={() => void act("attempt_reopen", { reason }, "A further attempt was opened.")}>Reopen for the student</Button>
               <Button size="sm" variant="danger" disabled={!reason} onClick={() => window.confirm("Void this attempt? It stays in the history.") && void act("attempt_void", { reason }, "Attempt voided.")}>Void</Button>
             </div>
           ) : null}

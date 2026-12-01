@@ -9,7 +9,7 @@ import { PhoneInput } from "@/components/feature/applicationInputs";
 import { validateEmail } from "@/pages/agency/lib/userValidation";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError } from "@/lib/identity/email";
-import { parseStoredPhone, validateStoredPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
+import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 /** Edit a student's details: name, email, mobile, date of birth, passport, nationality and agent. */
 export default function EditStudentDialog({ student, onClose, onSaved }: { student: StudentRow | null; onClose: () => void; onSaved: () => void }) {
@@ -52,9 +52,9 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
     const emailProblem = validateEmail(cleanEmail);
     if (emailProblem) { setError(emailProblem); return; }
     // STUDENT-PHONE-OPTIONAL (owner 2026-11-28): the mobile is not shown or required (a saved one is kept as it is).
-    if (mobileShown && !parseStoredPhone(mobile)?.national) { setError("Enter the student's mobile number."); return; }
-    const phoneProblem = mobileShown && mobile.trim() ? validateStoredPhone(mobile) : "";
-    if (phoneProblem) { setError(phoneProblem); return; }
+    if (mobileShown && !mobile.trim()) { setError("Enter the student's mobile number."); return; }
+    const mobileError = mobileShown && mobile.trim() && mobile.trim() !== (student?.phone ?? "").trim() ? phoneProblem(mobile, "mobile") : "";
+    if (mobileError) { setError(mobileError); return; }
     setBusy(true);
     try {
       await updateStudent(student.id, {
@@ -84,7 +84,7 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
   };
 
   return (
-    <Modal open={Boolean(student)} onClose={() => { if (!busy) onClose(); }} width="max-w-xl" title="Edit student"
+    <Modal closable={!busy} open={Boolean(student)} onClose={() => { if (!busy) onClose(); }} width="max-w-xl" title="Edit student"
       footer={<>
         <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button disabled={busy || emailBlocking} onClick={() => void save()}>{busy ? "Saving…" : "Save student"}</Button>
@@ -103,7 +103,8 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
         {mobileShown ? <div>
           <p className="mb-1.5 text-label font-medium text-foreground-800">Mobile <span className="text-primary-600">*</span></p>
           <div onInput={(e) => { const target = e.target as HTMLInputElement; if (target.name === "student_mobile") setMobile(target.value); }}>
-            <PhoneInput key={student?.id ?? "none"} id="edit-student-mobile" name="student_mobile" value={mobile} required locked={busy} placeholder="041 234 5678" />
+            {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+            <PhoneInput kind="mobile" key={student?.id ?? "none"} id="edit-student-mobile" name="student_mobile" value={mobile} required locked={busy} placeholder="0412 345 678" />
           </div>
         </div> : null}
         <Field label="Date of birth"><TextInput type="date" value={dateOfBirth} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setDateOfBirth(e.target.value)} /></Field>

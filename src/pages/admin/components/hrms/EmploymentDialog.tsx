@@ -49,7 +49,7 @@ export default function EmploymentDialog({ profileId, employment, onClose, onSav
   const currentManager = employment?.managerId && !managers.some((m) => m.id === employment.managerId) ? { id: employment.managerId, name: employment.managerName ?? "Current manager" } : null;
   const choices = (locations ?? []).filter((l) => l.isActive || l.id === form.locationId);
   return (
-    <Modal open title="Employment details" onClose={() => { if (!busy) onClose(); }}
+    <Modal closable={!busy} open title="Employment details" onClose={() => { if (!busy) onClose(); }}
       footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={() => void save()} data-testid="staff-employment-save">{busy ? "Saving…" : "Save"}</Button></>}>
       <div className="space-y-3" data-testid="staff-employment-dialog">
         <div className="grid gap-3 sm:grid-cols-2">

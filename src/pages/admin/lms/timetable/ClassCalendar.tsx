@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Button, Modal, Select } from "@/pages/admin/components/ui";
 import { addDays, mondayOf, shortDate, timeRange, todayIso } from "@/pages/admin/lib/rto";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
+import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import { courseColour, loadCalendar, loadClassStudents, overlaps, trainerNames, type CalClass, type CalFilter, type CalPeople, type ClassStudent } from "./calendarData";
 
 type View = "month" | "week" | "day";
@@ -214,9 +215,12 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
   );
 }
 
-function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; clash?: string; onClose: () => void; onChanged: () => void }) {
+/** A class: details, its students, the register (phase 4) and "Can't run…". Also opened from the Today list. */
+export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; clash?: string; onClose: () => void; onChanged: () => void }) {
   const [students, setStudents] = useState<ClassStudent[] | null>(null);
   const [cantRun, setCantRun] = useState(false);
+  const [marking, setMarking] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
@@ -227,12 +231,16 @@ function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; clash?: s
     }
     return () => { live = false; };
   }, [c.id, c.prerequisite, c.studentList]);
+  if (marking) return <TrainerAttendanceDialog sessionId={c.id} title={`${shortDate(c.date)} ${timeRange(c.start, c.end)} · ${c.unitCode ?? ""} · ${c.courseCode} ${c.batch}`}
+    onClose={() => (saved ? onChanged() : setMarking(false))} onSaved={() => setSaved(true)} />;
+  const canMark = !c.prerequisite && !!c.unitCode && c.status !== "cancelled" && c.date <= todayIso();
   if (cantRun) return <CantRunDialog sessionId={c.id} onClose={() => setCantRun(false)} onDone={(msg) => { window.alert(msg); onChanged(); }} />;
   const row = (label: string, value: string) => <div><dt className="text-xs text-foreground-500">{label}</dt><dd className="text-sm font-medium text-foreground-950">{value}</dd></div>;
   return (
     <Modal open title={`${c.courseCode} ${c.batch} · ${shortDate(c.date)}`} onClose={onClose} width="max-w-2xl"
       footer={<div className="flex flex-wrap justify-end gap-2">
         {c.prerequisite ? <Link to="/admin/lms/courses" className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open course › Weekly TimeTable › Late joiners' class</Link> : <>
+        {canMark ? <Button size="sm" icon="ri-checkbox-circle-line" onClick={() => setMarking(true)}>{c.attendance === "final" ? "Open register" : "Take register"}</Button> : null}
         <Button variant="outline" size="sm" icon="ri-calendar-close-line" onClick={() => setCantRun(true)}>Can't run…</Button>
         <Link to={`/admin/lms/intakes#${c.intakeId}`} className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-600">Open intake</Link></>}
       </div>}>

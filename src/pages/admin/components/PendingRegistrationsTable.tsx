@@ -5,6 +5,7 @@ import { Button } from "@/pages/admin/components/ui";
 import { ListMessage } from "@/pages/admin/components/ListControls";
 import type { PendingRegistration } from "@/pages/admin/lib/businessData";
 import { formatDate } from "@/pages/agency/lib/portalData";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 /** Businesses that registered themselves from the sign-in page and wait for a SLIT decision. */
 export default function PendingRegistrationsTable({ rows, loading, busyId, onApprove, onDecline }: {
@@ -37,7 +38,7 @@ export default function PendingRegistrationsTable({ rows, loading, busyId, onApp
                 <td className="text-xs">
                   <p className="font-medium text-foreground-900">{row.contact || "—"}<PersonMessageIcon phone={row.phone} name={row.contact || row.name} email={row.email} /></p>
                   {row.email ? <p><span className="text-foreground-700">{row.email}</span></p> : null}
-                  {row.phone ? <p className="text-foreground-600">{row.phone}</p> : null}
+                  {row.phone ? <p className="text-foreground-600">{formatPhone(row.phone)}</p> : null}
                 </td>
                 <td className="text-xs text-foreground-700">{row.requestedAt ? formatDate(row.requestedAt) : "—"}</td>
                 <td>

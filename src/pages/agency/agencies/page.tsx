@@ -14,6 +14,7 @@ import {
 import type { PortalAgency } from "@/pages/agency/lib/portalAuthContext";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError } from "@/lib/identity/email";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 import {
   PageHeading,
   PermanentBadge,
@@ -71,7 +72,7 @@ function AgencyFields({
       </div>
       <div>
         <label className={labelClass}>Phone</label>
-        <input className={fieldClass} type="tel" value={form.phone} onChange={(e) => onChange("phone", e.target.value)} />
+        <PhoneInput id="agency-form-phone" name="agency_phone" value={form.phone} onChange={(v) => onChange("phone", v)} />
       </div>
       <div>
         <label className={labelClass}>Country</label>

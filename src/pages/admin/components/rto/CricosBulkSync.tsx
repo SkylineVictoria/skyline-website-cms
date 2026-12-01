@@ -87,7 +87,7 @@ export default function CricosBulkSync({ open, courses, onClose, onDone }: {
   const toggle = (code: string, on: boolean) => setSelected(s => { const next = new Set(s); if (on) next.add(code); else next.delete(code); return next; });
   const done = Object.keys(results).length > 0 && !running;
 
-  return <Modal open={open} title={`Sync CRICOS courses${provider ? ` · provider ${provider}` : ""}`} width="max-w-5xl" onClose={() => { if (!running) onClose(); }}
+  return <Modal closable={!running} open={open} title={`Sync CRICOS courses${provider ? ` · provider ${provider}` : ""}`} width="max-w-5xl" onClose={() => { if (!running) onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={withTga} disabled={running} onChange={e => setWithTga(e.target.checked)} />
         Also fill Training.gov.au details and core units on new courses (slower)</label>

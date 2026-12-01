@@ -1,5 +1,5 @@
 
-import { formatPhone, parseStoredPhone, validateStoredPhone } from "../../supabase/functions/_shared/validation/identifiers";
+import { phoneProblem } from "../../supabase/functions/_shared/validation/phone";
 import { bankDigits as digits, bankProblems as sharedBankProblems } from "../../supabase/functions/_shared/validation/person";
 import { hrNumber, megabytes, onHrRules } from "@/lib/hrRules";
 
@@ -74,16 +74,13 @@ export function employeeDocPath(employeeId: string, filename: string, random: st
   return `employees/${employeeId}/${random}-${safe}`;
 }
 
-/* mobile: the same rules as the student and agent forms (PhoneInput: country code + number; validateStoredPhone) */
+/* mobile: the same rules as the student and agent forms (PhoneInput stores E.164; shared phone rules) */
 
 /** Why the stored mobile (E.164 from PhoneInput) is not accepted, or undefined. */
 export function mobileProblem(stored: string): string | undefined {
-  if (!parseStoredPhone(stored)?.national) return "Enter the mobile number.";
-  return validateStoredPhone(stored) || undefined;
+  if (!String(stored ?? "").trim()) return "Enter the mobile number.";
+  return phoneProblem(stored, "mobile") || undefined;
 }
-
-/** 041 234 5678 for Australia, +91 987 654 321 0 style otherwise (as on student and agent records). */
-export const formatMobile = (value: string) => formatPhone(value);
 
 /* several documents at once */
 

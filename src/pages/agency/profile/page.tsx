@@ -4,6 +4,8 @@ import { ROLE_LABELS } from "@/pages/agency/lib/portalData";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
 import { passwordProblem, MIN_PASSWORD_LENGTH } from "@/lib/passwords";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
+import { PhoneInput } from "@/components/feature/applicationInputs";
+import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
 const fieldClass =
   "w-full rounded-md border border-background-300 bg-background-50 px-3.5 py-2.5 text-sm text-foreground-950 placeholder:text-foreground-400 transition-colors focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40";
@@ -37,6 +39,10 @@ export default function PortalProfilePage() {
     setSaved(false);
     if (!fullName.trim()) {
       setError("Please enter your full name.");
+      return;
+    }
+    if (phoneProblem(phone)) {
+      setError(phoneProblem(phone));
       return;
     }
     setBusy(true);
@@ -124,15 +130,7 @@ export default function PortalProfilePage() {
             <label htmlFor="profile-phone" className={labelClass}>
               Phone number
             </label>
-            <input
-              id="profile-phone"
-              type="tel"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              placeholder="e.g. +61 400 000 000"
-              autoComplete="tel"
-              className={fieldClass}
-            />
+            <PhoneInput id="profile-phone" name="profile_phone" value={phone} onChange={setPhone} />
           </div>
 
           <div>

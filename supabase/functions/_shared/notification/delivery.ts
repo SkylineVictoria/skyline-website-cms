@@ -11,6 +11,7 @@ import { loadLogo } from "./pdf-logo.ts";
 import type { PdfDocumentLink } from "./submission-pdf.ts";
 import type { ImageData } from "./pdf-layout.ts";
 import { textEmailHtml } from "../email-html.ts";
+import { sendAllowed, TESTING_MODE_CODE } from "../testing-mode.ts";
 
 export const POSTMARK_API = "https://api.postmarkapp.com";
 export const MAX_DELIVERY_ATTEMPTS = 3;
@@ -56,6 +57,9 @@ export function createPostmarkProvider(options: { serverToken: string; fetch?: t
   return {
     id: "postmark",
     async send(original) {
+      // COMMS-TESTING-MODE: an address outside the allow-list gets nothing (definitively not accepted, logged as suppressed)
+      // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+      if (!(await sendAllowed("email", original.to, "postmark", original.subject, original.deliveryId))) return { kind: "failed", code: TESTING_MODE_CODE };
       let message = original;
       if (options.brandedHtml && !message.htmlBody && message.textBody) {
         try { message = { ...message, htmlBody: textEmailHtml(message.subject, message.textBody) }; } catch { message = original; }

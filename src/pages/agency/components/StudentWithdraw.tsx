@@ -30,7 +30,7 @@ export default function StudentWithdraw({ applicationId, status, onDone }: { app
         <i className="ri-logout-box-r-line text-sm" aria-hidden="true" />
         Withdraw application
       </button>
-      <Modal open={open} title="Withdraw your application?" onClose={() => { if (!busy) setOpen(false); }}
+      <Modal closable={!busy} open={open} title="Withdraw your application?" onClose={() => { if (!busy) setOpen(false); }}
         footer={<>
           <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>Keep my application</Button>
           <Button type="button" variant="danger" disabled={busy || reason.trim().length < 5} onClick={() => void withdraw()} data-testid="student-withdraw-confirm">{busy ? "Withdrawing…" : "Withdraw"}</Button>

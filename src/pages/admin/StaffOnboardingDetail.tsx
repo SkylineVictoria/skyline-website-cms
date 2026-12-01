@@ -21,6 +21,7 @@ import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs"
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 import {
   EMAIL_KIND_LABEL, EMPLOYEE_ACTION, EXPIRING_SOON_DAYS, EMPLOYEE_ACTION_TARGET, ONBOARDING_STAGE_HINT, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, STAFF_STATUS_TONE, employeeActions, expiryState, staffChecklist, staffDocSlug,
   type EmployeeAction, type StaffDocCategory, type StaffRole,
@@ -375,7 +376,7 @@ export default function StaffOnboardingDetail() {
         <Card className="p-5">
           <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Details</h2>
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Row label="Email">{profile.email}</Row><Row label="Mobile">{profile.phone_e164}</Row>
+            <Row label="Email">{profile.email}</Row><Row label="Mobile">{formatPhone(profile.phone_e164)}</Row>
             <Row label="Date of birth">{profile.date_of_birth}</Row><Row label="Address">{address}</Row>
             <Row label="Australian citizen">{profile.is_australian_citizen === null ? "" : profile.is_australian_citizen ? "Yes" : "No"}</Row>
             <Row label="Nationality">{profile.nationality}</Row><Row label="Passport number">{profile.passport_number}</Row>

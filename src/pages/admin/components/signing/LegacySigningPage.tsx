@@ -149,7 +149,7 @@ export default function LegacySigningPage() {
       </div></div></article>;
     })}{!context.requests.length && <p>No signing requests yet.</p>}</div>
 
-    {template && <Modal open width="max-w-4xl" title={template.id ? "Edit template" : "New template"} onClose={() => { if (!busy) setTemplate(null); }} footer={<Button disabled={busy} onClick={() => void save()} data-testid="signing-template-save">Save template</Button>}>
+    {template && <Modal closable={!busy} open width="max-w-4xl" title={template.id ? "Edit template" : "New template"} onClose={() => { if (!busy) setTemplate(null); }} footer={<Button disabled={busy} onClick={() => void save()} data-testid="signing-template-save">Save template</Button>}>
       <div className="space-y-4"><div className="grid gap-4 md:grid-cols-2"><Field label="Template name" required><TextInput value={template.name} maxLength={120} onChange={(e) => setTemplate({ ...template, name: e.target.value })} data-testid="signing-template-name" /></Field>
         <Field label="Document title" required hint="May use variables too, for example “Agreement: {{job_title}}”."><TextInput value={template.title} maxLength={200} onChange={(e) => setTemplate({ ...template, title: e.target.value })} data-testid="signing-template-title" /></Field></div>
         <div className="grid gap-3 lg:grid-cols-[1fr_250px]">
@@ -172,7 +172,7 @@ export default function LegacySigningPage() {
         {error && <p role="alert" className={ALERT}>{error}</p>}</div>
     </Modal>}
 
-    {compose && <Modal open title="Prepare signing request" width="max-w-5xl" onClose={() => { if (!busy) closeCompose(); }}
+    {compose && <Modal closable={!busy} open title="Prepare signing request" width="max-w-5xl" onClose={() => { if (!busy) closeCompose(); }}
       footer={<>
         {step !== "fill" && !file ? <Button variant="outline" disabled={busy} onClick={() => setStep(step === "edit" ? "preview" : "fill")}>Back</Button> : null}
         {step === "fill" && !file ? <Button disabled={busy || !selected || missing.length > 0 || !name.trim() || !email.trim()} onClick={() => void showPreview(edited)} data-testid="signing-preview">{busy ? "Making the preview…" : "Preview the PDF"}</Button> : null}

@@ -27,7 +27,7 @@ export default function DeleteBusinessDialog({ business, onClose, onDeleted }: {
       setWorking(false);
     }
   };
-  return <Modal open title="Do you really want to delete this business?" onClose={() => { if (!working) onClose(); }} width="max-w-xl"
+  return <Modal closable={!working} open title="Do you really want to delete this business?" onClose={() => { if (!working) onClose(); }} width="max-w-xl"
     footer={<div className="flex justify-end gap-2">
       <Button variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
       <Button variant="danger" icon="ri-delete-bin-line" disabled={working} onClick={() => void remove()} data-testid="delete-business-confirm">{working ? "Deleting…" : "Yes, delete"}</Button>

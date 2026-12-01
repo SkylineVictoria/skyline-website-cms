@@ -5,6 +5,7 @@
 // project's service-role key; verify_jwt stays on. Claim via support_mail_claim(), record via notification_record_attempt().
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendAllowed, TESTING_MODE_CODE } from "../_shared/testing-mode.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -163,6 +164,9 @@ type Outcome = { outcome: "accepted"; messageId: string } | { outcome: "failed" 
 async function send(d: Record<string, unknown>, extra: { attachments: Attachment[]; note: string }): Promise<Outcome> {
   const sender = d.sender as { name?: string; email?: string; replyTo?: string } | null;
   if (!sender?.email || !sender?.name) return { outcome: "failed", code: "no_sender", retry: false };
+  // COMMS-TESTING-MODE: an address outside the allow-list gets nothing (logged as suppressed)
+  // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+  if (!(await sendAllowed("email", String(d.recipient_email), String(d.event ?? "email"), String(d.subject ?? ""), String(d.id ?? "")))) return { outcome: "failed", code: TESTING_MODE_CODE, retry: false };
   let response: Response;
   try {
     response = await fetch(POSTMARK_API, {

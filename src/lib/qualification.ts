@@ -1,5 +1,11 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 
+export const QUALIFICATION_WORKSPACE_ROUTE = "/admin/lms/enrolments";
+
+export function qualificationWorkspaceLink(id: string) {
+  return `${QUALIFICATION_WORKSPACE_ROUTE}?${new URLSearchParams({ enrolment: id, tab: "details" })}`;
+}
+
 /**
  * QUALIFICATION (owner, 2026-11-27): a student's course enrolment record (public.intake_enrolments) is shown everywhere as the
  * "Qualification". The database keeps the status values; screens show these labels (same as public.qualification_label).

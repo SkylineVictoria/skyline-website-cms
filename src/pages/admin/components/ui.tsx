@@ -373,6 +373,7 @@ export function Modal({
   fill = false,
   keepOpen = false,
   sheet = false,
+  closable = true,
 }: {
   open: boolean;
   title: string;
@@ -386,6 +387,8 @@ export function Modal({
   fill?: boolean;
   /** On a phone the dialog fills the screen (a full-screen sheet); from the sm breakpoint up it is the usual centred dialog. */
   sheet?: boolean;
+  /** false: no X (a wizard step that must be finished before it can be left). */
+  closable?: boolean;
 }) {
   if (!open) return null;
   // Rendered on <body>: inside a table frame (CSS containment) or a transformed parent, a fixed dialog would be placed
@@ -397,14 +400,14 @@ export function Modal({
         className={`modal-in relative w-full ${width} border border-background-200 bg-background-50 shadow-xl${fill ? " flex h-[92vh] flex-col" : ""}${sheet ? " flex h-full flex-col rounded-none sm:h-auto sm:max-h-[92vh] sm:rounded-card" : " rounded-card"}`}>
         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
           <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
-          <button
+          {closable ? <button
             type="button"
             onClick={onClose}
             aria-label="Close"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-foreground-500 hover:bg-background-100"
           >
             <i className="ri-close-line text-lg" aria-hidden="true" />
-          </button>
+          </button> : null}
         </div>
         <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : sheet ? "min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:max-h-[70vh]" : "max-h-[70vh] overflow-y-auto px-5 py-4"}>{children}</div>
         {footer ? (

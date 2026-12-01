@@ -222,6 +222,24 @@ void writeFileSync;
     check("TPL CPC summary sheet: the student's row (signature + date per attempt) is signed when acknowledging the result", ack.length === 6 && ack.filter((f) => f.kind === "signature" && f.role === "student").map((f) => f.attempt).join() === "1,2,3" && ack.filter((f) => f.dataKey === "signed_date" && f.slot === "ack").length === 3, ack.map((f) => [f.kind, f.dataKey, f.attempt]));
     check("TPL CPC: no other field waits for the acknowledgement", ct.fields.filter((f) => f.step === "acknowledge").length === 6);
     {
+      // ASM-SMS-ENTRY-UNMAPPED: the office-use "entered into the Student Management System / Database — Initial: / Updated:" boxes
+      // (pages 19 and 46 under the declarations, page 47 on the summary sheet) are no fields: nothing to tick, no attempt column
+      const cdoc = await pdfjs.getDocument({ data: new Uint8Array(readFileSync(cpcPath)), verbosity: 0 }).promise;
+      const near: string[] = [];
+      for (const n of [19, 46, 47]) {
+        const pg = await cdoc.getPage(n); const H = pg.getViewport({ scale: 1 }).height; const W = pg.getViewport({ scale: 1 }).width;
+        const words = ((await pg.getTextContent()).items as { str: string; transform: number[]; height: number }[]).filter((t) => /\b(Initial|Updated):?\s*$/.test(t.str.trim()) || /^(Initial|Updated):/.test(t.str.trim()));
+        if (!words.length) near.push(`p${n}: "Initial / Updated" not found`);
+        for (const w of words) {
+          // the line of the office-use words (a run may start earlier on the line: "… System. Initial:")
+          const y = 1 - w.transform[5] / H; const x = w.transform[4] / W;
+          for (const f of ct.fields) if (f.page === n && f.y < y + 0.01 && f.y + f.h > y - 0.03 && f.x > x - 0.01) near.push(`p${n} ${w.str.trim().slice(-20)}: ${f.id} ${f.role}/${f.kind} ${f.label}`);
+        }
+      }
+      check("TPL CPC office use 'entered into the Student Management System — Initial / Updated' (pages 19, 46, 47): no field there, left blank",
+        near.length === 0 && !ct.fields.some((f) => /^(initial|updated)\b/i.test(f.label)), near);
+    }
+    {
       const steps = wizardSteps(ct);
       const shape = steps.map((s) => s.kind === "read" ? `read${s.pages[0]}-${s.pages[s.pages.length - 1]}` : s.kind === "question" ? s.title : s.kind === "declaration" ? `decl${s.page}` : s.kind).join(" ");
       check("TPL CPC wizard: Task 1 pages 8-12, Q1-Q3, declaration p19; Task 2 pages 20-36, Q1-Q11, declaration p46; evaluation; review", shape === "details read8-12 Q1 Q2 Q3 decl19 read20-36 Q1 Q2 Q3 Q4 Q5 Q6 Q7 Q8 Q9 Q10 Q11 decl46 evaluation review", shape);

@@ -327,14 +327,14 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     </div>;
   };
 
-  return <Modal open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (!busy) onClose(); }}
+  return <Modal open keepOpen={!!stepLabel} closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (!busy && !stepLabel) onClose(); }}
     footer={result ? <div className="flex justify-end gap-2">{nextStep && result.rulesComplete !== false
         ? <Button icon="ri-calendar-event-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
-        : <Button onClick={onClose}>Close</Button>}</div>
+        : stepLabel ? <Button variant="outline" onClick={() => setResult(null)}>Choose more units</Button> : <Button onClick={onClose}>Close</Button>}</div>
       : <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm text-foreground-600">{count} selected{hours ? ` · ${hours} nominal hours` : ""}
           {addBlockedWhy ? <span className="ml-2 font-semibold text-amber-800">{addBlockedWhy}</span> : null}</span>
-        <div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+        <div className="flex gap-2">{stepLabel ? null : <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>}
           {/* Back here from a later step with the units already added: go on without changes. */}
           {nextStep && units.length && !count && !removing.size && !picking && !choosing ? <Button variant="outline" disabled={busy} onClick={nextStep.onClick}>{nextStep.label} (no changes)</Button> : null}
           <Button disabled={busy || choosing || picking || blocked || prereqBlocked} title={prereqBlocked ? "Add the prerequisites of the units you picked first" : undefined} onClick={() => void add()}>{busy ? "Adding… (fetching unit content)" : removing.size ? `Save changes (${count ? `add ${count}, ` : ""}remove ${removing.size})` : `Add ${count} unit${count === 1 ? "" : "s"}${nextStep ? " and continue" : ""}`}</Button></div>
@@ -343,7 +343,7 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     {result ? <div className="space-y-1 text-sm text-foreground-800">
       <p className="font-semibold text-green-700">{result.removed ? "Units changed" : "Units added"} on {course.code}.</p>
       <p>{result.added} added, {result.activated} switched back on{result.removed ? `, ${result.removed} removed` : ""}{result.alreadyOn ? `, ${result.alreadyOn} were already on the course` : ""}.</p>
-      {result.removed ? <p className="text-amber-800">Removed units keep their content and students' results. If the course has a master timetable, open it and save it so the intakes use the new units.</p> : null}
+      {result.removed ? <p className="text-amber-800">Removed units keep their content and students' results. If the course has a master calendar, open it and save it so the intakes use the new units.</p> : null}
       <p>Training.gov.au content saved for {result.detailsSynced} units; elements, criteria and evidence for {result.elementsAdded}.</p>
       {result.rulesComplete === false ? <p className="text-amber-700">The electives on the course do not yet meet every packaging rule. Add the remaining units when ready.</p> : null}
       {result.detailsFailed ? <p className="text-amber-700">{result.detailsFailed} units could not be read from training.gov.au; use Sync on the course later.</p> : null}

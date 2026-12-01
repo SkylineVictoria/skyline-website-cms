@@ -9,6 +9,7 @@ import { textableMobile } from "@/lib/textableMobile";
 import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
 import { prefillFromSearch } from "@/pages/agency/lib/studentPicker";
 import { validateEmail } from "@/pages/agency/lib/userValidation";
+import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 import {
   agentPickable, findAgentByProfile, findStudentByEmail, listActiveAgentsElsewhere, listAgentsOfBusiness, saveStudent, searchStudents,
   type BusinessAgentOption, type StudentPick,
@@ -86,7 +87,7 @@ export default function StudentPicker({ value, onChange, role, agency, profileId
             <dd className="col-span-2 truncate font-semibold text-foreground-950">{value.name || "Unnamed student"}</dd>
             <dt className="text-foreground-500">Email</dt><dd className="truncate text-foreground-800">{value.email || "—"}</dd>
             <dt className="text-foreground-500">Student ID</dt><dd className="truncate text-foreground-800">{value.studentNumber || "Not given yet"}</dd>
-            {value.phone ? <><dt className="text-foreground-500">Mobile</dt><dd className="truncate text-foreground-800">{value.phone}</dd></> : null}
+            {value.phone ? <><dt className="text-foreground-500">Mobile</dt><dd className="truncate text-foreground-800">{formatPhone(value.phone)}</dd></> : null}
             {value.dateOfBirth ? <><dt className="text-foreground-500">Date of birth</dt><dd className="truncate text-foreground-800">{value.dateOfBirth}</dd></> : null}
             {value.businessName || value.agentName ? <><dt className="text-foreground-500">Agent</dt><dd className="truncate text-foreground-800">{[value.agentName, value.businessName].filter(Boolean).join(", ")}</dd></> : null}
             {value.applications ? <><dt className="text-foreground-500">Applications</dt><dd className="text-foreground-800">{value.applications}</dd></> : null}
@@ -264,7 +265,7 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
 
   return (
     <>
-      <Modal open={open} title="Add new student" onClose={() => { if (!busy) onClose(); }} keepOpen sheet width="max-w-lg"
+      <Modal closable={!busy} open={open} title="Add new student" onClose={() => { if (!busy) onClose(); }} keepOpen sheet width="max-w-lg"
         footer={<>
           <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
           <Button icon="ri-user-add-line" disabled={busy} onClick={() => void save()} data-testid="new-student-save">{busy ? "Saving…" : "Save student"}</Button>

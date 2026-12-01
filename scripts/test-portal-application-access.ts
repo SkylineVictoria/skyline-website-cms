@@ -637,7 +637,7 @@ import { codeProblem,
 } from "../src/lib/enrolForm.ts";
 
 test("enrol: the mobile comes from the country-code phone field, so overseas students can enrol", () => {
-  for (const ok of ["+61412345678", "+919876543210", "+447700900123"]) assert.equal(mobileProblem(ok), "", ok);
+  for (const ok of ["+61412345678", "+919876543210", "+447911123456"]) assert.equal(mobileProblem(ok), "", ok);
   for (const bad of ["", "0412345678", "+61", "+6141234", "abc"]) assert.ok(mobileProblem(bad), bad);
 });
 

@@ -1,35 +1,103 @@
-import { Link, Navigate, useParams } from "react-router-dom";
-import { LMS_MENU, type LmsArea } from "./lmsConfig";
+import { useEffect, useState } from "react";
+import { Link, NavLink, Navigate, useLocation, useParams } from "react-router-dom";
+import { PageHeader } from "@/pages/admin/components/ui";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { LMS_MENU, LMS_WORKSPACES, type LmsArea } from "./lmsConfig";
 import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
 import LmsResultsPage from "./LmsResultsPage";
 import LmsUnitBatchesPage from "./LmsUnitBatchesPage";
-import LmsEnrolmentsPage from "./LmsEnrolmentsPage";
+import EnrolmentsWorkspacePage from "./EnrolmentsWorkspacePage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
 import LmsCoursesPage from "./LmsCoursesPage";
 import LmsUnitsPage from "./LmsUnitsPage";
 import LmsCourseCalendarsPage from "./LmsCourseCalendarsPage";
 import LmsTimetableHub from "./timetable/LmsTimetableHub";
 import LmsTermBreaksPage from "./LmsTermBreaksPage";
+import SetupCourseMasterPage from "./SetupCourseMasterPage";
+import CohortsPage from "./CohortsPage";
+import SetupCompliancePage from "./SetupCompliancePage";
 import LmsLocationsPage from "./LmsLocationsPage";
 import CreateTimetablePage from "./timetable/CreateTimetablePage";
-import TimetableSettingsPage from "./timetable/TimetableSettingsPage";
 
 /** /admin/batches/:id (old links): intakes are retired (CONTINUOUS-ENROLMENT 6 F1), so old batch links open Unit batches. */
 export function OldBatchRedirect() {
   return <Navigate to="/admin/lms/unit-batches" replace />;
 }
 
-/** LMS entrypoints reuse the authoritative CRM/RTO screens. Never copy master records. */
+type Area = LmsArea | "setup" | "dashboard" | "batches" | "batch-allocation" | "assessment-allocation" | "submissions" | "unit-delivery" | "room-grid";
+
 export default function LmsPage() {
+  const { area } = useParams<{ area?: Area }>();
+  const pathname = useLocation().pathname.replace(/\/+$/, "");
+  const workspace = LMS_WORKSPACES.find((item) => item.route === pathname)
+    ?? LMS_WORKSPACES.find((item) => item.links?.some((link) => link.route === pathname));
+  return <>
+    {workspace?.links?.length ? <WorkspaceNavigation key={workspace.id} workspace={workspace} pathname={pathname} /> : null}
+    <LmsAreaPage area={area} />
+  </>;
+}
+
+function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_WORKSPACES)[number]; pathname: string }) {
+  const [allowedRoutes, setAllowedRoutes] = useState<string[]>([]);
+  const links = workspace.links ?? [];
+  useEffect(() => {
+    const routes = workspace.links?.filter((link) => link.configured).map((link) => link.route);
+    if (!routes?.length) return;
+    const controller = new AbortController();
+    // rule-policy: security menu-read Only expose shared admin links returned by the existing permission-filtered menu.
+    void supabase.from("admin_menu_items").select("route").eq("is_enabled", true).in("route", routes)
+      .abortSignal(controller.signal).then(({ data }) => {
+        if (!controller.signal.aborted) setAllowedRoutes(data?.map((item) => item.route) ?? []);
+      });
+    return () => controller.abort();
+  }, [workspace]);
+
+  if (workspace.id === "setup") {
+    if (pathname !== workspace.route) {
+      return <Link to={workspace.route} className="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-primary-700 dark:text-primary-300">
+        <i className="ri-arrow-left-line" aria-hidden="true" /> LMS Setup
+      </Link>;
+    }
+    return <>
+      <PageHeader title="LMS Setup" />
+      <nav aria-label="LMS setup tools" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {links.map(({ route, label }) => (
+          <Link key={route} to={route} className="flex items-center justify-between gap-3 rounded-xl border border-background-300 bg-background-50 p-4 text-sm font-semibold text-foreground-900 hover:border-primary-500">
+            {label}<i className="ri-arrow-right-s-line shrink-0" aria-hidden="true" />
+          </Link>
+        ))}
+      </nav>
+    </>;
+  }
+  // Courses & Units has no tab bar (owner, 2026-11-30): units and fees are shown inside each course (its Units and Fees tabs).
+  if (workspace.id === "courses") return null;
+  // Calendars has no tab bar (MENU-REARRANGE): its page has its own CoE / VoE / PreReq switch.
+  if (workspace.id === "calendars") return null;
+  // Cohort / Intake has no tab bar either (BATCHES-FLAT, owner 2026-12-01: "remove batches screen"); its batch pages are in the menu.
+  if (workspace.id === "cohorts") return null;
+  const homeLabel = workspace.id === "courses" ? "Courses" : workspace.label;
+  return <nav aria-label={`${workspace.label} pages`} className="mb-4 flex flex-wrap gap-1 border-b border-background-300">
+    {[{ route: workspace.route, label: homeLabel }, ...links.filter((link) => !link.hidden && (!link.configured || allowedRoutes.includes(link.route)))].map(({ route, label }) => (
+      <NavLink key={route} to={route} end className={({ isActive }) =>
+        `border-b-2 px-3 py-2 text-sm font-semibold ${isActive ? "border-primary-500 text-primary-700 dark:text-primary-300" : "border-transparent text-foreground-700 hover:bg-background-100"}`}>
+        {label}
+      </NavLink>
+    ))}
+  </nav>;
+}
+
+/** LMS entrypoints reuse the authoritative CRM/RTO screens. */
+function LmsAreaPage({ area }: { area: Area | undefined }) {
   // Retired areas stay in the URL space so old links redirect instead of 404ing.
-  const { area } = useParams<{ area?: LmsArea | "dashboard" | "batches" | "batch-allocation" | "assessment-allocation" | "submissions" | "unit-delivery" | "room-grid" }>();
   const selected = LMS_MENU.find(x => x.id === area);
-  if (!area || area === "dashboard") return <Navigate to="/admin/course-fees" replace />;
+  if (!area || area === "dashboard") return <Navigate to="/admin/lms/courses" replace />;
+  // MENU-REARRANGE (owner, 2026-12-01): Setup is gone from the menu; its old address opens Courses.
+  if (area === "setup") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "courses") return <LmsCoursesPage />;
   if (area === "units") return <LmsUnitsPage />;
   if (area === "master-calendar") return <LmsCourseCalendarsPage key="master" kind="master" />;
-  // SIMPLE-MENU (owner 2026-11-29): the Weekly calendar (the old intake week) opens the Timetable; the Master timetable opens the Course calendar.
+  // SIMPLE-MENU (owner 2026-11-29): the Weekly calendar (the old intake week) opens the Timetable; the Master calendar opens the Course calendar.
   if (area === "weekly-calendar") return <Navigate to="/admin/lms/timetable" replace />;
   // The intake list is the same screen as Courses › Intakes; old ?intake= links open that intake in its sheet.
   // CONTINUOUS-ENROLMENT 6 F1: the old Intakes and intake Batches screens open Unit batches.
@@ -41,11 +109,16 @@ export default function LmsPage() {
   // An intake is the class group; the old batch screens redirect to Intakes.
   if (area === "master-timetable") return <Navigate to="/admin/lms/master-calendar" replace />;
   if (area === "unit-batches") return <LmsUnitBatchesPage />;
-  if (area === "enrolments") return <LmsEnrolmentsPage />;
+  if (area === "enrolments") return <EnrolmentsWorkspacePage />;
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;
-  if (area === "timetable-settings") return <TimetableSettingsPage />;
+  // Timetable settings removed (owner, 2026-11-30: the same as Holidays and Rooms); old links open those pages.
+  if (area === "timetable-settings") return <Navigate to={new URLSearchParams(window.location.search).get("tab") === "locations" ? "/admin/lms/locations" : "/admin/lms/term-breaks"} replace />;
   if (area === "term-breaks") return <LmsTermBreaksPage />;
+  if (area === "cohorts") return <CohortsPage />;
+  if (area === "setup-course-master") return <SetupCourseMasterPage />;
+  if (area === "setup-slots") return <LmsCourseCalendarsPage key="classes" kind="classes" />;
+  if (area === "setup-compliance") return <SetupCompliancePage />;
   if (area === "locations") return <LmsLocationsPage />;
   // Course timetable templates are gone (owner, 2026-11-19): a timetable is made in Create timetable.
   if (area === "timetable-templates") return <Navigate to="/admin/lms/timetable-create" replace />;

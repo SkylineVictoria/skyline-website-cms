@@ -27,7 +27,7 @@ declare
  iA uuid; iB uuid; iC uuid;
  s1 uuid; s2 uuid; s3 uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; eB uuid;
  b_a1 uuid; b_a2 uuid; b_a3 uuid; b_bp uuid; b_bq uuid; b_c1 uuid; b_cu uuid; b_new uuid;
- n int; n2 int; v_loc uuid; r jsonb; t text; v_brk uuid; v_brk2 uuid; sess1 uuid; v_type text; s5 uuid; e5 uuid;
+ n int; n2 int; v_loc uuid; r jsonb; t text; v_brk uuid; v_brk2 uuid; sess1 uuid; v_type text; s5 uuid; e5 uuid; s6 uuid; e6 uuid; x1 uuid; x2 uuid; s7 uuid; e7 uuid; s8 uuid; e8 uuid; v_conn uuid; v_room uuid; b_ue uuid;
 
 begin
  base := v_today + 30;
@@ -143,7 +143,7 @@ begin
  begin
   insert into public.lms_intake_students(intake_id, student_id) values (iA, s1) on conflict do nothing;
   insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
-   values (iA, a1, s1, cA, '20', now(), base, base + 20, v_loc, '20', 'YNN', 'I'), (iA, a2, s1, cA, '20', now(), base + 30, base + 50, v_loc, '20', 'YNN', 'I'), (iA, a3, s1, cA, '20', now(), base + 60, base + 80, v_loc, '20', 'YNN', 'I');
+   values (iA, a1, s1, cA, '20', now(), base, base + 20, v_loc, '20', 'YNN', 'I'), (iA, a2, s1, cA, '20', now(), base + 30, base + 50, v_loc, '20', 'YNN', 'I'), (iA, a3, s1, cA, '20', now(), base + 60, base + 80, v_loc, '20', 'YNN', 'I') on conflict (intake_id, unit_id, student_id) do update set outcome_code = excluded.outcome_code, outcome_recorded_at = excluded.outcome_recorded_at, actual_start_date = excluded.actual_start_date, actual_end_date = excluded.actual_end_date, location_id = excluded.location_id, funding_source_code = excluded.funding_source_code, delivery_mode_identifier = excluded.delivery_mode_identifier, predominant_delivery_mode = excluded.predominant_delivery_mode;  -- UNIT-ENROLMENT-FROM-ALLOCATION: the allocation already created the unit enrolment
  exception when others then perform pg_temp.chk('18', 'fixture: outcomes were refused: ' || sqlerrm, false); end;
  select count(*) into n from public.student_units su where su.enrolment_id = e1 and su.internal_status = 'completed';
  perform pg_temp.chk('18', 'when every required unit has a Competent outcome the student units show completed', n = 3, 'completed=' || n);
@@ -178,7 +178,7 @@ begin
  begin
   insert into public.lms_intake_students(intake_id, student_id) values (iB, s1) on conflict do nothing;
   insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
-   values (iB, bp, s1, cB, '30', now(), base, base + 10, v_loc, '20', 'YNN', 'I');
+   values (iB, bp, s1, cB, '30', now(), base, base + 10, v_loc, '20', 'YNN', 'I') on conflict (intake_id, unit_id, student_id) do update set outcome_code = excluded.outcome_code, outcome_recorded_at = excluded.outcome_recorded_at, actual_start_date = excluded.actual_start_date, actual_end_date = excluded.actual_end_date, location_id = excluded.location_id, funding_source_code = excluded.funding_source_code, delivery_mode_identifier = excluded.delivery_mode_identifier, predominant_delivery_mode = excluded.predominant_delivery_mode;  -- UNIT-ENROLMENT-FROM-ALLOCATION: the allocation already created the unit enrolment
  exception when others then perform pg_temp.chk('6', 'fixture: not-yet-competent outcome refused: ' || sqlerrm, false); end;
  perform pg_temp.chk('6', 'after a failed prerequisite the dependent unit is no longer allocated', not exists (select 1 from public.batch_allocations where enrolment_id = eB and unit_id = bq and allocation_status = 'active'), 'dependent still allocated');
  perform pg_temp.chk('6', 'the failed prerequisite raises an exception for staff (needs another attempt)', exists (select 1 from public.scheduling_exceptions where enrolment_id = eB and unit_id = bp and status = 'open'));
@@ -189,6 +189,148 @@ begin
  select name into t from public.course_intakes where id = v_brk;
  perform pg_temp.chk('6.4', 'a CoE bridge beside a VoE bridge is named "<course> (CoE)", not "(VoE) (CoE)"',
   t !~ '\(VoE\) \(CoE\)$' and t ~ '\(CoE\)$', t);
+ -- SCHEDULING-EXCEPTION-CLOSE (owner 2026-11-30): an RTO Manager's allocation to a batch for the unit closes its "no batch" exception
+ s6 := pg_temp.mk_student(v_agency, 'ZZ CE Manual');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s6, iA, cA, 'tentative', 'CoE', '01', base + 5) returning id into e6;
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e6 and unit_id = a1 and allocation_status = 'active';  -- waiting again, as before a batch existed
+ insert into public.scheduling_exceptions(enrolment_id, unit_id, kind, detail) values (e6, a1, 'no_regular_batch', '{"unit": "ZZ-A1"}') returning id into x1;
+ insert into public.scheduling_exceptions(enrolment_id, unit_id, kind, detail) values (e6, a1, 'student_conflict', '{}') returning id into x2;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e6, a1, b_cu, 'manual test');
+ select count(*) into n from public.scheduling_exceptions where id = x1 and status = 'resolved' and resolved_by is not null and resolution_note like 'Resolved: the student was allocated to a catchup batch for this unit%';
+ perform pg_temp.chk('EXC', 'a manual allocation to a batch for the unit resolves its "no batch" exception, with the batch named', n = 1, (select status || ' / ' || coalesce(resolution_note, '') from public.scheduling_exceptions where id = x1));
+ perform pg_temp.chk('EXC', 'a timetable-conflict exception stays open for a person to decide', (select status from public.scheduling_exceptions where id = x2) = 'open');
+
+ -- UNIT-ENROLMENT-FROM-ALLOCATION (owner 2026-11-30): the allocation gives a Skyline student the unit enrolment (NAT00120 row), never twice;
+ -- an aXcelerate-linked student gets none from Skyline; a Competent recorded before it existed is applied once it does
+ select count(*) into n from public.lms_unit_students where student_id = s6 and course_id = cA and unit_id = a1;
+ perform pg_temp.chk('UE', 'a Skyline student allocated to a batch for a unit gets its unit enrolment, once', n = 1, 'rows=' || n);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 160, base + 180, 50) returning id into b_ue;
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e6 and unit_id = a1 and allocation_status = 'active';
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e6, a1, b_ue, 'allocated again');
+ select count(*) into n from public.lms_unit_students where student_id = s6 and unit_id = a1;
+ perform pg_temp.chk('UE', 'allocated again: the existing unit enrolment is reused, never a second one (any source)', n = 1 and (public.unit_enrolment_ensure(e6, a1)->>'action') = 'reused', 'rows=' || n);
+ insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn;
+ s7 := pg_temp.mk_student(v_agency, 'ZZ CE Linked');
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'student', 'zz-ce-ax-1', 'public.enrollment_students', s7::text);
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s7, iA, cA, 'active', 'CoE', '01', base + 5) returning id into e7;
+ select count(*) into n from public.batch_allocations where enrolment_id = e7 and allocation_status = 'active';
+ select count(*) into n2 from public.lms_unit_students where student_id = s7;
+ perform pg_temp.chk('UE', 'an aXcelerate-linked student is allocated but gets no unit enrolment from Skyline (only from the import)', n > 0 and n2 = 0, 'allocations=' || n || ' rows=' || n2);
+ perform pg_temp.chk('UE', 'the one check (unit_enrolment_from_skyline_allowed) is the reason', (public.unit_enrolment_ensure(e7, (select unit_id from public.batch_allocations where enrolment_id = e7 limit 1))->>'reason') = 'axcelerate_linked');
+ update public.cms_courses set delivery_mode_identifier = 'YNN', predominant_delivery_mode = 'I' where id = cA;
+ insert into public.classrooms(name, location_id) values ('ZZ CE room', v_loc) returning id into v_room;
+ update public.intake_batch_units set classroom_id = v_room where unit_id = a1;
+ s8 := pg_temp.mk_student(v_agency, 'ZZ CE Parked');
+ insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name) values (s8, a1, 'C', '00000000-0000-0000-0000-000000000000', 'trainer', 'ZZ CE Trainer');
+ perform pg_temp.chk('UE', 'fixture: a Competent recorded before the student has a unit enrolment is parked', exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, funding_source_code) values (s8, iA, cA, 'active', 'CoE', '01', base + 5, '20') returning id into e8;
+ if not exists (select 1 from public.batch_allocations where enrolment_id = e8 and unit_id = a1 and allocation_status in ('active', 'completed')) then
+  insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e8, a1, b_ue, 'manual');
+ end if;
+ select outcome_code into t from public.lms_unit_students where student_id = s8 and unit_id = a1;
+ perform pg_temp.chk('UE', 'once allocated, the parked Competent is applied to the new unit enrolment (outcome 20)', t = '20', coalesce(t, 'none'));
+ perform pg_temp.chk('UE', 'and the parked record is closed with what was applied', not exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
+ -- GW (INTAKE-GROUP-WELCOME-ONCE, 2026-12-01): the class-group welcome goes once per group and address, whatever re-placement or re-import does
+ declare g1 uuid; g2 uuid; v_mail text := 'zz.ce.welcome@example.test'; c0 int; begin
+  perform public.intake_group_ensure(iC);
+  update public.intake_groups set status = 'active', welcome_enabled = true, whatsapp_invite_link = null where intake_id = iC;
+  g1 := pg_temp.mk_student(v_agency, 'ZZ CE Welcome');
+  update public.enrollment_students set email = v_mail where id = g1;
+  insert into public.intake_enrolments(intake_id, student_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (iC, g1, cC, 'active', 'CoE', '01', base);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'the first enrolment sends the class-group welcome once', c0 = 1, c0::text);
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g1)));
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g1)));
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 're-placing the same student sends no second welcome (no WhatsApp link on the group)', c0 = 1, c0::text);
+  update public.intake_enrolments set status = 'withdrawn' where intake_id = iC and student_id = g1;
+  update public.enrollment_students set email = 'purged.' || v_mail where id = g1;
+  g2 := pg_temp.mk_student(v_agency, 'ZZ CE Welcome');
+  update public.enrollment_students set email = v_mail where id = g2;
+  insert into public.intake_enrolments(intake_id, student_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (iC, g2, cC, 'active', 'CoE', '01', base);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'a purge and re-import (a new record, the same email) sends no second welcome', c0 = 1, c0::text);
+  perform pg_temp.chk('GW', 'the welcome is recorded once for the group and address', (select count(*) from public.intake_group_welcome_sent where group_key = public.intake_group_welcome_key(iC) and channel = 'email' and address_norm = v_mail) = 1);
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g2)), true);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'an admin-forced invite (Invite button, new WhatsApp link) still sends and is recorded', c0 = 2 and (select last_forced_at is not null from public.intake_group_welcome_sent where group_key = public.intake_group_welcome_key(iC) and channel = 'email' and address_norm = v_mail), c0::text);
+ end;
+ -- TM (COMMS-TESTING-MODE, 2026-12-01): off = everything goes; on = only the allow-list, the rest held back (suppressed) and logged
+ declare v_d1 uuid; v_d2 uuid; v_d3 uuid; v_ans jsonb; begin
+  update public.comms_testing_mode set enabled = false where id;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm1@gmail.com', 'intake_group_invite', 'default', 'ZZ TM 1', 'b') returning id into v_d1;
+  perform pg_temp.chk('TM', 'testing mode off: an email to anyone stays pending (sent as before)', (select state from public.notification_deliveries where id = v_d1) = 'pending');
+  v_ans := public.comms_send_check('email', 'zz.ce.tm1@gmail.com', 'ce_suite');
+  perform pg_temp.chk('TM', 'off: the Edge check answers allowed and enabled = false (functions fail open)', v_ans = '{"allowed": true, "enabled": false}'::jsonb, v_ans::text);
+  update public.comms_testing_mode set enabled = true where id;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm2@gmail.com', 'intake_group_invite', 'default', 'ZZ TM 2', 'b') returning id into v_d2;
+  insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('zz.ce.tm3@slit.edu.au', 'intake_group_invite', 'default', 'ZZ TM 3', 'b') returning id into v_d3;
+  perform pg_temp.chk('TM', 'on: outside the list is held back (suppressed, testing_mode) and logged', (select state || '/' || state_reason from public.notification_deliveries where id = v_d2) = 'suppressed/testing_mode'
+    and exists (select 1 from public.comms_suppressed where ref_id = v_d2::text));
+  perform pg_temp.chk('TM', 'on: an allowed staff domain still goes', (select state from public.notification_deliveries where id = v_d3) = 'pending');
+  perform pg_temp.chk('TM', 'on: student.slit.edu.au is not covered by slit.edu.au', not public.comms_address_allowed('email', '12345678@student.slit.edu.au'));
+  v_ans := public.comms_send_check('email', 'zz.ce.tm2@gmail.com', 'ce_suite');
+  perform pg_temp.chk('TM', 'on: the Edge check answers not allowed and enabled = true (functions fail closed)', v_ans = '{"allowed": false, "enabled": true}'::jsonb, v_ans::text);
+ end;
+ -- AA (ASM-AUTO-ASSIGN / ASM-ASSIGN-SIMPLE / ASM-COMPLETED-ELIGIBLE, 2026-12-01): auto-assign per assessment, the window and late-until
+ -- follow the batch, cancelled / live-again batches, completed allocations stay eligible
+ declare v_asm uuid; v_ver uuid; v_x public.asm_assignments; v_bn uuid; c0 int; v_s uuid; v_e uuid; begin
+  insert into public.asm_assessments(course_id, unit_id, title, settings_override) values (cC, c1, 'ZZ CE auto assessment', '{"late_submission": "allow"}') returning id into v_asm;
+  insert into public.asm_versions(assessment_id, version_no, status, checksum, published_at) values (v_asm, 1, 'published', repeat('a', 64), now()) returning id into v_ver;
+  update public.asm_assessments set current_version_id = v_ver where id = v_asm;
+  select count(*) into c0 from public.asm_assignments where assessment_id = v_asm;
+  perform pg_temp.chk('AA', 'auto-assign is off by default: publishing alone assigns nothing', c0 = 0 and not (select auto_assign from public.asm_assessments where id = v_asm), c0::text);
+  update public.asm_assessments set auto_assign = true where id = v_asm;
+  perform public.asm_auto_assign(v_asm);
+  select * into v_x from public.asm_assignments where assessment_id = v_asm and unit_batch_id = b_c1;
+  perform pg_temp.chk('AA', 'switched on, every live batch of the unit gets the current version, auto-created', v_x.id is not null and v_x.auto_created and v_x.version_id = v_ver
+    and (select count(*) from public.asm_assignments where assessment_id = v_asm) = (select count(*) from public.intake_batch_units where unit_id = c1 and status <> 'cancelled'));
+  perform pg_temp.chk('AA', 'its window is the batch (first day 00:00 to last day 23:59) and follows it', v_x.window_from_master
+    and v_x.due_at = (((base + 20)::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz()), v_x.due_at::text);
+  perform pg_temp.chk('AA', 'late work allowed: late-until = the batch''s last day + the rule''s days (7 by default)', v_x.late_until_from_rule
+    and v_x.late_until = (((base + 20 + public.rule_int('lms.assessment_late_days_after_batch_end', 7))::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz()), v_x.late_until::text);
+  update public.intake_batch_units set end_date = base + 27 where id = b_c1;
+  select * into v_x from public.asm_assignments where id = v_x.id;
+  perform pg_temp.chk('AA', 'the batch ends a week later: due date, late-until and the due calendar entry move with it', v_x.due_at = (((base + 27)::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz())
+    and v_x.late_until = (((base + 27 + public.rule_int('lms.assessment_late_days_after_batch_end', 7))::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz())
+    and (select starts_at from public.asm_schedule_events where assignment_id = v_x.id and kind = 'due') = v_x.due_at);
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (c1, 'catchup', cC, base + 40, base + 60, 5) returning id into v_bn;
+  perform pg_temp.chk('AA', 'a new batch of the unit gets the assessment automatically', exists (select 1 from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn and auto_created and status = 'open'));
+  update public.intake_batch_units set status = 'cancelled' where id = v_bn;
+  perform pg_temp.chk('AA', 'a cancelled batch with no submitted work cancels its assignment', (select status from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn) = 'cancelled');
+  update public.intake_batch_units set status = 'planned' where id = v_bn;
+  perform pg_temp.chk('AA', 'the batch live again reopens it', (select status from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn) = 'open');
+  update public.asm_assessments set auto_assign = false where id = v_asm;
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (c1, 'catchup', cC, base + 70, base + 90, 5) returning id into v_bn;
+  perform pg_temp.chk('AA', 'switched off: a new batch gets nothing', not exists (select 1 from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn));
+  -- completed allocation: the signed-off student still sees the assessment
+  v_s := pg_temp.mk_student(v_agency, 'ZZ CE Signed Off');
+  insert into public.intake_enrolments(intake_id, student_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (iC, v_s, cC, 'active', 'CoE', '01', base) returning id into v_e;
+  if not exists (select 1 from public.batch_allocations where enrolment_id = v_e and batch_id = b_c1) then
+    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (v_e, c1, b_c1, 'manual');
+  end if;
+  perform pg_temp.chk('AA', 'an allocated student is eligible', v_s in (select public.asm_assignment_eligible(v_x.id)));
+  update public.batch_allocations set allocation_status = 'completed' where enrolment_id = v_e and batch_id = b_c1;
+  perform pg_temp.chk('AA', 'after the unit is signed off (allocation completed) the student is still eligible', v_s in (select public.asm_assignment_eligible(v_x.id)));
+  -- ASM-EXTENSION-LATER (owner 2026-12-01): an extended student's draft takes the later of the extension and the batch's new due date
+  insert into public.asm_attempts(assignment_id, version_id, student_id, attempt_no, state, due_at) values (v_x.id, v_ver, v_s, 1, 'draft', v_x.due_at);
+  insert into public.asm_assignment_students(assignment_id, student_id, due_at) values (v_x.id, v_s, v_x.due_at + interval '3 days');
+  update public.intake_batch_units set end_date = base + 40 where id = b_c1;
+  select * into v_x from public.asm_assignments where id = v_x.id;
+  perform pg_temp.chk('AA', 'the batch moves past an extension: the student''s due date and draft move to the later date', public.asm_due_for(v_x.id, v_s) = v_x.due_at
+    and (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft') = v_x.due_at, (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft')::text);
+  update public.asm_assignment_students set due_at = v_x.due_at + interval '30 days' where assignment_id = v_x.id and student_id = v_s;
+  update public.intake_batch_units set end_date = base + 41 where id = b_c1;
+  perform pg_temp.chk('AA', 'an extension later than the batch''s new date is kept, for the draft too', (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft')
+    = (select due_at from public.asm_assignment_students where assignment_id = v_x.id and student_id = v_s), 'draft not at the extension');
+  -- ASM-DATES-OVERRIDE (owner 2026-12-01): a student's manual override (even earlier than the class) never follows the batch
+  update public.asm_assignment_students set dates_override = true, available_from = v_x.available_from, due_at = v_x.due_at - interval '2 days' where assignment_id = v_x.id and student_id = v_s;
+  update public.asm_attempts set due_at = public.asm_due_for(v_x.id, v_s) where assignment_id = v_x.id and student_id = v_s and state = 'draft';
+  update public.intake_batch_units set end_date = base + 50 where id = b_c1;
+  select * into v_x from public.asm_assignments where id = v_x.id;
+  perform pg_temp.chk('AA', 'a dates override stays exact when the batch moves (student and draft)', public.asm_due_for(v_x.id, v_s) < v_x.due_at
+    and (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft') = public.asm_due_for(v_x.id, v_s), public.asm_due_for(v_x.id, v_s)::text);
+ end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

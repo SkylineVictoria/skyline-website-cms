@@ -1,0 +1,177 @@
+// CoE / VoE PreReq master calendar (owner, 2026-12-01: "if the course has prereqs, create a CoE PreReq and a VoE PreReq master calendar,
+// attach them to the Prerequisite batches and create these batches' daily schedule like the CoE and VoE batches"). The prerequisite units back
+// to back from a Monday, cycle after cycle (laid out like the master calendar; term-break days not counted), and the week of classes of the
+// Prerequisite batch (only free times, rooms and trainers). Saving fills the intake's Prerequisite batch when it has no units yet.
+import { useEffect, useMemo, useState } from "react";
+import { Button, Modal } from "@/pages/admin/components/ui";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { shortDate } from "@/pages/admin/lib/rto";
+import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
+import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
+import { Link } from "react-router-dom";
+import { autoWeek, useWeekAvailability, weekHours, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+
+type Calendar = "coe" | "voe";
+type PlanRow = { cycle: number; unitId: string; code: string; name: string; hours: number | null; weeks: number; startDate: string; endDate: string };
+type Saved = { saved: boolean; startDate?: string | null; endDate?: string | null; cycles?: number; week?: WeekRow[]; rows?: PlanRow[] };
+// rule-policy: technical prereq-pace The PreReq calendars lay their units out as the master calendars do: SLIT hours over 20 (CoE) or 40 (VoE) a week.
+const LOOK: Record<Calendar, { name: string; chip: string; pace: string }> = {
+  coe: { name: "CoE PreReq master calendar", chip: "bg-primary-600 text-white", pace: "SLIT hours ÷ 20 a week" },
+  // rule-policy: technical prereq-pace VoE PreReq units run at the VoE weekly study hours (40), as the VoE master calendar does.
+  voe: { name: "VoE PreReq master calendar", chip: "bg-sky-700 text-white", pace: "SLIT hours ÷ 40 a week" },
+};
+const NONE: Reserved[] = [];
+const blankWeek = (): WeekRow[] => [{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }];
+
+interface Props {
+  course: { id: string; code: string };
+  calendar: Calendar;
+  /** In the course setup wizard: the step's label, and Next / Back. Without it the calendar shows on its own page (inline). */
+  stepLabel?: string;
+  nextStep?: { label: string; onClick: () => void };
+  backStep?: { label: string; onClick: () => void };
+  inline?: boolean;
+  onClose?: () => void;
+  /** PREREQ-BATCH-PAGES (owner, 2026-12-01): "calendar" (Calendars › Master CoE / VoE PreReq calendar) shows the dates only; "batch" (Cohort /
+   *  Intake › CoE / VoE PreReq batches, and the setup wizard) shows what it inherits and sets the batch's week of classes. */
+  mode?: "calendar" | "batch";
+  /** Classes already planned elsewhere in the wizard (the CoE and VoE batch weeks, not booked yet): their rooms and trainers are taken. */
+  reserved?: Reserved[];
+}
+
+// rule-policy: technical prereq-batch-page The editor opens as the batch page (week of classes) unless a page asks for the read-only calendar view.
+export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose, mode = "batch", reserved = NONE }: Props) {
+  const asBatch = mode === "batch";
+  const look = LOOK[calendar];
+  const [units, setUnits] = useState<{ unitId: string; code: string; name: string }[] | null>(null);
+  const [canEdit, setCanEdit] = useState(false);
+  // PREREQ-FOLLOWS-MASTER (owner, 2026-12-01): the start, end and cycles come from the CoE / VoE master calendar (one run of the
+  // prerequisite units at the start of each master cycle, from the intake's start to the master calendar's end); only the week is set here.
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [cycles, setCycles] = useState(0);
+  const [week, setWeek] = useState<WeekRow[]>(blankWeek);
+  const [rows, setRows] = useState<PlanRow[]>([]);
+  const [savedAt, setSavedAt] = useState(false);
+  const [otherWeek, setOtherWeek] = useState<Reserved[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("prereq_calendar", { p_action: "get", p_data: { courseId: course.id } }).then(({ data, error: e }) => {
+      if (!live) return;
+      if (e) { setError(e.message); setUnits([]); return; }
+      const d = data as { units: { unitId: string; code: string; name: string }[]; canEdit: boolean } & Record<Calendar, Saved>;
+      setUnits(d.units); setCanEdit(d.canEdit);
+      const s = d[calendar];
+      if (s) { setStart(s.startDate ?? ""); setEnd(s.endDate ?? ""); setCycles(s.cycles ?? 0); setRows(s.rows ?? []); }
+      if (s?.saved) { setWeek(s.week?.length ? s.week : blankWeek()); setSavedAt(true); }
+      // The other PreReq batch's saved week (not booked as classes yet): its rooms and trainers are taken too.
+      setOtherWeek((d[calendar === "coe" ? "voe" : "coe"]?.week ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId })));
+    });
+    return () => { live = false; };
+  }, [course.id, calendar]);
+
+  const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
+  const firstCycle = rows.filter((r) => r.cycle === 1);
+  const taken = useMemo(() => [...reserved, ...otherWeek], [reserved, otherWeek]);
+  const av = useWeekAvailability(week, start, lastEnd || start, taken);
+  // AUTO-WEEK (owner, 2026-12-01): the batch's week picked from what is free in Bookings: CoE 20 hours a week, VoE 40 (its pace).
+  // rule-policy: technical prereq-pace The PreReq week aims at the calendar's weekly study load: CoE 20, VoE lms.voe_weekly_study_hours (40).
+  const target = calendar === "voe" ? 40 : 20;
+  const weekLoad = `${weekHours(week)} of ${target} h a week`;
+  const [autoNote, setAutoNote] = useState("");
+  const fillWeek = () => {
+    const w = autoWeek(av, target);
+    if (!w.length) { setAutoNote("No room and trainer are free for a 4-hour class on a weekday: add rooms or trainer availability in Bookings, or set the week by hand."); return; }
+    setWeek(w); setDirty(true);
+    const h = weekHours(w);
+    // rule-policy: technical prereq-pace Says how much of the weekly study load the auto-filled week reaches.
+    setAutoNote(h < target ? `Filled ${h} of ${target} hours a week: not enough is free. Check the rest by hand.` : `Filled with free rooms, trainers and times (${h} hours a week). Check it and save.`);
+  };
+  const [autoDone, setAutoDone] = useState(false);
+  useEffect(() => {
+    if (!asBatch || autoDone || savedAt || units === null || !units.length || !av.loaded || !canEdit) return;
+    setAutoDone(true); fillWeek();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fills once, when Bookings are read and the week was never saved
+  }, [asBatch, autoDone, savedAt, units, av.loaded, canEdit]);
+  const problems = useMemo(() => {
+    const out: string[] = [];
+    if (!start) out.push(`Save the ${calendar === "coe" ? "CoE" : "VoE"} master calendar first: this calendar follows its cycles.`);
+    out.push(...weekProblems(week, av));
+    if (calendar === "voe" && weekHours(week) > 40) out.push("A VoE week has 40 hours at most.");
+    return out;
+  }, [start, week, av, calendar]);
+
+  /** Saves the calendar; true when saved. */
+  const save = async () => {
+    if (busy || problems.length) return false;
+    setBusy(true); setError(""); setNotice("");
+    const p_week = week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null }));
+    const { data, error: e } = await supabase.rpc("prereq_calendar", { p_action: "save", p_data: { courseId: course.id, calendar, week: p_week } });
+    setBusy(false);
+    if (e) { setError(e.message); return false; }
+    const r = data as { rows: PlanRow[]; batchFilled: { units: number; classes: number } | null };
+    setRows(r.rows ?? []); setSavedAt(true); setDirty(false);
+    setNotice(`Saved.${r.batchFilled ? ` The ${calendar.toUpperCase()} intake's Prerequisite batch now follows it: ${r.batchFilled.units} unit run(s), ${r.batchFilled.classes} classes.` : ""}`);
+    return true;
+  };
+
+  const body = units === null ? <p className="text-sm text-foreground-500">Loading…</p> : !units.length
+    ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">{course.code} has no prerequisite units (units another unit needs first), so it has no PreReq master calendar.</p>
+    : <div className="space-y-4">
+      {asBatch ? <InheritsFrom courseId={course.id} calendar={calendar} prereq /> : null}
+      {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${look.chip}`}>{calendar === "coe" ? "CoE" : "VoE"} PreReq</span>
+        <span className="text-sm text-foreground-800">Starts <b>{start ? shortDate(start) : "—"}</b> <span className="text-xs text-foreground-500">(the intake's start)</span></span>
+        <span className="text-sm text-foreground-800">Ends <b>{end ? shortDate(end) : "—"}</b> <span className="text-xs text-foreground-500">(the master calendar's end)</span></span>
+        <span className="text-sm text-foreground-800"><b>{cycles}</b> cycle{cycles === 1 ? "" : "s"} <span className="text-xs text-foreground-500">(one at the start of each {calendar === "coe" ? "CoE" : "VoE"} master cycle)</span></span>
+        <span className="text-xs text-foreground-500">Prerequisite units only, back to back ({look.pace}).</span>
+      </div>
+      {/* WIZARD-ORDER (owner, 2026-12-01): the units table is the calendar page's; the batch page sets only the week. */}
+      {asBatch ? null : <section>
+        <h3 className="mb-1 text-sm font-bold text-foreground-950">Units (first cycle)</h3>
+        <div className="overflow-x-auto rounded-lg border border-background-200">
+          <table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-background-100 text-xs uppercase text-foreground-500"><tr>
+            <th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">SLIT hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th></tr></thead>
+            <tbody>{(firstCycle.length ? firstCycle : units.map((u) => ({ ...u, hours: null, weeks: 0, startDate: "", endDate: "", cycle: 1 }))).map((r) => <tr key={r.unitId} className="border-t border-background-100">
+              <td className="px-2 py-1.5"><b>{r.code}</b> <span className="text-xs text-foreground-500">{r.name}</span></td>
+              <td className="px-2 py-1.5 text-right">{r.hours ?? "—"}</td><td className="px-2 py-1.5 text-right">{r.weeks ? Number(r.weeks) : "—"}</td>
+              <td className="whitespace-nowrap px-2 py-1.5">{r.startDate ? shortDate(r.startDate) : "—"}</td><td className="whitespace-nowrap px-2 py-1.5">{r.endDate ? shortDate(r.endDate) : "—"}</td></tr>)}</tbody></table>
+        </div>
+        {lastEnd ? <p className="mt-1 text-xs text-foreground-600">The last run ends {shortDate(lastEnd)}.</p> : null}
+      </section>}
+      {!asBatch ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">The {calendar === "coe" ? "CoE" : "VoE"} PreReq batch follows these dates; its week of classes is set on{" "}
+        <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(course.id)}&load=${calendar}-prereq`}>Cohort / Intake › {calendar === "coe" ? "CoE" : "VoE"} PreReq batches</Link>.</p> : <>
+      <section>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-foreground-950">Prerequisite batch: classes each week <span className="font-normal text-foreground-500">({weekLoad})</span></h3>
+          {canEdit ? <button type="button" disabled={busy || !av.loaded} onClick={fillWeek}
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+            <i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Auto-fill with AI (free rooms, trainers, times)" : "Reading Bookings…"}</button> : null}
+        </div>
+        {autoNote ? <p className="mb-1 text-xs text-foreground-600">{autoNote}</p> : null}
+        <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} />
+      </section>
+      {problems.length && (dirty || !savedAt) ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+      </>}
+    </div>;
+
+  const blocked = busy || !canEdit || !units?.length || problems.length > 0;
+  const footer = <div className="flex flex-wrap items-center justify-end gap-2">
+    {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
+    {nextStep && !asBatch ? <Button icon="ri-arrow-right-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
+      : nextStep
+      ? <Button icon="ri-save-line" disabled={busy || (units !== null && units.length > 0 && (blocked && (dirty || !savedAt)))}
+          onClick={() => { if (!units?.length || (savedAt && !dirty)) nextStep.onClick(); else void save().then((ok) => { if (ok) nextStep.onClick(); }); }}>{busy ? "Saving…" : nextStep.label}</Button>
+      : asBatch ? <Button icon="ri-save-line" disabled={blocked || (!dirty && savedAt)} onClick={() => void save()}>{busy ? "Saving…" : `Save the ${calendar === "coe" ? "CoE" : "VoE"} PreReq batch week`}</Button> : null}
+  </div>;
+
+  if (inline) return <div className="space-y-4">{asBatch ? footer : null}{body}</div>;
+  return <Modal open keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}${asBatch ? `${calendar === "coe" ? "CoE" : "VoE"} PreReq batch` : look.name} · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose?.(); }} footer={footer}>{body}</Modal>;
+}

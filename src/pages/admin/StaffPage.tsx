@@ -6,10 +6,12 @@ import { Badge, Button, Card, DangerDialog, EmptyState, Field, Modal, PageHeader
 import { HrLink } from "@/pages/admin/components/Recruitment";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
-import { EMPLOYEE_STATUS_LABEL, formatMobile, listEmployees, type Employee, type EmployeeStatus } from "@/lib/employeesApi";
+import { EMPLOYEE_STATUS_LABEL, listEmployees, type Employee, type EmployeeStatus } from "@/lib/employeesApi";
 import { adminDeleteStaff, adminEditStaff, adminListStaff, staffAdminActions, type StaffListRow } from "@/lib/staffApi";
 import { STAFF_STATUS_LABEL, STAFF_STATUS_TONE, type StaffStatus } from "@/lib/staffStatus";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 type Filter = EmployeeStatus | "" | "onboarding" | "closed";
 const FILTERS: { id: Filter; label: string }[] = [{ id: "", label: "All" }, { id: "onboarding", label: "Onboarding" }, { id: "active", label: "Active" }, { id: "inactive", label: "Inactive" },
@@ -112,7 +114,7 @@ export default function StaffPage() {
               <tr key={r.id} className="border-b border-background-100 last:border-0" data-testid={`employee-row-${r.id}`}>
                 <td data-label="Name" className="px-4 py-3"><HrLink to={staffEmployeePath(r.id)}>{[r.firstName, r.lastName].filter(Boolean).join(" ") || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={[r.firstName, r.lastName].filter(Boolean).join(" ")} email={r.email} /></td>
                 <td data-label="Email" className="px-4 py-3">{r.email}</td>
-                <td data-label="Mobile" className="px-4 py-3">{formatMobile(r.phone)}</td>
+                <td data-label="Mobile" className="px-4 py-3">{formatPhone(r.phone)}</td>
                 <td data-label="Documents" className="px-4 py-3">{r.documents}</td>
                 <td data-label="Status" className="px-4 py-3"><Badge tone={r.status === "active" ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[r.status]}</Badge></td>
                 <td data-label="Sign-in" className="px-4 py-3"><EmployeeSignIn row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} onError={setError} /></td>
@@ -172,7 +174,7 @@ function StaffEditDialog({ row, onClose, onSaved }: { row: StaffListRow; onClose
         </div>
         {/* // rule-policy: technical form-field Email field; the server refuses a change once the person has a login. */}
         <Field label="Email" required hint="Cannot be changed once the person has signed in."><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" /></Field>
-        <Field label="Mobile" hint="Optional."><TextInput type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="off" /></Field>
+        <Field label="Mobile" hint="Optional."><PhoneInput id="staff-edit-phone" name="staff_edit_phone" kind="mobile" value={phone} onChange={setPhone} /></Field>
         {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       </div>
     </Modal>

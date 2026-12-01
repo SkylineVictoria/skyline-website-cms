@@ -403,7 +403,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
       await onSent(r.sent ? `Agreement sent to ${row.agent.name} (${row.agent.email}), reference ${r.reference}${r.override ? " (sent before both references were back; the reason is on the record)" : ""}.` : r.warning ?? "The request was created but not emailed.");
     } catch (e) { setError(e instanceof Error ? e.message : "The agreement could not be sent."); } finally { setBusy(""); }
   };
-  return <Modal open title={`${approving ? "Approve and activate agency" : override ? "Send agreement anyway" : "Send agreement"}: ${agencyName}`} onClose={() => { if (!busy) onClose(); }} width="max-w-2xl"
+  return <Modal closable={!busy} open title={`${approving ? "Approve and activate agency" : override ? "Send agreement anyway" : "Send agreement"}: ${agencyName}`} onClose={() => { if (!busy) onClose(); }} width="max-w-2xl"
     footer={<div className="flex flex-wrap items-center justify-end gap-2">
       <Button variant="outline" disabled={!!busy} onClick={onClose}>Cancel</Button>
       <Button disabled={!ready || !!busy} onClick={() => void send()} data-testid={approving ? "approve-agency-confirm" : "send-agreement-confirm"}>{busy || (approving ? (combined ? "Approve, countersign and issue" : "Approve and activate agency") : override ? "Send agreement anyway" : "Send agreement for signature")}</Button>
@@ -464,7 +464,7 @@ function DeclineDialog({ row, onClose, onDeclined }: { row: OnboardingRow; onClo
     try { const r = await rejectOnboarding({ onboardingId: row.id, reason: reason.trim() }); await onDeclined(`Application declined. ${r.emailed ? `${r.agent.name} was told politely (without the reason).` : "The agency admin could not be emailed; tell them yourself."}`); }
     catch (e) { setError(e instanceof Error ? e.message : "The application could not be declined."); setWorking(false); }
   };
-  return <Modal open title={`Decline application: ${row.agent.name}`} onClose={() => { if (!working) onClose(); }} width="max-w-xl"
+  return <Modal closable={!working} open title={`Decline application: ${row.agent.name}`} onClose={() => { if (!working) onClose(); }} width="max-w-xl"
     footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={working} onClick={onClose}>Cancel</Button>
       <Button variant="outline" icon="ri-close-circle-line" disabled={working || reason.trim().length < reasonMin()} onClick={() => void decline()} data-testid="reject-confirm">{working ? "Declining…" : "Decline this application"}</Button></div>}>
     <div className="space-y-3" data-testid="decline-dialog">
@@ -507,7 +507,7 @@ function ChangeRefereeDialog({ referee, onClose, onDone }: { referee: Onboarding
     try { const r = await changeReferee({ refereeId: referee.id, email: email.trim(), name: name.trim() || undefined }); await onDone(`Reference ${referee.position} updated: a new referee check ${r.sent ? "was sent" : "will be sent"} to ${r.email}.`); }
     catch (e) { setError(e instanceof Error ? e.message : "The referee could not be changed."); } finally { setBusy(false); }
   };
-  return <Modal open title={`Change reference ${referee.position}`} onClose={() => { if (!busy) onClose(); }}
+  return <Modal closable={!busy} open title={`Change reference ${referee.position}`} onClose={() => { if (!busy) onClose(); }}
     footer={<div className="flex justify-end gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={!valid || busy} onClick={() => void submit()} data-testid="change-referee-confirm">{busy ? "Sending…" : "Save and send new check"}</Button></div>}>
     <div className="space-y-3" data-testid="change-referee-dialog">
       <p className="text-sm text-foreground-600">The referee check already sent is cancelled (its link stops working) and a new one goes to the address below. This is kept in the history.</p>

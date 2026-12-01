@@ -2,7 +2,7 @@
  * This file deliberately does not modify Master Data, CRM or HRMS.
  * All references resolve through existing authoritative APIs.
  */
-export type LmsArea = "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results"
+export type LmsArea = "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -20,19 +20,26 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "courses", label: "Courses", route: "/admin/lms/courses", icon: "ri-book-open-line", dependencies: [], primaryAction: "Add Course" },
   { id: "units", label: "Units", route: "/admin/lms/units", icon: "ri-stack-line", dependencies: ["course"] },
   // Owner 2026-11-28: each course's master calendar (cycles and unit dates) and weekly calendar (its intakes' week) as their own screens.
-  { id: "master-calendar", label: "Master calendar", route: "/admin/lms/master-calendar", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
+  { id: "master-calendar", label: "Master calendars (CoE / VoE)", route: "/admin/lms/master-calendar", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
   { id: "weekly-calendar", label: "Weekly calendar", route: "/admin/lms/weekly-calendar", icon: "ri-calendar-line", dependencies: ["course"] },
   // CONTINUOUS-ENROLMENT 6 F1 (owner 2026-11-29: "hide completely now"): the Intakes and intake Batches screens are gone from the menu;
   // their addresses open Unit batches (LmsPage).
   // Continuous enrolment (phase 4): batches of one unit each (prerequisite, regular, catch-up) and each student's units, batches and scheduling exceptions.
-  { id: "master-timetable", label: "Master timetable", route: "/admin/lms/master-timetable", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
+  { id: "master-timetable", label: "Master calendar", route: "/admin/lms/master-timetable", icon: "ri-calendar-schedule-line", dependencies: ["course"] },
+  // LMS-RESTRUCTURE phase 1: Setup (below the workspaces). Holidays and Rooms reuse the term-breaks and locations screens.
+  { id: "setup-course-master", label: "Course master", route: "/admin/lms/setup-course-master", icon: "ri-list-ordered", dependencies: ["course"] },
+  { id: "setup-slots", label: "Weekly class times", route: "/admin/lms/setup-slots", icon: "ri-time-line", dependencies: [] },
+  { id: "setup-holidays", label: "Holidays", route: "/admin/lms/term-breaks", icon: "ri-sun-line", dependencies: [] },
+  { id: "setup-rooms", label: "Rooms", route: "/admin/lms/locations", icon: "ri-door-open-line", dependencies: [] },
+  { id: "setup-compliance", label: "Compliance settings", route: "/admin/lms/setup-compliance", icon: "ri-shield-check-line", dependencies: [] },
+  // LMS-RESTRUCTURE phase 2: cohorts (home cohort per student; regular cohorts follow the CoE / VoE master calendar).
+  { id: "cohorts", label: "Cohort / Intake", route: "/admin/lms/cohorts", icon: "ri-group-line", dependencies: ["course"] },
   { id: "unit-batches", label: "Unit batches", route: "/admin/lms/unit-batches", icon: "ri-stack-line", dependencies: ["course"] },
-  { id: "enrolments", label: "Enrolments", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
+  { id: "enrolments", label: "Qualification / Enrolment", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
   // Timetable: three links (TIMETABLE-TIDY, owner 2026-11-28: "remove all garbage calendars"): one calendar of every class, Create
-  // timetable, Settings (term breaks, locations and rooms). Trainers', rooms' and students' availability live in Bookings.
+  // timetable (Settings removed 2026-11-30: the same as Setup › Holidays and Rooms). Trainers', rooms' and students' availability live in Bookings.
   { id: "tt-calendar", label: "Calendar", route: "/admin/lms/timetable", icon: "ri-calendar-2-line", dependencies: [], parent: "timetable" },
   { id: "timetable-create", label: "Create timetable", route: "/admin/lms/timetable-create", icon: "ri-add-circle-line", dependencies: ["course", "intake"], parent: "timetable" },
-  { id: "timetable-settings", label: "Settings", route: "/admin/lms/timetable-settings", icon: "ri-settings-3-line", dependencies: [], parent: "timetable" },
   { id: "attendance", label: "Attendance", route: "/admin/lms/attendance", icon: "ri-checkbox-circle-line", dependencies: ["course", "intake", "session"], primaryAction: "Mark Attendance" },
   // AVETMISS-UI (2026-11-25): each student's AVETMISS outcome per unit (outcome, actual dates, delivery, location, RPL evidence).
   { id: "results", label: "Results", route: "/admin/lms/results", icon: "ri-medal-line", dependencies: ["course", "intake", "unit"] },
@@ -46,3 +53,61 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
 export function dependencyChain(area: LmsArea): readonly LmsDependency[] {
   return LMS_MENU.find(item => item.id === area)?.dependencies ?? [];
 }
+
+/** hidden: still owns its menu entry (so it is not listed elsewhere) but is not shown in the sidebar. */
+/** links: shown nested under this link in the sidebar (Cohort / Intake › Batches › CoE batches). */
+type WorkspaceLink = { route: string; label: string; configured?: true; hidden?: true; links?: readonly WorkspaceLink[] };
+type Workspace = {
+  id: string;
+  label: string;
+  icon: string;
+  route: string;
+  // rule-policy: technical simple-menu Badges display the existing workspace counters.
+  badge?: "pendingEnrolments" | "classesToday" | "toMark";
+  links?: readonly WorkspaceLink[];
+};
+
+// rule-policy: technical simple-menu Links to existing LMS screens and their in-page navigation.
+export const LMS_WORKSPACES: readonly Workspace[] = [
+  // MENU-REARRANGE (owner, 2026-12-01: "remove Setup; Courses › Units; Calendars › Master CoE, Master VoE, Master CoE PreReq, Master VoE PreReq;
+  // Intake / Cohort › Batches › CoE batches, VoE batches, Catch-up batches; Qualification separate"). Setup's other pages moved: Holidays to
+  // Calendars, Rooms to Timetable, Compliance settings to Reports.
+  // Units sit under Courses in the sidebar (owner, 2026-11-30); fees are shown inside each course, so Course fees is not listed.
+  { id: "courses", label: "Courses", icon: "ri-book-open-line", route: "/admin/lms/courses", links: [
+    { route: "/admin/lms/units", label: "Units" },
+    { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
+  ] },
+  { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
+    // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the batch pages sit straight under Cohort / Intake.
+    // BATCH-CALENDARS (owner, 2026-12-01: "move calendars under batches so users know these batches inherit the calendar; Holidays separate;
+    // remove Calendars"): each batch lists the master calendar it inherits under it.
+    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches", links: [{ route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" }] },
+    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches", links: [{ route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" }] },
+    { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches", links: [{ route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" }] },
+    { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches", links: [{ route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" }] },
+    { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches" },
+    { route: "/admin/lms/master-calendar", label: "Master calendars", hidden: true },
+    { route: "/admin/lms/setup-slots", label: "Batches", hidden: true },
+    { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
+  ] },
+  // rule-policy: technical simple-menu Link to the existing holiday calendar (term breaks and public holidays), on its own (BATCH-CALENDARS).
+  { id: "holidays", label: "Holidays", icon: "ri-sun-line", route: "/admin/lms/term-breaks" },
+  // rule-policy: technical simple-menu Link to the existing Qualification / Enrolment screen (its badge counts pending enrolments).
+  { id: "enrolments", label: "Qualification / Enrolment", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
+  // rule-policy: technical simple-menu Timetable destinations use the existing scheduling and attendance screens.
+  { id: "timetable", label: "Timetable", icon: "ri-calendar-2-line", route: "/admin/lms/timetable", badge: "classesToday", links: [
+    { route: "/admin/lms/timetable-create", label: "Create class" },
+    // rule-policy: technical simple-menu Link to the existing register screen.
+    { route: "/admin/lms/attendance", label: "Attendance registers" },
+    { route: "/admin/lms/locations", label: "Rooms" },
+  ] },
+  { id: "assessments", label: "Assessments", icon: "ri-file-list-3-line", route: "/admin/lms/assessments", badge: "toMark", links: [
+    { route: "/admin/assessments", label: "Assessment library", configured: true },
+    { route: "/admin/lms/results", label: "Results" },
+  ] },
+  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion", links: [
+    { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
+    // BOOKINGS-IN-REPORTS (owner, 2026-12-01): Bookings (room and trainer availability, meetings) sits under Reports.
+    { route: "/admin/bookings", label: "Bookings", configured: true },
+  ] },
+];

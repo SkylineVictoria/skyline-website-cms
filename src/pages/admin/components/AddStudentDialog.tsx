@@ -167,7 +167,7 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
   const ready = Boolean(business && agent);
   if (saved) {
     return (
-      <Modal open={open} onClose={() => { if (!busy) skipApplication(); }} width="max-w-lg" title="Add an application too?"
+      <Modal closable={!busy} open={open} onClose={() => { if (!busy) skipApplication(); }} width="max-w-lg" title="Add an application too?"
         footer={<>
           <Button variant="outline" disabled={busy} onClick={skipApplication} data-testid="add-student-no-application">No, not now</Button>
           <Button icon="ri-file-add-line" disabled={busy} onClick={() => void addApplication()} data-testid="add-student-add-application">{busy ? "Starting…" : "Yes, add application"}</Button>
@@ -181,7 +181,7 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
     );
   }
   return (<>
-    <Modal open={open} onClose={() => { if (!busy) onClose(); }} width="max-w-2xl" title="Add student"
+    <Modal closable={!busy} open={open} onClose={() => { if (!busy) onClose(); }} width="max-w-2xl" title="Add student"
       footer={ready ? <>
         <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button icon="ri-user-add-line" disabled={busy || emailBlocked} onClick={() => void saveStudentOnly()} data-testid="add-student-save">{busy ? "Saving…" : "Add student"}</Button>

@@ -3,6 +3,7 @@ import CommunicationHubPage from "@/pages/admin/CommunicationHubPage";
 import EmailManagementPage from "@/pages/admin/EmailManagementPage";
 import IntegrationConnectionsPage from "@/pages/admin/integrations/ConnectionsPage";
 import AxcelerateImportCentre from "@/pages/admin/integrations/AxcelerateImportCentre";
+import TestingModePage from "@/pages/admin/integrations/TestingModePage";
 import ApplicationStatusesPage from "@/pages/admin/ApplicationStatusesPage";
 import { Navigate } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
@@ -78,8 +79,7 @@ import AdminAgentsPage from "@/pages/admin/AgentsPage";
 import AgentDetailPage from "@/pages/admin/AgentDetailPage";
 import StudentsPage from "@/pages/admin/StudentsPage";
 import StudentDetailPage from "@/pages/admin/StudentDetailPage";
-import QualificationsPage from "@/pages/admin/QualificationsPage";
-import QualificationDetailPage from "@/pages/admin/QualificationDetailPage";
+import QualificationsRedirect from "@/pages/admin/QualificationsPage";
 import TicketsPage, { TicketDetailPage } from "@/pages/admin/TicketsPage";
 import PortalTicketsPage, { PortalTicketDetailPage } from "@/pages/agency/tickets/page";
 import StaffPage from "@/pages/admin/StaffPage";
@@ -112,7 +112,7 @@ import StaffOfferPage from "@/pages/staff/StaffOfferPage";
 import StaffWelcomePage from "@/pages/staff/StaffWelcomePage";
 import JobsPage from "@/pages/admin/JobsPage";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
-import CourseWizardPage, { CourseWizardRedirect } from "@/pages/admin/CourseWizardPage";
+import OldCoursePage from "@/pages/admin/OldCoursePage";
 import TimesheetsPage from "@/pages/admin/TimesheetsPage";
 import LeaveAdminPage from "@/pages/admin/LeaveAdminPage";
 import PaySchedulesPage from "@/pages/admin/PaySchedulesPage";
@@ -285,8 +285,8 @@ const routes: RouteObject[] = [
           { path: "agents/:id", element: <RequireAdmin><AgentDetailPage /></RequireAdmin> },
           { path: "students", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
           { path: "students/:id", element: <RequireAdmin><StudentDetailPage /></RequireAdmin> },
-          { path: "qualifications", element: <RequireAdmin><QualificationsPage /></RequireAdmin> },
-          { path: "qualifications/:id", element: <RequireAdmin><QualificationDetailPage /></RequireAdmin> },
+          { path: "qualifications", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
+          { path: "qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
           { path: "bookings", element: <BookingsHub /> },
           { path: "tickets", element: <RequireAdmin><TicketsPage /></RequireAdmin> },
           { path: "tickets/:id", element: <RequireAdmin><TicketDetailPage /></RequireAdmin> },
@@ -300,10 +300,9 @@ const routes: RouteObject[] = [
           { path: "staff/candidates/:id", element: <RequireAdmin><CandidateDetailPage /></RequireAdmin> },
           { path: "jobs", element: <RequireAdmin><JobsPage /></RequireAdmin> },
           { path: "course-fees", element: <RequireAdmin><CourseFeesPage /></RequireAdmin> },
-          // One course record (facts, units, fees, intakes, class setup, website); website editors see the Website tab only.
-          { path: "course-fees/:id", element: <CourseWizardRedirect /> },
-          // The guided course flow: /admin/courses/:id/details | timetable | fees | intakes | website (website editors: website only).
-          { path: "courses/:id/:step", element: <CourseWizardPage /> },
+          // The old guided course page is gone: its addresses open the course on Courses (LMS › Setup › Courses).
+          { path: "course-fees/:id", element: <OldCoursePage /> },
+          { path: "courses/:id/:step", element: <OldCoursePage /> },
           // CONTINUOUS-ENROLMENT 6 F1 (owner 2026-11-29: "hide completely now"): the old intake screens open Unit batches.
           { path: "intakes", element: <Navigate to="/admin/lms/unit-batches" replace /> },
           { path: "intakes/:id", element: <Navigate to="/admin/lms/unit-batches" replace /> },
@@ -348,6 +347,7 @@ const routes: RouteObject[] = [
           { path: "integrations/logs", element: <IntegrationConnectionsPage /> },
           { path: "integrations/settings", element: <RequireAdmin><IntegrationConnectionsPage /></RequireAdmin> },
           { path: "integrations/axcelerate", element: <RequireAdmin><AxcelerateImportCentre /></RequireAdmin> },
+          { path: "integrations/testing-mode", element: <RequireAdmin><TestingModePage /></RequireAdmin> },
           { path: "knowledge", element: <RequireAdmin><KnowledgePage /></RequireAdmin> },
           { path: "settings/application-statuses", element: <RequireAdmin><ApplicationStatusesPage /></RequireAdmin> },
           // The Document Extraction page was removed; old links land on the dashboard.

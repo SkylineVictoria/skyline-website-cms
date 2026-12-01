@@ -8,6 +8,7 @@ import { INVITE_SMS_LABEL, sendApplicationInvitation } from "@/pages/agency/lib/
 import { pendingContact, sendContactCode, signingPasswordNeeded, verifyContactCode } from "@/pages/agency/lib/handoff";
 import { passwordProblem } from "@/lib/passwords";
 import { portalSections } from "@/pages/agency/lib/portalSections";
+import { PhoneInput } from "@/components/feature/applicationInputs";
 
 const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
 
@@ -322,7 +323,8 @@ export function GuardianRequestForm({ applicationId, handoff, onSent }: { applic
         <label className="text-sm">Parent or guardian's full name<input required value={form.name} onChange={set("name")} className={input} maxLength={120} /></label>
         <label className="text-sm">Relationship to you<input required value={form.relationship} onChange={set("relationship")} placeholder="Mother, father, legal guardian…" className={input} maxLength={60} /></label>
         <label className="text-sm">Their email<input required type="email" value={form.email} onChange={set("email")} className={input} maxLength={254} /></label>
-        <label className="text-sm">Their mobile<input required type="tel" value={form.mobile} onChange={set("mobile")} className={input} maxLength={20} /></label>
+        {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
+        <label className="text-sm">Their mobile<PhoneInput id="handoff-guardian-mobile" name="handoff_guardian_mobile" kind="mobile" required value={form.mobile} onChange={(v) => setForm((f) => ({ ...f, mobile: v }))} /></label>
         <div className="sm:col-span-2"><Button type="submit" disabled={busy}>{busy ? "Sending…" : guardian ? "Send again" : "Send to my parent or guardian"}</Button></div>
       </form>
       {error ? <p role="alert" className="text-sm text-red-800">{error}</p> : null}

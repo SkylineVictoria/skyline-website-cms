@@ -17,6 +17,7 @@ import { STAFF_DOC_LABEL, type StaffDocCategory } from "@/lib/staffStatus";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import MySigningDocuments from "@/components/signing/MySigningDocuments";
 import TodayClasses from "@/components/timetable/TodayClasses";
+import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 /**
  * /staff: "My HR" for a signed-in staff member (HR-02f): profile, role and joining date, current documents with their expiry,
@@ -192,7 +193,7 @@ export default function StaffHomePage() {
             <Section title="Your details" testId="my-hr-profile">
               <dl>
                 <Row label="Email" value={p.email} />
-                <Row label="Mobile" value={p.phone_e164} />
+                <Row label="Mobile" value={formatPhone(p.phone_e164)} />
                 <Row label="Date of birth" value={p.date_of_birth ? new Date(`${p.date_of_birth}T00:00:00`).toLocaleDateString() : ""} />
                 <Row label="Address" value={address} />
                 <Row label="Emergency contact" value={[p.emergency_name, p.emergency_relationship, p.emergency_phone_e164].filter(Boolean).join(" · ")} />

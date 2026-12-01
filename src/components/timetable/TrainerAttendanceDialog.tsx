@@ -3,15 +3,17 @@ import { supabase } from "@/pages/admin/lib/supabase";
 
 type Mark = "present" | "late" | "absent" | "excused";
 type Register = { sessionId: string; date: string; start: string; end: string; state: "new" | "draft" | "final"; canChangeFinal: boolean;
-  students: { enrolmentId: string; name: string; status: Mark | null }[] };
+  students: { enrolmentId: string; name: string; status: Mark | null; role?: "home" | "add_on" | "guest" | null }[];
+  offRegister?: { enrolmentId: string; name: string; reason: string }[] };
+const ROLE: Record<string, string> = { add_on: "Add-on", guest: "Guest" };
 const MARKS: Mark[] = ["present", "late", "absent", "excused"];
 const TONE: Record<Mark, string> = { present: "bg-green-100 text-green-800 ring-green-300", late: "bg-amber-100 text-amber-800 ring-amber-300",
   absent: "bg-red-100 text-red-700 ring-red-300", excused: "bg-background-200 text-foreground-700 ring-background-300" };
 
-/** Every student of a register not saved yet starts as Present, so the trainer only taps the exceptions. */
+/** Every student not marked yet on a register that is not final starts as Present, so the trainer only taps the exceptions. */
 function startingMarks(r: Pick<Register, "state" | "students">): Record<string, Mark> {
   // rule-policy: technical ui-prefill A new register is only pre-filled on screen; nothing is saved until the trainer saves and the server checks every mark.
-  return Object.fromEntries(r.students.flatMap((s) => (s.status ? [[s.enrolmentId, s.status]] : r.state === "new" ? [[s.enrolmentId, "present" as Mark]] : [])));
+  return Object.fromEntries(r.students.flatMap((s) => (s.status ? [[s.enrolmentId, s.status]] : r.state !== "final" ? [[s.enrolmentId, "present" as Mark]] : [])));
 }
 
 /** Trainer > My classes > a class: mark each student present / late / absent / excused, save a draft or the final register. */
@@ -69,7 +71,7 @@ export default function TrainerAttendanceDialog({ sessionId, title, onClose, onS
               <ul className="divide-y divide-background-100">
                 {reg.students.map((s) => (
                   <li key={s.enrolmentId} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                    <span className="text-sm font-semibold text-foreground-900">{s.name}</span>
+                    <span className="text-sm font-semibold text-foreground-900">{s.name}{s.role && ROLE[s.role] ? <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-2xs font-semibold text-sky-800">{ROLE[s.role]}</span> : null}</span>
                     <span className="flex flex-wrap gap-1">{MARKS.map((m) => (
                       <button key={m} type="button" disabled={locked} aria-pressed={marks[s.enrolmentId] === m} onClick={() => setMarks((x) => ({ ...x, [s.enrolmentId]: m }))}
                         className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize disabled:cursor-default ${marks[s.enrolmentId] === m ? TONE[m] + " ring-1" : "text-foreground-500 hover:bg-background-100"}`}>{m}</button>
@@ -77,6 +79,10 @@ export default function TrainerAttendanceDialog({ sessionId, title, onClose, onS
                   </li>
                 ))}
               </ul>
+              {reg.offRegister?.length ? <div className="mt-3 rounded-md bg-background-100 px-3 py-2" data-testid="off-register">
+                <p className="text-xs font-semibold text-foreground-600">Not on this register today</p>
+                <ul className="mt-1 space-y-0.5">{reg.offRegister.map((o) => <li key={o.enrolmentId} className="text-sm text-foreground-400">{o.name} · {o.reason}</li>)}</ul>
+              </div> : null}
             </>
           )}
         </div>

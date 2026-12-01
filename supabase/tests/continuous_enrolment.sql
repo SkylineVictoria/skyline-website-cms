@@ -355,6 +355,29 @@ begin
  perform pg_temp.chk('regular-no-prereq', 'the Regular batch plan has the regular unit and not the prerequisite unit',
   (select coalesce(array_agg(x->>'unitId'), '{}') from jsonb_array_elements(r->'units') x) = array[bq], (r->'units')::text);
  perform pg_temp.chk('regular-no-prereq', 'the prerequisite unit is not listed as missing from the Regular batch', jsonb_array_length(r->'missingUnits') = 0, (r->'missingUnits')::text);
+ -- PREREQ-ONLY-PREREQ (20261201230000): a prerequisite unit never lands in the CoE / VoE master or a Regular batch.
+ perform pg_temp.chk('prereq-only-prereq', 'the VoE master does not store the prerequisite unit', not exists (select 1 from public.course_voe_units where course_id = cB and unit_id = bp)
+  and exists (select 1 from public.course_voe_units where course_id = cB and unit_id = bq));
+ begin update public.course_voe_units set unit_id = bp where course_id = cB and unit_id = bq; t := 'accepted'; exception when check_violation then t := 'refused'; end;
+ perform pg_temp.chk('prereq-only-prereq', 'a master row cannot be changed to the prerequisite unit', t = 'refused', t);
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, status) values (iB, 'ZZR', 'ZZ CE regular', cB, 'regular', 'planned') returning id into b_new;
+ begin insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (b_new, bp, 'regular', cB, base, base + 10); t := 'accepted';
+ exception when check_violation then t := 'refused'; end;
+ perform pg_temp.chk('prereq-only-prereq', 'a Regular batch refuses the prerequisite unit', t = 'refused', t);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (b_new, bq, 'regular', cB, base + 20, base + 40);
+ perform pg_temp.chk('prereq-only-prereq', 'a Regular batch takes the regular unit', exists (select 1 from public.intake_batch_units where batch_id = b_new and unit_id = bq));
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', cB, 'startDate', base, 'rows', jsonb_build_array(jsonb_build_object('unitId', bp, 'weeks', 1), jsonb_build_object('unitId', bq, 'weeks', 2))));
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('prereq-only-prereq', 'the CoE master saves without the prerequisite unit, its first unit on the start date',
+  (select array_agg(unit_id) from public.course_coe_units where course_id = cB) = array[bq] and (select min(start_date) from public.course_coe_units where course_id = cB) <= base + 6,
+  (r->'rows')::text);
+ -- A unit that becomes a prerequisite (its prerequisite list changes) leaves the CoE master by itself.
+ insert into public.course_coe_timetables(course_id, start_date) values (cA, base);
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (cA, 1, a1, 1, 1, base, base + 6), (cA, 1, a2, 1, 2, base + 7, base + 13);
+ update public.cms_course_units set prerequisite_ids = array[a1] where id = a2;
+ perform pg_temp.chk('prereq-only-prereq', 'a unit that becomes a prerequisite leaves the CoE master', (select array_agg(unit_id) from public.course_coe_units where course_id = cA) = array[a2],
+  (select string_agg(unit_id, ',') from public.course_coe_units where course_id = cA));
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

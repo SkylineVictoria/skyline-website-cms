@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { Modal } from "@/pages/admin/components/ui";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
@@ -122,7 +122,8 @@ export default function CohortsPage() {
       return { id, code: c?.code ?? mine[0]?.courseCode ?? "", name: c?.name ?? mine[0]?.courseName ?? "", rows: mine };
     }).sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || a.code.localeCompare(b.code));
   }, [rows, courses]);
-  const isOpen = (id: string, has: boolean) => open[id] ?? has;
+  // FOLDED (owner 2026-12-01: "always minimize"): a course opens only when clicked.
+  const isOpen = (id: string, _has: boolean) => open[id] ?? false;
   // An intake's batches, all its catch-up batches included (an intake can have several): they are not "older batches" (owner, 2026-12-01:
   // Himani's second catch-up batch showed under Older batches as if it were outside the course).
   const grouped = useMemo(() => new Set(cohortGroups.flatMap((g) => [...Object.values(g.batches), ...(g.catchUps ?? [])].filter(Boolean) as string[])), [cohortGroups]);
@@ -177,6 +178,17 @@ export default function CohortsPage() {
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "after the wizard finished we need to create the intakes and batches"): after creating, the
   // course's go-live check says what is still missing (for example a CoE batch week never saved), with Continue setup.
   const [stillMissing, setStillMissing] = useState<{ courseId: string; code: string; missing: string[] } | null>(null);
+  // LAND-ON-INTAKES (owner 2026-12-01): the setup wizard ends here and passes on whether the course went live.
+  const landed = (useLocation().state ?? null) as { goLive?: { courseId: string; code: string; active: boolean; missing: string[] } } | null;
+  useEffect(() => {
+    const g = landed?.goLive;
+    // rule-policy: technical land-on-intakes 2026-12-01 owner (LAND-ON-INTAKES): message after the setup wizard; fixed, no configurable value.
+    if (!g) return;
+    if (g.active) setNotice(`${g.code} is set up and live: its intakes and batches are ready and students can be enrolled.`);
+    else setStillMissing({ courseId: g.courseId, code: g.code, missing: g.missing.length ? g.missing : ["The course could not be made live."] });
+    window.history.replaceState({}, "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the wizard hands over
+  }, []);
   const onboard = async (courseId: string, code: string) => {
     setOnboarding(courseId); setError(""); setNotice(""); setStillMissing(null);
     const { data, error: e } = await supabase.rpc("intake_onboard", { p_course: courseId });
@@ -265,7 +277,8 @@ export default function CohortsPage() {
     const members = sides.reduce((n, g) => n + TYPES.reduce((m, t) => m + (batchOf(g, t.id)?.members ?? 0), 0), 0);
     const key = "intake:" + courseId;
     const view = views[key] ?? "coe";
-    const open = !folded[key];
+    // FOLDED (owner 2026-12-01): an intake starts folded (its name, start and students show) and opens when clicked.
+    const open = folded[key] === false;
     const start = sides.map((g) => g.start).sort()[0];
     const CAL = (g: CohortGroup) => (g.calendar === "coe" ? "CoE" : "VoE");
     const missing = (cal: "coe" | "voe") => <div className={`rounded-md p-2 ${cal === "coe" ? "bg-primary-50/60" : "bg-sky-50/70"}`}>

@@ -223,9 +223,12 @@ export default function LmsCoursesPage() {
     const live = await supabase.rpc("course_go_live", { p_course: courseId });
     setOpening("");
     const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
-    setLiveReport({ courseId, active: !!report?.active, failed, missing: live.error ? [live.error.message] : report?.missing ?? [] });
     await releaseLock();
     setWizard(null); setReloadKey(k => k + 1);
+    // LAND-ON-INTAKES (owner 2026-12-01: "after finishing the wizard land on the intake page, not on batch"): Cohort / Intake opens with
+    // the course's intakes folded and says whether the course is live or what is still missing.
+    const code = courses.find(c => c.id === courseId)?.code ?? "";
+    navigate("/admin/lms/cohorts", { state: { goLive: { courseId, code, active: !!report?.active, missing: [...failed.map(f => `Creating the intake failed: ${f}`), ...(live.error ? [live.error.message] : report?.missing ?? [])] } } });
   };
   const finishWizard = async (courseId: string, startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek }) => {
     if (finishing) return;
@@ -263,7 +266,6 @@ export default function LmsCoursesPage() {
       // this runs at the very end (after the PreReq batches when the course has them), one calendar per request (each within the time limit).
       await createIntakes(courseId);
       setDrafts(null);
-      if (firstId) navigate("/admin/lms/cohorts");
     } catch (e) {
       await discard();
       // Shown inside the timetable screen (it is open), which stays so the week can be changed.
@@ -644,7 +646,7 @@ export default function LmsCoursesPage() {
         if (hasPre) { setWizard({ courseId: wizard.courseId, step: "prereq-coe" }); return; }
         const id = wizard.courseId;
         if (drafts?.courseId === id && drafts.startDate) { void finishWizard(id, drafts.startDate, drafts).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
-        void createIntakes(id).then(() => navigate("/admin/lms/cohorts"));
+        void createIntakes(id);
       }} /> : null}
     {(wizard?.step === "prereqcal-coe" || wizard?.step === "prereqcal-voe") && canEdit && selected?.id === wizard.courseId
       ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereqcal-voe" ? "voe" : "coe"} stepLabel="Course setup" mode="calendar"
@@ -666,7 +668,7 @@ export default function LmsCoursesPage() {
             const id = wizard.courseId;
             if (drafts?.courseId === id && drafts.startDate) { void finishWizard(id, drafts.startDate, drafts).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
             // The weeks were booked earlier (the wizard was resumed): only the intakes are made.
-            void createIntakes(id).then(() => navigate("/admin/lms/cohorts"));
+            void createIntakes(id);
           } }} /> : null}
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
       items={deletePreview === null ? ["Checking what is in this course…"] : deletePreview.length ? deletePreview : ["Only the course itself"]}

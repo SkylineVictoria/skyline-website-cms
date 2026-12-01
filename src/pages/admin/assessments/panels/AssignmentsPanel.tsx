@@ -59,7 +59,7 @@ export default function AssignmentsPanel({ assessmentId, courseId, assignments, 
           <ul className="divide-y divide-background-100" data-testid="assignments-list">{assignments.map((a) => (
             <li key={a.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm hover:bg-background-50">
               <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left" onClick={() => setOpen(a)}>
-                <span className="min-w-0 flex-1 truncate font-semibold text-foreground-900">{a.unitBatch ? `Batch ${a.unitBatch.name}` : a.intake || a.batchName}</span>
+                <span className="min-w-0 flex-1 truncate font-semibold text-foreground-900">{a.onlyStudent ? `One student: ${a.onlyStudent.name} (exception)` : a.unitBatch ? `Batch ${a.unitBatch.name}` : a.intake || a.batchName}</span>
                 <span className="hidden shrink-0 text-xs text-foreground-600 sm:inline">v{a.versionNo} · due {fmtDateTime(a.dueAt)}{a.lateUntil ? ` · late until ${fmtDateTime(a.lateUntil)}` : ""}</span>
                 <span className="shrink-0 text-xs text-foreground-600">{a.eligibleCount} student{a.eligibleCount === 1 ? "" : "s"}</span>
               </button>
@@ -79,6 +79,7 @@ function CreateDrawer({ assessmentId, courseId, assignments, onClose, onDone }: 
   // ASM-ASSIGN-SIMPLE (owner 2026-12-01): the unit's batches, all ticked; dates and trainer come from the batch; late work until the batch's
   // last day + lms.assessment_late_days_after_batch_end days (set by the database); the rest under "Advanced". Intakes only for older courses
   // (no unit batches).
+  const [mode, setMode] = useState<"group" | "single">("group");
   const [unitBatches, setUnitBatches] = useState<UnitBatchOption[] | null>(null);
   const [pickedUnit, setPickedUnit] = useState<string[]>([]);
   const [batches, setBatches] = useState<BatchOption[]>([]);
@@ -146,8 +147,15 @@ function CreateDrawer({ assessmentId, courseId, assignments, onClose, onDone }: 
   };
   return (
     // rule-policy: technical asm-assign-simple ASM-ASSIGN-SIMPLE (owner 2026-12-01): the simplified Assign dialog (batch dates, late-until from the database); no value of its own.
-    <Drawer open title="Assign" onClose={onClose} width="max-w-2xl" footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button data-testid="assign-submit" disabled={busy || !chosen.length || (ownDates && !dueAt) || missingMaster || lateMissing} onClick={() => void submit()}>Assign{chosen.length > 1 ? ` to ${chosen.length} ${target === "batch" ? "batches" : "intakes"}` : ""}</Button></>}>
+    <Drawer open title="Assign" onClose={onClose} width="max-w-2xl" footer={<><Button variant="outline" onClick={onClose}>Cancel</Button>{mode === "group" ? <Button data-testid="assign-submit" disabled={busy || !chosen.length || (ownDates && !dueAt) || missingMaster || lateMissing} onClick={() => void submit()}>Assign{chosen.length > 1 ? ` to ${chosen.length} ${target === "batch" ? "batches" : "intakes"}` : ""}</Button> : null}</>}>
       <div className="space-y-4">
+        {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the Assign dialog's targets (batches / intakes, or one student as an exception); no value of its own. */}
+        <div className="inline-flex rounded-lg border border-background-200 bg-background-50 p-0.5 text-sm" role="tablist" data-testid="assign-mode">
+          <button type="button" role="tab" aria-selected={mode === "group"} className={`rounded-md px-3 py-1 ${mode === "group" ? "bg-white font-semibold text-foreground-900 shadow-sm" : "text-foreground-600"}`} onClick={() => setMode("group")}>{target === "batch" ? "Batches" : "Intakes"}</button>
+          <button type="button" role="tab" aria-selected={mode === "single"} className={`rounded-md px-3 py-1 ${mode === "single" ? "bg-white font-semibold text-foreground-900 shadow-sm" : "text-foreground-600"}`} onClick={() => setMode("single")} data-testid="assign-mode-single">A single student (exception)</button>
+        </div>
+        {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own. */}
+        {mode === "single" ? <SingleStudentPanel assessmentId={assessmentId} staff={staff} lateAllowed={lateAllowed} lateDays={lateDays} onDone={onDone} /> : <>
         {target === "batch" ? <div data-testid="assign-unit-batches"><span className="mb-1.5 block text-label font-medium text-foreground-800">Batches of this unit <span className="font-normal text-foreground-500">· the students allocated to a batch take it; it opens on the batch's first day, is due at the end of its last day, and its trainer marks it</span></span>
           {unitBatches === null ? <p className="text-sm text-foreground-600">Loading…</p>
             : <ul className="grid gap-1">{unitBatches.map((b) => {
@@ -195,8 +203,129 @@ function CreateDrawer({ assessmentId, courseId, assignments, onClose, onDone }: 
           </div>
         </details>
         {error ? <p className="text-sm text-primary-700" role="alert">{error}</p> : null}
+        </>}
       </div>
     </Drawer>
+  );
+}
+
+/**
+ * ASM-SINGLE-STUDENT + ASM-DATES-OVERRIDE (owner 2026-12-01): one student as an exception (manual start and end, reason required,
+ * audited, Admin / RTO Manager). A student who already takes the assessment gets their dates changed on that assignment instead.
+ */
+type SingleOption = {
+  id: string; name: string; email: string | null; intakeId: string; intake: string;
+  batch: { id: string; name: string; trainerId: string | null; trainer: string | null } | null;
+  existing: { assignmentId: string; label: string; availableFrom: string | null; dueAt: string | null; lateUntil: string | null; classDueAt: string | null; override: boolean; single: boolean }[] | null;
+};
+function SingleStudentPanel({ assessmentId, staff, lateAllowed, lateDays, onDone }: { assessmentId: string; staff: StaffOption[]; lateAllowed: boolean | null; lateDays: number; onDone: () => void }) {
+  const { push } = useToast();
+  const [q, setQ] = useState("");
+  const [list, setList] = useState<SingleOption[] | null>(null);
+  const [pick, setPick] = useState<SingleOption | null>(null);
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
+  const [assessor, setAssessor] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirmEarlier, setConfirmEarlier] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const term = q.trim();
+    if (pick || term.length < 2) { if (!pick) setList(null); return; }
+    let off = false;
+    const timer = setTimeout(() => {
+      void supabase.rpc("asm_single_student_options", { p_assessment: assessmentId, p_query: term }).then(({ data, error: e }) => {
+        if (off) return;
+        if (e) { setError(e.message); setList([]); } else { setError(""); setList((data ?? []) as SingleOption[]); }
+      });
+    }, 250);
+    return () => { off = true; clearTimeout(timer); };
+  }, [q, pick, assessmentId]);
+  const existing = pick?.existing?.[0] ?? null;
+  const choose = (o: SingleOption) => {
+    const ex = o.existing?.[0] ?? null;
+    // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own.
+    setPick(o); setStart(ex?.availableFrom ? toLocalInput(ex.availableFrom) : ""); setEnd(ex?.dueAt ? toLocalInput(ex.dueAt) : ""); setReason(""); setConfirmEarlier(false); setError("");
+    setAssessor(o.batch?.trainerId ?? "");
+  };
+  const endIso = end ? fromLocalInput(end) : null;
+  const startIso = start ? fromLocalInput(start) : null;
+  // rule-policy: technical asm-dates-override ASM-DATES-OVERRIDE (owner 2026-12-01 decision B): an end earlier than the class's due date is allowed after a confirmation; no value of its own.
+  const earlier = !!existing?.classDueAt && !!endIso && new Date(endIso).getTime() < new Date(existing.classDueAt).getTime();
+  const lateText = () => {
+    if (!endIso || !lateAllowed) return null;
+    // rule-policy: business lms.assessment_late_days_after_batch_end ASM-SINGLE-STUDENT (owner 2026-12-01): late work until the end + the rule's days (set by the database)
+    const d = new Date(endIso); d.setDate(d.getDate() + lateDays);
+    return `Late work is accepted until ${fmtDateTime(d.toISOString())} (the end + ${lateDays} day${lateDays === 1 ? "" : "s"}, Business rule "Late work accepted for").`;
+  };
+  const datesOk = !!startIso && !!endIso && new Date(endIso).getTime() >= new Date(startIso).getTime();
+  const ready = !!pick && datesOk && reason.trim().length >= 3 && (!earlier || confirmEarlier) && !busy;
+  const save = async () => {
+    if (!pick) return;
+    setBusy(true); setError("");
+    try {
+      if (existing) {
+        // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own.
+        const { error: e } = await supabase.rpc("asm_student_dates_override", { p_data: { assignmentId: existing.assignmentId, studentId: pick.id, availableFrom: startIso, dueAt: endIso, reason: reason.trim() } });
+        if (e) throw new Error(e.message);
+        push(`${pick.name}'s dates changed on ${existing.label}.`);
+      } else {
+        // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own.
+        const { error: e } = await supabase.rpc("asm_assign_single_student", { p_data: { assessmentId, studentId: pick.id, availableFrom: startIso, dueAt: endIso, reason: reason.trim(), ...(assessor ? { trainerStaffId: assessor } : {}) } });
+        if (e) throw new Error(e.message);
+        push(`Assigned to ${pick.name} as an exception.`);
+      }
+      onDone();
+    } catch (e) { setError(fail(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-3" data-testid="assign-single">
+      {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own. */}
+      <p className="rounded-md border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-700">A manual exception for one student: you set the start and end, it never follows batch date changes, and the reason is recorded. Only students with an active enrolment in this course are offered.</p>
+      {!pick ? <>
+        <Field label="Student" hint="Search by name or email (at least 2 characters)."><TextInput autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or email" data-testid="single-search" /></Field>
+        {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own. */}
+        {list === null ? null : list.length === 0 ? <p className="text-sm text-foreground-600">No matching student with an active enrolment in this course.</p> : (
+          <ul className="divide-y divide-background-100 overflow-hidden rounded-lg border border-background-200 bg-white">{list.map((o) => (
+            <li key={o.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm" data-testid="single-row">
+              <span className="min-w-0 flex-1 break-words"><span className="font-medium text-foreground-900">{o.name}</span>{o.email ? <span className="text-foreground-600"> · {o.email}</span> : null}
+                <span className="block text-xs text-foreground-500">{o.intake}{o.batch ? ` · ${o.batch.name}${o.batch.trainer ? ` (${o.batch.trainer})` : ""}` : " · no batch for this unit"}{o.existing?.length ? ` · already takes it: ${o.existing[0].label}` : ""}</span></span>
+              <Button size="sm" variant="outline" onClick={() => choose(o)}>Choose</Button>
+            </li>))}</ul>
+        )}
+      </> : <div className="space-y-3 rounded-xl border border-background-200 bg-white p-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><p className="text-sm"><span className="font-semibold text-foreground-900">{pick.name}</span>{pick.email ? <span className="text-foreground-600"> · {pick.email}</span> : null}<span className="text-foreground-500"> · {pick.intake}</span></p>
+          <Button size="sm" variant="ghost" onClick={() => { setPick(null); setError(""); }}>Change student</Button></div>
+        {existing ? <p className="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid="single-existing">
+          {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own. */}
+          Already takes this assessment through <strong>{existing.label}</strong>{existing.availableFrom ? <>: {fmtDateTime(existing.availableFrom)} – {fmtDateTime(existing.dueAt)}</> : null}{existing.override ? " (dates already overridden)" : ""}. No second assignment is made: change their dates on that assignment below. Extensions stay available from the assignment.
+        </p> : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own. */}
+          <Field label="Start (Melbourne time)" required><TextInput type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} data-testid="single-start" /></Field>
+          <Field label="End (Melbourne time)" required><TextInput type="datetime-local" value={end} onChange={(e) => { setEnd(e.target.value); setConfirmEarlier(false); }} data-testid="single-end" /></Field>
+        </div>
+        {startIso && endIso && !datesOk ? <p className="text-sm text-primary-700" role="alert">The end is before the start.</p> : null}
+        {lateText() ? <p className="text-xs text-foreground-600" data-testid="single-late">{lateText()}</p> : null}
+        {earlier ? <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="single-earlier">
+          <input type="checkbox" className="mt-0.5" checked={confirmEarlier} onChange={(e) => setConfirmEarlier(e.target.checked)} data-testid="single-earlier-confirm" />
+          <span>This end is earlier than the class's due date ({fmtDateTime(existing?.classDueAt ?? null)}): {pick.name} will be due before the rest of the class. Confirm to continue.</span>
+        </label> : null}
+        {!existing ? (pick.batch?.trainerId ? <p className="text-sm text-foreground-700" data-testid="single-assessor">Assessor: <strong>{pick.batch.trainer}</strong> (their batch trainer).</p> : <>
+          <Field label="Assessor" hint="The student has no batch trainer for this unit: pick who marks it. The intake's trainers do not mark a one-student assignment.">
+            <Select value={assessor} onChange={(e) => setAssessor(e.target.value)} data-testid="single-assessor-pick"><option value="">No assessor yet</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.email ? ` · ${s.email}` : ""}{s.isTrainer ? "" : " (no trainer role)"}</option>)}</Select>
+          </Field>
+          {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own. */}
+          {!assessor ? <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status" data-testid="assign-no-assessor">No assessor: until one is set, only an Admin or RTO Manager can mark it and no trainer is told about the submission.</p> : null}
+        </>) : null}
+        {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own. */}
+        <Field label="Reason" required hint="Recorded in the audit with who made the change."><TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="single-reason" /></Field>
+        <p className="text-xs text-foreground-500">The student is told (held for review while assessment notices are held).</p>
+        {error ? <p className="text-sm text-primary-700" role="alert">{error}</p> : null}
+        <div className="flex justify-end"><Button data-testid="single-submit" disabled={!ready} onClick={() => void save()}>{busy ? "Saving…" : existing ? "Change their dates" : `Assign to ${pick.name}`}</Button></div>
+      </div>}
+    </div>
   );
 }
 
@@ -243,7 +372,7 @@ export function AssignmentDrawer({ assignment: a, onClose, onChanged, onOpenAtte
   const setStudent = async (studentId: string, data: Record<string, unknown>) => { try { await asmAdmin("assignment_student_set", { id: a.id, studentId, ...data }); await load(); onChanged(); } catch (e) { setError(fail(e)); } };
   // rule-policy: technical asm-late-setting-read Reads the existing late_submission setting (allow / block, block when none); the owner's rule adds no new value.
   return (
-    <Drawer open title={`${a.assessmentTitle} · ${a.unitBatch ? `Batch ${a.unitBatch.name}` : a.intake || a.batchName}`} onClose={onClose} width="max-w-3xl" footer={<><Button variant="outline" onClick={onClose}>Close</Button><Button disabled={lateAllowed === true && !lateUntil} onClick={() => void save()}>Save</Button></>}>
+    <Drawer open title={`${a.assessmentTitle} · ${a.onlyStudent ? `One student: ${a.onlyStudent.name}` : a.unitBatch ? `Batch ${a.unitBatch.name}` : a.intake || a.batchName}`} onClose={onClose} width="max-w-3xl" footer={<><Button variant="outline" onClick={onClose}>Close</Button><Button disabled={lateAllowed === true && !lateUntil} onClick={() => void save()}>Save</Button></>}>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Due"><TextInput type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} /></Field>
@@ -251,7 +380,7 @@ export function AssignmentDrawer({ assignment: a, onClose, onChanged, onOpenAtte
           <Field label="Late until" required={lateAllowed === true} hint={lateHint(lateAllowed)}><TextInput type="datetime-local" value={lateUntil} onChange={(e) => setLateUntil(e.target.value)} data-testid="assignment-late-until" /></Field>
           <Field label="Status"><Select value={status} onChange={(e) => setStatus(e.target.value as AssignmentRow["status"])}><option value="open">Open</option><option value="closed">Closed</option><option value="cancelled">Cancelled</option></Select></Field>
         </div>
-        <p className="text-xs text-foreground-700" data-testid="assignment-master-line">{a.unitBatch ? `Batch dates: ${dayText(a.unitBatch.startDate)} – ${dayText(a.unitBatch.endDate)}` : <>Master window: {win === undefined ? "Loading…" : windowText(win)}</>}{a.reassignRule === "follow_master" ? " · follows the Master" : " · kept as set"}</p>
+        <p className="text-xs text-foreground-700" data-testid="assignment-master-line">{a.onlyStudent ? "One-student exception: its own dates, never follows the batch or the Master" : <>{a.unitBatch ? `Batch dates: ${dayText(a.unitBatch.startDate)} – ${dayText(a.unitBatch.endDate)}` : <>Master window: {win === undefined ? "Loading…" : windowText(win)}</>}{a.reassignRule === "follow_master" ? " · follows the Master" : " · kept as set"}</>}</p>
         <p className="text-xs text-foreground-600">Assessors: {a.trainers.map((t) => t.name).join(", ") || "none (add trainers to the intake's class setup)"}. Version {a.versionNo}.</p>
         {error ? <p className="text-sm text-primary-700" role="alert">{error}</p> : null}
         <div>
@@ -264,6 +393,8 @@ export function AssignmentDrawer({ assignment: a, onClose, onChanged, onOpenAtte
                   <Link to={`/admin/students/${s.studentId}`} className="break-words font-medium text-foreground-900 hover:text-primary-700">{s.name}</Link>
                   <span className="text-xs text-foreground-600">due {fmtDateTime(s.dueAt)}</span>
                   {s.endAt ? <span className="text-xs text-foreground-600" data-testid="student-end">· ends {fmtDateTime(s.endAt)}</span> : null}
+                  {/* // rule-policy: technical asm-single-student ASM-SINGLE-STUDENT (owner 2026-12-01): the single-student exception form (manual dates, reason, assessor); no value of its own. */}
+                  {s.override ? <span title={s.overrideReason ?? ""} data-testid="student-override"><Badge tone="warn">override · opens {fmtDateTime(s.availableFrom ?? s.dueAt)}</Badge></span> : null}
                   {s.extensionNeeded ? <Badge tone="warn">extension needed</Badge> : null}
                   {s.addedManually ? <Badge tone="accent">added</Badge> : null}
                 </div>
@@ -275,7 +406,6 @@ export function AssignmentDrawer({ assignment: a, onClose, onChanged, onOpenAtte
                 <AttemptChips student={s} onOpenAttempt={onOpenAttempt} />
               </li>))}</ul>
           )}
-          <AddStudent assignmentId={a.id} onAdded={async (name) => { push(`${name} added: they take this assessment and are told.`); await load(); onChanged(); }} />
         </div>
       </div>
       {extending ? <ExtendDialog assignmentId={a.id} student={extending} onClose={() => setExtending(null)} onDone={async () => { setExtending(null); push("Extension saved for this student."); await load(); onChanged(); }} /> : null}
@@ -303,51 +433,6 @@ function AttemptChips({ student: s, onOpenAttempt }: { student: AssignmentStuden
         </div>
       );
     })}</div>
-  );
-}
-
-/** ASM-ADD-STUDENT (owner 2026-12-01): add one student who is not in the batch / intake (Admin / RTO Manager; the database checks it). */
-type Candidate = { id: string; name: string; email: string | null; courses: string | null };
-function AddStudent({ assignmentId, onAdded }: { assignmentId: string; onAdded: (name: string) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const [list, setList] = useState<Candidate[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!open) return;
-    const term = q.trim();
-    if (term.length < 2) { setList(null); return; }
-    let off = false;
-    const timer = setTimeout(() => {
-      void supabase.rpc("asm_assignment_student_candidates", { p_assignment: assignmentId, p_query: term }).then(({ data, error: e }) => {
-        if (off) return;
-        if (e) { setError(e.message); setList([]); } else { setError(""); setList((data ?? []) as Candidate[]); }
-      });
-    }, 250);
-    return () => { off = true; clearTimeout(timer); };
-  }, [open, q, assignmentId]);
-  const add = async (c: Candidate) => {
-    setBusy(true); setError("");
-    try { await asmAdmin("assignment_student_set", { id: assignmentId, studentId: c.id, addedManually: true }); setQ(""); setList(null); setOpen(false); await onAdded(c.name); }
-    catch (e) { setError(fail(e)); } finally { setBusy(false); }
-  };
-  if (!open) return <Button size="sm" variant="outline" icon="ri-user-add-line" className="mt-2" data-testid="add-student-open" onClick={() => setOpen(true)}>Add a student</Button>;
-  return (
-    <div className="mt-2 space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="add-student">
-      <div className="flex items-end gap-2">
-        <div className="min-w-0 flex-1"><Field label="Add a student who is not in the batch or intake" hint="Search by name or email (at least 2 characters). Active students only."><TextInput autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or email" data-testid="add-student-search" /></Field></div>
-        <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setQ(""); setList(null); setError(""); }}>Close</Button>
-      </div>
-      {error ? <p className="text-sm text-primary-700" role="alert">{error}</p> : null}
-      {list === null ? null : list.length === 0 ? <p className="text-sm text-foreground-600">No matching student who is not already taking it.</p> : (
-        <ul className="divide-y divide-background-100 overflow-hidden rounded-lg border border-background-200">{list.map((c) => (
-          <li key={c.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm" data-testid="add-student-row">
-            <span className="min-w-0 flex-1 break-words"><span className="font-medium text-foreground-900">{c.name}</span>{c.email ? <span className="text-foreground-600"> · {c.email}</span> : null}{c.courses ? <span className="text-xs text-foreground-500"> · {c.courses}</span> : null}</span>
-            <Button size="sm" disabled={busy} onClick={() => void add(c)}>Add</Button>
-          </li>))}</ul>
-      )}
-    </div>
   );
 }
 

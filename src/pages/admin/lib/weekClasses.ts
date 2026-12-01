@@ -8,6 +8,8 @@ import { onRules, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 
+/** A class planned elsewhere (another batch's week not booked yet): its room and trainer are taken at that time. */
+export type Reserved = { weekday: number; start: string; end: string; roomId: string; trainerId: string };
 export type WeekRow = { weekday: number; start: string; end: string; type: "theory" | "practical" | "assessment"; roomId: string; trainerId: string };
 type BusyWindow = { weekday: number; start: string; end: string; day: string };
 export const WEEK_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -31,7 +33,7 @@ const trainerFallback = (): AvailabilityRow[] => {
 
 export type WeekAvailability = ReturnType<typeof useWeekAvailability>;
 /** Rooms, trainers and what is free for the week's classes between `from` and `to` (yyyy-mm-dd). */
-export function useWeekAvailability(week: WeekRow[], from: string, to: string) {
+export function useWeekAvailability(week: WeekRow[], from: string, to: string, reserved: Reserved[] = []) {
   const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   useEffect(() => {
@@ -62,13 +64,17 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string) {
   const overlapsBusy = (list: BusyWindow[] | undefined, wd: number, s: number, e: number) => (list ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= end);
   const covers = (rows: AvailabilityRow[], wd: number, s: number, e: number) => rows.some((r) => r.weekday === wd % 7 && toMin(r.start) <= s && toMin(r.end) >= e);
   /** Open and not booked elsewhere (Bookings, other cohorts' weeks, classes on these dates), whatever this week holds. */
+  const heldBy = (key: "roomId" | "trainerId", id: string, wd: number, s: number, e: number) =>
+    reserved.some((x) => x[key] === id && x.weekday % 7 === wd % 7 && toMin(x.start) < e && toMin(x.end) > s);
   const roomOpen = (id: string, wd: number, s: number, e: number) => {
+    if (heldBy("roomId", id, wd, s, e)) return false;
     const h = roomHours[id];
     if (h && h.avail.length && !covers(h.avail, wd, s, e)) return false;
     if (h && overlapsUse(h.uses, wd, s, e)) return false;
     return !overlapsBusy(busyWin?.rooms[id], wd, s, e);
   };
   const trainerOpen = (id: string, wd: number, s: number, e: number) => {
+    if (heldBy("trainerId", id, wd, s, e)) return false;
     const h = trainerHours[id];
     if (h && !covers(h.avail.length ? h.avail : trainerFallback(), wd, s, e)) return false;
     if (h && overlapsUse(h.uses, wd, s, e)) return false;

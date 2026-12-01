@@ -33,7 +33,8 @@ interface IntakeCalendar {
 type AssignTarget = { enrolmentId: string; unitId: string; student: string; code: string };
 // INTAKE-ENROL (owner 2026-12-01): students not in an intake, shown inside each intake as Not assigned; Enrol with the PreReq and Regular start.
 // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
-interface EnrolStudent { studentId: string; name: string; number: string | null; calendar: "coe" | "voe"; courses: string[]; applications: string[]; missing: string[] }
+interface EnrolStudent { studentId: string; name: string; number: string | null; calendar: "coe" | "voe"; courses: string[]; applications: string[]; missing: string[];
+  fromAxcelerate?: { code: string; status: string | null; start: string | null }[] }
 interface EnrolStart { date: string; end?: string; units: string }
 // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
 interface EnrolSide { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: EnrolStart[]; prereqStarts: EnrolStart[]; hasPrereq: boolean }
@@ -291,7 +292,8 @@ export default function CohortsPage() {
     const open = folded[key] === false;
     const start = sides.map((g) => g.start).sort()[0];
     const CAL = (g: CohortGroup) => (g.calendar === "coe" ? "CoE" : "VoE");
-    const waiting = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId) || !x.courses.length);
+    // COURSE-ONLY (owner 2026-12-01: "a student is shown only in the course the student selected, not in all courses")
+    const waiting = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId));
     const inIntake = sides.reduce((n, g) => n + (g.homeStudents ?? 0), 0);
     const missing = (cal: "coe" | "voe") => <div className={`rounded-md p-2 ${cal === "coe" ? "bg-primary-50/60" : "bg-sky-50/70"}`}>
       <p className="mb-1 text-xs font-semibold text-foreground-800">{cal === "coe" ? "CoE" : "VoE"} batch</p>
@@ -481,10 +483,23 @@ export default function CohortsPage() {
       {/* STUDENT-COUNTS (owner 2026-12-01: "move the count of students waiting to the top so users see how many are in the queue"). */}
       {(() => {
         // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students waiting for a batch, at the top of the page; no configurable value.
-        const n = enrolOpts?.students.length ?? 0;
-        return n && canManage ? <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="assign-queue">
-          <i className="ri-user-add-line mr-1" aria-hidden="true" /><b>{n} student{n === 1 ? "" : "s"} waiting for a batch.</b> Open the course marked &ldquo;to assign&rdquo;, then Assign batch.
-        </p> : null;
+        const hasIntake = (id: string) => cohortGroups.some((x) => x.courseId === id);
+        const withCourse = (enrolOpts?.students ?? []).filter((x) => x.courses.some(hasIntake));
+        const noIntake = (enrolOpts?.students ?? []).filter((x) => x.courses.length && !x.courses.some(hasIntake));
+        const noCourse = (enrolOpts?.students ?? []).filter((x) => !x.courses.length);
+        const n = withCourse.length;
+        const codeOf = (id: string) => courses.find((c) => c.id === id)?.code ?? "";
+        return (n || noCourse.length || noIntake.length) && canManage ? <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="assign-queue">
+          {n ? <p><i className="ri-user-add-line mr-1" aria-hidden="true" /><b>{n} student{n === 1 ? "" : "s"} waiting for a batch.</b> Open the course marked &ldquo;to assign&rdquo;, then Assign batch.</p> : null}
+          {noIntake.length ? <p><i className="ri-time-line mr-1" aria-hidden="true" /><b>{noIntake.length} waiting for their course setup:</b>{" "}
+            {noIntake.map((x, k) => <span key={x.studentId}>{k ? ", " : ""}<Link to={`/admin/students/${x.studentId}`} className="font-semibold underline hover:text-primary-700">{x.name}</Link> ({x.courses.map(codeOf).join(", ")})</span>)}.
+            {" "}Finish that course&rsquo;s setup; they then show in its intake.</p> : null}
+          {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): students with no course are listed here, not under every course; no configurable value. */}
+          {noCourse.length ? <p><i className="ri-question-line mr-1" aria-hidden="true" /><b>{noCourse.length} student{noCourse.length === 1 ? " has" : "s have"} no course yet:</b>{" "}
+            {noCourse.map((x, k) => <span key={x.studentId}>{k ? ", " : ""}<Link to={`/admin/students/${x.studentId}`} className="font-semibold underline hover:text-primary-700">{x.name}</Link></span>)}.
+            {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): guidance wording only; no configurable value. */}
+            {" "}Open the student and use Enrol in course; they then show in that course.</p> : null}
+        </div> : null;
       })()}
       {(() => {
         const unfinished = ready ? groups.filter((g) => ready[g.id] === false) : [];
@@ -509,7 +524,7 @@ export default function CohortsPage() {
         {groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false)).map((g) => {
           const has = g.rows.length > 0 || cohortGroups.some((x) => x.courseId === g.id) || !!importWaiting[g.id];
           // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): "move the count of students waiting to the top"; no configurable value.
-          const toAssign = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(g.id) || !x.courses.length).length;
+          const toAssign = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(g.id)).length;
           return <section key={g.id} className="rounded-xl border border-background-200 bg-background-50 shadow-sm">
             <button type="button" aria-expanded={isOpen(g.id, has)} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen(g.id, has) }))} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">
               <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
@@ -629,7 +644,9 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       return <li key={st.studentId} className="rounded-lg border border-background-200 bg-white p-3 shadow-sm">
         <div className="flex items-start gap-2">
           <Link to={`/admin/students/${st.studentId}`} className="min-w-0 flex-1 font-semibold leading-tight text-foreground-950 hover:text-primary-700">{st.name}
-            <span className="block text-xs font-normal text-foreground-500">{st.number ?? ""}{!st.courses.length ? `${st.number ? " · " : ""}no course yet` : ""}</span></Link>
+            <span className="block text-xs font-normal text-foreground-500">{st.number ?? ""}
+              {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): the course the student chose in aXcelerate, shown for staff; no configurable value. */}
+              {(st.fromAxcelerate ?? []).map((a) => <span key={a.code} className="block">aXcelerate: {a.code}{a.status ? ` · ${a.status}` : ""}{a.start ? ` · started ${day(a.start)}` : ""}</span>)}</span></Link>
           <div role="group" aria-label={`${st.name}: calendar`} className="inline-flex shrink-0 overflow-hidden rounded-md border border-background-300 text-xs font-bold">
             {(["coe", "voe"] as const).map((c) => <button key={c} type="button" aria-pressed={cal === c} onClick={() => set({ cal: c, pre: undefined, reg: undefined })}
               className={`px-2.5 py-1 ${cal === c ? (c === "coe" ? "bg-primary-600 text-white" : "bg-sky-700 text-white") : "bg-white text-foreground-700"}`}>{c === "coe" ? "CoE" : "VoE"}</button>)}

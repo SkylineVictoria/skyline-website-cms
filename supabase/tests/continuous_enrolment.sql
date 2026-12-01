@@ -378,6 +378,22 @@ begin
   perform pg_temp.chk('intake-enrol', 'the intake side offers its next Regular and PreReq starts',
    exists (select 1 from jsonb_array_elements(opts->'sides') x where x->>'groupId' = gv::text and jsonb_array_length(x->'regularStarts') = 2 and jsonb_array_length(x->'prereqStarts') = 2),
    (select x::text from jsonb_array_elements(opts->'sides') x where x->>'groupId' = gv::text));
+  -- ASSIGN-COURSE-FROM-AXCELERATE (20261201280000): a student whose aXcelerate qualification import failed shows under that course only
+  declare sa uuid; v_conn2 uuid; v_run uuid; o2 jsonb; begin
+   update public.cms_courses set code = 'ZZCEB' where id = cB;
+   sa := pg_temp.mk_student(v_agency, 'ZZ CE From aXcelerate');
+   select id into v_conn2 from public.integration_connections where connector_id = 'axcelerate' limit 1;
+   if v_conn2 is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn2; end if;
+   insert into public.axcelerate_import_runs(connection_id, mode, entities) values (v_conn2, 'page', array['qualification']) returning id into v_run;
+   insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn2, 'student', '990001', 'enrollment_students', sa::text);
+   insert into public.axcelerate_import_errors(run_id, entity, message, raw)
+    values (v_run, 'qualification', 'This application cannot be submitted yet.', jsonb_build_object('CONTACTID', 990001, 'CODE', 'ZZCEB', 'STATUS', 'In Progress', 'STARTDATE', '2026-03-02 00:00'));
+   o2 := public.intake_enrol_options();
+   perform pg_temp.chk('intake-enrol', 'a student whose aXcelerate qualification did not import shows under that course only, marked from aXcelerate',
+    exists (select 1 from jsonb_array_elements(o2->'students') x where x->>'studentId' = sa::text and x->'courses' = jsonb_build_array(cB)
+            and x->'fromAxcelerate'->0->>'status' = 'In Progress'),
+    (select x::text from jsonb_array_elements(o2->'students') x where x->>'studentId' = sa::text));
+  end;
   -- REGULAR-AFTER-PREREQ (20261201260000): a Regular start before the chosen PreReq run has finished is refused
   begin perform public.intake_enrol_student(gv, sv, base + 50, base + 45); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a Regular start before the PreReq run ends is refused', t = 'refused', t);

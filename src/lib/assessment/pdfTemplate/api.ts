@@ -72,7 +72,7 @@ export const OUTPUT_BUCKET = "assessment-output";
  * Stores a PDF of a final attempt (named by its SHA-256) and records it with the snapshot, marking (and acknowledgement) hashes it
  * was drawn from: "final" at the trainer's sign-off, "acknowledged" once the student has acknowledged (the official record).
  */
-export async function storeFinalPdf(attemptId: string, bytes: Uint8Array, kind: "final" | "acknowledged" = "final"): Promise<{ path: string; pdf_sha256: string; snapshot_hash: string }> {
+export async function storeFinalPdf(attemptId: string, bytes: Uint8Array, kind: "final" | "acknowledged" | "office_use" = "final"): Promise<{ path: string; pdf_sha256: string; snapshot_hash: string }> {
   const sha = await sha256Hex(bytes);
   const path = `${attemptId}/${kind}-${sha}.pdf`;
   const { error } = await supabase.storage.from(OUTPUT_BUCKET).upload(path, new Blob([bytes.slice()], { type: "application/pdf" }), { contentType: "application/pdf", upsert: false });
@@ -95,6 +95,15 @@ export async function ensureAcknowledgedCopy(bundle: PdfBundle): Promise<boolean
   return true;
 }
 
+/** ASM-OFFICE-USE: stores the office-use copy of a final attempt once (an Admin, right after office use). True when stored now. */
+export async function ensureOfficeUseCopy(bundle: PdfBundle): Promise<boolean> {
+  const a = bundle.attempts.find((x) => x.attemptNo === bundle.attemptNo);
+  const kinds = new Set((a?.outputs ?? []).map((o) => o.kind));
+  if (!a || a.state !== "final" || !bundle.officeUse || kinds.has("office_use")) return false;
+  await storeFinalPdf(a.id, await buildStampedPdf(bundle, { trainer: true }), "office_use");
+  return true;
+}
+
 export async function downloadOutput(path: string): Promise<Uint8Array> {
   const { data, error } = await supabase.storage.from(OUTPUT_BUCKET).download(path);
   if (error || !data) throw new Error("The stored PDF could not be opened.");
@@ -106,7 +115,12 @@ export async function buildStampedPdf(bundle: PdfBundle, opts: { attemptNo?: num
   const [{ stampPdf }, { stampValues }, original] = await Promise.all([import("./stamp"), import("./output"), downloadWorkbook(bundle.template.pdf.path)]);
   const cur = bundle.attempts.find((a) => a.attemptNo === (opts.attemptNo ?? bundle.attemptNo));
   const footer = cur?.snapshot ? `Submission snapshot SHA-256 ${cur.snapshot.hash}` : undefined;
-  return (await stampPdf(original, bundle.template, stampValues(bundle, opts), { footer, continuedAtEnd: opts.continuedAtEnd, letterhead: await workbookLetterhead() })).bytes;
+  const bytes = (await stampPdf(original, bundle.template, stampValues(bundle, opts), { footer, continuedAtEnd: opts.continuedAtEnd, letterhead: await workbookLetterhead() })).bytes;
+  // ASM-OFFICE-USE (owner 2026-12-01): once office use is done, the trainer's copies end with the Office use page; earlier results print as before
+  if (!opts.trainer || !bundle.officeUse) return bytes;
+  const { appendOfficeUsePage } = await import("./officeUsePage");
+  const rec = cur?.snapshot?.record;
+  return appendOfficeUsePage(bytes, bundle.officeUse, { student: rec?.studentName, unit: [rec?.unitCode, rec?.unitName].filter(Boolean).join(" ") || undefined });
 }
 
 let letterheadCache: Promise<{ pdf: Uint8Array; height: number } | null> | null = null;

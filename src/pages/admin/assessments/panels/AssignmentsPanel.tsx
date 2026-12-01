@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { awaitingLabel, doneLabel } from "@/pages/admin/lib/officeUse";
 import { Link } from "react-router-dom";
 import { Badge, Button, Field, Modal, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { Drawer } from "@/pages/admin/components/rto/shared";
@@ -397,6 +398,8 @@ export function AssignmentDrawer({ assignment: a, onClose, onChanged, onOpenAtte
                   {s.override ? <span title={s.overrideReason ?? ""} data-testid="student-override"><Badge tone="warn">override · opens {fmtDateTime(s.availableFrom ?? s.dueAt)}</Badge></span> : null}
                   {s.extensionNeeded ? <Badge tone="warn">extension needed</Badge> : null}
                   {s.addedManually ? <Badge tone="accent">added</Badge> : null}
+                  {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
+                  {s.officeUse && s.officeUse.status !== "superseded" ? <span className={`text-[11px] ${s.officeUse.status === "awaiting" ? "font-semibold text-amber-800" : "text-foreground-600"}`} data-testid="student-office-use">{s.officeUse.status === "awaiting" ? awaitingLabel(s.officeUse) : doneLabel(s.officeUse)}</span> : null}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <Toggle label="Excluded" checked={s.excluded} onChange={(v) => void setStudent(s.studentId, { excluded: v })} />

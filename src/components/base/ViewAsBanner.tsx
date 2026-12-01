@@ -34,6 +34,8 @@ export default function ViewAsBanner() {
     <div role="status" data-testid="view-as-banner" className="fixed inset-x-0 bottom-3 z-[1000] mx-auto flex w-fit max-w-[95vw] flex-wrap items-center gap-2 rounded-full border border-primary-300 bg-foreground-950 px-4 py-2 text-sm text-background-50 shadow-lg">
       <i className="ri-eye-line" aria-hidden="true" />
       <span>{state.personName ? <>Signed in as <b>{state.personName}</b> ({VIEW_LABELS[state.kind].toLowerCase()})</> : <>Viewing as <b>Test {VIEW_LABELS[state.kind]}</b></>}</span>
+      {/* // rule-policy: technical view-as-guard VIEW-AS-GUARD (owner 2026-12-01): says what Switch view refuses (the database enforces it); no value of its own. */}
+      <span className="text-xs text-background-50/80" data-testid="view-as-blocked">Signing, marking, sign-off and office use are blocked here.</span>
       <label className="sr-only" htmlFor="view-as-switch">Switch view</label>
       <SearchableSelect id="view-as-switch" disabled={busy} value={state.personName ? "" : state.kind} onChange={(e) => run(() => switchView(e.target.value as ViewKind))}
         className="rounded-md border border-background-50/30 bg-foreground-900 px-2 py-1 text-sm text-background-50">

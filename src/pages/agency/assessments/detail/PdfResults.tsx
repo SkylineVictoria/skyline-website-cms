@@ -39,6 +39,8 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
   const released = a.state === "returned" || a.state === "final";
   const t = bundle.template;
   const competent = a.outcome === "S";
+  // ASM-OFFICE-USE (owner 2026-12-01 decision G): a final result shows once the office checks it (the database withholds the outcome until then)
+  const finalising = a.state === "final" && !a.outcome;
   const show = async () => { setDrawing(true); try { setPdf(await buildStampedPdf(bundle, { trainer: released })); } catch (e) { setError(e instanceof Error ? e.message : "The workbook could not be drawn."); } finally { setDrawing(false); } };
   const download = async () => {
     if (!a.output) return;
@@ -51,7 +53,9 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
     <div className={CARD}>
       <p className="text-xs font-semibold uppercase tracking-wide text-primary-700">{unit} · attempt {a.attemptNo}</p>
       {released ? <>
-        <p className={`mt-1 font-heading text-2xl font-bold ${competent ? "text-green-700" : "text-amber-800"}`} data-testid="overall-outcome">{competent ? "Competent" : "Not Yet Competent"}</p>
+        {finalising ? <p className="mt-1 font-heading text-2xl font-bold text-primary-800" data-testid="result-finalising">Result being finalised</p>
+          : <p className={`mt-1 font-heading text-2xl font-bold ${competent ? "text-green-700" : "text-amber-800"}`} data-testid="overall-outcome">{competent ? "Competent" : "Not Yet Competent"}</p>}
+        {finalising ? <p className="mt-1 text-sm text-foreground-700">Your trainer has finished marking. The office is checking it; your result appears here once that is done.</p> : null}
         {a.overallFeedback ? <p className="mt-1 whitespace-pre-wrap text-sm text-foreground-800">{a.overallFeedback}</p> : null}
         {a.signoff ? <p className="mt-2 text-xs text-foreground-500">Signed off by {a.signoff.signerName} on {new Date(a.signoff.signedAt).toLocaleDateString("en-AU")}</p> : null}
         {a.state === "returned" && nextOpen ? <div className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" data-testid="resubmit">
@@ -76,7 +80,7 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
       })}
     </div> : null}
 
-    {released ? <Acknowledge attemptId={a.id} signed={a.acknowledgement} onDone={load} /> : null}
+    {released && !finalising ? <Acknowledge attemptId={a.id} signed={a.acknowledgement} onDone={load} /> : null}
 
     <div className={`${CARD} space-y-3`}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-heading text-base font-semibold text-foreground-950">Your workbook</h2>

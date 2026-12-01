@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(661);
+select plan(672);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -1411,5 +1411,35 @@ select is((public.comms_hold_admin('save_events', '{"holdEvents": ["assessment_m
 select pg_temp.as_postgres();
 select ok(public.comms_event_held('assessment_marked') and not public.comms_event_held('assessment_due_soon'), 'HOLD only the listed events are held');
 select ok(exists (select 1 from public.comms_testing_mode_audit where reason = 'hold marking only' and after->'hold_events' = '["assessment_marked"]'::jsonb), 'HOLD the change is in the audit');
+-- ---------------------------------------------------------------- ASM-EXTENSION-LATER / -REMIND, ASM-ADD-STUDENT, ASM-NO-ASSESSOR (owner 2026-12-01)
+update public.comms_testing_mode set hold_events = '{}' where id;
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select public.asm_admin('assignment_student_set', jsonb_build_object('id', pg_temp.v('assignment'), 'studentId', 'e5000000-0000-0000-0000-000000000013',
+  'dueAt', (select due_at - interval '2 days' from public.asm_assignments where id = pg_temp.v('assignment'))));
+select pg_temp.as_postgres();
+select is(public.asm_due_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000013'), (select due_at from public.asm_assignments where id = pg_temp.v('assignment')),
+  'EXT a student date before the assignment''s due date never makes the student due earlier (the later date applies)');
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000013', 'due_soon', 'EXT due', 'b', null, pg_temp.v('assignment'), null);
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select public.asm_admin('assignment_student_set', jsonb_build_object('id', pg_temp.v('assignment'), 'studentId', 'e5000000-0000-0000-0000-000000000013', 'reason', 'medical certificate',
+  'dueAt', (select greatest(due_at, coalesce(late_until, due_at)) + interval '10 days' from public.asm_assignments where id = pg_temp.v('assignment'))));
+select pg_temp.as_postgres();
+select is(public.asm_due_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000013'), (select greatest(due_at, coalesce(late_until, due_at)) + interval '10 days' from public.asm_assignments where id = pg_temp.v('assignment')),
+  'EXT a later extension is the student''s due date');
+select ok((select due_changed_at is not null from public.asm_assignment_students where assignment_id = pg_temp.v('assignment') and student_id = 'e5000000-0000-0000-0000-000000000013'),
+  'EXT the change of date is recorded (the daily sweep counts only reminders after it)');
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000013', 'due_soon', 'EXT due', 'b', null, pg_temp.v('assignment'), null);
+select is((select count(*)::int from public.asm_notifications where title = 'EXT due'), 2, 'EXT after an extension the student is reminded again (due soon / overdue once per new date)');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
+select throws_ok(format($$select public.asm_assignment_student_candidates('%s', 'sue')$$, pg_temp.v('assignment')), '42501', null, 'ADD only an Admin or RTO Manager searches students to add');
+select throws_ok($$select public.asm_intake_trainer_counts(array['f5000000-0000-0000-0000-000000000011'::uuid])$$, '42501', null, 'NOASSESSOR only an Admin or RTO Manager reads the trainer counts');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select ok(public.asm_assignment_student_candidates(pg_temp.v('assignment'), 'sue') @> '[{"id": "e5000000-0000-0000-0000-000000000012"}]', 'ADD a student outside the intake is offered');
+select is(jsonb_array_length(public.asm_assignment_student_candidates(pg_temp.v('assignment'), 'sam student')), 0, 'ADD a student already taking the assignment is not offered');
+select ok((public.asm_intake_trainer_counts(array['f5000000-0000-0000-0000-000000000011'::uuid]) ? 'f5000000-0000-0000-0000-000000000011'), 'NOASSESSOR trainer count per intake for the Assign dialog');
+select public.asm_admin('assignment_student_set', jsonb_build_object('id', pg_temp.v('assignment'), 'studentId', 'e5000000-0000-0000-0000-000000000012', 'addedManually', true));
+select pg_temp.as_postgres();
+select ok('e5000000-0000-0000-0000-000000000012'::uuid in (select public.asm_assignment_eligible(pg_temp.v('assignment'))), 'ADD the added student takes the assignment');
+select is((select count(*)::int from public.asm_notifications where recipient_auth_user = 'a5000000-0000-0000-0000-000000000012' and assignment_id = pg_temp.v('assignment') and event = 'published'), 1, 'ADD the added student is told once');
 select * from finish();
 rollback;

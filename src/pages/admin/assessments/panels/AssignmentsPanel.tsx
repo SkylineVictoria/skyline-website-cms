@@ -113,6 +113,16 @@ function CreateDrawer({ assessmentId, courseId, assignments, onClose, onDone }: 
     if (target !== "intake") return;
     for (const id of picked) if (!(id in windows)) void masterWindow(assessmentId, batches.find((b) => b.id === id)?.intakeId ?? id).then((w) => setWindows((x) => ({ ...x, [id]: w })));
   }, [target, picked, assessmentId, batches, windows]);
+  // ASM-NO-ASSESSOR (owner 2026-12-01): warn (not block) when a picked batch / intake has no trainer and no extra assessor is chosen
+  const [intakeTrainers, setIntakeTrainers] = useState<Record<string, number>>({});
+  useEffect(() => {
+    const ids = [...new Set(picked.map((id) => batches.find((b) => b.id === id)?.intakeId ?? id))].filter((id) => !(id in intakeTrainers));
+    if (target !== "intake" || ids.length === 0) return;
+    void supabase.rpc("asm_intake_trainer_counts", { p_intakes: ids }).then(({ data, error }) => { if (!error) setIntakeTrainers((x) => ({ ...x, ...((data ?? {}) as Record<string, number>) })); });
+  }, [target, picked, batches, intakeTrainers]);
+  const noAssessor = trainers.length > 0 ? [] : target === "batch"
+    ? (unitBatches ?? []).filter((b) => pickedUnit.includes(b.id) && !assigned.has(b.id) && !b.trainer).map((b) => b.name)
+    : picked.filter((id) => intakeTrainers[batches.find((b) => b.id === id)?.intakeId ?? id] === 0).map((id) => batches.find((b) => b.id === id)?.name ?? "An intake");
   const useBatchDates = !ownDates;
   const missingMaster = target === "intake" && useBatchDates && picked.some((id) => windows[id] === null);
   const chosen = target === "batch" ? pickedUnit : picked;
@@ -162,10 +172,13 @@ function CreateDrawer({ assessmentId, courseId, assignments, onClose, onDone }: 
         <Field label="Late submissions until" required={lateAllowed === true} hint={lateHint(lateAllowed)}><TextInput type="datetime-local" value={lateUntil} onChange={(e) => setLateUntil(e.target.value)} data-testid="assignment-late-until" /></Field></>}
         {/* // rule-policy: technical asm-late-setting-read Reads the existing late_submission setting (allow / block, block when none); the owner's rule adds no new value. */}
         {target === "batch" && lateAllowed && !ownDates ? <p className="text-xs text-foreground-600" data-testid="assign-late-rule">Late work is allowed: each batch accepts it until its last day + {lateDays} day{lateDays === 1 ? "" : "s"} (Business rule "Late work accepted for").</p> : null}
+        {noAssessor.length ? <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status" data-testid="assign-no-assessor">
+          No assessor: {noAssessor.join(", ")} {noAssessor.length === 1 ? "has" : "have"} no trainer. Until one is set, only an Admin or RTO Manager can mark it and no trainer is told about submissions. Choose an extra assessor under Advanced, or set the {target === "batch" ? "batch's trainer" : "intake's trainers"} first.
+        </p> : null}
         <details className="rounded-xl border border-background-200 bg-white" data-testid="assign-advanced">
           <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-foreground-900">Advanced <span className="font-normal text-foreground-500">· extra assessors, own dates, sessions, notes</span></summary>
           <div className="space-y-4 border-t border-background-200 p-3">
-            <Field label={target === "batch" ? "Extra assessors (the batch's trainer is always an assessor)" : "Extra assessors (the intake's trainers are always assessors)"}><Select multiple size={4} value={trainers} onChange={(e) => setTrainers([...e.target.selectedOptions].map((o) => o.value))}>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.isTrainer ? "" : " (no trainer role)"}</option>)}</Select></Field>
+            <Field label={target === "batch" ? "Extra assessors (the batch's trainer is always an assessor)" : "Extra assessors (the intake's trainers are always assessors)"}><Select multiple size={4} value={trainers} onChange={(e) => setTrainers([...e.target.selectedOptions].map((o) => o.value))}>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.email ? ` · ${s.email}` : ""}{s.isTrainer ? "" : " (no trainer role)"}</option>)}</Select></Field>
             <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" checked={ownDates} onChange={(e) => setOwnDates(e.target.checked)} data-testid="assign-own-dates" /> Set my own dates (they then no longer follow the {target === "batch" ? "batch" : "Master"})</label>
             {ownDates ? <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Available from"><TextInput type="datetime-local" value={availableFrom} onChange={(e) => setAvailableFrom(e.target.value)} /></Field>
@@ -262,6 +275,7 @@ export function AssignmentDrawer({ assignment: a, onClose, onChanged, onOpenAtte
                 <AttemptChips student={s} onOpenAttempt={onOpenAttempt} />
               </li>))}</ul>
           )}
+          <AddStudent assignmentId={a.id} onAdded={async (name) => { push(`${name} added: they take this assessment and are told.`); await load(); onChanged(); }} />
         </div>
       </div>
       {extending ? <ExtendDialog assignmentId={a.id} student={extending} onClose={() => setExtending(null)} onDone={async () => { setExtending(null); push("Extension saved for this student."); await load(); onChanged(); }} /> : null}
@@ -292,6 +306,51 @@ function AttemptChips({ student: s, onOpenAttempt }: { student: AssignmentStuden
   );
 }
 
+/** ASM-ADD-STUDENT (owner 2026-12-01): add one student who is not in the batch / intake (Admin / RTO Manager; the database checks it). */
+type Candidate = { id: string; name: string; email: string | null; courses: string | null };
+function AddStudent({ assignmentId, onAdded }: { assignmentId: string; onAdded: (name: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [list, setList] = useState<Candidate[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!open) return;
+    const term = q.trim();
+    if (term.length < 2) { setList(null); return; }
+    let off = false;
+    const timer = setTimeout(() => {
+      void supabase.rpc("asm_assignment_student_candidates", { p_assignment: assignmentId, p_query: term }).then(({ data, error: e }) => {
+        if (off) return;
+        if (e) { setError(e.message); setList([]); } else { setError(""); setList((data ?? []) as Candidate[]); }
+      });
+    }, 250);
+    return () => { off = true; clearTimeout(timer); };
+  }, [open, q, assignmentId]);
+  const add = async (c: Candidate) => {
+    setBusy(true); setError("");
+    try { await asmAdmin("assignment_student_set", { id: assignmentId, studentId: c.id, addedManually: true }); setQ(""); setList(null); setOpen(false); await onAdded(c.name); }
+    catch (e) { setError(fail(e)); } finally { setBusy(false); }
+  };
+  if (!open) return <Button size="sm" variant="outline" icon="ri-user-add-line" className="mt-2" data-testid="add-student-open" onClick={() => setOpen(true)}>Add a student</Button>;
+  return (
+    <div className="mt-2 space-y-2 rounded-xl border border-background-200 bg-white p-3" data-testid="add-student">
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1"><Field label="Add a student who is not in the batch or intake" hint="Search by name or email (at least 2 characters). Active students only."><TextInput autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or email" data-testid="add-student-search" /></Field></div>
+        <Button size="sm" variant="ghost" onClick={() => { setOpen(false); setQ(""); setList(null); setError(""); }}>Close</Button>
+      </div>
+      {error ? <p className="text-sm text-primary-700" role="alert">{error}</p> : null}
+      {list === null ? null : list.length === 0 ? <p className="text-sm text-foreground-600">No matching student who is not already taking it.</p> : (
+        <ul className="divide-y divide-background-100 overflow-hidden rounded-lg border border-background-200">{list.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm" data-testid="add-student-row">
+            <span className="min-w-0 flex-1 break-words"><span className="font-medium text-foreground-900">{c.name}</span>{c.email ? <span className="text-foreground-600"> · {c.email}</span> : null}{c.courses ? <span className="text-xs text-foreground-500"> · {c.courses}</span> : null}</span>
+            <Button size="sm" disabled={busy} onClick={() => void add(c)}>Add</Button>
+          </li>))}</ul>
+      )}
+    </div>
+  );
+}
+
 /** ASM-END-DATE-RESET: an extension for one student (admin only). A date after their end date needs a reason and moves only their end date. */
 function ExtendDialog({ assignmentId, student, onClose, onDone }: { assignmentId: string; student: AssignmentStudent; onClose: () => void; onDone: () => Promise<void> }) {
   const [due, setDue] = useState(toLocalInput(student.endAt ?? student.dueAt));
@@ -310,7 +369,7 @@ function ExtendDialog({ assignmentId, student, onClose, onDone }: { assignmentId
     <Modal open title={`Extend: ${student.name}`} onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button data-testid="extend-submit" disabled={busy || !chosen || (later && reason.trim().length < 3)} onClick={() => void save()}>{busy ? "Saving…" : "Save extension"}</Button></>}>
       <div className="space-y-3 text-sm" data-testid="extend-dialog">
         {/* // rule-policy: technical asm-extension-wording ASM-END-DATE-RESET (owner 2026-11-30 decisions 1-2): explains the end date and the per-student extension; no value of its own. */}
-        <p className="text-foreground-700">Current end date: <strong>{fmtDateTime(student.endAt ?? student.dueAt)}</strong>. An extension applies to this student only; the assignment and the batch keep their dates. Resubmissions are never due after the student's end date.</p>
+        <p className="text-foreground-700">Current end date: <strong>{fmtDateTime(student.endAt ?? student.dueAt)}</strong>. An extension applies to this student only; the assignment and the batch keep their dates. The student is due on the later of this date and the assignment's due date (a batch that moves later moves them too), and is reminded again for the new date. Resubmissions are never due after the student's end date.</p>
         <Field label="New due date (Melbourne time)"><TextInput type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} data-testid="extend-date" /></Field>
         {/* // rule-policy: technical asm-extension-reason-field ASM-END-DATE-RESET (owner 2026-11-30 decision 2): the reason is required only for a later end date. */}
         <Field label="Reason" required={later} hint={later ? "Required: this moves the student's end date. Recorded in the audit with the old and new dates." : "Optional for an earlier date."}><TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="extend-reason" /></Field>

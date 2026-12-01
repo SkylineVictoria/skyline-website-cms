@@ -281,6 +281,11 @@ export default function CohortsPage() {
   // a course shows ONE intake card holding its CoE batch and VoE batch side by side (each the Regular batch of that calendar's intake),
   // the Prerequisite batches when the course has prerequisite units, and the Catch-up batches. A side not set up yet says what it needs.
   const [views, setViews] = useState<Record<string, "coe" | "voe" | "all">>({});
+  // ASSIGN-POPUP (owner 2026-12-01: "click '1 to assign': a popup to choose the PreReq batch, then the Regular batch from it, and Assign batch"):
+  // the course's Students to assign cards in a popup; the intake stays as it is.
+  const [assignFor, setAssignFor] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState("");
+  const openAssign = (courseId: string) => { setAssignError(""); setAssignFor(courseId); };
   const intakeCard = (courseId: string, code: string, list: CohortGroup[]) => {
     const coe = list.find((x) => x.calendar === "coe"), voe = list.find((x) => x.calendar === "voe");
     const sides = [coe, voe].filter((x): x is CohortGroup => !!x);
@@ -320,7 +325,8 @@ export default function CohortsPage() {
 
           {/* STUDENT-COUNTS (owner 2026-12-01: "2 not assigned should come with the student count"): students in the intake (each once) and those to assign. */}
           <span className="w-full text-xs text-foreground-600 sm:w-auto">Starts <b>{fmt(start)}</b> · {inIntake} student{inIntake === 1 ? "" : "s"}
-            {waiting.length ? <b className="text-amber-800"> · {waiting.length} student{waiting.length === 1 ? "" : "s"} to assign</b> : null}</span>
+            {waiting.length ? <b role="link" tabIndex={0} className="cursor-pointer text-amber-800 underline" onClick={(e) => { e.stopPropagation(); openAssign(courseId); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); openAssign(courseId); } }}> · {waiting.length} student{waiting.length === 1 ? "" : "s"} to assign</b> : null}</span>
         </button>
         {/* INTAKE-VIEW (owner, 2026-12-01): CoE shown first; VoE or All on a click, so the admin can pick. */}
         <div role="group" aria-label="Show" className="inline-flex overflow-hidden rounded-md border border-background-300 text-[11px] font-bold">
@@ -530,7 +536,9 @@ export default function CohortsPage() {
               <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
               <span className="font-semibold text-foreground-950">{g.name}</span>
               {ready && !ready[g.id] ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Setup not finished</span> : null}
-              {toAssign ? <span className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white">{toAssign} to assign</span> : null}
+              {toAssign ? <span role="link" tabIndex={0} title="Open the students to assign" onClick={(e) => { e.stopPropagation(); openAssign(g.id); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); openAssign(g.id); } }}
+                className="cursor-pointer rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white hover:bg-amber-600">{toAssign} to assign <i className="ri-arrow-right-line" aria-hidden="true" /></span> : null}
               <span className="ml-auto text-xs text-foreground-600">{(() => {
                 // COURSE-STUDENTS (owner 2026-12-01: "it says 0 imported; it must show how many students are in this course"): the students of
                 // the course's intakes (imported ones included), and those still waiting to be placed.
@@ -576,6 +584,17 @@ export default function CohortsPage() {
         {!cohortGroups.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No intakes yet. A course's CoE and VoE intakes are created when its setup is finished (Courses).</p> : null}
       </div>
       {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
+      {(() => {
+        const code = courses.find((c) => c.id === assignFor)?.code ?? "";
+        // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
+        const list = assignFor ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(assignFor)) : [];
+        return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-3xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
+          {assignError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{assignError}</p> : null}
+          {/* // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): Assign batch from the popup; no configurable value. */}
+          {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts}
+            onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
+        </Modal>;
+      })()}
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
         {current ? (() => {
           const g = cohortGroups.find((x) => (x.catchUps ?? []).includes(current.id) || Object.values(x.batches).includes(current.id));

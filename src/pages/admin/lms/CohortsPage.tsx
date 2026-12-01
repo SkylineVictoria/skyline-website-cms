@@ -321,15 +321,42 @@ export default function CohortsPage() {
     </div>;
   };
 
+  // BATCH-ON-HOLD (owner, 2026-12-01: "allow activating and deactivating a batch so its resources get free when it is not in use"):
+  // a batch nobody is in can be put on hold (its future classes wait, its rooms and trainers are free) and activated again.
+  const [inactive, setInactive] = useState<Record<string, boolean>>({});
+  const [toggling, setToggling] = useState("");
+  const rowIds = rows.map((r) => r.id).join(",");
+  useEffect(() => {
+    if (!rowIds) { setInactive({}); return; }
+    let live = true;
+    void supabase.from("intake_batches").select("id,is_active").in("id", rowIds.split(",")).then(({ data }) => {
+      if (live) setInactive(Object.fromEntries(((data ?? []) as { id: string; is_active: boolean | null }[]).filter((x) => x.is_active === false).map((x) => [x.id, true])));
+    });
+    return () => { live = false; };
+  }, [rowIds]);
+  const setActive = async (c: Cohort, active: boolean) => {
+    if (!active && !window.confirm(`Deactivate ${c.name}? Its future classes go on hold and their rooms and trainers become free for other batches. You can activate it again while they are still free.`)) return;
+    setToggling(c.id); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("batch_set_active", { p_batch: c.id, p_active: active });
+    setToggling("");
+    if (e) { setError(e.message); return; }
+    const r = data as { held?: number; kept?: number; restored?: number };
+    // rule-policy: technical batch-on-hold Reports what deactivating / activating did; classes with attendance or change history stay live.
+    setNotice(active ? `${c.name} is active again: ${r.restored ?? 0} classes back.` : `${c.name} is on hold: ${r.held ?? 0} future classes wait${r.kept ? ` (${r.kept} kept: attendance or changes on that day)` : ""}; their rooms and trainers are free.`);
+    setInactive((m) => ({ ...m, [c.id]: !active }));
+    await load();
+  };
   const card = (c: Cohort) => {
     const coe = c.calendar === "coe";
+    const onHold = !!inactive[c.id];
     const removable = canManage && !c.members; // any batch nobody is in (owner, 2026-11-30); its unused classes go with it
-    return <div key={c.id} className={`relative rounded-lg border ${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
+    return <div key={c.id} className={`relative rounded-lg border ${onHold ? "border-dashed opacity-75 " : ""}${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
       <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full px-3 py-2.5 pr-10 text-left">
         <div className="flex flex-wrap items-center gap-1.5">
           {c.type === "regular" ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${coe ? "bg-primary-600" : "bg-sky-700"}`}>{coe ? "CoE" : "VoE"}</span>
             : <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{c.unitCode ?? "Unit"}</span>}
           <span className="truncate text-sm font-semibold text-foreground-950">{c.name}</span>
+          {onHold ? <span className="rounded-full bg-background-200 px-1.5 py-0.5 text-[11px] font-semibold text-foreground-700">On hold</span> : null}
         </div>
         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-foreground-700">
           <span>{c.type === "regular" ? <>Starts <b>{fmt(c.start)}</b></> : <><b>{fmt(c.start)}</b> – <b>{fmt(c.end)}</b></>}</span>
@@ -341,6 +368,11 @@ export default function CohortsPage() {
       {removable ? <button type="button" title="Remove" aria-label={`Remove ${c.name}`}
         onClick={() => { if (window.confirm(c.type === "regular" ? `Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : "VoE"} cohort ${c.name}? Nobody is in it; its ${c.classes ?? 0} classes are removed with it.` : `Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
         className="absolute right-2 top-2 rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
+      {canManage && (onHold || !c.members) ? <div className="border-t border-background-200 px-3 py-1.5">
+        <button type="button" disabled={toggling === c.id} onClick={() => void setActive(c, onHold)}
+          className={`text-xs font-semibold hover:underline disabled:opacity-50 ${onHold ? "text-green-700" : "text-foreground-600"}`}>
+          {toggling === c.id ? "…" : onHold ? "Activate (put its classes back)" : "Deactivate (free its rooms and trainers)"}</button>
+      </div> : null}
     </div>;
   };
 

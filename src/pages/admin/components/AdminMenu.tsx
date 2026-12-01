@@ -151,6 +151,18 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
   const children = expandRelated ? entry.related : entry.children;
   const open = expandRelated ? (submenu?.pathname === pathname ? submenu.open : current) : expanded;
   const toggle = expandRelated ? () => setSubmenu({ pathname, open: !open }) : onToggle;
+  // MENU-EXPAND (owner, 2026-12-01: "make Courses, Calendars and Cohort / Intake expandable; if you click on any view let it stay"): an entry
+  // that lists its pages under it folds with its chevron; the choice is kept in this browser, so moving between pages does not change it.
+  const nestKey = "menu-open:" + entry.id;
+  const [nestOpen, setNestOpen] = useState<boolean>(() => { try { return window.localStorage.getItem(nestKey) !== "closed"; } catch { return true; } });
+  const childCurrent = !!entry.related?.some((child) => isCurrent(child, pathname, search));
+  const showNested = nestOpen || childCurrent;
+  const chevronTurn = showNested ? "rotate-90" : "";
+  const toggleNested = () => setNestOpen((v) => {
+    const next = !(v || childCurrent);
+    try { window.localStorage.setItem(nestKey, next ? "open" : "closed"); } catch { /* private mode: not kept */ }
+    return next;
+  });
   const content = <>
     <i className={`${entry.icon} admin-nav-icon`} aria-hidden="true" />
     <span className="admin-nav-label">{entry.label}{trail ? <small>{trail}</small> : null}</span>
@@ -174,6 +186,14 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
             {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} nestRelated={NESTED.has(child.id)} />)}
           </ul> : null}
         </>
+      ) : entry.route && nestRelated && entry.related?.length ? (
+        <div className="flex items-center">
+          <Link to={entry.route} className="admin-nav-item min-w-0 flex-1" aria-current={current ? (entry.route !== pathname ? "location" : "page") : undefined}
+            data-current-branch={current} title={entry.label} onClick={close}>{content}</Link>
+          <button type="button" aria-expanded={showNested} aria-label={`${showNested ? "Fold" : "Open"} ${entry.label}`} onClick={toggleNested}
+            className="flex h-8 w-8 flex-none items-center justify-center rounded-md text-foreground-500 hover:bg-background-200">
+            <i className={`ri-arrow-right-s-line text-base ${chevronTurn}`} aria-hidden="true" /></button>
+        </div>
       ) : entry.route ? (
         <Link to={entry.route} className="admin-nav-item" aria-current={current ? (entry.related?.length && entry.route !== pathname ? "location" : "page") : undefined}
           data-current-branch={current} title={entry.label} onClick={close}
@@ -182,7 +202,7 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
           {entry.external ? <i className="ri-arrow-right-up-line admin-nav-chevron" aria-hidden="true" /> : null}
         </Link>
       ) : null}
-      {nestRelated && entry.related?.length ? <ul className="admin-nav-children" aria-label={entry.label}>
+      {nestRelated && entry.related?.length && showNested ? <ul className="admin-nav-children" aria-label={entry.label}>
         {entry.related.map((child) => <MenuEntry entry={child.related?.length ? child : { ...child, related: undefined }} key={child.id} close={close} nestRelated={!!child.related?.length} />)}
       </ul> : null}
     </li>

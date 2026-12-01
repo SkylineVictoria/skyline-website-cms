@@ -23,11 +23,16 @@ interface Props {
   onDetailed: (start: string, cycles: number) => void;
   backStep?: { label: string; onClick: () => void };
   onClose: () => void;
+  /** QUICK-REMEMBER (owner, 2026-12-01: "we already picked the start date and cycles, we can't insert them once more"): what was picked
+   *  last time (shown again), and each change (kept by the wizard for the Master CoE calendar). */
+  picked?: { start: string; cycles: number };
+  onPick?: (start: string, cycles: number) => void;
 }
 
-export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose }: Props) {
-  const [start, setStart] = useState("");
-  const [cycles, setCycles] = useState(10);
+export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick }: Props) {
+  const [start, setStart] = useState(picked?.start ?? "");
+  const [cycles, setCycles] = useState(picked?.cycles ?? 10);
+  useEffect(() => { onPick?.(start, cycles); }, [start, cycles, onPick]);
   const [breaks, setBreaks] = useState<Break[]>([]);
   const [prereq, setPrereq] = useState<{ code: string }[] | null>(null);
   const [busy, setBusy] = useState("");

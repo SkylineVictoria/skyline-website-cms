@@ -160,6 +160,10 @@ export default function LmsCoursesPage() {
     void supabase.rpc("course_prereq_units", { p_course: wizardCourse }).then(({ data }) => setPrereqOf((m) => ({ ...m, [wizardCourse]: ((data as unknown[] | null) ?? []).length > 0 })));
   }, [wizardCourse, prereqOf]);
   const hasPre = !!(wizardCourse && prereqOf[wizardCourse]);
+  // QUICK-REMEMBER (owner, 2026-12-01): the start date and cycles picked on the quick screen, per course, for the Master CoE calendar.
+  const [quickPick, setQuickPick] = useState<Record<string, { start: string; cycles: number }>>({});
+  const rememberPick = useCallback((courseId: string, start: string, cycles: number) =>
+    setQuickPick((m) => (m[courseId]?.start === start && m[courseId]?.cycles === cycles ? m : { ...m, [courseId]: { start, cycles } })), []);
   const navigate = useNavigate();
   // Step 4 to 5 (owner, 2026-11-20: no intake screen): the intake is made by itself on the master calendar's dates, named
   // "Intake N", CoE (changed to VoE in the timetable form), and the weekly timetable opens. Without a saved master the old
@@ -516,14 +520,14 @@ export default function LmsCoursesPage() {
         nextStep={{ label: "Finish and save course", onClick: () => setFinishAsk(wizard.courseId) }}
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "quick" && canEdit && selected?.id === wizard.courseId
-      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup"
+      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup" picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
         onDetailed={(start, cycles) => { setWizard({ courseId: wizard.courseId, step: "master", startDate: start || undefined, cycles }); setTab("master"); setReloadKey(k => k + 1); }}
         // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
         backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
         onDone={() => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); setReloadKey(k => k + 1); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
-      ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" initialStart={wizard.startDate} initialCycles={wizard.cycles}
+      ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
         onStudyLoad={load => setWizardLoad({ courseId: selected.id, load })} registeredWeeks={registeredWeeks(selected.duration)}
         // With an intake already on the course this is the last step: closing ends the wizard.
         onClose={() => { setWizard(w => (w && !detail?.intakes.length ? { ...w, hidden: true } : null)); setReloadKey(k => k + 1); }}

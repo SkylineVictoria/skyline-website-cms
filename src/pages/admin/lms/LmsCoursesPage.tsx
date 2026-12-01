@@ -9,7 +9,7 @@ import CricosOverview from "./CricosOverview";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import { CourseFacts } from "@/pages/admin/components/rto/CourseSteps";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { DangerDialog } from "@/pages/admin/components/ui";
+import { Button, DangerDialog, Modal } from "@/pages/admin/components/ui";
 import { invokeTga } from "@/pages/admin/lib/tga";
 import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSection";
 import TrainingGovBulkSync from "@/pages/admin/components/rto/TrainingGovBulkSync";
@@ -134,6 +134,9 @@ export default function LmsCoursesPage() {
   // CRM-COURSE-IMPORT (owner, 2026-12-01: "allow importing a course and its units as the student import from the CRM does"): aXcelerate's
   // course import (the course, its units, classes and trainers; a missing course is created as a Draft), from the Add course menu.
   const [crmImport, setCrmImport] = useState(false);
+  // FINISH-ASK (owner, 2026-12-01: "you can't use this course until you create the intake with the VoE and CoE master calendars and the
+  // VoE and CoE batches: continue creating it or save and finish the setup later?"): the course id asked about.
+  const [finishAsk, setFinishAsk] = useState("");
   const crmAllowed = useImportAllowed();
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -456,6 +459,17 @@ export default function LmsCoursesPage() {
       </div> : null}
     </header>
 
+    <Modal open={!!finishAsk} title="Finish the course setup?" width="max-w-lg" onClose={() => setFinishAsk("")}
+      footer={<div className="flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={() => { setFinishAsk(""); setWizard(null); setTab("overview"); setReloadKey(k => k + 1); }}>Save and finish setup later</Button>
+        <Button icon="ri-arrow-right-line" onClick={() => { const id = finishAsk; setFinishAsk(""); setWizard({ courseId: id, step: "master" }); setTab("master"); setReloadKey(k => k + 1); }}>Continue: CoE master calendar</Button>
+      </div>}>
+      <p className="text-sm text-foreground-800">The course and its unit hours are saved. You can't use <b>{courses.find(c => c.id === finishAsk)?.code ?? "this course"}</b> until its intakes are created, which needs:</p>
+      <ul className="mt-2 list-disc space-y-0.5 pl-6 text-sm text-foreground-800">
+        <li>CoE master calendar</li><li>VoE master calendar</li><li>CoE Regular Batch (its weekly class times)</li><li>VoE Regular Batch (its weekly class times)</li>
+      </ul>
+      <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
+    </Modal>
     {crmImport && canEdit ? <AxcelerateRecordImport kind="courses" startOpen onClose={() => setCrmImport(false)} onDone={() => setReloadKey(k => k + 1)} /> : null}
     <CourseFromDocuments open={fromDocs && canEdit} courses={courses} onClose={() => setFromDocs(false)}
       // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
@@ -482,7 +496,8 @@ export default function LmsCoursesPage() {
       ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 3 · Hours" onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
         // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE master calendars and
         // the weekly classes follow from the course page (Continue setup and the calendar tabs).
-        nextStep={{ label: "Finish and save course", onClick: () => { setWizard(null); setTab("overview"); setReloadKey(k => k + 1); } }}
+        // FINISH-ASK (owner, 2026-12-01): finishing asks whether to go on to the calendars and batches now or later.
+        nextStep={{ label: "Finish and save course", onClick: () => setFinishAsk(wizard.courseId) }}
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <StartDateBreaksEditor course={selected} stepLabel="Course setup"

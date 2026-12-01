@@ -9,7 +9,7 @@ import { shortDate } from "@/pages/admin/lib/rto";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import { Link } from "react-router-dom";
-import { autoWeek, useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { autoWeek, useWeekAvailability, weekHours, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
 type Calendar = "coe" | "voe";
 type PlanRow = { cycle: number; unitId: string; code: string; name: string; hours: number | null; weeks: number; startDate: string; endDate: string };
@@ -20,6 +20,7 @@ const LOOK: Record<Calendar, { name: string; chip: string; pace: string }> = {
   // rule-policy: technical prereq-pace VoE PreReq units run at the VoE weekly study hours (40), as the VoE master calendar does.
   voe: { name: "VoE PreReq master calendar", chip: "bg-sky-700 text-white", pace: "SLIT hours ÷ 40 a week" },
 };
+const NONE: Reserved[] = [];
 const blankWeek = (): WeekRow[] => [{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }];
 
 interface Props {
@@ -34,10 +35,12 @@ interface Props {
   /** PREREQ-BATCH-PAGES (owner, 2026-12-01): "calendar" (Calendars › Master CoE / VoE PreReq calendar) shows the dates only; "batch" (Cohort /
    *  Intake › CoE / VoE PreReq batches, and the setup wizard) shows what it inherits and sets the batch's week of classes. */
   mode?: "calendar" | "batch";
+  /** Classes already planned elsewhere in the wizard (the CoE and VoE batch weeks, not booked yet): their rooms and trainers are taken. */
+  reserved?: Reserved[];
 }
 
 // rule-policy: technical prereq-batch-page The editor opens as the batch page (week of classes) unless a page asks for the read-only calendar view.
-export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose, mode = "batch" }: Props) {
+export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose, mode = "batch", reserved = NONE }: Props) {
   const asBatch = mode === "batch";
   const look = LOOK[calendar];
   const [units, setUnits] = useState<{ unitId: string; code: string; name: string }[] | null>(null);
@@ -50,6 +53,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const [week, setWeek] = useState<WeekRow[]>(blankWeek);
   const [rows, setRows] = useState<PlanRow[]>([]);
   const [savedAt, setSavedAt] = useState(false);
+  const [otherWeek, setOtherWeek] = useState<Reserved[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -65,13 +69,16 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       const s = d[calendar];
       if (s) { setStart(s.startDate ?? ""); setEnd(s.endDate ?? ""); setCycles(s.cycles ?? 0); setRows(s.rows ?? []); }
       if (s?.saved) { setWeek(s.week?.length ? s.week : blankWeek()); setSavedAt(true); }
+      // The other PreReq batch's saved week (not booked as classes yet): its rooms and trainers are taken too.
+      setOtherWeek((d[calendar === "coe" ? "voe" : "coe"]?.week ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId })));
     });
     return () => { live = false; };
   }, [course.id, calendar]);
 
   const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const firstCycle = rows.filter((r) => r.cycle === 1);
-  const av = useWeekAvailability(week, start, lastEnd || start);
+  const taken = useMemo(() => [...reserved, ...otherWeek], [reserved, otherWeek]);
+  const av = useWeekAvailability(week, start, lastEnd || start, taken);
   // AUTO-WEEK (owner, 2026-12-01): the batch's week picked from what is free in Bookings: CoE 20 hours a week, VoE 40 (its pace).
   // rule-policy: technical prereq-pace The PreReq week aims at the calendar's weekly study load: CoE 20, VoE lms.voe_weekly_study_hours (40).
   const target = calendar === "voe" ? 40 : 20;

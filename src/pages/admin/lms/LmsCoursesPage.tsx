@@ -187,7 +187,7 @@ export default function LmsCoursesPage() {
   }, [wizard?.step, wizard?.courseId]);
   // One-time create (owner, 2026-11-21): NO database drafts. The CoE and VoE intakes do not exist during the wizard: the two daily timetables are kept
   // here in the browser and Finish creates both intakes on the master calendar's start date, books their classes and opens them together.
-  const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek } | null>(null);
+  const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek; startDate?: string } | null>(null);
   const [finishing, setFinishing] = useState(false);
   /** Daily timetable of one kind: an existing intake of that kind opens as before (editing); otherwise the draft screen opens. */
   // OPENING (owner, 2026-12-01: "the CoE regular batch didn't open on one click; the second click opened it"): the batch screen reads the lock,
@@ -209,6 +209,19 @@ export default function LmsCoursesPage() {
     finally { setOpening(""); }
   };
   /** Finish: both intakes are created now, each with its booked week and dated classes; nothing is left behind if a step fails. */
+  /** The course's CoE and VoE intakes with their batches, one request per calendar; the course goes live when everything is set. */
+  const createIntakes = async (courseId: string) => {
+    setOpening("Creating the intakes and their batches…");
+    const failed: string[] = [];
+    for (const cal of ["coe", "voe"] as const) {
+      const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
+      if (ob.error) failed.push(`${cal.toUpperCase()}: ${ob.error.message}`);
+    }
+    setOpening("");
+    if (failed.length) window.alert(`The course is set up, but not every intake was created (${failed.join("; ")}). Create them on Cohort / Intake.`);
+    await releaseLock();
+    setWizard(null); setReloadKey(k => k + 1);
+  };
   const finishWizard = async (courseId: string, startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek }) => {
     if (finishing) return;
     setFinishing(true);
@@ -232,15 +245,11 @@ export default function LmsCoursesPage() {
       await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId } });
       // INTAKE-ON-ONBOARD (owner, 2026-12-01): the CoE and VoE intakes with their Regular, Prerequisite and Catch-up batches.
       // The setup is kept if this fails (it is not undone): the intakes can be created on Cohort / Intake.
-      { const ob = await supabase.rpc("intake_onboard", { p_course: courseId }); if (ob.error) window.alert(`The course is set up, but its intakes were not created: ${ob.error.message} Create them on Cohort / Intake.`); }
-      await releaseLock();
-      setDrafts(null); setReloadKey(k => k + 1);
-      // PREREQ-MASTER-CALENDARS (owner, 2026-12-01): a course with prerequisite units goes on to its CoE and VoE PreReq master calendars,
-      // which the intakes' Prerequisite batches follow.
-      const pre = await supabase.rpc("course_prereq_units", { p_course: courseId });
-      if (((pre.data as unknown[] | null) ?? []).length) { setWizard({ courseId, step: "prereq-coe" }); return; }
-      setWizard(null);
-      if (firstId) navigate(`/admin/lms/intakes#${firstId}`);
+      // INTAKES-AT-FINISH (owner, 2026-12-01: "only once the wizard is finished create the intakes and batches and make the course active"):
+      // this runs at the very end (after the PreReq batches when the course has them), one calendar per request (each within the time limit).
+      await createIntakes(courseId);
+      setDrafts(null);
+      if (firstId) navigate("/admin/lms/cohorts");
     } catch (e) {
       await discard();
       // Shown inside the timetable screen (it is open), which stays so the week can be changed.
@@ -564,6 +573,8 @@ export default function LmsCoursesPage() {
         // Nothing is saved yet: the week is kept here; the VoE screen's Finish creates both intakes.
         const next = { ...(drafts?.courseId === wizard.courseId ? drafts : { courseId: wizard.courseId }), [wizard.load === "voe" ? "voe" : "coe"]: week };
         setDrafts(next);
+        // INTAKES-AT-FINISH: with PreReq batches still to set, the weeks are kept and the intakes wait for the last screen.
+        if (wizard.load === "voe" && hasPre) { setDrafts({ ...next, startDate: wizard.startDate }); setWizard({ courseId: wizard.courseId, step: "prereq-coe" }); return; }
         if (wizard.load === "voe") return finishWizard(wizard.courseId, wizard.startDate as string, next);
         void openClasses(wizard.courseId, "voe");
       } }} courseId={wizard.courseId} load={wizard.load ?? "coe"} canEdit={canEdit}
@@ -588,10 +599,18 @@ export default function LmsCoursesPage() {
     {(wizard?.step === "prereq-coe" || wizard?.step === "prereq-voe") && canEdit && selected?.id === wizard.courseId
       ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereq-voe" ? "voe" : "coe"} stepLabel="Course setup"
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
-        backStep={wizard.step === "prereq-voe" ? { label: "Back: CoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-coe" }) } : undefined}
+        reserved={drafts?.courseId === wizard.courseId ? [...(drafts.coe?.sessions ?? []), ...(drafts.voe?.sessions ?? [])].map((s) => ({ weekday: s.weekday, start: s.startTime.slice(0, 5), end: s.endTime.slice(0, 5), roomId: s.roomId, trainerId: s.trainerId })) : []}
+        backStep={wizard.step === "prereq-voe" ? { label: "Back: CoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-coe" }) }
+          : drafts?.courseId === wizard.courseId && drafts.startDate ? { label: "Back: VoE batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "classes", startDate: drafts.startDate, load: "voe" }) } : undefined}
         nextStep={wizard.step === "prereq-coe"
           ? { label: "Save and next: VoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
-          : { label: "Save and finish", onClick: () => { setWizard(null); setReloadKey(k => k + 1); navigate("/admin/lms/intakes"); } }} /> : null}
+          // INTAKES-AT-FINISH: the last screen creates the intakes and batches (the course goes live when everything is set).
+          : { label: "Finish: create the intakes and batches", onClick: () => {
+            const id = wizard.courseId;
+            if (drafts?.courseId === id && drafts.startDate) { void finishWizard(id, drafts.startDate, drafts).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
+            // The weeks were booked earlier (the wizard was resumed): only the intakes are made.
+            void createIntakes(id).then(() => navigate("/admin/lms/cohorts"));
+          } }} /> : null}
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
       items={deletePreview === null ? ["Checking what is in this course…"] : deletePreview.length ? deletePreview : ["Only the course itself"]}
       confirmLabel={deletePreview === null ? "Checking…" : "Yes, delete everything"}

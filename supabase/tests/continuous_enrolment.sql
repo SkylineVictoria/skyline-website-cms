@@ -323,6 +323,13 @@ begin
   update public.intake_batch_units set end_date = base + 41 where id = b_c1;
   perform pg_temp.chk('AA', 'an extension later than the batch''s new date is kept, for the draft too', (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft')
     = (select due_at from public.asm_assignment_students where assignment_id = v_x.id and student_id = v_s), 'draft not at the extension');
+  -- ASM-DATES-OVERRIDE (owner 2026-12-01): a student's manual override (even earlier than the class) never follows the batch
+  update public.asm_assignment_students set dates_override = true, available_from = v_x.available_from, due_at = v_x.due_at - interval '2 days' where assignment_id = v_x.id and student_id = v_s;
+  update public.asm_attempts set due_at = public.asm_due_for(v_x.id, v_s) where assignment_id = v_x.id and student_id = v_s and state = 'draft';
+  update public.intake_batch_units set end_date = base + 50 where id = b_c1;
+  select * into v_x from public.asm_assignments where id = v_x.id;
+  perform pg_temp.chk('AA', 'a dates override stays exact when the batch moves (student and draft)', public.asm_due_for(v_x.id, v_s) < v_x.due_at
+    and (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft') = public.asm_due_for(v_x.id, v_s), public.asm_due_for(v_x.id, v_s)::text);
  end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;

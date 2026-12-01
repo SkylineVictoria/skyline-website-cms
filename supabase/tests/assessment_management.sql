@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(672);
+select plan(693);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -1441,5 +1441,75 @@ select public.asm_admin('assignment_student_set', jsonb_build_object('id', pg_te
 select pg_temp.as_postgres();
 select ok('e5000000-0000-0000-0000-000000000012'::uuid in (select public.asm_assignment_eligible(pg_temp.v('assignment'))), 'ADD the added student takes the assignment');
 select is((select count(*)::int from public.asm_notifications where recipient_auth_user = 'a5000000-0000-0000-0000-000000000012' and assignment_id = pg_temp.v('assignment') and event = 'published'), 1, 'ADD the added student is told once');
+-- ---------------------------------------------------------------- ASM-SINGLE-STUDENT + ASM-DATES-OVERRIDE (owner 2026-12-01)
+select pg_temp.as_postgres();
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('e5000000-0000-0000-0000-000000000018', 'c5000000-0000-0000-0000-000000000001', 'Sol Single', 'asm.student8@example.test'),
+ ('e5000000-0000-0000-0000-000000000019', 'c5000000-0000-0000-0000-000000000001', 'Jo Joiner', 'asm.student9@example.test');
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', split_part(full_name, ' ', 1), 'last_name', split_part(full_name, ' ', 2))
+    || '{"dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id in ('e5000000-0000-0000-0000-000000000018', 'e5000000-0000-0000-0000-000000000019');
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('f5000000-0000-0000-0000-000000000014', 'course-asm-test', date '2026-01-05', date '2026-12-18', 'G4');
+insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('f5000000-0000-0000-0000-000000000014', 'unit-asm-1', date '2026-01-05', date '2026-12-18');
+insert into public.intake_trainers(intake_id, staff_id) values ('f5000000-0000-0000-0000-000000000014', 'b5000000-0000-0000-0000-000000000004');
+select set_config('rto.carry_over_planning', 'on', true);
+insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values ('f5000000-0000-0000-0000-000000000014', 'e5000000-0000-0000-0000-000000000018', '01');
+select set_config('rto.carry_over_planning', '', true);
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
+select throws_ok(format($$select public.asm_single_student_options('%s', 'sol')$$, pg_temp.v('assessment')), '42501', null, 'SINGLE only an Admin or RTO Manager picks a single student');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select ok(public.asm_single_student_options(pg_temp.v('assessment'), 'sol single') @> '[{"id": "e5000000-0000-0000-0000-000000000018", "intakeId": "f5000000-0000-0000-0000-000000000014", "existing": null}]', 'SINGLE a student enrolled in the course who does not take it is offered, with their intake');
+select ok((public.asm_single_student_options(pg_temp.v('assessment'), 'sam student')->0->'existing') is not null, 'SINGLE a student already taking it is offered with their existing assignment');
+select throws_ok(format($$select public.asm_assign_single_student('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000018", "availableFrom": "%s", "dueAt": "%s"}')$$,
+  pg_temp.v('assessment'), now() + interval '1 day', now() + interval '10 days'), '23514', null, 'SINGLE a reason is required');
+select throws_ok(format($$select public.asm_assign_single_student('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000011", "availableFrom": "%s", "dueAt": "%s", "reason": "x again"}')$$,
+  pg_temp.v('assessment'), now() + interval '1 day', now() + interval '10 days'), '23505', null, 'SINGLE no duplicate for a student who already takes it');
+select pg_temp.put('single', public.asm_assign_single_student(jsonb_build_object('assessmentId', pg_temp.v('assessment'), 'studentId', 'e5000000-0000-0000-0000-000000000018',
+  'availableFrom', now() + interval '1 day', 'dueAt', date_trunc('minute', now()) + interval '10 days', 'trainerStaffId', 'b5000000-0000-0000-0000-000000000003', 'reason', 'medical: missed the class'))->>'id');
+select pg_temp.as_postgres();
+select is(array(select public.asm_assignment_eligible(pg_temp.v('single'))), array['e5000000-0000-0000-0000-000000000018'::uuid], 'SINGLE only that student takes it, not the rest of the intake');
+select is((select late_until from public.asm_assignments where id = pg_temp.v('single')),
+  (select case when public.asm_late_allowed(assessment_id) then due_at + make_interval(days => public.asm_late_days_after_batch_end()) end from public.asm_assignments where id = pg_temp.v('single')),
+  'SINGLE late work until the end + the business rule''s days');
+select ok((select only_student_id is not null and unit_batch_id is null and reassign_rule = 'keep' and not window_from_master from public.asm_assignments where id = pg_temp.v('single')), 'SINGLE it never follows the batch or the Master');
+select ok(public.asm_trainer_on_assignment(pg_temp.v('single'), 'b5000000-0000-0000-0000-000000000003') and not public.asm_trainer_on_assignment(pg_temp.v('single'), 'b5000000-0000-0000-0000-000000000004'),
+  'SINGLE the picked assessor marks it; the intake''s trainer does not');
+select is((select public.asm_assignment_json(a)->'trainers'->0->>'staffId' from public.asm_assignments a where id = pg_temp.v('single')) || '/' || (select jsonb_array_length(public.asm_assignment_json(a)->'trainers') from public.asm_assignments a where id = pg_temp.v('single')),
+  'b5000000-0000-0000-0000-000000000003/1', 'SINGLE its assessor list is the picked assessor only');
+select is(public.asm_available_for(pg_temp.v('single'), 'e5000000-0000-0000-0000-000000000018'), (select available_from from public.asm_assignments where id = pg_temp.v('single')), 'SINGLE it opens on the chosen start');
+select ok(exists (select 1 from public.asm_audit_log where action = 'assignment_single_create' and target_id = pg_temp.s('single') and detail->>'reason' = 'medical: missed the class'), 'SINGLE the override is audited with its reason');
+select set_config('rto.carry_over_planning', 'on', true);
+insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values ('f5000000-0000-0000-0000-000000000014', 'e5000000-0000-0000-0000-000000000019', '01');
+select set_config('rto.carry_over_planning', '', true);
+select ok('e5000000-0000-0000-0000-000000000019'::uuid not in (select public.asm_assignment_eligible(pg_temp.v('single'))), 'SINGLE a student joining the intake does not get it');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_assign_single_student('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000018", "availableFrom": "%s", "dueAt": "%s", "reason": "twice"}')$$,
+  pg_temp.v('assessment'), now() + interval '1 day', now() + interval '10 days'), '23505', null, 'SINGLE no second one-student assignment');
+-- dates override on an existing assignment (Sam)
+select throws_ok(format($$select public.asm_student_dates_override('{"assignmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000011", "availableFrom": "%s", "dueAt": "%s"}')$$,
+  pg_temp.v('assignment'), now() - interval '1 day', now() + interval '3 days'), '23514', null, 'OVERRIDE a reason is required');
+select pg_temp.as_postgres();
+update public.comms_testing_mode set hold_events = array['assessment_*'] where id;
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select public.asm_student_dates_override(jsonb_build_object('assignmentId', pg_temp.v('assignment'), 'studentId', 'e5000000-0000-0000-0000-000000000011', 'reason', 'agreed earlier finish',
+  'availableFrom', (select due_at - interval '10 days' from public.asm_assignments where id = pg_temp.v('assignment')), 'dueAt', (select due_at - interval '3 days' from public.asm_assignments where id = pg_temp.v('assignment'))));
+select pg_temp.as_postgres();
+select is(public.asm_due_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000011'), (select due_at - interval '3 days' from public.asm_assignments where id = pg_temp.v('assignment')),
+  'OVERRIDE an end earlier than the class is kept exactly');
+select is(public.asm_available_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000011'), (select due_at - interval '10 days' from public.asm_assignments where id = pg_temp.v('assignment')), 'OVERRIDE the student''s own start');
+select is(public.asm_late_until_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000011'),
+  (select case when public.asm_late_allowed(assessment_id) then due_at - interval '3 days' + make_interval(days => public.asm_late_days_after_batch_end()) end from public.asm_assignments where id = pg_temp.v('assignment')),
+  'OVERRIDE late work until the student''s end + the rule''s days');
+select ok(exists (select 1 from public.asm_held_notifications where event = 'extended' and email = 'asm.student1@example.test' and title like 'Your dates changed%'), 'OVERRIDE the student is told (held for review)');
+select ok(exists (select 1 from public.asm_audit_log where action = 'student_dates_override' and detail->>'reason' = 'agreed earlier finish' and detail ? 'old'), 'OVERRIDE audited with the old and new dates');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select public.asm_admin('assignment_student_set', jsonb_build_object('id', pg_temp.v('assignment'), 'studentId', 'e5000000-0000-0000-0000-000000000011', 'reason', 'extension after override',
+  'dueAt', (select due_at + interval '30 days' from public.asm_assignments where id = pg_temp.v('assignment'))));
+select pg_temp.as_postgres();
+select ok(public.asm_due_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-000000000011') = (select due_at + interval '30 days' from public.asm_assignments where id = pg_temp.v('assignment'))
+  and (select dates_override from public.asm_assignment_students where assignment_id = pg_temp.v('assignment') and student_id = 'e5000000-0000-0000-0000-000000000011'),
+  'OVERRIDE an extension after it is the new end; the override stays');
+update public.comms_testing_mode set hold_events = '{}' where id;
 select * from finish();
 rollback;

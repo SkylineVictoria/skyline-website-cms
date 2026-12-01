@@ -769,6 +769,19 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const today = new Date().toISOString().slice(0, 10);
+  // RESULT-DATES-FIX (owner, 2026-12-01: "allow the admin to modify the dates in case a mistake was made when marking"): a finished unit's
+  // activity start and end dates (NAT00120) and its result date, corrected with a reason (unit_result_dates_fix; kept in the LMS audit).
+  const [fixing, setFixing] = useState<{ unitId: string; code: string; start: string; end: string; reason: string } | null>(null);
+  const saveDates = async () => {
+    if (!fixing) return;
+    setBusy(true); setError("");
+    // rule-policy: technical result-dates-fix The correction keeps the start when left empty; the server checks the end date and the reason.
+    const { error: e } = await supabase.rpc("unit_result_dates_fix", { p_enrolment: enrolmentId, p_unit: fixing.unitId, p_start: fixing.start || null, p_end: fixing.end || null, p_reason: fixing.reason });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const done = fixing; setFixing(null);
+    onChanged(`${done.code}: dates corrected (${done.start ? `${fmtD(done.start)} – ` : "ends "}${fmtD(done.end)}).`);
+  };
   const count = (k: string) => cal.units.filter((u) => u.state === k).length;
   const TONE: Record<string, string> = { finished: "bg-green-100 text-green-800", placed: "bg-primary-100 text-primary-800", missing: "bg-red-100 text-red-800" };
   // REGULAR-ASSIGN (owner, 2026-12-01): a unit in catch-up (or missing) goes back to the intake's Regular batch while it still runs it.
@@ -827,7 +840,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
             {u.state === "placed" ? <div className="mt-0.5 text-[11px] text-foreground-500">{u.label}</div> : null}</>}</td>
         <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
         <td className="px-3 py-2 tabular-nums">{sched.get(u.unitId)?.attempts ?? "—"}</td>
-        <td className="px-3 py-2 text-xs">{u.state === "finished" ? (u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—")
+        <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}
+            <button type="button" className="ml-1 font-semibold text-primary-700 hover:underline" onClick={() => { setError(""); setFixing(fixing?.unitId === u.unitId ? null : { unitId: u.unitId, code: u.code, start: "", end: (u.resultDate ?? "").slice(0, 10), reason: "" }); }}>Edit dates</button></>
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
         {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
@@ -835,6 +849,15 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <td className="px-3 py-2 text-right">{u.state === "finished" || ended || (u.state === "placed" && u.start === u.nextStart && u.end === u.nextEnd) ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
           : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>{picking === u.unitId ? "Close" : "Change…"}</button>}</td>
       </tr>
+      {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={8} className="px-3 py-3 text-sm">
+        <div className="flex flex-wrap items-end gap-3">
+          <p className="basis-full font-semibold text-foreground-900">Correct the dates of {u.code} <span className="font-normal text-foreground-600">(reported to NCVER as the unit's start and end; the result itself does not change)</span></p>
+          <label className="text-xs font-medium text-foreground-700">Start<input type="date" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.start} max={fixing.end || today} onChange={(e) => setFixing({ ...fixing, start: e.target.value })} /><span className="block text-[11px] text-foreground-500">Empty: keep it</span></label>
+          <label className="text-xs font-medium text-foreground-700">End (result date)<input type="date" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.end} min={fixing.start || undefined} max={today} onChange={(e) => setFixing({ ...fixing, end: e.target.value })} /></label>
+          <label className="min-w-[16rem] flex-1 text-xs font-medium text-foreground-700">Why<input className="mt-1 block w-full rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.reason} placeholder="e.g. Marked on the wrong day" onChange={(e) => setFixing({ ...fixing, reason: e.target.value })} /></label>
+          <button type="button" className={btn} onClick={() => setFixing(null)}>Cancel</button>
+          <button type="button" disabled={busy || !fixing.end || fixing.reason.trim().length < 3} onClick={() => void saveDates()} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save dates"}</button>
+        </div></td></tr> : null}
       {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-3 text-sm" data-testid="unit-batch-options">
         {/* CHANGE-PANEL (owner, 2026-12-01: "not making sense"): plain choices, no repeated batch rows: where it is now, its next run in Regular,
             a catch-up batch already running it, or a catch-up batch of its own. */}

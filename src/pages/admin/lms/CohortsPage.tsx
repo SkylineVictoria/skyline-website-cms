@@ -248,12 +248,14 @@ export default function CohortsPage() {
   // ONE-INTAKE-TWO-BATCHES (owner, 2026-12-01: "we should see the CoE batch and the VoE batch; the intake name is coming as the batch name"):
   // a course shows ONE intake card holding its CoE batch and VoE batch side by side (each the Regular batch of that calendar's intake),
   // the Prerequisite batches when the course has prerequisite units, and the Catch-up batches. A side not set up yet says what it needs.
+  const [views, setViews] = useState<Record<string, "coe" | "voe" | "all">>({});
   const intakeCard = (courseId: string, code: string, list: CohortGroup[]) => {
     const coe = list.find((x) => x.calendar === "coe"), voe = list.find((x) => x.calendar === "voe");
     const sides = [coe, voe].filter((x): x is CohortGroup => !!x);
     const batchOf = (g: CohortGroup, t: CohortType) => rows.find((r) => r.id === g.batches[t]);
     const members = sides.reduce((n, g) => n + TYPES.reduce((m, t) => m + (batchOf(g, t.id)?.members ?? 0), 0), 0);
     const key = "intake:" + courseId;
+    const view = views[key] ?? "coe";
     const open = !folded[key];
     const start = sides.map((g) => g.start).sort()[0];
     const CAL = (g: CohortGroup) => (g.calendar === "coe" ? "CoE" : "VoE");
@@ -273,9 +275,15 @@ export default function CohortsPage() {
           className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
           <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${open ? "rotate-90" : ""}`} aria-hidden="true" />
           <span className="font-semibold text-foreground-950">{code} intake</span>
-          {sides.map((g) => <span key={g.id} className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{CAL(g)}</span>)}
+
           <span className="text-xs text-foreground-600">Starts <b>{fmt(start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
         </button>
+        {/* INTAKE-VIEW (owner, 2026-12-01): CoE shown first; VoE or All on a click, so the admin can pick. */}
+        <div role="group" aria-label="Show" className="inline-flex overflow-hidden rounded-md border border-background-300 text-[11px] font-bold">
+          {(["coe", "voe", "all"] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setViews((m) => ({ ...m, [key]: v }))}
+            className={`px-2 py-0.5 ${view === v ? (v === "voe" ? "bg-sky-700 text-white" : v === "coe" ? "bg-primary-600 text-white" : "bg-foreground-800 text-white") : v === "voe" ? "bg-sky-50 text-sky-800 hover:bg-sky-100" : v === "coe" ? "bg-primary-50 text-primary-800 hover:bg-primary-100" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>
+            {v === "coe" ? "CoE" : v === "voe" ? "VoE" : "All"}</button>)}
+        </div>
         {canManage ? <button type="button" disabled={!!rolling} onClick={() => void rollAll()} title="Add the next cycles of the master calendars to the Regular and Prerequisite batches (18 months ahead)"
           className="rounded border border-background-300 bg-background-50 px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{rolling ? "Adding cycles…" : "Keep running"}</button> : null}
         {canManage && !members ? <button type="button" className="text-xs font-semibold text-red-700 hover:underline"
@@ -288,7 +296,7 @@ export default function CohortsPage() {
         <thead className="text-[11px] uppercase text-foreground-500"><tr>
           <th className="px-2 py-1.5">Batch</th><th className="px-2 py-1.5">Follows</th><th className="px-2 py-1.5">Dates</th>
           <th className="px-2 py-1.5 text-right">Students</th><th className="px-2 py-1.5 text-right">Classes</th><th className="px-2 py-1.5">Active</th><th className="px-2 py-1.5" /></tr></thead>
-        {(["coe", "voe"] as const).map((cal) => {
+        {(["coe", "voe"] as const).filter((cal) => view === "all" || view === cal).map((cal) => {
           const g = cal === "coe" ? coe : voe;
           const name = cal === "coe" ? "CoE" : "VoE";
           if (!g) return <tbody key={cal}><tr className="border-t border-background-200 bg-background-100/60"><td colSpan={7} className="px-2 py-1.5 text-xs font-bold text-foreground-800">{name}</td></tr>
@@ -343,7 +351,7 @@ export default function CohortsPage() {
           </tbody>;
         })}
       </table></div> : null}
-      {open ? sides.map((g) => <div key={g.id}>{calendarBlock(g, CAL(g))}</div>) : null}
+      {open ? sides.filter((g) => view === "all" || view === g.calendar).map((g) => <div key={g.id}>{calendarBlock(g, CAL(g))}</div>) : null}
     </div>;
   };
 

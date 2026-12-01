@@ -50,8 +50,32 @@ export async function usiConsent(applicationId: string, given: boolean, requestC
   return data as UsiState;
 }
 export const usiVerify = (applicationId: string, usi: string) => call<UsiVerifyReply>({ action: "verify", applicationId, usi });
+export interface UsiBulkResult { applicationId: string; outcome?: UsiVerifyReply["outcome"]; usi?: string; error?: string; code?: string }
+/** Admin / RTO Manager only (the server refuses everyone else and Switch view); up to 25 applications, each with the USI already on it. */
+export const usiBulkVerify = (applicationIds: string[]) => call<{ results: UsiBulkResult[]; stopped: boolean }>({ action: "bulk_verify", applicationIds });
+export interface UsiBulkCandidate { application_id: string; reference: string; student_name: string; usi: string; usi_result: string | null; checked_at: string | null; is_test: boolean }
+/** True for an Admin or RTO Manager outside Switch view (public.usi_staff_can_use). */
+export async function usiStaffCanUse(): Promise<boolean> {
+  const { data, error } = await supabase.rpc("usi_staff_can_use");
+  return !error && data === true;
+}
+/** Submitted applications whose USI is not verified valid (Admin / RTO Manager only). */
+// rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+export async function usiBulkCandidates(limit = 25): Promise<UsiBulkCandidate[]> {
+  // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+  const { data, error } = await supabase.rpc("usi_bulk_candidates", { p_limit: limit });
+  if (error) throw new Error(error.message || "The list could not be loaded.");
+  return (data ?? []) as UsiBulkCandidate[];
+}
 export const usiLocate = (applicationId: string) => call<UsiLocateReply>({ action: "locate", applicationId });
 /** Staff only. The document values are sent once and never stored (only the type is kept). */
 export const usiCreate = (applicationId: string, document: { type: string; values: Record<string, string> }, overrides: { townCityOfBirth?: string; countryOfBirthCode?: string } = {}) =>
   call<UsiCreateReply>({ action: "create", applicationId, document, overrides });
+/** usi-service status for this application (USI-PROD): test mode, and whether Verify / Find / Create may reach the Registry. */
+export interface UsiServiceStatus {
+  environment: "test" | "production" | null; configured: boolean; testMode: boolean; isTest: boolean | null;
+  canUseRegistry: boolean; canCreate: boolean; reason: string | null;
+}
+// rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+export const usiServiceStatus = (applicationId: string) => call<UsiServiceStatus>({ action: "status", applicationId });
 export const usiCountries = () => call<{ countries: { code: string; name: string }[] }>({ action: "countries" }).then((r) => r.countries);

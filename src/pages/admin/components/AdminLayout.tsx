@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
 import { AdminLoading, AdminError } from "@/pages/admin/components/ui";
@@ -13,6 +13,7 @@ import ViewAsPicker from "@/components/base/ViewAsPicker";
 import ManageRulesLink from "@/pages/admin/businessRules/ManageRulesLink";
 import CommPopup from "@/pages/admin/components/CommPopup";
 import MasterTimetableDue from "@/pages/admin/components/MasterTimetableDue";
+import { useTestingModeOn } from "@/lib/testingMode";
 
 /** Form and text pages read better at a set width; tables, timelines and boards use the full width. */
 const NARROW = [/^\/admin\/(settings|institution|set-password|seo|contact|navigation|footer)\/?$/, /^\/admin\/integrations\/(settings|credentials|add)\/?$/];
@@ -38,6 +39,7 @@ export default function AdminLayout() {
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [prefs, setPrefs] = useUiPrefs(user?.id);
+  const testingOn = useTestingModeOn(); // COMMS-TESTING-MODE banner
   const icons = prefs.sidebar === "icons";
   useEffect(() => {
     const up = () => setOnline(true);
@@ -209,6 +211,15 @@ export default function AdminLayout() {
               <span className="flex-1">{problem}</span>
               {online ? <button type="button" onClick={reload} className="cursor-pointer rounded border border-red-300 bg-background-50 px-2.5 py-1 font-medium hover:bg-red-100">Retry</button> : null}
               <button type="button" aria-label="Dismiss" onClick={() => setDismissed(problem)} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-red-100"><i className="ri-close-line" aria-hidden="true" /></button>
+            </div>
+          ) : null}
+          {testingOn ? (
+            // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+            <div role="status" data-testid="testing-mode-banner" className="flex items-center gap-2 border-b border-primary-200 bg-primary-50 px-4 py-1.5 text-label text-primary-900 md:px-6">
+              <i className="ri-shield-check-line text-base" aria-hidden="true" />
+              {/* // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value. */}
+              <span className="flex-1">Testing mode is on: email and texts go only to allowed staff and test addresses; the rest is held back.</span>
+              {user.role === "Admin" ? <Link to="/admin/integrations/testing-mode" className="font-medium underline">Testing mode</Link> : null}
             </div>
           ) : null}
           <main className={`min-w-0 overflow-x-clip px-4 py-[var(--page-pad-y)] md:px-6 ${narrow ? "[&>*]:mx-auto [&>*]:max-w-5xl" : ""}`}>

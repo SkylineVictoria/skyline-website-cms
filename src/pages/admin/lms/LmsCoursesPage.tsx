@@ -1,3 +1,4 @@
+import QuickCalendarsSetup from "@/pages/admin/lms/QuickCalendarsSetup";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { useImportAllowed } from "@/lib/axcelerateImport";
@@ -150,7 +151,7 @@ export default function LmsCoursesPage() {
   // ?setup=1 (Cohorts › Finish setup, owner 2026-11-30): open the setup wizard at the step the course is on.
   const [autoSetup, setAutoSetup] = useState(false);
   // rule-policy: technical wizard-steps The course setup wizard steps (screens in order), including the CoE / VoE PreReq master calendars.
-  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "master" | "voe" | "classes" | "prereq-coe" | "prereq-voe"; intakeId?: string; startDate?: string; hidden?: boolean; load?: StudyLoad } | null>(null);
+  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "master" | "voe" | "classes" | "prereq-coe" | "prereq-voe" | "quick"; intakeId?: string; startDate?: string; hidden?: boolean; load?: StudyLoad } | null>(null);
   const navigate = useNavigate();
   // Step 4 to 5 (owner, 2026-11-20: no intake screen): the intake is made by itself on the master calendar's dates, named
   // "Intake N", CoE (changed to VoE in the timetable form), and the weekly timetable opens. Without a saved master the old
@@ -185,7 +186,7 @@ export default function LmsCoursesPage() {
       if (open) { setWizard({ courseId, step: "classes", intakeId: open.id, load }); return; }
       const { data } = await supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } });
       const master = data as { saved?: boolean; startDate?: string | null } | null;
-      if (!master?.saved || !master.startDate) { setTab("master"); setWizard({ courseId, step: "master" }); return; }
+      if (!master?.saved || !master.startDate) { setWizard({ courseId, step: "quick" }); return; }
       setWizard({ courseId, step: "classes", startDate: master.startDate, load });
     } catch (e) { setDetailError(e instanceof Error ? e.message : "The intake could not be read."); }
   };
@@ -406,8 +407,8 @@ export default function LmsCoursesPage() {
     if (setupStep === "classes") { void openClasses(courseId, "coe"); return; }
     void acquireLock(courseId).then(ok => {
       if (!ok) return;
-      if (setupStep === "master") setTab("master");
-      setWizard({ courseId, step: setupStep });
+      // QUICK-CALENDARS (owner, 2026-12-01): the master calendars start with the two-value screen (start date, cycles).
+      setWizard({ courseId, step: setupStep === "master" ? "quick" : setupStep });
     }).catch(() => undefined);
   };
   useEffect(() => {
@@ -469,11 +470,11 @@ export default function LmsCoursesPage() {
     <Modal open={!!finishAsk} title="Finish the course setup?" width="max-w-lg" onClose={() => setFinishAsk("")}
       footer={<div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" onClick={() => { setFinishAsk(""); setWizard(null); setTab("overview"); setReloadKey(k => k + 1); }}>Save and finish setup later</Button>
-        <Button icon="ri-arrow-right-line" onClick={() => { const id = finishAsk; setFinishAsk(""); setWizard({ courseId: id, step: "master" }); setTab("master"); setReloadKey(k => k + 1); }}>Continue: CoE master calendar</Button>
+        <Button icon="ri-arrow-right-line" onClick={() => { const id = finishAsk; setFinishAsk(""); setWizard({ courseId: id, step: "quick" }); setReloadKey(k => k + 1); }}>Continue: master calendars</Button>
       </div>}>
       <p className="text-sm text-foreground-800">The course and its unit hours are saved. You can't use <b>{courses.find(c => c.id === finishAsk)?.code ?? "this course"}</b> until its intakes are created, which needs:</p>
       <ul className="mt-2 list-disc space-y-0.5 pl-6 text-sm text-foreground-800">
-        <li>CoE master calendar</li><li>VoE master calendar</li><li>CoE Regular Batch (its weekly class times)</li><li>VoE Regular Batch (its weekly class times)</li>
+        <li>CoE master calendar</li><li>VoE master calendar</li><li>CoE Regular Batch (its weekly class times)</li><li>VoE Regular Batch (its weekly class times)</li><li>CoE and VoE PreReq batches, when the course has prerequisite units</li>
       </ul>
       <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
     </Modal>
@@ -506,6 +507,13 @@ export default function LmsCoursesPage() {
         // FINISH-ASK (owner, 2026-12-01): finishing asks whether to go on to the calendars and batches now or later.
         nextStep={{ label: "Finish and save course", onClick: () => setFinishAsk(wizard.courseId) }}
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
+    {wizard?.step === "quick" && canEdit && selected?.id === wizard.courseId
+      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup"
+        onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
+        onDetailed={() => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); setReloadKey(k => k + 1); }}
+        // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
+        backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
+        onDone={() => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <StartDateBreaksEditor course={selected} stepLabel="Course setup"
         onStudyLoad={load => setWizardLoad({ courseId: selected.id, load })} registeredWeeks={registeredWeeks(selected.duration)}

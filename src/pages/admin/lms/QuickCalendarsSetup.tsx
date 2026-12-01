@@ -71,6 +71,9 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   // rule-policy: technical master-plan-years Explains how many cycles fit in lms.master_plan_max_years from the start date shown.
   const fitText = `From ${start ? shortDate(start) : "—"}: one CoE cycle is about ${Math.round(cycleLength / 7)} weeks (to ${cycleEnd ? shortDate(cycleEnd) : "—"}), so up to ${cycleCap} cycles fit in ${MAX_YEARS} years.`;
   const showFit = !!start && cycleLength > 0;
+  // CYCLES-FILL (owner, 2026-12-01: "must be filled with the max cycles the system can take for the start date"): a start date fills the cycles
+  // with the most that fit; staff can lower it.
+  useEffect(() => { if (showFit) setCycles(cycleCap); }, [showFit, cycleCap]);
   const atMost = start && cycleLength > 0 ? `; up to ${cycleCap} from this start` : "";
   const cyclesProblem = badCycles ? `Choose between 1 and ${cycleCap} cycles${cyclesNote}.` : "";
   const isBreakDay = useMemo(() => (d: string) => breaks.some((b) => d >= b.startDate && d <= b.endDate), [breaks]);

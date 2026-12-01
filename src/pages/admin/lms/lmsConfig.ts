@@ -93,16 +93,18 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
   ] },
   // rule-policy: technical simple-menu Link to the existing holiday calendar (term breaks and public holidays), on its own (BATCH-CALENDARS).
-  { id: "holidays", label: "Holidays", icon: "ri-sun-line", route: "/admin/lms/term-breaks" },
   // rule-policy: technical simple-menu Link to the existing Qualification / Enrolment screen (its badge counts pending enrolments).
   { id: "enrolments", label: "Qualification / Enrolment", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
   // rule-policy: technical simple-menu Timetable destinations use the existing scheduling and attendance screens.
-  { id: "timetable", label: "Timetable", icon: "ri-calendar-2-line", route: "/admin/lms/timetable", badge: "classesToday", links: [
-    { route: "/admin/lms/timetable-create", label: "Create class" },
-    // rule-policy: technical simple-menu Link to the existing register screen.
-    { route: "/admin/lms/attendance", label: "Attendance registers" },
-    { route: "/admin/lms/locations", label: "Rooms" },
-  ] },
+  // MENU-LMS (owner 2026-12-01: "remove Timetable fully; move Rooms, Availability and Holidays as separate items, plus a trainer workspace"):
+  // the Timetable group is gone (its addresses still open, e.g. from the LMS Dashboard); Attendance, Rooms and Availability are items.
+  // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
+  { id: "trainer-workspace", label: "Trainer workspace", icon: "ri-user-star-line", route: "/admin/lms/trainer-workspace" },
+  { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
+  { id: "rooms", label: "Rooms", icon: "ri-door-open-line", route: "/admin/lms/locations" },
+  // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
+  { id: "availability", label: "Availability", icon: "ri-time-line", route: "/admin/bookings?tab=availability" },
+  { id: "holidays", label: "Holidays", icon: "ri-sun-line", route: "/admin/lms/term-breaks" },
   { id: "assessments", label: "Assessments", icon: "ri-file-list-3-line", route: "/admin/lms/assessments", badge: "toMark", links: [
     { route: "/admin/assessments", label: "Assessment library", configured: true },
     { route: "/admin/lms/results", label: "Results" },

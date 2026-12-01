@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import TrainerWorkspace from "./TrainerWorkspace";
 import LmsDashboardPage from "./LmsDashboardPage";
 import { Link, NavLink, Navigate, useLocation, useParams } from "react-router-dom";
 import { PageHeader } from "@/pages/admin/components/ui";
@@ -26,7 +27,7 @@ export function OldBatchRedirect() {
   return <Navigate to="/admin/lms/unit-batches" replace />;
 }
 
-type Area = LmsArea | "setup" | "dashboard" | "batches" | "batch-allocation" | "assessment-allocation" | "submissions" | "unit-delivery" | "room-grid";
+type Area = LmsArea | "setup" | "dashboard" | "trainer-workspace" | "batches" | "batch-allocation" | "assessment-allocation" | "submissions" | "unit-delivery" | "room-grid";
 
 export default function LmsPage() {
   const { area } = useParams<{ area?: Area }>();
@@ -94,6 +95,7 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   const selected = LMS_MENU.find(x => x.id === area);
   // LMS-DASHBOARD (owner 2026-12-01): the LMS opens on its dashboard.
   if (!area || area === "dashboard") return <LmsDashboardPage />;
+  if (area === "trainer-workspace") return <TrainerWorkspace markTo="/admin/lms/assessments" />;
   // MENU-REARRANGE (owner, 2026-12-01): Setup is gone from the menu; its old address opens Courses.
   if (area === "setup") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "courses") return <LmsCoursesPage />;

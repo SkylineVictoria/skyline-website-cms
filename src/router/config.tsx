@@ -1,4 +1,5 @@
 import LmsPage, { OldBatchRedirect } from "@/pages/admin/lms/LmsPage";
+import StaffWorkspacePage from "@/pages/staff/WorkspacePage";
 import CommunicationHubPage from "@/pages/admin/CommunicationHubPage";
 import EmailManagementPage from "@/pages/admin/EmailManagementPage";
 import IntegrationConnectionsPage from "@/pages/admin/integrations/ConnectionsPage";
@@ -183,6 +184,7 @@ const routes: RouteObject[] = [
   // Assessment Management for trainers / assessors (ASM-01): pending marking, assigned assessments, students, calendar.
   { path: "/staff/assessments", element: <StaffAssessmentsPage /> },
   { path: "/staff/timetable", element: <StaffTimetablePage /> },
+  { path: "/staff/workspace", element: <StaffWorkspacePage /> },
   { path: "/certificate/:id", element: <CertificatePage /> },
   { path: "/staff/assessments/attempts/:id", element: <MarkingPage /> },
   // HRMS: a manager's view of their reports (outside the admin shell).

@@ -270,6 +270,8 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: counts?.alerts }));
   const trainerMenu: Entry[] = [
     // rule-policy: technical simple-menu One shortcut to the existing trainer timetable and register screen.
+    // rule-policy: technical simple-menu TRAINER-WORKSPACE (owner 2026-12-01): the trainer's own workspace first.
+    { id: "trainer-workspace", label: "My workspace", icon: "ri-user-star-line", route: "/staff/workspace" },
     { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable", badge: counts?.classesToday },
     { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
   ];

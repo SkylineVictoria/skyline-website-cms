@@ -74,6 +74,8 @@ function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_W
   if (workspace.id === "courses") return null;
   // Calendars has no tab bar (MENU-REARRANGE): its page has its own CoE / VoE / PreReq switch.
   if (workspace.id === "calendars") return null;
+  // Cohort / Intake has no tab bar either (BATCHES-FLAT, owner 2026-12-01: "remove batches screen"); its batch pages are in the menu.
+  if (workspace.id === "cohorts") return null;
   const homeLabel = workspace.id === "courses" ? "Courses" : workspace.label;
   return <nav aria-label={`${workspace.label} pages`} className="mb-4 flex flex-wrap gap-1 border-b border-background-300">
     {[{ route: workspace.route, label: homeLabel }, ...links.filter((link) => !link.hidden && (!link.configured || allowedRoutes.includes(link.route)))].map(({ route, label }) => (

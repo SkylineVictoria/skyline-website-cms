@@ -87,11 +87,11 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/term-breaks", label: "Holidays" },
   ] },
   { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
-    { route: "/admin/lms/setup-slots", label: "Batches", links: [
-      { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches" },
-      { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches" },
-      { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches" },
-    ] },
+    // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the three batch pages sit straight under Cohort / Intake.
+    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches" },
+    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches" },
+    { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches" },
+    { route: "/admin/lms/setup-slots", label: "Batches", hidden: true },
     { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
   ] },
   // rule-policy: technical simple-menu Link to the existing Qualification / Enrolment screen (its badge counts pending enrolments).

@@ -55,7 +55,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
     ? [["coe", "CoE"], ["voe", "VoE"], ["coe-prereq", "CoE PreReq"], ["voe-prereq", "VoE PreReq"]] as const
     : [["coe", "CoE"], ["voe", "VoE"]] as const;
   const chosen = prereq ? `${prereq}-prereq` : load;
-  const title = kind === "master" ? "Master calendars" : kind === "classes" ? "Batches (CoE / VoE)" : "Weekly calendar";
+  const title = kind === "master" ? "Master calendars" : kind === "classes" ? `${load === "voe" ? "VoE" : "CoE"} batches` : "Weekly calendar";
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-wrap items-end justify-between gap-3">

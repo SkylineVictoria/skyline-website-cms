@@ -781,6 +781,16 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     : u === next ? { t: "Next", c: "bg-primary-600 text-white" }
     : u.nyc ? { t: "Redo (NYC)", c: "bg-amber-100 text-amber-800" } : { t: "Not started", c: "bg-background-200 text-foreground-700" };
   const ordered = [...finished, ...remaining];
+  const phaseOf = (u: FullCalendar["units"][number]) => u.state === "finished" ? "done" : u.state === "missing" ? "missing"
+    : u.label === "Prerequisite" ? "prereq" : u.label === "Catch-up" ? "catch" : u.label === "Regular" ? "regular" : "next";
+  const phases = ([["done", "Finished", "bg-green-600"], ["prereq", "Prerequisite", "bg-violet-500"], ["regular", "Regular", "bg-primary-500"],
+    ["next", "Next cycle", "bg-indigo-400"], ["catch", "Catch-up", "bg-sky-400"], ["missing", "Not scheduled", "bg-red-400"]] as const).map(([id, label, bar]) => {
+    const list = cal.units.filter((u) => phaseOf(u) === id);
+    const starts = list.map((u) => u.start).filter((x): x is string => !!x).sort();
+    const ends = list.map((u) => u.end).filter((x): x is string => !!x).sort();
+    return { id, label, bar, units: list, from: id === "done" ? null : starts[0] ?? null, to: id === "done" ? null : ends[ends.length - 1] ?? null };
+  });
+  const finishBy = cal.units.filter((u) => u.state === "placed").map((u) => u.end).filter((x): x is string => !!x).sort().pop() ?? null;
   return <section className="mb-4 overflow-hidden rounded-lg border border-background-200" aria-label="Full calendar">
     <div className="space-y-2 border-b border-background-200 bg-background-100 px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -789,9 +799,14 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           {nyc ? <> ({nyc} to redo after NYC)</> : null}{count("missing") ? <> · <b className="text-red-700">{count("missing")}</b> without a class</> : null}</span>
         <span className="ml-auto text-xs text-foreground-600">{cal.calendar.toUpperCase()} calendar{next ? <> · next: <b>{next.code}</b> from {fmtD(next.start)}</> : null}</span>
       </div>
-      <div className="h-2 w-full overflow-hidden rounded-full bg-background-200" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Units finished">
-        <div className="h-full bg-green-600" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} />
+      {/* PHASE-PROGRESS (owner, 2026-12-01: "show a proper progress bar"): finished, then Prerequisite, Regular, Next cycle and Catch-up, each with its dates */}
+      <div className="flex h-3 w-full overflow-hidden rounded-full bg-background-200" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Units finished">
+        {phases.map((p) => p.units.length ? <div key={p.id} className={`h-full ${p.bar}`} style={{ width: `${(p.units.length / Math.max(total, 1)) * 100}%` }} title={`${p.label}: ${p.units.length}`} /> : null)}
       </div>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground-700">{phases.filter((p) => p.units.length).map((p) => <li key={p.id} className="flex items-center gap-1.5">
+        <span className={`inline-block h-2.5 w-2.5 rounded-sm ${p.bar}`} aria-hidden="true" /><b>{p.label}</b> {p.units.length}
+        {p.from ? <span className="text-foreground-500">· {fmtD(p.from)} – {fmtD(p.to)}</span> : null}</li>)}
+        {finishBy ? <li className="ml-auto font-semibold text-foreground-900">Expected finish {fmtD(finishBy)}{count("missing") ? " (not counting units without a class)" : ""}</li> : null}</ul>
     </div>
     {error ? <p role="alert" className="m-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
@@ -842,21 +857,27 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       <b className="capitalize">{status}</b>{openPause ? <> since {fmtD(openPause.start)} · {openPause.expectedReturn ? `expected back ${fmtD(openPause.expectedReturn)}` : "no return date yet"}{openPause.reason ? ` · ${openPause.reason}` : ""}</> : null}
       {ended ? ". The remaining units are not attended." : ". Classes in this time are missed: each unit below shows what was missed; use Move to batch… or Catch up missed hours… to place it again."}
     </div> : null}
-    {missed && missed.pauses.length ? <div className="border-t border-background-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="enrolment-missed">
-      <p className="font-semibold">Missed while {missed.pauses[0].kind === "deferral" ? "deferred" : "suspended"}: {missed.unitsMissed} unit{missed.unitsMissed === 1 ? "" : "s"} · {missed.missedClasses} classes · {hrs(missed.missedHours)}</p>
-      <ul className="mt-0.5 text-xs">{missed.pauses.map((p) => <li key={p.id}>{p.kind === "deferral" ? "Deferred" : "Suspended"} {fmtD(p.start)} – {p.actualReturn ? `returned ${fmtD(p.actualReturn)}` : p.expectedReturn ? `expected back ${fmtD(p.expectedReturn)}` : "no return date yet (counted to today)"}{p.reason ? ` · ${p.reason}` : ""}</li>)}</ul>
-      {missed.units.some((m) => m.missedClasses > 0) ? <table className="mt-2 w-full text-left text-xs"><thead className="text-[10px] uppercase text-amber-900/70"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Its classes</th><th className="py-1 pr-2">Missed</th><th className="py-1 pr-2">Hours missed</th><th className="py-1 pr-2">Still in class</th><th className="py-1 text-right">Catch-up</th></tr></thead>
-        <tbody>{missed.units.filter((m) => m.missedClasses > 0).map((m) => { const u = cal.units.find((x) => x.unitId === m.unitId); return <tr key={m.unitId} className="border-t border-amber-200">
-          <td className="py-1 pr-2"><b>{m.code}</b>{m.batch ? <span className="text-amber-900/70"> · {m.batch} {fmtD(m.start)} – {fmtD(m.end)}</span> : null}</td>
-          <td className="py-1 pr-2">{m.classes} · {hrs(m.hours)}</td>
-          <td className="py-1 pr-2">{m.gap === "full" ? <b className="text-red-700">All {m.missedClasses}</b> : <>{m.missedClasses} ({fmtD(m.missedFrom)} – {fmtD(m.missedTo)})</>}</td>
-          <td className="py-1 pr-2 font-semibold">{hrs(m.missedHours)}{m.unitHours ? <span className="font-normal text-amber-900/70"> of {hrs(m.unitHours)}</span> : null}</td>
-          <td className="py-1 pr-2">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
-          <td className="py-1 text-right">{u?.batchType === "catch_up" ? <span className="font-semibold text-green-800">In catch-up {fmtD(u.start)} – {fmtD(u.end)}</span>
-            : u && u.state !== "finished" && catchUp ? <span className="inline-flex flex-wrap items-center justify-end gap-2"><span className="font-semibold text-red-700">Not allocated</span>
-              <button type="button" className={btn} disabled={busy} onClick={() => openMove(u)}>{paused ? "Plan in Start return" : "Allocate to catch-up"}</button></span>
+    {missed && missed.pauses.length ? <div className="border-t border-background-200" data-testid="enrolment-missed">
+      {/* DEFERRED-VIEW (owner, 2026-12-01: "fix the UI of the deferred hours shown in yellow, like the regular calendar"): the same table as the calendar */}
+      <div className="flex flex-wrap items-center gap-2 bg-background-100 px-3 py-2">
+        <h3 className="text-sm font-semibold text-foreground-900">Missed while {missed.pauses[0].kind === "deferral" ? "deferred" : "suspended"}</h3>
+        <span className="text-sm text-foreground-800"><b className="text-red-700">{missed.unitsMissed}</b> unit{missed.unitsMissed === 1 ? "" : "s"} · <b>{missed.missedClasses}</b> classes · <b className="text-red-700">{hrs(missed.missedHours)}</b></span>
+        <span className="ml-auto text-xs text-foreground-600">{missed.pauses.map((p) => `${p.kind === "deferral" ? "Deferred" : "Suspended"} ${fmtD(p.start)} – ${p.actualReturn ? `returned ${fmtD(p.actualReturn)}` : p.expectedReturn ? `back ${fmtD(p.expectedReturn)}` : "no return date yet"}`).join(" · ")}</span>
+      </div>
+      {missed.units.some((m) => m.missedClasses > 0) ? <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
+        <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Batch and dates</th><th className="px-3 py-1.5">Missed classes</th>
+          <th className="px-3 py-1.5">Hours missed</th><th className="px-3 py-1.5">Still in class</th><th className="px-3 py-1.5">Catch-up</th></tr></thead>
+        <tbody>{missed.units.filter((m) => m.missedClasses > 0).map((m) => { const u = cal.units.find((x) => x.unitId === m.unitId); return <tr key={m.unitId} className="border-t border-background-100 align-top">
+          <td className="px-3 py-2"><b>{m.code}</b><div className="text-xs text-foreground-500">{m.name}</div></td>
+          <td className="px-3 py-2 text-xs">{m.batch ? <>{fmtD(m.start)} – {fmtD(m.end)}<div className="text-foreground-500">{m.batch}</div></> : "—"}</td>
+          <td className="px-3 py-2 text-xs">{m.gap === "full" ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">All {m.missedClasses}</span> : <>{m.missedClasses} of {m.classes}<div className="text-foreground-500">{fmtD(m.missedFrom)} – {fmtD(m.missedTo)}</div></>}</td>
+          <td className="px-3 py-2"><b className="text-red-700">{hrs(m.missedHours)}</b>{m.unitHours ? <div className="text-xs text-foreground-500">of the unit's {hrs(m.unitHours)}</div> : null}</td>
+          <td className="px-3 py-2 text-xs">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
+          <td className="space-y-1 px-3 py-2 text-xs">{u?.batchType === "catch_up" ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800">In catch-up {fmtD(u.start)} – {fmtD(u.end)}</span>
+            : u && u.state !== "finished" && catchUp ? <><span className="block font-semibold text-red-700">Not allocated</span>
+              <button type="button" className={`${btn} block w-full`} disabled={busy} onClick={() => openMove(u)}>{paused ? "Plan in Start return" : "Allocate to catch-up"}</button></>
             : !catchUp ? <span className="text-foreground-500">No catch-up batch in the intake</span> : null}</td>
-        </tr>; })}</tbody></table> : <p className="mt-1 text-xs">No class of a remaining unit falls in the pause.</p>}
+        </tr>; })}</tbody></table></div> : <p className="px-3 py-2 text-xs text-foreground-600">No class of a remaining unit falls in the pause.</p>}
     </div> : null}
     {moving && cal.intake && catchUp ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName={catchUp.name}
       unit={cal.units.find((x) => x.unitId === moving)!} onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); onChanged(msg); }} /> : null}

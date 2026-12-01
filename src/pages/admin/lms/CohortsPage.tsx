@@ -16,7 +16,7 @@ interface Cohort {
 }
 /** COHORT CONTAINERS (owner, 2026-11-30): a cohort holds one Regular, one Prerequisite and one Catch-up batch; the cohort and its Regular batch start the same day. */
 interface CohortGroup { id: string; courseId: string; calendar: "coe" | "voe"; name: string; start: string; capacity: number | null; batches: Partial<Record<CohortType, string>>;
-  imported?: boolean; homeStudents?: number; unitsFinished?: number; unitsTotal?: number; catchUp?: number }
+  imported?: boolean; homeStudents?: number; unitsFinished?: number; unitsTotal?: number; catchUp?: number; catchUps?: string[] }
 interface Exceptions {
   exempt: { enrolmentId: string; student: string; unit: string; unitName: string | null; outcome: string | null }[];
   ourAddOns: { enrolmentId: string; student: string; unit: string | null; batchId: string; cohort: string; cohortType: string | null; start: string | null; end: string | null; slot: string | null; progress: string }[];
@@ -52,7 +52,7 @@ export default function CohortsPage() {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [selected, setSelected] = useState("");
   const [canManage, setCanManage] = useState(false);
-  const [creating, setCreating] = useState<{ type: CohortType; course: string; group?: CohortGroup; assign?: AssignTarget } | null>(null);
+  const [creating, setCreating] = useState<{ type: CohortType; course: string; group?: CohortGroup; assign?: AssignTarget; batchId?: string } | null>(null);
   // CATCH-UP-ASSIGN (owner, 2026-12-01): per intake, the students and units that need a catch-up place.
   const [catchNeed, setCatchNeed] = useState<Record<string, CatchUpNeed[]>>({});
   // INTAKE-CALENDAR (owner, 2026-12-01): each intake's full calendar in master calendar order, with every student's units and the next run.
@@ -159,6 +159,15 @@ export default function CohortsPage() {
   // INTAKE-CARDS (owner, 2026-12-01: "two intakes, one regular and one imported, each with its 3 batches inside, and make them shrinkable"):
   // an intake is a card that folds; open, it always shows its Regular, Prerequisite and Catch-up batches side by side.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const [addingCatchUp, setAddingCatchUp] = useState("");
+  const addCatchUp = async (g: CohortGroup) => {
+    setAddingCatchUp(g.id); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("catch_up_batch_create", { p_group: g.id, p_name: null });
+    setAddingCatchUp("");
+    if (e) { setError(e.message); return; }
+    setNotice(`${(data as { name: string }).name} added to ${g.name}.`);
+    await load();
+  };
   const groupCard = (g: CohortGroup) => {
     const byType = (t: CohortType) => rows.find((r) => r.id === g.batches[t]);
     const members = TYPES.reduce((n, t) => n + (byType(t.id)?.members ?? 0), 0);
@@ -177,20 +186,29 @@ export default function CohortsPage() {
         {canManage && !members ? <button type="button" className="text-xs font-semibold text-red-700 hover:underline"
           onClick={() => { if (window.confirm(`Remove the intake ${g.name} with its batches? Nobody is in it; their classes are removed with them.`)) void removeGroup(g); }}>Remove intake</button> : null}
       </div>
-      {open ? <div className="grid gap-2 p-3 lg:grid-cols-3">
-        {TYPES.map((t) => {
-          const b = byType(t.id);
+      {open ? <div className={`grid gap-2 p-3 ${hasPrereq[g.courseId] ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
+        {/* CATCH-UP-MANY (owner, 2026-12-01): no Prerequisite column for a course without prerequisite units; any number of Catch-up batches. */}
+        {TYPES.filter((t) => t.id !== "prerequisite" || hasPrereq[g.courseId]).map((t) => {
+          const list = t.id === "catch_up" ? (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x) : [byType(t.id)].filter((x): x is Cohort => !!x);
+          const b = list[0];
           return <div key={t.id} className={`rounded-md p-2 ${t.id === "regular" ? "bg-primary-50/60" : t.id === "prerequisite" ? "bg-violet-50/60" : "bg-sky-50/70"}`}>
-            <div className="mb-1 flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground-800">{t.label}</p>
-              {canManage && b && (t.id === "catch_up" || (t.id === "prerequisite" && hasPrereq[g.courseId] && !b.units)) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.courseId, group: g }); setNotice(""); }}
-                className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">{t.id === "prerequisite" ? "+ Units" : "+ Unit"}</button> : null}</div>
-            {b ? card(b) : <p className="rounded border border-dashed border-background-300 bg-white/60 p-2 text-[11px] text-foreground-500">{t.id === "prerequisite" ? "Not needed: this course has no prerequisite units." : "None."}</p>}
-            {b && t.id !== "regular" && !b.units && !(t.id === "catch_up" && catchNeed[g.id]?.length) ? <p className="mt-1 text-[11px] text-foreground-500">{t.id === "catch_up" ? "Empty until a student needs catch-up." : "Empty: + Units adds all the course's prerequisite units from the intake's start."}</p> : null}
-            {t.id === "catch_up" && b && catchNeed[g.id]?.length ? <div className="mt-2 rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
+            <div className="mb-1 flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground-800">{t.label}{t.id === "catch_up" && list.length > 1 ? ` (${list.length})` : ""}</p>
+              {canManage && t.id === "catch_up" ? <button type="button" disabled={addingCatchUp === g.id} onClick={() => void addCatchUp(g)}
+                className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{addingCatchUp === g.id ? "Adding…" : "+ Catch-up batch"}</button> : null}
+              {canManage && b && t.id === "prerequisite" && !b.units ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.courseId, group: g }); setNotice(""); }}
+                className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">+ Units</button> : null}</div>
+            {!list.length ? <p className="rounded border border-dashed border-background-300 bg-white/60 p-2 text-[11px] text-foreground-500">{t.id === "catch_up" ? "No catch-up batch yet: + Catch-up batch adds one." : "None."}</p> : null}
+            <div className="space-y-2">{list.map((x) => <div key={x.id}>
+              {card(x)}
+              {canManage && t.id === "catch_up" ? <button type="button" onClick={() => { setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: x.id }); setNotice(""); }}
+                className="mt-1 rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">+ Unit in {x.name}</button> : null}
+              {t.id !== "regular" && !x.units ? <p className="mt-1 text-[11px] text-foreground-500">{t.id === "catch_up" ? "Empty: + Unit adds a unit with its dates and classes." : "Empty: + Units adds all the course's prerequisite units from the intake's start."}</p> : null}
+            </div>)}</div>
+            {t.id === "catch_up" && catchNeed[g.id]?.length ? <div className="mt-2 rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
               <p className="text-[11px] font-semibold text-red-800">Needs catch-up ({catchNeed[g.id].length})</p>
               <ul className="mt-1 space-y-1">{catchNeed[g.id].map((n) => <li key={n.enrolmentId + n.unitId} className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="min-w-0 flex-1 truncate"><b>{n.student}</b> · {n.code}{n.catchUpRow ? <span className="text-foreground-500"> (class {fmt(n.catchUpStart)} – {fmt(n.catchUpEnd)})</span> : null}</span>
-                {canManage ? <button type="button" className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700"
+                {canManage && b ? <button type="button" className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700"
                   onClick={() => { if (n.catchUpRow) void assignExisting(g, n); else { setCreating({ type: "catch_up", course: g.courseId, group: g, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } }}>
                   {n.catchUpRow ? "Assign" : "Assign…"}</button> : null}
               </li>)}</ul>
@@ -280,7 +298,7 @@ export default function CohortsPage() {
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
         title={creating?.type === "regular" ? `New cohort / intake${(() => { const code = courses.find((x) => x.id === creating.course)?.code; return code ? ` · ${code}` : ""; })()}` : creating?.assign ? `Catch-up for ${creating.assign.student} · ${creating.assign.code}` : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
-        {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} assign={creating.assign} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
+        {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} assign={creating.assign} batchId={creating.batchId} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
       </Modal>
       <div className="space-y-3">
         {groups.map((g) => {
@@ -329,8 +347,8 @@ export default function CohortsPage() {
                       <span className="text-sm font-semibold text-foreground-800">Older batches</span>
                       <span className="text-xs text-foreground-500">({older.length}) · made before intakes (e.g. aXcelerate classes) or on their own</span>
                     </button>
-                    {olderOpen ? <div className="grid gap-3 border-t border-background-200 p-3 lg:grid-cols-3">
-                      {TYPES.map((t) => {
+                    {olderOpen ? <div className={`grid gap-3 border-t border-background-200 p-3 ${hasPrereq[g.id] || older.some((r) => r.type === "prerequisite") ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
+                      {TYPES.filter((t) => t.id !== "prerequisite" || hasPrereq[g.id] || older.some((r) => r.type === "prerequisite")).map((t) => {
                         const list = older.filter((r) => r.type === t.id);
                         return <div key={t.id} className={`rounded-lg p-3 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
                           <div className="mb-2 flex items-center justify-between gap-2">
@@ -378,7 +396,7 @@ const trainerFallback = (): AvailabilityRow[] => {
   return (Array.isArray(fb.days) ? fb.days : []).map((d) => weekdayIndex(String(d))).filter((d) => d >= 0).map((weekday) => ({ weekday, start: String(fb.start), end: String(fb.end) }));
 };
 /** New Prerequisite / Catch-up batch (owner, 2026-11-30): made on the fly, no master calendar: course, unit, dates, its classes each week, seats. */
-function NewOnflyBatch({ type, initialCourse, group, assign, onCreated, onCancel }: { type: CohortType; initialCourse?: string; group?: CohortGroup; assign?: AssignTarget; onCreated: (label: string) => void; onCancel: () => void }) {
+function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated, onCancel }: { type: CohortType; initialCourse?: string; group?: CohortGroup; assign?: AssignTarget; batchId?: string; onCreated: (label: string) => void; onCancel: () => void }) {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [units, setUnits] = useState<{ id: string; code: string; name: string }[]>([]);
   const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
@@ -502,7 +520,10 @@ function NewOnflyBatch({ type, initialCourse, group, assign, onCreated, onCancel
       return;
     }
     if (group) {
-      const { data, error: e } = await supabase.rpc("cohort_group_unit_add", { p_group: group.id, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end, p_week });
+      // CATCH-UP-MANY: a unit goes into the Catch-up batch it was added from
+      const { data, error: e } = type === "catch_up" && batchId
+        ? await supabase.rpc("catch_up_batch_unit_add", { p_batch: batchId, p_unit: f.unit, p_start: f.start, p_end: f.end, p_week })
+        : await supabase.rpc("cohort_group_unit_add", { p_group: group.id, p_type: type, p_unit: f.unit, p_start: f.start, p_end: f.end, p_week });
       setBusy(false);
       if (e) { setError(e.message); return; }
       const r = data as { unit: string; classes: number };
@@ -757,11 +778,18 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
     setEx(x.error ? null : x.data as Exceptions);
   }, [cohort.id]);
   useEffect(() => { setD(null); setAdd(null); setNotice(""); setError(""); void load(); }, [load]);
-  const run = async (label: string, fn: () => PromiseLike<{ error: { message: string } | null }>) => {
+  const run = async (label: string | ((data: unknown) => string), fn: () => PromiseLike<{ data?: unknown; error: { message: string } | null }>) => {
     setBusy(true); setError(""); setNotice("");
     const r = await fn(); setBusy(false);
     if (r.error) { setError(r.error.message); return false; }
-    setNotice(label); await load(); await onChanged(); return true;
+    setNotice(typeof label === "function" ? label(r.data) : label); await load(); await onChanged(); return true;
+  };
+  // MID-JOINER (owner, 2026-12-01): where a student joining an intake was placed
+  const joinedText = (data: unknown) => {
+    const r = (data ?? {}) as { places?: number; prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number };
+    if (r.regular === undefined) return `Student added to the cohort (${r.places ?? 0} unit place${r.places === 1 ? "" : "s"}).`;
+    return `Student added: ${r.prerequisite ?? 0} prerequisite unit(s) first, then ${r.regular} in the Regular batch, ${r.nextCycle ?? 0} in the next cycle`
+      + `${r.waiting ? `; ${r.waiting} unit(s) wait for a later intake (see the student's calendar)` : ""}.`;
   };
   const noTrainer = d?.units.filter((u) => !u.trainer && !u.done).length ?? 0;
   return (
@@ -849,7 +877,7 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
             <option value="">Choose the unit</option>{d.units.map((u) => <option key={u.unitId} value={u.unitId}>{u.code}</option>)}</SearchableSelect></label> : <div />}
           <label className="text-xs font-medium text-foreground-700 md:col-span-3">Reason<input id="cohort-add-reason" className={`${input} mt-1`} value={add.reason} onChange={(e) => setAdd({ ...add, reason: e.target.value })} placeholder="Optional" /></label>
           <div className="flex items-end gap-2"><button disabled={busy || !add.enrolment || (add.role !== "home" && !add.unit)} className={btnPrimary}
-            onClick={() => void run("Student added to the cohort.", () => supabase.rpc("cohort_add_member", { p_cohort: cohort.id, p_enrolment: add.enrolment, p_role: add.role, p_unit: add.role === "home" ? null : add.unit, p_reason: add.reason || null })).then((ok) => { if (ok) setAdd(null); })}>Add</button>
+            onClick={() => void run(joinedText, () => supabase.rpc("cohort_add_member", { p_cohort: cohort.id, p_enrolment: add.enrolment, p_role: add.role, p_unit: add.role === "home" ? null : add.unit, p_reason: add.reason || null })).then((ok) => { if (ok) setAdd(null); })}>Add</button>
             <button className={btn} onClick={() => setAdd(null)}>Cancel</button></div>
           {!d.candidates.length ? <p className="text-xs text-foreground-500 md:col-span-4">{d.students.length ? "Every student enrolled in this course is already in this cohort." : `No student is enrolled in ${cohort.courseCode ?? "this course"} yet (Qualification / Enrolment).`}</p> : null}
         </div> : <button className={btn} onClick={() => setAdd(cohort.type === "regular" ? { enrolment: "", role: "home", unit: "", reason: "" } : { enrolment: "", role: "add_on", unit: d.units[0]?.unitId ?? "", reason: "" })}>Add student</button>) : null}

@@ -901,7 +901,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const setAnswer = (name: string, value: string) => {
     touchedRef.current.add(name);
     // A new course clears the intake: intakes belong to one course.
-    setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "" } : {}),
+    setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "", prereq_join_date: "" } : {}),
       // OSHC changed to No: the own-cover confirmation is ticked (owner 2026-11-25).
       ...(name === "oshc_require" && value === "No" ? { oshc_self_confirm: "Yes" } : {}) }));
     if (name === "course") {
@@ -1235,6 +1235,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       values.preferred_intake = filled("preferred_intake");
       // The start date picked (a unit start of the running class, or day one): placement starts the student there.
       values.intake_join_date = filled("intake_join_date");
+      // JOIN-FROM-BATCHES: the PreReq batch start chosen first (the database checks it and that the start date comes after it).
+      values.prereq_join_date = filled("prereq_join_date");
     }
     setAnswerErrors(errors);
     if (Object.values(errors).some(Boolean)) return false;

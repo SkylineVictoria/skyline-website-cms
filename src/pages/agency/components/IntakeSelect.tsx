@@ -99,7 +99,11 @@ const LOAD_LABEL = { coe: "CoE", voe: "VoE" } as const;
  * chosen entry (or null); `onLoaded` the list, so the parent can block the step when it is empty. An RTO Manager (`canAdd`) also gets
  * "+ Add new intake…" at the foot of the list and in the no-intakes message (`onAdd`); `reloadToken` re-reads the list after one is added.
  */
-export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, error, disabled, className, canAdd = false, onAdd, reloadToken = 0, defaultLoad, onlyLoad }: {
+/** A PreReq batch run the student can start with (course_prereq_options). */
+interface PrereqRun { studyLoad: "coe" | "voe"; date: string; end: string; units: string }
+
+// rule-policy: technical prereq-two-months 2026-12-01 owner (JOIN-FROM-BATCHES): the PreReq start is asked before the start date; no configurable value.
+export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, error, disabled, className, canAdd = false, onAdd, reloadToken = 0, defaultLoad, onlyLoad, prereqValue, onPrereq }: {
   id: string; courseId: string | null; value: string; onChange: (intake: OpenIntake | null) => void;
   onLoaded?: (intakes: OpenIntake[]) => void; error?: string; disabled?: boolean; className: string;
   canAdd?: boolean; onAdd?: () => void; reloadToken?: number;
@@ -107,7 +111,17 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   defaultLoad?: "coe" | "voe";
   /** The only kind this student can take (owner, 2026-11-26): international = CoE, domestic = VoE; the other is greyed out. */
   onlyLoad?: "coe" | "voe";
+  /** JOIN-FROM-BATCHES (owner 2026-12-01): the chosen PreReq batch start ("" for none) and its setter; with a PreReq batch it is chosen first. */
+  prereqValue?: string; onPrereq?: (date: string) => void;
 }) {
+  const [prereqRuns, setPrereqRuns] = useState<PrereqRun[]>([]);
+  useEffect(() => {
+    if (!courseId || !onPrereq) { setPrereqRuns([]); return; }
+    let live = true;
+    void supabase.rpc("course_prereq_options", { p_course: courseId }).then(({ data, error: e }) => { if (live) setPrereqRuns(e ? [] : ((data ?? []) as PrereqRun[])); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the course changes
+  }, [courseId]);
   const [pickedLoad, setPickedLoad] = useState<"coe" | "voe" | null>(null);
   const [state, setState] = useState<{ course: string; intakes: OpenIntake[] | null; failed: string }>({ course: "", intakes: null, failed: "" });
   useEffect(() => {
@@ -137,10 +151,20 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the kind or the chosen start changes
   }, [onlyLoad, selected?.studyLoad]);
   const needsLoad = loadsOffered.length > 0 && !load;
+  // JOIN-FROM-BATCHES: with a PreReq batch on this side, its start is chosen first and the Regular starts are those after it ends.
+  // rule-policy: technical prereq-two-months 2026-12-01 owner (JOIN-FROM-BATCHES): PreReq first, then a Regular start after the PreReq ends; no configurable value.
+  const runs = load && onPrereq ? prereqRuns.filter((r) => r.studyLoad === load) : [];
+  const pre = runs.find((r) => r.date === prereqValue);
+  const needsPre = runs.length > 0 && !pre;
+  const afterPre = (i: OpenIntake) => !pre || (i.joinDate ?? i.startDate) > pre.end;
+  useEffect(() => {
+    if (pre && selected && !afterPre(selected)) onChange(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the PreReq choice changes
+  }, [pre?.date]);
   const shown = (() => {
     if (fallbackOnly(intakes) || loadsOffered.length === 0) return intakes;
     if (!load) return [];
-    const ofLoad = intakes.filter((i) => i.studyLoad === load).sort((a, b) => (a.joinDate ?? a.startDate).localeCompare(b.joinDate ?? b.startDate));
+    const ofLoad = intakes.filter((i) => i.studyLoad === load && afterPre(i)).sort((a, b) => (a.joinDate ?? a.startDate).localeCompare(b.joinDate ?? b.startDate));
     // The next three starts of EACH intake of that kind (a course can have several running at once).
     const perIntake = new Map<string, number>();
     const top = ofLoad.filter((i) => { const k = i.id ?? i.name; const n = perIntake.get(k) ?? 0; perIntake.set(k, n + 1); return n < UPCOMING_STARTS; });
@@ -168,7 +192,18 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
           </div>
         </div>
       ) : null}
-      {calendarMode ? (needsLoad ? null : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load)} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => onChange(o)} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
+      {runs.length ? (
+        <div className="mb-2" data-testid="intake-prereq">
+          <label htmlFor={`${id}-prereq`} className="mb-1 block text-xs font-medium text-foreground-700">PreReq batch starts <span className="font-normal text-foreground-500">(the prerequisite units come first)</span></label>
+          <select id={`${id}-prereq`} value={pre?.date ?? ""} disabled={disabled} onChange={(e) => onPrereq?.(e.target.value)} className={className}>
+            <option value="">Select the PreReq start</option>
+            {runs.map((r) => <option key={r.date} value={r.date}>{day(r.date)} – {day(r.end)} · {r.units}</option>)}
+          </select>
+          {pre ? <p className="mt-1 text-xs text-foreground-500">The course&rsquo;s units start after the PreReq ends on {day(pre.end)}.</p> : null}
+        </div>
+      ) : null}
+      {needsPre ? <p className="text-xs text-foreground-500" data-testid="intake-prereq-first">Choose the PreReq start first; the start dates of the course&rsquo;s units follow it.</p>
+      : calendarMode ? (needsLoad ? null : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => onChange(o)} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
         aria-describedby={`${id}-help`} className={className} data-testid="intake-select"
         onChange={(e) => { if (e.target.value === ADD_INTAKE_VALUE) { onAdd?.(); return; } onChange(intakes.find((i) => keyOf(i) === e.target.value) ?? null); }}>
         <option value="">{!courseId ? "Choose the course first" : loading ? "Loading intakes…" : none ? "No open intakes" : needsLoad ? "Choose CoE or VoE first" : fallback ? "Select a start month" : "Select a start date"}</option>

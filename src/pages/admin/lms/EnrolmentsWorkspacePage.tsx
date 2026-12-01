@@ -7,6 +7,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import EnrolmentsEmptyState from "@/pages/admin/lms/EnrolmentsEmptyState";
+import EnrolmentsTable from "@/pages/admin/lms/EnrolmentsTable";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -134,6 +135,17 @@ export default function EnrolmentsWorkspacePage() {
     && (!term || [r.studentName, r.usi, r.email, r.studentNumber, r.courseCode, r.courseName, r.qualification?.coeNumber, r.qualification?.voeNumber]
       .some((v) => (v ?? "").toLowerCase().includes(term))));
   const current = rows?.find((r) => r.id === selected);
+  const loadingText = "Loading the list…";
+  // rule-policy: technical enrolment-table An open task opens its enrolment when it has one, else its student.
+  const taskTarget = (item: OpenQualificationTask) => item.enrolmentId ?? "";
+  // rule-policy: technical enrolment-table Shows the task the database raised: its title, detail and the date it is for.
+  const taskLine = (item: OpenQualificationTask) => [item.title, item.detail, item.dueOn ? `by ${fmt(item.dueOn)}` : ""].filter(Boolean).join(" · ");
+  const openRow = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set("enrolment", id);
+    next.delete("tab");
+    setParams(next);
+  };
 
   // ENROLMENT-VIEW (owner, 2026-12-01: "looks cluttered, allow me to manage properly from here with a fantastic view"): one status bar, one
   // search with filters folded away, "action needed" chips, a list with progress, and the enrolment on the right.
@@ -144,7 +156,9 @@ export default function EnrolmentsWorkspacePage() {
   const emptyImport = <AxcelerateRecordImport kind="students" label="Import from aXcelerate" onDone={() => void load()} />;
   const activeFilters = [course, cohort, agent].filter(Boolean).length;
   const setStatus = (id: string) => updateFilter("status", status.length === 1 && status[0] === id ? "" : id);
-  const STATUS_TABS = TILES.filter((t) => t.id !== "problems");
+  // ENROLMENT-TABLE (owner, 2026-12-01: "remove Pending"): not-started enrolments stay in All.
+  // rule-policy: technical enrolment-table The list sorts, pages and groups the enrolments the server sends; it decides no rule.
+  const STATUS_TABS = TILES.filter((t) => t.id !== "problems" && t.id !== "tentative");
   const actionChips = [
     { id: "attention", label: "Needs attention", count: counts.problems ?? 0, on: attention, toggle: () => updateFilter("attention", attention ? "" : "1"), testid: undefined as string | undefined },
     ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => updateFilter("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
@@ -156,10 +170,6 @@ export default function EnrolmentsWorkspacePage() {
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Qualification / Enrolment</h1>
           <p className="mt-1 text-sm text-foreground-600">{rows ? `${total} enrolment${total === 1 ? "" : "s"}` : "Loading…"} · every student's course, status, units and next step in one place.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link to="/admin/applications" className={`${btn} inline-flex items-center gap-1.5`}><i className="ri-file-list-3-line" aria-hidden="true" /> Applications</Link>
-          <AxcelerateRecordImport kind="students" label="Import from aXcelerate" onDone={() => void load()} />
         </div>
       </header>
 
@@ -201,6 +211,21 @@ export default function EnrolmentsWorkspacePage() {
       </section>
 
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      {/* ACTION-PANEL (owner, 2026-12-01: "Needs attention / PRISMS to report are not opening anything"): a chip opens the list of what is to do. */}
+      {!selected && (attention || task) ? <section className="rounded-xl border border-red-200 bg-red-50/60 p-4" aria-label="To do">
+        <div className="flex items-center justify-between gap-2"><h2 className="font-semibold text-red-900">{attention ? "Needs attention" : task?.label}</h2>
+          <button type="button" className={btn} onClick={() => updateFilter(attention ? "attention" : "task", "")}>Close</button></div>
+        <ul className="mt-2 divide-y divide-red-100">
+          {attention ? shown.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+            <span><b>{r.studentName ?? "Student"}</b> · {r.courseCode ?? ""} <span className="text-foreground-600">· {[r.problems ? `${r.problems} problem${r.problems === 1 ? "" : "s"}` : "", r.openTasks ? `${r.openTasks} open task${r.openTasks === 1 ? "" : "s"}` : "", r.outsidePending ? `${r.outsidePending} unit${r.outsidePending === 1 ? "" : "s"} from aXcelerate to decide` : ""].filter(Boolean).join(" · ")}</span></span>
+            <button type="button" className={btn} onClick={() => openRow(r.id)}>Open</button></li>) : null}
+          {task ? (openTasks ?? []).map((item) => <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+            <span><b>{item.studentName ?? "Student"}</b> · {taskLine(item)}</span>
+            {taskTarget(item) ? <button type="button" className={btn} onClick={() => openRow(taskTarget(item))}>Open</button>
+              : item.studentId ? <Link className={btn} to={`/admin/students/${item.studentId}`}>Open student</Link> : null}</li>) : null}
+          {(attention ? !shown.length : !(openTasks ?? []).length) ? <li className="py-2 text-sm text-foreground-600">Nothing to do.</li> : null}
+        </ul>
+      </section> : null}
       {waiting.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
         <h2 className="font-semibold text-amber-900">{task?.id === "place" ? "Waiting for placement" : "Open tasks linked to applications"}</h2>
         <ul className="divide-y divide-amber-200">{waiting.map((item) => <li key={item.id} data-testid="waiting-placement-item" className="space-y-1 py-2 text-sm">
@@ -211,55 +236,17 @@ export default function EnrolmentsWorkspacePage() {
       </section> : null}
 
       {noEnrolments ? <EnrolmentsEmptyState importButton={emptyImport} /> :
-      <div className="grid gap-4 lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)] lg:items-start">
-        <div className={`overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4 ${selected ? "hidden lg:block" : ""}`}>
-          <p className="border-b border-background-200 px-3 py-2 text-xs font-semibold text-foreground-500">{rows ? `${shown.length} shown` : "Loading…"}</p>
-          <ul className="max-h-[calc(100vh-14rem)] divide-y divide-background-200 overflow-y-auto" aria-label="Enrolments">
-            {shown.map((r) => {
-              const next = new URLSearchParams(params);
-              next.set("enrolment", r.id);
-              next.delete("tab");
-              const pct = r.unitsTotal ? Math.round((r.unitsDone / r.unitsTotal) * 100) : 0;
-              const todo = r.problems + r.openTasks + (r.outsidePending ?? 0);
-              return <li key={r.id}><Link to={{ search: `?${next}` }} aria-current={r.id === selected ? "true" : undefined}
-                className={`flex w-full items-start gap-3 border-l-4 p-3 text-left ${r.id === selected ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
-                <span aria-hidden="true" className="mt-0.5 flex h-10 w-10 flex-none items-center justify-center rounded-full bg-primary-100 font-semibold text-primary-800">{initials(r.studentName ?? "")}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="truncate font-semibold text-foreground-950">{r.studentName ?? "Unnamed student"}</span>
-                    <span className={`flex-none rounded-full border px-2 py-0.5 text-[11px] font-semibold ${qualificationTone(r.status)}`}>{r.label}</span>
-                  </span>
-                  <span className="block truncate text-xs text-foreground-600">{r.courseCode ?? "—"} · {r.homeCohort ?? r.qualification?.intakeName ?? (r.startDate ? `starts ${fmt(r.startDate)}` : "No cohort")}</span>
-                  {r.unitsTotal ? <span className="mt-1.5 flex items-center gap-2"><span className="h-1.5 flex-1 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></span>
-                    <span className="text-[11px] tabular-nums text-foreground-500">{r.unitsDone}/{r.unitsTotal}</span></span> : null}
-                  {todo || r.onCatchUp || r.pause || r.qualification?.archived ? <span className="mt-1.5 flex flex-wrap gap-1">
-                    {todo ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">{todo} to do</span> : null}
-                    {r.pause ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] font-semibold text-foreground-700">{r.pause.expectedReturn ? `Back ${fmt(r.pause.expectedReturn)}` : "Paused"}</span> : null}
-                    {r.onCatchUp ? <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">On catch-up</span> : null}
-                    {r.qualification?.archived ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] text-foreground-600">Archived</span> : null}
-                  </span> : null}
-                </span>
-              </Link></li>;
-            })}
-            {!rows ? <li className="p-6 text-center text-sm text-foreground-500">Loading enrolments…</li> : null}
-            {rows && !shown.length ? <li className="p-8 text-center text-sm text-foreground-500"><i className="ri-search-eye-line mb-1 block text-2xl" aria-hidden="true" />No enrolments match.</li> : null}
-          </ul>
-        </div>
-        {selected ? <div className="min-w-0">
-          <button type="button" className={`${btn} mb-3 lg:hidden`} onClick={() => {
+      (selected ? <div className="min-w-0">
+          <button type="button" className={`${btn} mb-3`} onClick={() => {
             const next = new URLSearchParams(params);
             next.delete("enrolment");
             next.delete("tab");
             setParams(next, { replace: true });
-          }}><i className="ri-arrow-left-line" aria-hidden="true" /> Back to enrolments</button>
+          }}><i className="ri-arrow-left-line" aria-hidden="true" /> Back to the list</button>
           <EnrolmentDetail key={selected} id={selected} row={current} onChanged={load} />
-        </div> :
-          <div className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed border-background-300 bg-background-50 p-8 text-center text-sm text-foreground-500">
-            <i className="ri-user-search-line mb-2 text-4xl text-foreground-300" aria-hidden="true" />
-            <p className="font-semibold text-foreground-700">Choose a student</p>
-            <p className="mt-1 max-w-sm">See their units, details, documents, cohort / intake, fees and history, and change their status from one place.</p>
-          </div>}
-      </div>}
+        </div>
+        : !rows ? <p className="rounded-xl border border-background-200 bg-background-50 p-6 text-center text-sm text-foreground-500">{loadingText}</p>
+        : <EnrolmentsTable rows={shown.map((r) => ({ ...r, toneClass: qualificationTone(r.status) }))} onOpen={openRow} />)}
     </div>
   );
 }

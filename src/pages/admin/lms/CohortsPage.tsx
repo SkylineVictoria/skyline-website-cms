@@ -270,7 +270,13 @@ export default function CohortsPage() {
       </div> : null}
     </div>;
     const rollAll = async () => { for (const g of sides) await rollForward(g); };
-    const removeAll = async () => { for (const g of sides) await removeGroup(g); };
+    // NO-ORPHANS (owner, 2026-12-01: "deleting the intake must delete its sub-batches too"): the intake's batches go with it (cohort_group_delete),
+    // and so do the course's leftover batches outside any intake that nobody is in.
+    const removeAll = async () => {
+      for (const g of sides) await removeGroup(g);
+      for (const r of rows.filter((x) => x.courseId === courseId && !grouped.has(x.id) && !x.members)) await supabase.rpc("cohort_delete", { p_cohort: r.id });
+      await load();
+    };
     return <div key={key} className="overflow-hidden rounded-lg border border-primary-200 bg-white" data-testid="cohort-group">
       <div className="flex flex-wrap items-center gap-2 bg-primary-50/70 px-3 py-2">
         <button type="button" aria-expanded={open} aria-label={`${open ? "Fold" : "Open"} the ${code} intake`} onClick={() => setFolded((f) => ({ ...f, [key]: open }))}
@@ -454,8 +460,6 @@ export default function CohortsPage() {
                 // ONE-ROLLING-INTAKE (owner, 2026-12-01): one intake per course and CoE / VoE; imported students join it too
                 const regular = cohortGroups.filter((x) => x.courseId === g.id);
                 const calendarsTaken = new Set(regular.map((x) => x.calendar));
-                const older = g.rows.filter((r) => !grouped.has(r.id));
-                const olderOpen = !!open[`older:${g.id}`];
                 return <>
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Intake <span className="font-normal text-foreground-500">(students join any time; the CoE and VoE batches keep running)</span></p>
@@ -470,34 +474,14 @@ export default function CohortsPage() {
                     {regular.length ? intakeCard(g.id, g.code, regular) : null}
                     {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No intake yet. Finishing the course setup creates them; or press + Cohort / Intake: the CoE and VoE intakes start on their master calendar's first day and keep running from there.</p> : null}
                   </div>
-                  <div className="space-y-2">
-                    <p className="text-sm font-semibold text-foreground-900">Students from aXcelerate</p>
-                    {importWaiting[g.id] ? <ImportSetupNotice courseId={g.id} refreshKey={importWaiting[g.id]} /> : null}
-                    {importWaiting[g.id] ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
-                      <span><b>{importWaiting[g.id]}</b> imported student{importWaiting[g.id] === 1 ? " is" : "s are"} not in the intake yet. Finished units stay, the rest follow the intake's Regular batch, a unit already run goes to its next cycle.</span>
+                  {/* NO-ORPHANS (owner, 2026-12-01: "remove Students from aXcelerate and Older batches; no orphan entries"): only a warning
+                      while imported students still wait to be placed in the intake. */}
+                  {importWaiting[g.id] ? <div className="space-y-2">
+                    <ImportSetupNotice courseId={g.id} refreshKey={importWaiting[g.id]} />
+                    <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                      <span><b>{importWaiting[g.id]}</b> imported student{importWaiting[g.id] === 1 ? " is" : "s are"} not in the intake yet.</span>
                       {canManage ? <button type="button" disabled={placing === g.id} onClick={() => void placeImported(g.id)} className="ml-auto rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{placing === g.id ? "Placing…" : "Place them in the intake"}</button> : null}
-                    </div> : null}
-                    {!importWaiting[g.id] ? <p className="text-xs text-foreground-500">Every student imported from aXcelerate is in the intake.</p> : null}
-                  </div>
-                  {older.length || canManage ? <div className="rounded-lg border border-background-200">
-                    <button type="button" aria-expanded={olderOpen} onClick={() => setOpen((o) => ({ ...o, [`older:${g.id}`]: !olderOpen }))} className="flex w-full items-center gap-2 px-3 py-2 text-left">
-                      <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${olderOpen ? "rotate-90" : ""}`} aria-hidden="true" />
-                      <span className="text-sm font-semibold text-foreground-800">Older batches</span>
-                      <span className="text-xs text-foreground-500">({older.length}) · made before intakes (e.g. aXcelerate classes) or on their own</span>
-                    </button>
-                    {olderOpen ? <div className={`grid gap-3 border-t border-background-200 p-3 ${hasPrereq[g.id] || older.some((r) => r.type === "prerequisite") ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
-                      {TYPES.filter((t) => t.id !== "prerequisite" || hasPrereq[g.id] || older.some((r) => r.type === "prerequisite")).map((t) => {
-                        const list = older.filter((r) => r.type === t.id);
-                        return <div key={t.id} className={`rounded-lg p-3 ${t.id === "regular" ? "bg-primary-50/60" : "bg-violet-50/60"}`}>
-                          <div className="mb-2 flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold text-foreground-900">{t.label} <span className="font-normal text-foreground-500">({list.length})</span></p>
-                            {canManage && (t.id === "catch_up" || (t.id === "prerequisite" && hasPrereq[g.id])) ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.id }); setNotice(""); }}
-                              className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">+ Batch</button> : null}
-                          </div>
-                          <div className="space-y-2">{list.map(card)}{!list.length ? <p className="text-xs text-foreground-500">None.</p> : null}</div>
-                        </div>;
-                      })}
-                    </div> : null}
+                    </div>
                   </div> : null}
                 </>;
               })()}

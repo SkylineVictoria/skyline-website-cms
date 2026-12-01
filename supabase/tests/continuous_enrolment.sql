@@ -496,6 +496,12 @@ begin
    and not exists (select 1 from public.class_sessions where batch_id = pq and session_date < v_today), v_fill::text);
   v_fill := public.prereq_batch_fill(pq, v_today + 60);
   perform pg_temp.chk('prereq-rolling', 'filling again adds nothing', (v_fill->>'units')::integer = 0, v_fill::text);
+  -- JOIN-FROM-BATCHES (20261201290000): the application form's PreReq choices are the PreReq runs of the next 2 months, with their end
+  perform pg_temp.chk('prereq-rolling', 'the form offers the PreReq runs of the next 2 months, each with its end',
+   (select count(*) from jsonb_array_elements(public.course_prereq_options(cB)) x where x->>'studyLoad' = 'coe') between 8 and 10
+   and not exists (select 1 from jsonb_array_elements(public.course_prereq_options(cB)) x where (x->>'date')::date < v_today or (x->>'end')::date < (x->>'date')::date),
+   left(public.course_prereq_options(cB)::text, 200));
+  perform pg_temp.chk('prereq-rolling', 'anyone filling in the form can read the PreReq choices', has_function_privilege('anon', 'public.course_prereq_options(text)', 'execute'));
  end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;

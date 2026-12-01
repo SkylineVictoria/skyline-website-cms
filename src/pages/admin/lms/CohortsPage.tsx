@@ -160,6 +160,18 @@ export default function CohortsPage() {
   // INTAKE-CARDS (owner, 2026-12-01: "two intakes, one regular and one imported, each with its 3 batches inside, and make them shrinkable"):
   // an intake is a card that folds; open, it always shows its Regular, Prerequisite and Catch-up batches side by side.
   const [folded, setFolded] = useState<Record<string, boolean>>({});
+  // ONE-ROLLING-INTAKE: the Regular and Prerequisite batches keep running: the next cycles of the master calendar are added
+  const [rolling, setRolling] = useState("");
+  const rollForward = async (g: CohortGroup) => {
+    setRolling(g.id); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("intake_roll_forward", { p_group: g.id, p_until: null });
+    setRolling("");
+    if (e) { setError(e.message); return; }
+    const r = data as { units: number; prerequisiteUnits: number; classes: number; end: string | null };
+    setNotice(r.units || r.prerequisiteUnits ? `${g.name}: ${r.units} Regular and ${r.prerequisiteUnits} Prerequisite unit run(s) added with ${r.classes} classes; it now runs until ${fmt(r.end)}.`
+      : `${g.name} already runs until ${fmt(r.end)} (18 months ahead).`);
+    await load();
+  };
   const [addingCatchUp, setAddingCatchUp] = useState("");
   const addCatchUp = async (g: CohortGroup) => {
     setAddingCatchUp(g.id); setError(""); setNotice("");
@@ -179,11 +191,12 @@ export default function CohortsPage() {
           className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
           <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${open ? "rotate-90" : ""}`} aria-hidden="true" />
           <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{g.calendar === "coe" ? "CoE" : "VoE"}</span>
-          {g.imported ? <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Imported</span> : null}
           <span className="font-semibold text-foreground-950">{g.name}</span>
           <span className="text-xs text-foreground-600">Starts <b>{fmt(g.start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
           {g.unitsTotal ? <span className="text-xs text-foreground-600">· <b>{g.unitsFinished ?? 0}</b> of {g.unitsTotal} units finished{g.catchUp ? <> · <b className="text-red-700">{g.catchUp}</b> to catch up</> : ""}</span> : null}
         </button>
+        {canManage ? <button type="button" disabled={rolling === g.id} onClick={() => void rollForward(g)} title="Add the next cycles of the master calendar to the Regular and Prerequisite batches (18 months ahead)"
+          className="rounded border border-background-300 bg-background-50 px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{rolling === g.id ? "Adding cycles…" : "Keep running"}</button> : null}
         {canManage && !members ? <button type="button" className="text-xs font-semibold text-red-700 hover:underline"
           onClick={() => { if (window.confirm(`Remove the intake ${g.name} with its batches? Nobody is in it; their classes are removed with them.`)) void removeGroup(g); }}>Remove intake</button> : null}
       </div>
@@ -297,7 +310,7 @@ export default function CohortsPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohort / Intake</h1>
-          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each course has its <b>Regular intakes</b> and an <b>Imported intake</b> for students brought in from aXcelerate. Every intake holds three batches: <b>Regular</b> (master calendar and weekly class times), <b>Prerequisite</b> and <b>Catch-up</b>. Fold an intake with its arrow.</p></div>
+          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each course has <b>one intake per calendar</b> (CoE / VoE) that students join any time, including students imported from aXcelerate. It holds a <b>Regular</b> and a <b>Prerequisite</b> batch that keep running cycle after cycle (master calendar and weekly class times), and <b>Catch-up</b> batches for exceptions. Fold an intake with its arrow.</p></div>
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
@@ -321,14 +334,15 @@ export default function CohortsPage() {
             </button>
             {isOpen(g.id, has) ? <div className="space-y-4 border-t border-background-200 p-4">
               {(() => {
-                const regular = cohortGroups.filter((x) => x.courseId === g.id && !x.imported);
-                const imported = cohortGroups.filter((x) => x.courseId === g.id && x.imported);
+                // ONE-ROLLING-INTAKE (owner, 2026-12-01): one intake per course and CoE / VoE; imported students join it too
+                const regular = cohortGroups.filter((x) => x.courseId === g.id);
+                const calendarsTaken = new Set(regular.map((x) => x.calendar));
                 const older = g.rows.filter((r) => !grouped.has(r.id));
                 const olderOpen = !!open[`older:${g.id}`];
                 return <>
                   <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Regular intakes <span className="font-normal text-foreground-500">({regular.length})</span></p>
-                      {canManage && ready?.[g.id] ? <button type="button" onClick={() => { setCreating({ type: "regular", course: g.id }); setNotice(""); }}
+                    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Intakes <span className="font-normal text-foreground-500">({regular.length}: one per calendar, students join any time)</span></p>
+                      {canManage && ready?.[g.id] && calendarsTaken.size < 2 ? <button type="button" onClick={() => { setCreating({ type: "regular", course: g.id }); setNotice(""); }}
                         className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600">+ Cohort / Intake</button> : null}</div>
                     {ready && !ready[g.id] ? <div className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
                       <p className="font-semibold">Setup not finished</p>
@@ -336,17 +350,16 @@ export default function CohortsPage() {
                       {canManage ? <Link to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link> : null}
                     </div> : null}
                     {regular.map(groupCard)}
-                    {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No regular intake yet. Press + Cohort / Intake and pick its start date.</p> : null}
+                    {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No intake yet. Press + Cohort / Intake and pick its start date: it keeps running from there.</p> : null}
                   </div>
                   <div className="space-y-2">
-                    <p className="text-sm font-semibold text-foreground-900">Imported intake <span className="font-normal text-foreground-500">(students imported from aXcelerate)</span></p>
+                    <p className="text-sm font-semibold text-foreground-900">Students from aXcelerate</p>
                     {importWaiting[g.id] ? <ImportSetupNotice courseId={g.id} refreshKey={importWaiting[g.id]} /> : null}
                     {importWaiting[g.id] ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
-                      <span><b>{importWaiting[g.id]}</b> imported student{importWaiting[g.id] === 1 ? " is" : "s are"} not in an intake yet. Finished units stay, the rest follow the master calendar, missed units go to catch-up.</span>
-                      {canManage ? <button type="button" disabled={placing === g.id} onClick={() => void placeImported(g.id)} className="ml-auto rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{placing === g.id ? "Placing…" : "Place imported students"}</button> : null}
+                      <span><b>{importWaiting[g.id]}</b> imported student{importWaiting[g.id] === 1 ? " is" : "s are"} not in the intake yet. Finished units stay, the rest follow the intake's Regular batch, a unit already run goes to its next cycle.</span>
+                      {canManage ? <button type="button" disabled={placing === g.id} onClick={() => void placeImported(g.id)} className="ml-auto rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700 disabled:opacity-50">{placing === g.id ? "Placing…" : "Place them in the intake"}</button> : null}
                     </div> : null}
-                    {imported.map(groupCard)}
-                    {!imported.length && !importWaiting[g.id] ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No imported students for this course.</p> : null}
+                    {!importWaiting[g.id] ? <p className="text-xs text-foreground-500">Every student imported from aXcelerate is in the intake.</p> : null}
                   </div>
                   {older.length || canManage ? <div className="rounded-lg border border-background-200">
                     <button type="button" aria-expanded={olderOpen} onClick={() => setOpen((o) => ({ ...o, [`older:${g.id}`]: !olderOpen }))} className="flex w-full items-center gap-2 px-3 py-2 text-left">

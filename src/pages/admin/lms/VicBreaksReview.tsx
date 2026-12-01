@@ -2,6 +2,7 @@
 // apply"). The school holidays between the Victorian school terms (data.vic.gov.au) are listed for the dates chosen; each row can be
 // left out or have its name and dates changed; Apply saves the ticked rows as term breaks (academic_breaks, the Holidays page's table)
 // of the course or courses given. A row that overlaps a break the course already has is not added again.
+import { vicFetch } from "@/pages/admin/lib/vicTermsFetch";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -29,7 +30,7 @@ export default function VicBreaksReview({ courseIds, from: initialFrom, to: init
     setRows(null); setError("");
     try {
       const [terms, current] = await Promise.all([
-        fetchVicTerms(),
+        fetchVicTerms(vicFetch),
         supabase.from("academic_breaks").select("course_id,start_date,end_date").or(`course_id.is.null,course_id.in.(${courseIds.join(",")})`).lte("start_date", to).gte("end_date", from),
       ]);
       if (current.error) throw new Error(current.error.message);

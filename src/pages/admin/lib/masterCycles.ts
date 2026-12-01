@@ -1,4 +1,5 @@
 // Qualification cycles of a course's master calendar (rto_master_cycles) and filling term breaks from the Victorian school calendar.
+import { vicFetch } from "@/pages/admin/lib/vicTermsFetch";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { fetchVicTerms, newBreaks, schoolBreaks } from "@/pages/admin/lib/schoolTerms";
 
@@ -20,7 +21,7 @@ export async function cyclesCall(action: "get" | "set" | "rebuild", data: Record
 /** Adds the Victorian school holidays for [from, to] as term breaks of THIS course only (owner, 2026-11-20: "not in all courses").
  *  A break already on the course (its own or one for every course) keeps those days. */
 export async function fillSchoolBreaks(courseId: string, from: string, to: string): Promise<{ added: number; predicted: number; kept: number }> {
-  const wanted = schoolBreaks(await fetchVicTerms(), from, to);
+  const wanted = schoolBreaks(await fetchVicTerms(vicFetch), from, to);
   const { data, error } = await supabase.from("academic_breaks").select("start_date,end_date").or(`course_id.is.null,course_id.eq.${courseId}`)
     .lte("start_date", to).gte("end_date", from);
   if (error) throw new Error(error.message);

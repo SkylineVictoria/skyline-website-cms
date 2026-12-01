@@ -13,6 +13,29 @@ export interface ResourceKind {
   empty: string;
 }
 
+  // rule-policy: technical availability-only Free and booked time per day, from the weekly hours and the classes already booked.
+const mins = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
+const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const hrs = (m: number) => `${Math.round((m / 60) * 10) / 10} h`;
+/** A day's free time: its hours minus the booked classes (overlaps merged). */
+// rule-policy: technical availability-only Free time is the weekly hours minus the booked classes, shown per day on Bookings › Availability.
+function freeTimes(hours: AvailabilityRow[], booked: { startTime: string; endTime: string }[]) {
+  const taken = booked.map((b) => [mins(b.startTime), mins(b.endTime)] as [number, number]).sort((a, b) => a[0] - b[0]);
+  const free: { start: string; end: string }[] = [];
+  let freeMin = 0, bookedMin = 0;
+  for (const h of hours) {
+    let from = mins(h.start); const to = mins(h.end);
+    for (const [s, e] of taken) {
+      if (e <= from || s >= to) continue;
+      if (s > from) { free.push({ start: hhmm(from), end: hhmm(s) }); freeMin += s - from; }
+      bookedMin += Math.min(e, to) - Math.max(s, from);
+      from = Math.max(from, e);
+    }
+    if (to > from) { free.push({ start: hhmm(from), end: hhmm(to) }); freeMin += to - from; }
+  }
+  return { free, freeMin, bookedMin };
+}
+
 export default function ResourceAvailability({ kind, options, canEdit, initial, onSaved, onError }: {
   kind: ResourceKind; options: ResourceOption[]; canEdit: boolean; initial?: string | null;
   onSaved: (message: string) => void; onError: (e: unknown) => void;
@@ -60,14 +83,26 @@ export default function ResourceAvailability({ kind, options, canEdit, initial, 
         <HoursCard rows={rows} onChange={setRows} readOnly={!canEdit} emptyLabel={kind.noun === "room" ? "Closed" : "Not available"}
           title={<>Weekly hours <span className="ml-2 rounded bg-primary-50 px-1.5 py-0.5 align-middle text-xs font-bold text-primary-700">{current?.name}</span></>}
           intro={rows.length
-            ? `A day without hours means the ${kind.noun} ${kind.noun === "room" ? "is closed" : "does not teach"}. Blue tags are classes already ${kind.noun === "room" ? "in the room" : "taught"}.`
-            : `No hours set: the ${kind.noun} can be used at any time until you add hours.`}
+            // rule-policy: technical availability-only Explains the weekly hours: days without hours are closed; free and booked time are tagged.
+            ? `A day without hours means the ${kind.noun} ${kind.noun === "room" ? "is closed" : "does not teach"}. Green tags are free time, blue tags are classes already ${kind.noun === "room" ? "in the room" : "taught"}.`
+            // rule-policy: technical availability-only A room or trainer without weekly hours is not offered for classes (batch weeks follow Bookings).
+            : `No hours set: the ${kind.noun} is not offered for classes until you add hours.`}
           extra={(weekday) => {
+            // FREE-AND-BOOKED (owner, 2026-12-01: "show free hours and also which hours are booked"): each day's booked classes (blue) and
+            // the free time left inside its hours (green), with the day's totals.
             const uses = data.bookings.filter((b) => b.weekday === weekday);
-            return uses.length ? <div className="flex flex-wrap gap-1.5">{uses.map((b, i) => (
-              <span key={i} title={`${b.courseCode} ${b.intake} · ${b.startDate} – ${b.endDate ?? "open"} · ${b.type}`}
-                className="rounded border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-800">{b.intake} · {b.courseCode} · {b.startTime}–{b.endTime}</span>
-            ))}</div> : null;
+            const { free, freeMin, bookedMin } = freeTimes(rows.filter((r) => r.weekday === weekday), uses);
+            if (!uses.length && !free.length) return null;
+            return <div className="space-y-1.5">
+              <p className="text-xs text-foreground-600"><b className="text-green-800">Free {hrs(freeMin)}</b> · <b className="text-indigo-800">Booked {hrs(bookedMin)}</b></p>
+              <div className="flex flex-wrap gap-1.5">
+                {free.map((f, i) => <span key={"f" + i} className="rounded border border-green-300 bg-green-50 px-2 py-0.5 text-xs font-medium text-green-800">Free {f.start}–{f.end}</span>)}
+                {uses.map((b, i) => (
+                  <span key={i} title={`${b.courseCode} ${b.intake} · ${b.startDate} – ${b.endDate ?? "open"} · ${b.type}`}
+                    className="rounded border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-800">Booked {b.startTime}–{b.endTime} · {b.intake} · {b.courseCode}</span>
+                ))}
+              </div>
+            </div>;
           }} />
         <TimeOffCard rows={off} onChange={setOff} readOnly={!canEdit}
           notePlaceholder={kind.noun === "room" ? "Reason, e.g. Renovation" : "Reason, e.g. Leave"}

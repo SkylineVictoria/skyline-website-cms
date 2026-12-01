@@ -1,3 +1,4 @@
+import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -49,11 +50,12 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   // A course on the CRICOS register runs CoE intakes first; otherwise VoE.
   const load: "coe" | "voe" = loadParam === "coe" || loadParam === "voe" ? loadParam : course?.cricos ? "coe" : "voe";
   // MENU-REARRANGE / PREREQ-MASTER-CALENDARS (owner, 2026-12-01): Calendars › Master CoE, VoE, CoE PreReq and VoE PreReq calendars.
-  const prereq: "coe" | "voe" | null = kind === "master" && (loadParam === "coe-prereq" || loadParam === "voe-prereq") ? (loadParam.slice(0, 3) as "coe" | "voe") : null;
+  // PREREQ-BATCH-PAGES (owner, 2026-12-01): Cohort / Intake › CoE / VoE PreReq batches are the batch pages with load=coe-prereq / voe-prereq.
+  const prereq: "coe" | "voe" | null = kind !== "weekly" && (loadParam === "coe-prereq" || loadParam === "voe-prereq") ? (loadParam.slice(0, 3) as "coe" | "voe") : null;
   // CALENDAR-SWITCH-GONE (owner, 2026-12-01): the menu chooses the calendar (Master CoE / VoE / CoE PreReq / VoE PreReq, CoE / VoE batches);
   // the page has no CoE / VoE switch of its own.
   const calName = `${(prereq ?? load) === "voe" ? "VoE" : "CoE"}${prereq ? " PreReq" : ""}`;
-  const title = kind === "master" ? `Master ${calName} calendar` : kind === "classes" ? `${load === "voe" ? "VoE" : "CoE"} batches` : "Weekly calendar";
+  const title = kind === "master" ? `Master ${calName} calendar` : kind === "classes" ? `${calName} batches` : "Weekly calendar";
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-wrap items-end justify-between gap-3">
@@ -77,12 +79,13 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
     </section>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!course ? (courses ? null : <p className="text-sm text-foreground-500">Loading…</p>) : <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
-      {kind === "master" && prereq ? <PrereqCalendarEditor key={course.id + ":" + prereq} course={course} calendar={prereq} inline />
+      {kind === "master" && prereq ? <PrereqCalendarEditor key={course.id + ":" + prereq} course={course} calendar={prereq} inline mode="calendar" />
+        : kind === "classes" && prereq ? <PrereqCalendarEditor key={course.id + ":b:" + prereq} course={course} calendar={prereq} inline mode="batch" />
         : kind === "master"
         ? (load === "coe" ? <MasterTimetableTab key={course.id + ":coe"} courseId={course.id} courseCode={course.code} />
           : <VoeTab key={course.id + ":voe"} course={course} canEdit={canEdit} />)
         : kind === "classes" ? (!detail || !loads ? <p className="text-sm text-foreground-500">Loading…</p>
-          : <WeeklyClassesPanel key={course.id + ":" + load} course={course} detail={detail} loads={loads} load={load} canEdit={canEdit} onChanged={() => setReloadKey((k) => k + 1)} />)
+          : <div className="space-y-3"><InheritsFrom courseId={course.id} calendar={load} /><WeeklyClassesPanel key={course.id + ":" + load} course={course} detail={detail} loads={loads} load={load} canEdit={canEdit} onChanged={() => setReloadKey((k) => k + 1)} /></div>)
         : detail ? <DailyTimetableTab key={course.id + ":" + load} courseId={course.id} intakes={detail.intakes} canEdit={canEdit} load={load} />
           : <p className="text-sm text-foreground-500">Loading…</p>}
     </section>}

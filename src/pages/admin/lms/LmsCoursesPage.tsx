@@ -546,9 +546,9 @@ export default function LmsCoursesPage() {
     {(wizard?.step === "prereq-coe" || wizard?.step === "prereq-voe") && canEdit && selected?.id === wizard.courseId
       ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereq-voe" ? "voe" : "coe"} stepLabel="Course setup"
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
-        backStep={wizard.step === "prereq-voe" ? { label: "Back: CoE PreReq master calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-coe" }) } : undefined}
+        backStep={wizard.step === "prereq-voe" ? { label: "Back: CoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-coe" }) } : undefined}
         nextStep={wizard.step === "prereq-coe"
-          ? { label: "Save and next: VoE PreReq master calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
+          ? { label: "Save and next: VoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
           : { label: "Save and finish", onClick: () => { setWizard(null); setReloadKey(k => k + 1); navigate("/admin/lms/intakes"); } }} /> : null}
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
       items={deletePreview === null ? ["Checking what is in this course…"] : deletePreview.length ? deletePreview : ["Only the course itself"]}

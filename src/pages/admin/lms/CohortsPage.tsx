@@ -312,9 +312,9 @@ export default function CohortsPage() {
           onClick={() => { if (window.confirm(`Remove the ${code} intake with its CoE and VoE batches? Nobody is in it; their classes are removed with them.`)) void removeAll(); }}>Remove intake</button> : null}
       </div>
       {open ? <div className={`grid gap-2 p-3 ${hasPrereq[courseId] ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-        {coe ? typeColumn(coe, T("regular"), "CoE batch") : missing("coe")}
-        {voe ? typeColumn(voe, T("regular"), "VoE batch") : missing("voe")}
-        {hasPrereq[courseId] ? <div className="space-y-2">{sides.map((g) => typeColumn(g, T("prerequisite"), `${CAL(g)} Prerequisite`))}</div> : null}
+        {coe ? typeColumn(coe, T("regular"), "CoE batch · from Master CoE calendar") : missing("coe")}
+        {voe ? typeColumn(voe, T("regular"), "VoE batch · from Master VoE calendar") : missing("voe")}
+        {hasPrereq[courseId] ? <div className="space-y-2">{sides.map((g) => typeColumn(g, T("prerequisite"), `${CAL(g)} PreReq batch · from Master ${CAL(g)} PreReq calendar`))}</div> : null}
         <div className="space-y-2">{sides.map((g) => typeColumn(g, T("catch_up"), `${CAL(g)} Catch-up`))}</div>
       </div> : null}
       {open ? sides.map((g) => <div key={g.id}>{calendarBlock(g, CAL(g))}</div>) : null}

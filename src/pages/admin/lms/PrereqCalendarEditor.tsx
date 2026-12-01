@@ -7,6 +7,8 @@ import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
+import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
+import { Link } from "react-router-dom";
 import { useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
 type Calendar = "coe" | "voe";
@@ -29,9 +31,14 @@ interface Props {
   backStep?: { label: string; onClick: () => void };
   inline?: boolean;
   onClose?: () => void;
+  /** PREREQ-BATCH-PAGES (owner, 2026-12-01): "calendar" (Calendars › Master CoE / VoE PreReq calendar) shows the dates only; "batch" (Cohort /
+   *  Intake › CoE / VoE PreReq batches, and the setup wizard) shows what it inherits and sets the batch's week of classes. */
+  mode?: "calendar" | "batch";
 }
 
-export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose }: Props) {
+// rule-policy: technical prereq-batch-page The editor opens as the batch page (week of classes) unless a page asks for the read-only calendar view.
+export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose, mode = "batch" }: Props) {
+  const asBatch = mode === "batch";
   const look = LOOK[calendar];
   const [units, setUnits] = useState<{ unitId: string; code: string; name: string }[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
@@ -90,6 +97,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const body = units === null ? <p className="text-sm text-foreground-500">Loading…</p> : !units.length
     ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">{course.code} has no prerequisite units (units another unit needs first), so it has no PreReq master calendar.</p>
     : <div className="space-y-4">
+      {asBatch ? <InheritsFrom courseId={course.id} calendar={calendar} prereq /> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -111,11 +119,14 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
         </div>
         {lastEnd ? <p className="mt-1 text-xs text-foreground-600">The last run ends {shortDate(lastEnd)}.</p> : null}
       </section>
+      {!asBatch ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">The {calendar === "coe" ? "CoE" : "VoE"} PreReq batch follows these dates; its week of classes is set on{" "}
+        <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(course.id)}&load=${calendar}-prereq`}>Cohort / Intake › {calendar === "coe" ? "CoE" : "VoE"} PreReq batches</Link>.</p> : <>
       <section>
         <h3 className="mb-1 text-sm font-bold text-foreground-950">Prerequisite batch: classes each week <span className="font-normal text-foreground-500">({weekHours(week)} h a week)</span></h3>
         <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} />
       </section>
       {problems.length && (dirty || !savedAt) ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+      </>}
     </div>;
 
   const blocked = busy || !canEdit || !units?.length || problems.length > 0;
@@ -124,9 +135,9 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
     {nextStep
       ? <Button icon="ri-save-line" disabled={busy || (units !== null && units.length > 0 && (blocked && (dirty || !savedAt)))}
           onClick={() => { if (!units?.length || (savedAt && !dirty)) nextStep.onClick(); else void save().then((ok) => { if (ok) nextStep.onClick(); }); }}>{busy ? "Saving…" : nextStep.label}</Button>
-      : <Button icon="ri-save-line" disabled={blocked || (!dirty && savedAt)} onClick={() => void save()}>{busy ? "Saving…" : `Save ${look.name}`}</Button>}
+      : asBatch ? <Button icon="ri-save-line" disabled={blocked || (!dirty && savedAt)} onClick={() => void save()}>{busy ? "Saving…" : `Save the ${calendar === "coe" ? "CoE" : "VoE"} PreReq batch week`}</Button> : null}
   </div>;
 
-  if (inline) return <div className="space-y-4">{footer}{body}</div>;
-  return <Modal open keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}${look.name} · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose?.(); }} footer={footer}>{body}</Modal>;
+  if (inline) return <div className="space-y-4">{asBatch ? footer : null}{body}</div>;
+  return <Modal open keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}${asBatch ? `${calendar === "coe" ? "CoE" : "VoE"} PreReq batch` : look.name} · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose?.(); }} footer={footer}>{body}</Modal>;
 }

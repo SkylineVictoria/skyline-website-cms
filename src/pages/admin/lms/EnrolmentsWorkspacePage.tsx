@@ -5,6 +5,7 @@ import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
+import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -781,16 +782,6 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     : u === next ? { t: "Next", c: "bg-primary-600 text-white" }
     : u.nyc ? { t: "Redo (NYC)", c: "bg-amber-100 text-amber-800" } : { t: "Not started", c: "bg-background-200 text-foreground-700" };
   const ordered = [...finished, ...remaining];
-  const phaseOf = (u: FullCalendar["units"][number]) => u.state === "finished" ? "done" : u.state === "missing" ? "missing"
-    : u.label === "Prerequisite" ? "prereq" : u.label === "Catch-up" ? "catch" : u.label === "Regular" ? "regular" : "next";
-  const phases = ([["done", "Finished", "bg-green-600"], ["prereq", "Prerequisite", "bg-violet-500"], ["regular", "Regular", "bg-primary-500"],
-    ["next", "Next cycle", "bg-indigo-400"], ["catch", "Catch-up", "bg-sky-400"], ["missing", "Not scheduled", "bg-red-400"]] as const).map(([id, label, bar]) => {
-    const list = cal.units.filter((u) => phaseOf(u) === id);
-    const starts = list.map((u) => u.start).filter((x): x is string => !!x).sort();
-    const ends = list.map((u) => u.end).filter((x): x is string => !!x).sort();
-    return { id, label, bar, units: list, from: id === "done" ? null : starts[0] ?? null, to: id === "done" ? null : ends[ends.length - 1] ?? null };
-  });
-  const finishBy = cal.units.filter((u) => u.state === "placed").map((u) => u.end).filter((x): x is string => !!x).sort().pop() ?? null;
   return <section className="mb-4 overflow-hidden rounded-lg border border-background-200" aria-label="Full calendar">
     <div className="space-y-2 border-b border-background-200 bg-background-100 px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -799,14 +790,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           {nyc ? <> ({nyc} to redo after NYC)</> : null}{count("missing") ? <> · <b className="text-red-700">{count("missing")}</b> without a class</> : null}</span>
         <span className="ml-auto text-xs text-foreground-600">{cal.calendar.toUpperCase()} calendar{next ? <> · next: <b>{next.code}</b> from {fmtD(next.start)}</> : null}</span>
       </div>
-      {/* PHASE-PROGRESS (owner, 2026-12-01: "show a proper progress bar"): finished, then Prerequisite, Regular, Next cycle and Catch-up, each with its dates */}
-      <div className="flex h-3 w-full overflow-hidden rounded-full bg-background-200" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label="Units finished">
-        {phases.map((p) => p.units.length ? <div key={p.id} className={`h-full ${p.bar}`} style={{ width: `${(p.units.length / Math.max(total, 1)) * 100}%` }} title={`${p.label}: ${p.units.length}`} /> : null)}
-      </div>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground-700">{phases.filter((p) => p.units.length).map((p) => <li key={p.id} className="flex items-center gap-1.5">
-        <span className={`inline-block h-2.5 w-2.5 rounded-sm ${p.bar}`} aria-hidden="true" /><b>{p.label}</b> {p.units.length}
-        {p.from ? <span className="text-foreground-500">· {fmtD(p.from)} – {fmtD(p.to)}</span> : null}</li>)}
-        {finishBy ? <li className="ml-auto font-semibold text-foreground-900">Expected finish {fmtD(finishBy)}{count("missing") ? " (not counting units without a class)" : ""}</li> : null}</ul>
+      <PhaseProgress units={cal.units} />
     </div>
     {error ? <p role="alert" className="m-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">

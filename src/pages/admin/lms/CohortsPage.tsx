@@ -5,6 +5,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import { roomAvailability, trainerAvailability, type AvailabilityRow, type RoomUse } from "@/lib/bookingApi";
 import { onRules, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
+import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
@@ -227,6 +228,12 @@ export default function CohortsPage() {
             <span className="text-sm font-semibold text-foreground-900">Full calendar</span>
             <span className="text-xs text-foreground-500">{cal.units.length} units in master calendar order{cal.students.length ? ` · ${cal.students.length} student${cal.students.length === 1 ? "" : "s"}` : ""}</span>
           </button>
+          {show && cal.students.length ? <ul className="mb-2 space-y-2 rounded-md border border-background-200 p-2" aria-label="Students' progress">
+            {cal.students.map((st) => <li key={st.enrolmentId} className="grid gap-1 sm:grid-cols-[12rem_1fr] sm:items-center">
+              <Link className="truncate text-xs font-semibold text-primary-700 hover:underline" to={`/admin/lms/enrolments?enrolment=${st.enrolmentId}`}>{st.name}</Link>
+              <PhaseProgress compact units={cal.units.map((u) => st.units[u.unitId] ?? { state: "missing", label: "Missing" })} />
+            </li>)}
+          </ul> : null}
           {show ? <div className="overflow-x-auto rounded-md border border-background-200">
             <table className="w-full min-w-[640px] text-left text-xs">
               <thead className="bg-background-100 text-[11px] uppercase text-foreground-500"><tr>
@@ -239,7 +246,7 @@ export default function CohortsPage() {
                 <td className="px-2 py-1.5">{u.intake?.length ? u.intake.map((x, i) => <div key={i}>{fmt(x.start)} – {fmt(x.end)} <span className="text-foreground-500">({TYPE_LABEL[x.type] ?? x.type})</span></div>) : <span className="text-foreground-400">Not in this intake</span>}</td>
                 <td className="px-2 py-1.5">{u.nextStart ? fmt(u.nextStart) : <span className="text-foreground-400">Not in the master calendar ahead</span>}</td>
                 {cal.students.map((st) => { const x = st.units[u.unitId]; return <td key={st.enrolmentId} className="px-2 py-1.5">
-                  {x ? <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone[x.state]}`}>{x.state === "finished" ? "Finished · " : ""}{x.label}</span>
+                  {x ? <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone[x.state]}`}>{x.state === "finished" ? "Finished · " : ""}{x.label === "Other batch" ? "Next cycle" : x.label}</span>
                     {x.state === "placed" && x.start ? <div className="mt-0.5 text-[11px] text-foreground-500">{fmt(x.start)} – {fmt(x.end ?? null)}</div> : null}</> : "—"}</td>; })}
               </tr>)}</tbody>
               {cal.students.length ? <tfoot className="border-t border-background-200 bg-background-50 text-[11px]"><tr>

@@ -532,7 +532,7 @@ select pg_temp.asm_patch('public.asm_pdf_output_record(uuid, text, text, text)',
   'case p_kind when ''final'' then ''final_pdf_store'' when ''office_use'' then ''office_use_pdf_store'' else ''acknowledged_pdf_store'' end', 1);
 -- the output bucket accepts the office-use copy from an Admin once office use is done
 select pg_temp.asm_patch('public.asm_output_storage_allowed(text, boolean)', '(final|acknowledged)-', '(final|acknowledged|office_use)-', 1);
-select pg_temp.asm_patch('public.asm_output_storage_allowed(text, boolean)', 'when split_part(p_name, ''/'', 2) like ''final-%'' then',
+select pg_temp.asm_patch('public.asm_output_storage_allowed(text, boolean)', 'when split_part(p_name, ''/'', 2) like ''final-%'' then', -- rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no configurable value.
   'when split_part(p_name, ''/'', 2) like ''office_use-%'' then t.state = ''final'' and public.asm_is_admin() and public.asm_office_use_pdf(t.id) is not null
             when split_part(p_name, ''/'', 2) like ''final-%'' then', 1);
 select pg_temp.asm_patch('public.asm_pdf_attempt(uuid)', '''template'', v.template,', '''template'', v.template, ''officeUse'', public.asm_office_use_pdf(t.id),', 1);

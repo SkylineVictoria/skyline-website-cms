@@ -1,4 +1,4 @@
-// Step 4 of the new course wizard (the CoE weekly calendar): the start date and the term breaks of a course, each in a table, and the master calendar
+// Step 4 of the new course wizard (the CoE master calendar): the start date and the term breaks of a course, each in a table, and the master calendar
 // they give for one cycle: every unit's start and end date, one unit after another in its weeks (from its SLIT hours), prerequisites
 // first, term breaks left out. The server (public.rto_master_timetable) calculates the dates; Save keeps them as the master
 // timetable, which the Master calendar tab shows and edits afterwards. The course has no end: when its last unit ends the
@@ -177,7 +177,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
 
   /** Saves the dates; in the wizard, Save and next goes on to the next step at once. */
   const save = async (next = false) => {
-    if (busy || !start || !order.length) return;
+    if (busy || !start || !order.length || new Date(start + "T00:00:00Z").getUTCDay() !== 1) return;
     setBusy(true); setError("");
     try {
       setMaster(await call("save", { courseId: course.id, startDate: start, rows: order }));
@@ -208,10 +208,12 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
   const canEdit = !!master?.canEdit;
   const problems = master?.problems ?? [];
   const totalHours = (master?.rows ?? []).reduce((t, r) => t + (r.hours ?? 0), 0);
-  const blocked = busy || !master || !canEdit || !start || !order.length || order.some(o => !(o.weeks > 0)) || problems.length > 0;
+  /** A master calendar starts on a Monday (owner, 2026-12-01). */
+  const notMonday = !!start && new Date(start + "T00:00:00Z").getUTCDay() !== 1;
+  const blocked = busy || !master || !canEdit || !start || notMonday || !order.length || order.some(o => !(o.weeks > 0)) || problems.length > 0;
   const totalWeeks = order.reduce((t, o) => t + (o.weeks || 0), 0);
 
-  return <Modal closable={!busy} open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}CoE weekly calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose(); }}
+  return <Modal closable={!busy} open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}CoE master calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700">{start ? <><b>Starts {shortDate(start)}</b> · one cycle of {order.length} units, {weeksLabel(totalWeeks)} classroom weeks, then the units start again · {cycles} cycle{cycles === 1 ? "" : "s"}</> : "Enter the start date to see the dates."}</span>
       <div className="flex gap-2">
@@ -234,7 +236,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
           <label className="flex items-center gap-2 text-sm font-semibold text-foreground-800">Course starts
             <BreakDateField label="Start date" className="border-2 border-primary-300 font-semibold" value={start} disabled={!canEdit || busy} onChange={changeStart}
-              breaks={breaks} breakNote="the course cannot start in a term break" /></label>
+              breaks={breaks} breakNote="the course cannot start in a term break" mondaysOnly /></label>
+          {notMonday ? <span role="alert" className="text-sm font-semibold text-red-700">The CoE master calendar starts on a Monday. Pick a Monday.</span> : null}
           <p className="text-sm text-foreground-700">One cycle: <b>{weeksLabel(totalWeeks)} teaching weeks</b>
             {start && master.endDate ? <> · {Math.round(((Date.parse(master.endDate) - Date.parse(start)) / 86400000 + 1) / 7)} weeks with breaks · ends <b>{shortDate(master.endDate)}</b></> : null}</p>
           <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800" title={`Every unit's weeks are its SLIT hours ÷ ${COE_HOURS}`}>CoE · {COE_HOURS} h a week</span>

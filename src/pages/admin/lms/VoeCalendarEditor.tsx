@@ -1,8 +1,9 @@
-// VoE weekly calendar (owner, 2026-11-20; on its own since 2026-11-30): the course's units and order with its own start date, cycles and
+// VoE master calendar (owner, 2026-11-20; on its own since 2026-11-30): the course's units and order with its own start date, cycles and
 // unit dates (term breaks are the course's, shared with the CoE calendar), but a VoE student may study up to 40 hours a week: at most two units at the same time,
 // their weekly hours adding up to 40 or less. Allocation: Automatic (every week filled to 40 h: one unit 40 h, or two 20 h + 20 h)
 // or Manual (staff choose each unit's hours a week); over 40 h is blocked either way. The dates and the week-by-week check follow
 // (voeLayout / voeWeeks) and are saved as the course's VoE calendar (rto_voe_calendar, migration 20261121021000).
+import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -44,7 +45,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   course: { id: string; code: string }; stepLabel?: string; onClose: () => void;
   /** Shown in the course's VoE Weekly Calendar tab instead of a dialog (owner, 2026-11-20). */
   inline?: boolean; onSavedChange?: () => void;
-  /** After the VoE weekly calendar (owner, 2026-11-21): the daily timetables wizard (CoE weekly classes, then VoE). */
+  /** After the VoE master calendar (owner, 2026-11-21): the daily timetables wizard (CoE weekly classes, then VoE). */
   dailyStep?: { label: string; onClick: () => void };
   nextStep?: { label: string; onClick: () => void }; backStep?: { label: string; onClick: () => void };
 }) {
@@ -131,10 +132,12 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   const names = useMemo(() => new Map((master?.rows ?? []).map(r => [r.unitId, r.name])), [master]);
   const voeEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const bad = weeks.filter(w => !w.ok);
+  /** A master calendar starts on a Monday (owner, 2026-12-01). */
+  const notMonday = !!start && new Date(start + "T00:00:00Z").getUTCDay() !== 1;
   const spanWeeks = (from: string, to: string) => Math.round(((Date.parse(to) - Date.parse(from)) / 86400000 + 1) / 7);
   /** Saves the VoE calendar on screen; true when saved. */
   const save = async () => {
-    if (!plan || !start || busy) return false;
+    if (!plan || !start || busy || notMonday) return false;
     setBusy(true); setError("");
     const { error: e } = await supabase.rpc("rto_voe_calendar", { p_action: "save", p_data: { courseId: course.id, method, startDate: start, cyclesPlanned: cycles,
       rows: allCycles.flatMap(c => c.rows.map(r => ({ unitId: r.unitId, cycle: c.cycle, rates: r.rates, startDate: r.startDate, endDate: r.endDate }))) } });
@@ -151,14 +154,14 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
       <div className="flex gap-2">
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {missing && nextStep ? <Button variant="outline" onClick={nextStep.onClick}>Finish without saving VoE</Button> : null}
-        {nextStep && dailyStep ? <Button variant="outline" icon="ri-calendar-check-line" disabled={busy || !!bad.length || !plan || missing}
+        {nextStep && dailyStep ? <Button variant="outline" icon="ri-calendar-check-line" disabled={busy || notMonday || !!bad.length || !plan || missing}
           onClick={() => void save().then(ok => { if (ok) dailyStep.onClick(); })}>{dailyStep.label}</Button> : null}
         {!nextStep && dailyStep ? <Button variant="outline" icon="ri-calendar-check-line" disabled={busy || !savedAt || dirty}
           title={!savedAt || dirty ? "Save the VoE calendar first" : undefined} onClick={dailyStep.onClick}>{dailyStep.label}</Button> : null}
         {nextStep
-          ? <Button icon="ri-save-line" disabled={busy || !!bad.length || !plan || missing} onClick={() => void save().then(ok => { if (ok) nextStep.onClick(); })}>{busy ? "Saving…" : nextStep.label}</Button>
+          ? <Button icon="ri-save-line" disabled={busy || notMonday || !!bad.length || !plan || missing} onClick={() => void save().then(ok => { if (ok) nextStep.onClick(); })}>{busy ? "Saving…" : nextStep.label}</Button>
           : <>{inline ? null : <Button variant="outline" disabled={busy} onClick={onClose}>Close</Button>}
-            <Button icon="ri-save-line" disabled={busy || !!bad.length || !plan || missing || (!dirty && !!savedAt)} onClick={() => void save()}>{busy ? "Saving…" : "Save VoE calendar"}</Button></>}
+            <Button icon="ri-save-line" disabled={busy || notMonday || !!bad.length || !plan || missing || (!dirty && !!savedAt)} onClick={() => void save()}>{busy ? "Saving…" : "Save VoE calendar"}</Button></>}
       </div>
     </div>;
   const body = <>
@@ -168,8 +171,9 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
     {!master && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : master ? <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label className="flex items-center gap-2 text-sm font-semibold text-foreground-700">VoE starts
-          <input type="date" aria-label="VoE start date" disabled={busy} value={start} onChange={e => { setVoeStart(e.target.value); setDates({}); setFilledFor(null); setDirty(true); }}
-            className="rounded-lg border-2 border-primary-300 bg-background-50 px-2 py-1 text-sm font-normal" /></label>
+          <BreakDateField label="VoE start date" className="border-2 border-primary-300 font-normal" value={start} disabled={busy} breaks={breaks} mondaysOnly
+            breakNote="the VoE cannot start in a term break" onChange={d => { setVoeStart(d); setDates({}); setFilledFor(null); setDirty(true); }} /></label>
+        {notMonday ? <span role="alert" className="text-sm font-semibold text-red-700">The VoE master calendar starts on a Monday. Pick a Monday.</span> : null}
         <span className="text-sm text-foreground-600">Same units and order as the course; its own start date, cycles and dates (term breaks are shared with the course).</span>
         <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800">VoE · up to {VOE_MAX_HOURS} h a week · {VOE_MAX_UNITS} units at once</span>
       </div>
@@ -247,7 +251,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   </>;
   // Save at the top, like the CoE calendar (owner, 2026-11-30).
   if (inline) return <div className="space-y-4"><div className="border-b border-background-200 pb-3">{footer}</div>{body}</div>;
-  return <Modal open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}VoE weekly calendar · ${course.code}`} width="max-w-5xl" onClose={onClose} footer={footer}>
+  return <Modal open keepOpen={!!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}VoE master calendar · ${course.code}`} width="max-w-5xl" onClose={onClose} footer={footer}>
     {body}
   </Modal>;
 }
@@ -256,8 +260,8 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
 /** Course › VoE Weekly Calendar: the VoE screen itself (Automatic / Manual, hours, dates, week by week), saved from here. */
 export function VoeTab({ course, canEdit, onDaily }: { course: { id: string; code: string }; canEdit: boolean; onDaily?: () => void }) {
   return <div className="space-y-2">
-    {canEdit ? null : <p className="text-xs text-foreground-500">Only an RTO Manager can save changes to the VoE weekly calendar.</p>}
+    {canEdit ? null : <p className="text-xs text-foreground-500">Only an RTO Manager can save changes to the VoE master calendar.</p>}
     <VoeCalendarEditor course={course} inline onClose={() => undefined}
-      dailyStep={canEdit && onDaily ? { label: "Daily timetables (CoE and VoE)", onClick: onDaily } : undefined} />
+      dailyStep={canEdit && onDaily ? { label: "Regular batches (CoE and VoE)", onClick: onDaily } : undefined} />
   </div>;
 }

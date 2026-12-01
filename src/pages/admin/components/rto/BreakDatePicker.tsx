@@ -24,9 +24,11 @@ interface PickerProps {
   breakNote?: string;
   /** Why a day before `today` cannot be picked. */
   earlyNote?: string;
+  /** Only Mondays can be picked (a master calendar starts on a Monday; owner, 2026-12-01). */
+  mondaysOnly?: boolean;
 }
 
-export default function BreakDatePicker({ value, onChange, breaks, taken, takenLabel = "Taken", today, breakNote = "no intake can start", earlyNote = "In the past" }: PickerProps) {
+export default function BreakDatePicker({ value, onChange, breaks, taken, takenLabel = "Taken", today, breakNote = "no intake can start", earlyNote = "In the past", mondaysOnly }: PickerProps) {
   const [month, setMonth] = useState(() => monthStart(value || today || iso(new Date())));
   // Show the month of a date filled in from outside (such as the suggested next term start).
   useEffect(() => { if (value) setMonth(monthStart(value)); }, [value]);
@@ -56,15 +58,16 @@ export default function BreakDatePicker({ value, onChange, breaks, taken, takenL
           const inBreak = breakOf(d);
           const isTaken = taken?.has(d);
           const past = !!today && d < today;
-          const blocked = !!inBreak || !!isTaken || past;
+          const notMonday = !!mondaysOnly && parse(d).getUTCDay() !== 1;
+          const blocked = !!inBreak || !!isTaken || past || notMonday;
           const selected = d === value;
           return (
             <button key={d} type="button" disabled={blocked} onClick={() => onChange(d)} aria-pressed={selected}
-              title={inBreak ? `${inBreak.label}: ${breakNote}` : isTaken ? takenLabel : past ? earlyNote : undefined}
+              title={inBreak ? `${inBreak.label}: ${breakNote}` : isTaken ? takenLabel : past ? earlyNote : notMonday ? "Starts on a Monday only" : undefined}
               className={`rounded-md py-1.5 text-sm ${selected ? "bg-primary-600 font-bold text-white"
                 : inBreak ? "cursor-not-allowed bg-background-200 text-foreground-400 line-through"
                 : isTaken ? "cursor-not-allowed bg-amber-50 text-amber-700 line-through"
-                : past ? "cursor-not-allowed text-foreground-300"
+                : past || notMonday ? "cursor-not-allowed text-foreground-300"
                 : "font-medium text-foreground-900 hover:bg-primary-50 hover:text-primary-700"}`}>
               {Number(d.slice(8))}
             </button>
@@ -73,6 +76,7 @@ export default function BreakDatePicker({ value, onChange, breaks, taken, takenL
       </div>
       <div className="mt-2 flex flex-wrap gap-3 text-xs text-foreground-500">
         <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-background-200" />Term break</span>
+        {mondaysOnly ? <span>Mondays only</span> : null}
         {taken?.size ? <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-amber-100" />{takenLabel}</span> : null}
       </div>
     </div>

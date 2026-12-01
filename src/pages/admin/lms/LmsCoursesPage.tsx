@@ -111,7 +111,7 @@ export default function LmsCoursesPage() {
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   /** Whether the selected course's master calendar (wizard step 4) is saved; null while unknown. */
   const [masterSaved, setMasterSaved] = useState<boolean | null>(null);
-  // Whether the course's VoE weekly calendar is saved (null: not read yet, or not available on this database).
+  // Whether the course's VoE master calendar is saved (null: not read yet, or not available on this database).
   const [voeSaved, setVoeSaved] = useState<boolean | null>(null);
   const [unitHours, setUnitHours] = useState<Record<string, UnitHours>>({});
   const [query, setQuery] = useState("");
@@ -379,7 +379,7 @@ export default function LmsCoursesPage() {
   const classesDone = (detail?.batches ?? []).some(b => b.classDays.length > 0);
   const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
     : !units.length ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
-  const SETUP_TEXT = { units: "Step 2 of 3 · Units", hours: "Step 3 of 3 · Hours", master: "CoE weekly calendar", classes: "CoE and VoE daily timetables" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 3 · Units", hours: "Step 3 of 3 · Hours", master: "CoE master calendar", classes: "CoE and VoE regular batchs" } as const;
   const continueSetup = () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
@@ -406,7 +406,7 @@ export default function LmsCoursesPage() {
     ["Units", detail ? String(units.length) : "…"],
     ["SLIT hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"],
   ] : [];
-  /** The wizard is unfinished until both weekly calendars are saved and the weekly classes are booked. */
+  /** The wizard is unfinished until both master calendars are saved and the weekly classes are booked. */
   const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone));
   // The course page shows the course and its units (owner, 2026-11-28: "no need to show weekly and daily in courses"). The weekly and
   // daily calendars are on each intake (Intakes › an intake › Weekly and daily calendars); here only while the setup wizard needs them.
@@ -447,7 +447,7 @@ export default function LmsCoursesPage() {
     </header>
 
     <CourseFromDocuments open={fromDocs && canEdit} courses={courses} onClose={() => setFromDocs(false)}
-      // Units and hours settled by the documents: straight to the CoE weekly calendar; otherwise the step still to do.
+      // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
       onCreated={(courseId, next, message) => {
         setFromDocs(false);
         if (next === "units") { reloadAfterAdd(courseId, "units"); setSyncNote([message]); return; }
@@ -469,7 +469,7 @@ export default function LmsCoursesPage() {
         nextStep={{ label: "Next: unit hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "hours" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 3 · Hours" onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
-        // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE weekly calendars and
+        // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE master calendars and
         // the weekly classes follow from the course page (Continue setup and the calendar tabs).
         nextStep={{ label: "Finish and save course", onClick: () => { setWizard(null); setTab("overview"); setReloadKey(k => k + 1); } }}
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
@@ -478,16 +478,16 @@ export default function LmsCoursesPage() {
         onStudyLoad={load => setWizardLoad({ courseId: selected.id, load })} registeredWeeks={registeredWeeks(selected.duration)}
         // With an intake already on the course this is the last step: closing ends the wizard.
         onClose={() => { setWizard(w => (w && !detail?.intakes.length ? { ...w, hidden: true } : null)); setReloadKey(k => k + 1); }}
-        // VoE weekly calendar next (owner, 2026-11-20), then rooms.
-        nextStep={{ label: "Next: VoE weekly calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }}
+        // VoE master calendar next (owner, 2026-11-20), then rooms.
+        nextStep={{ label: "Next: VoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }}
         backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "voe" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <VoeCalendarEditor course={selected} stepLabel="Course setup"
         onClose={() => { setWizard(w => (w && !detail?.intakes.length ? { ...w, hidden: true } : null)); setReloadKey(k => k + 1); }}
-        backStep={{ label: "Back: CoE weekly calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); setReloadKey(k => k + 1); } }}
+        backStep={{ label: "Back: CoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); setReloadKey(k => k + 1); } }}
         // The last step: the wizard ends; rooms, trainers and class times are set later from the course ("Continue setup").
         // Next: the daily timetables, the CoE intake's weekly classes then the VoE intake's (owner, 2026-11-21); or finish here.
-        nextStep={{ label: "Save and next: CoE daily timetable", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); } }}
+        nextStep={{ label: "Save and next: CoE regular batch", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); } }}
         dailyStep={{ label: "Save and finish", onClick: () => { setWizard(null); setTab("voe"); setReloadKey(k => k + 1); } }} /> : null}
     {/* Last step, in the wizard itself: the intake's class timetable (the same form as Timetable › Create timetable). */}
     {/* Weekly classes, one screen for CoE then one for VoE: kind, room, trainer and times on one row, booked together. */}
@@ -500,8 +500,8 @@ export default function LmsCoursesPage() {
         if (wizard.load === "voe") return finishWizard(wizard.courseId, wizard.startDate as string, next);
         void openClasses(wizard.courseId, "voe");
       } }} courseId={wizard.courseId} load={wizard.load ?? "coe"} canEdit={canEdit}
-      saveLabel={wizard.load === "voe" ? "Finish: create the CoE and VoE intakes" : "Next: VoE daily timetable"}
-      backLabel={wizard.load === "voe" ? "Back: CoE daily timetable" : "Back: VoE weekly calendar"}
+      saveLabel={wizard.load === "voe" ? "Finish: create the CoE and VoE intakes" : "Next: VoE regular batch"}
+      backLabel={wizard.load === "voe" ? "Back: CoE regular batch" : "Back: VoE master calendar"}
       onBack={() => { if (wizard.load === "voe") void openClasses(wizard.courseId, "coe"); else { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } setReloadKey(k => k + 1); }}
       // Closed before Finish: nothing was created; the course stays unfinished and says so. The lock is released.
       onClose={() => { void releaseLock(); setWizard(null); setReloadKey(k => k + 1); }}

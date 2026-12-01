@@ -8,8 +8,8 @@ const shortDate = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateStrin
 
 /** How CoE and VoE are told apart on this screen (owner, 2026-11-30: "make sure CoE and VoE are properly differentiated"). */
 const LOOK: Record<StudyLoad, { name: string; who: string; box: string; chip: string }> = {
-  coe: { name: "CoE daily timetable", who: "Student visa (CRICOS) cohort", box: "border-primary-200 bg-primary-50", chip: "bg-primary-600 text-white" },
-  voe: { name: "VoE daily timetable", who: "Domestic / non-visa cohort", box: "border-sky-200 bg-sky-50", chip: "bg-sky-700 text-white" },
+  coe: { name: "CoE regular batch", who: "Student visa (CRICOS) cohort", box: "border-primary-200 bg-primary-50", chip: "bg-primary-600 text-white" },
+  voe: { name: "VoE regular batch", who: "Domestic / non-visa cohort", box: "border-sky-200 bg-sky-50", chip: "bg-sky-700 text-white" },
 };
 
 /**

@@ -342,6 +342,19 @@ begin
  perform pg_temp.chk('setup-gate', 'course_setup_ready is not open to anonymous callers', not has_function_privilege('anon', 'public.course_setup_ready(text)', 'execute'));
  perform pg_temp.chk('setup-gate', 'a course with units only is not ready (no masters, no batch weeks)', not public.course_setup_ready(cC) and cardinality(public.course_setup_gaps(cC)) >= 2,
   array_to_string(public.course_setup_gaps(cC), ' '));
+ -- REGULAR-WITHOUT-PREREQ (20261201220000): the Regular batch plan leaves out the course's prerequisite units (taught in the PreReq batch)
+ -- and does not list them as missing; course B's master has its prerequisite BP and its regular unit BQ.
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000a1', 'zz.ce.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-admin', 'ZZ CE Admin', 'zz.ce.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000a1', false, true);
+ insert into public.course_voe_calendars(course_id, method, start_date) values (cB, 'manual', base);
+ insert into public.course_voe_units(course_id, unit_id, sort, rates, start_date, end_date) values (cB, bp, 1, '{}', base, base + 10), (cB, bq, 2, '{}', base + 20, base + 40);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ r := public.cohort_plan(cB, 'voe', v_today, null);
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('regular-no-prereq', 'the Regular batch plan has the regular unit and not the prerequisite unit',
+  (select coalesce(array_agg(x->>'unitId'), '{}') from jsonb_array_elements(r->'units') x) = array[bq], (r->'units')::text);
+ perform pg_temp.chk('regular-no-prereq', 'the prerequisite unit is not listed as missing from the Regular batch', jsonb_array_length(r->'missingUnits') = 0, (r->'missingUnits')::text);
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

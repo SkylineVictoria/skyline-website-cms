@@ -77,25 +77,21 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/units", label: "Units" },
     { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
   ] },
-  // rule-policy: technical simple-menu Links to the existing master calendar screens (CoE, VoE and their PreReq calendars) and holidays.
-  { id: "calendars", label: "Calendars", icon: "ri-calendar-schedule-line", route: "/admin/lms/master-calendar", links: [
-    { route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" },
-    { route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" },
-    { route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" },
-    { route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" },
-    // rule-policy: technical simple-menu Link to the existing holiday calendar.
-    { route: "/admin/lms/term-breaks", label: "Holidays" },
-  ] },
   { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
-    // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the three batch pages sit straight under Cohort / Intake.
-    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches" },
-    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches" },
-    { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches" },
-    { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches" },
+    // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the batch pages sit straight under Cohort / Intake.
+    // BATCH-CALENDARS (owner, 2026-12-01: "move calendars under batches so users know these batches inherit the calendar; Holidays separate;
+    // remove Calendars"): each batch lists the master calendar it inherits under it.
+    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches", links: [{ route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" }] },
+    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches", links: [{ route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" }] },
+    { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches", links: [{ route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" }] },
+    { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches", links: [{ route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" }] },
     { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches" },
+    { route: "/admin/lms/master-calendar", label: "Master calendars", hidden: true },
     { route: "/admin/lms/setup-slots", label: "Batches", hidden: true },
     { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
   ] },
+  // rule-policy: technical simple-menu Link to the existing holiday calendar (term breaks and public holidays), on its own (BATCH-CALENDARS).
+  { id: "holidays", label: "Holidays", icon: "ri-sun-line", route: "/admin/lms/term-breaks" },
   // rule-policy: technical simple-menu Link to the existing Qualification / Enrolment screen (its badge counts pending enrolments).
   { id: "enrolments", label: "Qualification / Enrolment", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
   // rule-policy: technical simple-menu Timetable destinations use the existing scheduling and attendance screens.

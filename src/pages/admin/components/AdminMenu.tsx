@@ -139,7 +139,7 @@ function isCurrent(entry: Entry, pathname: string, search: string): boolean {
 }
 
 /** LMS menu entries that list their pages under them (MENU-REARRANGE, owner 2026-12-01). */
-const NESTED = new Set(["lms-courses", "lms-calendars", "lms-cohorts"]);
+const NESTED = new Set(["lms-courses", "lms-cohorts"]);
 function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelated, nestRelated }: {
   entry: Entry; close: () => void; trail?: string; expanded?: boolean; onToggle?: () => void; expandRelated?: boolean;
   /** A link that also lists its related pages under it (Courses › Units). */

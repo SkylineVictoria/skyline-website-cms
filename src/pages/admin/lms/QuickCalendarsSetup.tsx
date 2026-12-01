@@ -19,7 +19,8 @@ interface Props {
   course: { id: string; code: string };
   stepLabel?: string;
   onDone: () => void;
-  onDetailed: () => void;
+  /** Set the calendars unit by unit: the start date and cycles picked here go with it. */
+  onDetailed: (start: string, cycles: number) => void;
   backStep?: { label: string; onClick: () => void };
   onClose: () => void;
 }
@@ -141,7 +142,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const footer = <div className="flex flex-wrap items-center justify-between gap-2">
     <div>{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}</div>
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={onDetailed}>Set the calendars unit by unit instead</button>
+      <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>Set the calendars unit by unit instead</button>
       {result ? <Button icon="ri-arrow-right-line" onClick={onDone}>Next: Master CoE calendar</Button>
         : <Button icon="ri-magic-line" disabled={!!busy || !start || notMonday || badCycles} onClick={() => void create()}>{busy ? "Creating…" : "Create Master Calendars with AI"}</Button>}
     </div>

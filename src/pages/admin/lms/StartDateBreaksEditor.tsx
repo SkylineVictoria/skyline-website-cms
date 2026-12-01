@@ -36,10 +36,14 @@ const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00
 const overlapping = (list: Break[], from: string, to: string, except?: string) =>
   list.filter(b => b.id !== except && b.startDate <= to && from <= b.endDate);
 
-export default function StartDateBreaksEditor({ course, stepLabel, onClose, nextStep, backStep, onStudyLoad }: {
+export default function StartDateBreaksEditor({ course, stepLabel, onClose, nextStep, backStep, onStudyLoad, initialStart, initialCycles }: {
   course: { id: string; code: string };
   stepLabel?: string;
   onClose: () => void;
+  /** QUICK-TO-DETAILED (owner, 2026-12-01: "we already picked the date, still asking me"): the start date and cycles picked on the quick
+   *  master calendars screen, used while this calendar is not saved yet. */
+  initialStart?: string;
+  initialCycles?: number;
   /** The step after saving (create the first intake); without it the footer shows Done. */
   nextStep?: { label: string; onClick: () => void };
   /** New course wizard: the step before this one. */
@@ -72,15 +76,17 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
     let live = true;
     call("get", { courseId: course.id }).then(data => {
       if (!live) return;
-      setMaster(data); setStart(data.startDate ?? "");
+      const first = data.startDate ?? initialStart ?? "";
+      setMaster(data); setStart(first);
       setFilledFor(data.breaks.length ? data.startDate : null);
       // Weeks are fixed: SLIT hours ÷ 20 (CoE), to the half week; a unit without hours keeps its weeks.
       const fixed = data.rows.map(r => ({ unitId: r.unitId, weeks: fixedWeeks(r.hours, Number(r.weeks)) }));
       setOrder(fixed);
       if (data.startDate && fixed.some((o, i) => o.weeks !== Number(data.rows[i].weeks))) void preview(data.startDate, fixed);
+      else if (!data.startDate && first) { setSaved(false); void preview(first, fixed); }
       onStudyLoad?.("coe");
     }).catch(e => { if (live) setError(e instanceof Error ? e.message : "The units could not be loaded."); });
-    cyclesCall("get", { courseId: course.id }).then(data => { if (live) { setPlan(data); setCycles(data.saved ? data.cyclesPlanned : 10); } }).catch(() => undefined);
+    cyclesCall("get", { courseId: course.id }).then(data => { if (live) { setPlan(data); setCycles(data.saved ? data.cyclesPlanned : initialCycles ?? 10); } }).catch(() => undefined);
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once per course
   }, [course.id]);

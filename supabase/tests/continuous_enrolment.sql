@@ -312,6 +312,17 @@ begin
   perform pg_temp.chk('AA', 'an allocated student is eligible', v_s in (select public.asm_assignment_eligible(v_x.id)));
   update public.batch_allocations set allocation_status = 'completed' where enrolment_id = v_e and batch_id = b_c1;
   perform pg_temp.chk('AA', 'after the unit is signed off (allocation completed) the student is still eligible', v_s in (select public.asm_assignment_eligible(v_x.id)));
+  -- ASM-EXTENSION-LATER (owner 2026-12-01): an extended student's draft takes the later of the extension and the batch's new due date
+  insert into public.asm_attempts(assignment_id, version_id, student_id, attempt_no, state, due_at) values (v_x.id, v_ver, v_s, 1, 'draft', v_x.due_at);
+  insert into public.asm_assignment_students(assignment_id, student_id, due_at) values (v_x.id, v_s, v_x.due_at + interval '3 days');
+  update public.intake_batch_units set end_date = base + 40 where id = b_c1;
+  select * into v_x from public.asm_assignments where id = v_x.id;
+  perform pg_temp.chk('AA', 'the batch moves past an extension: the student''s due date and draft move to the later date', public.asm_due_for(v_x.id, v_s) = v_x.due_at
+    and (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft') = v_x.due_at, (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft')::text);
+  update public.asm_assignment_students set due_at = v_x.due_at + interval '30 days' where assignment_id = v_x.id and student_id = v_s;
+  update public.intake_batch_units set end_date = base + 41 where id = b_c1;
+  perform pg_temp.chk('AA', 'an extension later than the batch''s new date is kept, for the draft too', (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft')
+    = (select due_at from public.asm_assignment_students where assignment_id = v_x.id and student_id = v_s), 'draft not at the extension');
  end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;

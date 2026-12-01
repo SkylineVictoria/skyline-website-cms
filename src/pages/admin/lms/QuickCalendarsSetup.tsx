@@ -3,12 +3,12 @@
 // repeats automatically, so the user only inputs 2 values"). One step: the start date (a Monday) and the cycles; it saves the CoE master
 // calendar (units in the course order, SLIT hours / 20 a week) with its cycles and the VoE master calendar (automatic allocation, same start,
 // same cycles). The CoE and VoE PreReq calendars follow those cycles by themselves (a run of the prerequisite units at each cycle's start).
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
-import { CyclesUnavailable, cyclesCall } from "@/pages/admin/lib/masterCycles";
+import { CyclesUnavailable, MAX_YEARS, cyclesCall, maxCyclesFor as cyclesThatFit, planTill } from "@/pages/admin/lib/masterCycles";
 import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, type VoeUnit } from "@/pages/admin/lib/masterDates";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
@@ -32,22 +32,63 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ coeEnd: string; voeEnd: string } | null>(null);
+  const [rows, setRows] = useState<MasterRow[]>([]);
+  // CYCLES-LIMIT (owner, 2026-12-01: "display the max cycles allowed for the start date and when the calendar will end, so the start date can be
+  // changed"): one CoE cycle's end for the start on screen (preview, nothing saved), the cycles that fit in lms.master_plan_max_years, and the
+  // CoE and VoE calendars' last day for the cycles chosen.
+  const [cycleEnd, setCycleEnd] = useState<string | null>(null);
+  useEffect(() => {
+    if (!start || !rows.length) { setCycleEnd(null); return; }
+    let live = true;
+    // rule-policy: technical master-plan-years The quick master calendar screen works out cycles and end dates as the master calendar editors do.
+    void supabase.rpc("rto_master_timetable", { p_action: "preview", p_data: { courseId: course.id, startDate: start, rows: rows.map((r) => ({ unitId: r.unitId, weeks: r.weeks })) } })
+      .then(({ data }) => { if (live) setCycleEnd(((data as { endDate?: string | null } | null)?.endDate) ?? null); });
+    return () => { live = false; };
+  }, [start, rows, course.id]);
 
   useEffect(() => {
     let live = true;
     void Promise.all([
       supabase.from("academic_breaks").select("label,start_date,end_date").or(`course_id.is.null,course_id.eq.${course.id}`).order("start_date"),
       supabase.rpc("course_prereq_units", { p_course: course.id }),
-    ]).then(([b, p]) => {
+      supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: course.id } }),
+    ]).then(([b, p, m]) => {
       if (!live) return;
       setBreaks(((b.data ?? []) as { label: string; start_date: string; end_date: string }[]).map((x) => ({ label: x.label, startDate: x.start_date, endDate: x.end_date })));
       setPrereq(((p.data ?? []) as { code: string }[]));
+      setRows(((m.data as { rows?: MasterRow[] } | null)?.rows) ?? []);
     });
     return () => { live = false; };
   }, [course.id]);
 
   const notMonday = !!start && new Date(start + "T00:00:00Z").getUTCDay() !== 1;
-  const badCycles = !Number.isInteger(cycles) || cycles < 1 || cycles > 60;
+  // rule-policy: technical master-plan-years One cycle's length from the start shown, as the master calendar editor works it out.
+  const { cycleDays: cycleLength, till: coeTill } = planTill(start, cycleEnd, cycles);
+  const cycleCap = cycleLength > 0 ? Math.min(60, cyclesThatFit(cycleLength)) : 60;
+  const badCycles = !Number.isInteger(cycles) || cycles < 1 || cycles > cycleCap;
+  const cyclesNote = start && cycleLength > 0 ? " for this start date" : "";
+  // rule-policy: technical master-plan-years The cycles allowed are those that fit in lms.master_plan_max_years from the start date (as the master calendar editor).
+  // rule-policy: technical master-plan-years Explains how many cycles fit in lms.master_plan_max_years from the start date shown.
+  const fitText = `From ${start ? shortDate(start) : "—"}: one CoE cycle is about ${Math.round(cycleLength / 7)} weeks (to ${cycleEnd ? shortDate(cycleEnd) : "—"}), so up to ${cycleCap} cycles fit in ${MAX_YEARS} years.`;
+  const showFit = !!start && cycleLength > 0;
+  const atMost = start && cycleLength > 0 ? `; up to ${cycleCap} from this start` : "";
+  const cyclesProblem = badCycles ? `Choose between 1 and ${cycleCap} cycles${cyclesNote}.` : "";
+  const isBreakDay = useMemo(() => (d: string) => breaks.some((b) => d >= b.startDate && d <= b.endDate), [breaks]);
+  /** The VoE calendar's last day for the start and cycles on screen (automatic allocation, as it will be saved). */
+  const voeTill = useMemo(() => {
+    if (!start || !rows.length || badCycles) return "";
+    // rule-policy: technical master-plan-years The quick master calendar screen works out cycles and end dates as the master calendar editors do.
+    const rate = VOE_MAX_HOURS / Math.max(1, VOE_MAX_UNITS);
+    // rule-policy: technical master-plan-years The quick master calendar screen works out cycles and end dates as the master calendar editors do.
+    const units: VoeUnit[] = rows.filter((r) => (r.hours ?? 0) > 0).map((r) => ({ unitId: r.unitId, code: r.code, hours: r.hours ?? 0, rate, prerequisites: r.prerequisites ?? [] }));
+    let from = start, end = "";
+    for (let k = 1; k <= cycles; k++) {
+      end = voeLayout(units, from, isBreakDay, "automatic").rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
+      if (!end) break;
+      from = addDay(end, 1);
+    }
+    return end;
+  }, [start, rows, cycles, badCycles, isBreakDay]);
 
   const create = async () => {
     setError(""); setBusy("Creating the Master CoE calendar…");
@@ -93,12 +134,13 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     ] : []),
   ];
 
+  // FOOTER (owner, 2026-12-01: "move Back: hours to the left; the other two are fine; rename to Create Master Calendars with AI").
   const footer = <div className="flex flex-wrap items-center justify-between gap-2">
-    <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={onDetailed}>Set the calendars unit by unit instead</button>
-    <div className="flex gap-2">
-      {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
+    <div>{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}</div>
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={onDetailed}>Set the calendars unit by unit instead</button>
       {result ? <Button icon="ri-arrow-right-line" onClick={onDone}>Next: CoE Regular batch</Button>
-        : <Button icon="ri-magic-line" disabled={!!busy || !start || notMonday || badCycles} onClick={() => void create()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
+        : <Button icon="ri-magic-line" disabled={!!busy || !start || notMonday || badCycles} onClick={() => void create()}>{busy ? "Creating…" : "Create Master Calendars with AI"}</Button>}
     </div>
   </div>;
 
@@ -115,12 +157,17 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
             breakNote="the calendars cannot start in a term break" onChange={setStart} /></span>
           <span className="mt-1 block text-xs font-normal text-foreground-500">A Monday; the intakes start then.</span></label>
         <label className="text-sm font-semibold text-foreground-800">2. Cycles
-          <input type="number" min={1} max={60} disabled={!!busy || !!result} value={cycles} onChange={(e) => setCycles(Number(e.target.value))}
+          <input type="number" min={1} max={cycleCap} disabled={!!busy || !!result} value={cycles} onChange={(e) => setCycles(Number(e.target.value))}
             className="mt-1 block w-24 rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm font-normal" />
-          <span className="mt-1 block text-xs font-normal text-foreground-500">How many times the units run.</span></label>
+          <span className="mt-1 block text-xs font-normal text-foreground-500">How many times the units run{atMost}.</span></label>
       </div>
+      {showFit ? <div className="rounded-lg border border-background-200 bg-background-50 p-3 text-sm text-foreground-800" aria-live="polite">
+        <p>{fitText}</p>
+        {!badCycles ? <p className="mt-1">With {cycles} cycle{cycles === 1 ? "" : "s"} the <b>Master CoE calendar ends {coeTill ? shortDate(coeTill) : "—"}</b> and the <b>Master VoE calendar ends {voeTill ? shortDate(voeTill) : "—"}</b>.</p> : null}
+        <p className="mt-1 text-xs text-foreground-500">Change the start date or the cycles to move the end.</p>
+      </div> : start && !cycleEnd ? <p className="text-xs text-foreground-500">Working out the dates…</p> : null}
       {notMonday ? <p role="alert" className="text-sm font-semibold text-red-700">Pick a Monday.</p> : null}
-      {badCycles ? <p role="alert" className="text-sm font-semibold text-red-700">Choose between 1 and 60 cycles.</p> : null}
+      {cyclesProblem ? <p role="alert" className="text-sm font-semibold text-red-700">{cyclesProblem}</p> : null}
       {busy ? <p role="status" className="text-sm text-foreground-600">{busy}</p> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {result ? <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">

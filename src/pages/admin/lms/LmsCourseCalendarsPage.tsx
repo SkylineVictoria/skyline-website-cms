@@ -1,7 +1,8 @@
 import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { loadIntakeLoads, rto, type CourseDetail, type RtoCourse, type StudyLoad } from "@/pages/admin/lib/rto";
 import WeeklyClassesPanel from "./WeeklyClassesPanel";
@@ -25,11 +26,18 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [loads, setLoads] = useState<Record<string, StudyLoad> | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [unfinished, setUnfinished] = useState<RtoCourse[]>([]);
 
   useEffect(() => {
     let live = true;
     Promise.all([rto<RtoCourse[]>("course_list"), rto<{ rtoManager: boolean }>("me").catch(() => ({ rtoManager: false }))])
-      .then(([list, me]) => { if (!live) return; setCourses(list); setCanEdit(!!me.rtoManager); })
+      .then(async ([list, me]) => {
+        // SETUP-FINISHED-ONLY (owner, 2026-12-01): only courses whose setup is finished open here; the others are offered Finish setup.
+        const { data } = await supabase.rpc("course_setup_list");
+        const finished = new Set(((data ?? []) as { course_id: string; finished: boolean }[]).filter((x) => x.finished).map((x) => x.course_id));
+        if (!live) return;
+        setCourses(list.filter((c) => finished.has(c.id))); setUnfinished(list.filter((c) => !finished.has(c.id))); setCanEdit(!!me.rtoManager);
+      })
       .catch((e) => { if (live) { setCourses([]); setError(e instanceof Error ? e.message : "The courses could not be loaded."); } });
     return () => { live = false; };
   }, []);
@@ -72,11 +80,18 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
         <SearchableSelect aria-label="Course" value={courseId} disabled={!courses?.length}
           onChange={(e) => setParams((p) => { p.set("course", e.target.value); /* keeps the CoE / VoE choice (owner, 2026-11-30) */ return p; }, { replace: true })}
           className="mt-1 w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm">
-          {!courses ? <option value="">Loading courses…</option> : !courses.length ? <option value="">No courses yet</option>
+          {!courses ? <option value="">Loading courses…</option> : !courses.length ? <option value="">No course has finished its setup</option>
             : courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
         </SearchableSelect>
       </label>
     </section>
+    {unfinished.length ? <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+      <p className="font-semibold">{courses && !courses.length ? "No course has finished its setup yet, so there is nothing to show here." : "Courses still being set up are not shown here."}</p>
+      <p className="mt-0.5 text-xs">A course opens here once its setup wizard is finished: master calendars, CoE and VoE batches, intakes{" "}and, when it has prerequisite units, its PreReq batches.</p>
+      <ul className="mt-2 flex flex-wrap gap-2">{unfinished.map((c) => <li key={c.id}>
+        <Link to={`/admin/lms/courses?course=${encodeURIComponent(c.id)}&setup=1`} className="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100">
+          <b>{c.code}</b> Finish setup <i className="ri-arrow-right-s-line" aria-hidden="true" /></Link></li>)}</ul>
+    </section> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!course ? (courses ? null : <p className="text-sm text-foreground-500">Loading…</p>) : <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
       {kind === "master" && prereq ? <PrereqCalendarEditor key={course.id + ":" + prereq} course={course} calendar={prereq} inline mode="calendar" />

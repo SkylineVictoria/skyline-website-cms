@@ -230,6 +230,31 @@ begin
  select outcome_code into t from public.lms_unit_students where student_id = s8 and unit_id = a1;
  perform pg_temp.chk('UE', 'once allocated, the parked Competent is applied to the new unit enrolment (outcome 20)', t = '20', coalesce(t, 'none'));
  perform pg_temp.chk('UE', 'and the parked record is closed with what was applied', not exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
+ -- GW (INTAKE-GROUP-WELCOME-ONCE, 2026-12-01): the class-group welcome goes once per group and address, whatever re-placement or re-import does
+ declare g1 uuid; g2 uuid; v_mail text := 'zz.ce.welcome@example.test'; c0 int; begin
+  perform public.intake_group_ensure(iC);
+  update public.intake_groups set status = 'active', welcome_enabled = true, whatsapp_invite_link = null where intake_id = iC;
+  g1 := pg_temp.mk_student(v_agency, 'ZZ CE Welcome');
+  update public.enrollment_students set email = v_mail where id = g1;
+  insert into public.intake_enrolments(intake_id, student_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (iC, g1, cC, 'active', 'CoE', '01', base);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'the first enrolment sends the class-group welcome once', c0 = 1, c0::text);
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g1)));
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g1)));
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 're-placing the same student sends no second welcome (no WhatsApp link on the group)', c0 = 1, c0::text);
+  update public.intake_enrolments set status = 'withdrawn' where intake_id = iC and student_id = g1;
+  update public.enrollment_students set email = 'purged.' || v_mail where id = g1;
+  g2 := pg_temp.mk_student(v_agency, 'ZZ CE Welcome');
+  update public.enrollment_students set email = v_mail where id = g2;
+  insert into public.intake_enrolments(intake_id, student_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (iC, g2, cC, 'active', 'CoE', '01', base);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'a purge and re-import (a new record, the same email) sends no second welcome', c0 = 1, c0::text);
+  perform pg_temp.chk('GW', 'the welcome is recorded once for the group and address', (select count(*) from public.intake_group_welcome_sent where group_key = public.intake_group_welcome_key(iC) and channel = 'email' and address_norm = v_mail) = 1);
+  perform public.intake_group_invite(iC, jsonb_build_array(jsonb_build_object('kind', 'student', 'id', g2)), true);
+  select count(*) into c0 from public.notification_deliveries where event = 'intake_group_invite' and lower(recipient_email) = v_mail;
+  perform pg_temp.chk('GW', 'an admin-forced invite (Invite button, new WhatsApp link) still sends and is recorded', c0 = 2 and (select last_forced_at is not null from public.intake_group_welcome_sent where group_key = public.intake_group_welcome_key(iC) and channel = 'email' and address_norm = v_mail), c0::text);
+ end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

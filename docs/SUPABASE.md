@@ -1609,3 +1609,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - 20261201053000 one_rolling_intake: one live intake per course and calendar; intake_batch_units.cycle; intake_roll_forward(group, until).
 - 20261201054000 catch_up_consolidate: one catch-up batch for several missed units; catch_up_place makes a batch of its own.
 - 20261201055000 regular_master_only: triggers regular_master_guard on intake_batch_units / class_sessions (an intake's Regular batch changes only by the system: lms.master_sync).
+
+## Class-group welcome once (20261201071000, applied hosted 2026-12-01)
+- 20261201071000 intake_group_welcome_once: table intake_group_welcome_sent (group = the intake title the student sees, channel, address; backfilled from every welcome queued or sent: 5 email + 1 text on hosted); intake_group_invite leaves out addresses that already had the group's welcome (unless forced by an admin: Invite button, new WhatsApp link); intake_group_queue records each welcome and skips an automatic repeat (intake_group_deliveries status already_invited). Cause: admin purges + re-imports made new student records, and the invited marker was only set with a WhatsApp link.

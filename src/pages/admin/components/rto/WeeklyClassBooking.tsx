@@ -450,7 +450,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
         <Button icon="ri-calendar-check-line" disabled={!!why || busy} onClick={() => void book()}>{busy ? "Booking…" : saveLabel}</Button>
       </div>
     </div>
-    <p className="text-xs text-foreground-500">An empty day has no class. A room can be used again the same day at other times; it must be open then in Bookings › Availability and not used by another intake; a trainer must be available and free. Theory and assessment classes use theory rooms (assessment can use any room); practical classes use practical rooms. {DAYS.length} days, several classes a day allowed.</p>
+    <p className="text-xs text-foreground-500">Leave a day empty for no class. Theory and assessment classes go in theory rooms; practical classes in practical rooms.</p>
   </div>;
 }
 

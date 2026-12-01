@@ -621,7 +621,9 @@ export default function LmsCoursesPage() {
       title={`Course setup · ${wizard.load === "voe" ? "VoE" : "CoE"} Regular Batch · ${courses.find(c => c.id === wizard.courseId)?.code ?? ""}`}
       intakeId={wizard.intakeId ?? null} draft={wizard.intakeId || !wizard.startDate ? undefined : { startDate: wizard.startDate, initial: wizard.load === "voe" ? (drafts?.courseId === wizard.courseId ? drafts.voe : undefined) : (drafts?.courseId === wizard.courseId ? drafts.coe : undefined), others: wizard.load === "voe" && drafts?.courseId === wizard.courseId ? drafts.coe : undefined, onDraft: (week) => {
         // Nothing is saved yet: the week is kept here; the VoE screen's Finish creates both intakes.
-        const next = { ...(drafts?.courseId === wizard.courseId ? drafts : { courseId: wizard.courseId }), [wizard.load === "voe" ? "voe" : "coe"]: week };
+        // RESUME-MIXED (owner 2026-12-01): the start date is kept with every draft week, so Finish books a CoE draft also when the VoE
+        // batch was saved earlier (it used to create the intakes only, and the CoE week was lost).
+        const next = { ...(drafts?.courseId === wizard.courseId ? drafts : { courseId: wizard.courseId }), [wizard.load === "voe" ? "voe" : "coe"]: week, startDate: wizard.startDate };
         setDrafts(next);
         // INTAKES-AT-FINISH: with PreReq batches still to set, the weeks are kept and the intakes wait for the last screen.
         if (wizard.load === "voe" && hasPre) { setDrafts({ ...next, startDate: wizard.startDate }); setWizard({ courseId: wizard.courseId, step: "prereq-coe" }); return; }
@@ -637,7 +639,12 @@ export default function LmsCoursesPage() {
       onSaved={() => {
         setReloadKey(k => k + 1);
         if (wizard.load !== "voe") { void openClasses(wizard.courseId, "voe"); return; }
-        const id = wizard.intakeId; void releaseLock(); setWizard(null); if (id) navigate(`/admin/lms/intakes#${id}`);
+        // RESUME-MIXED (owner 2026-12-01: "after this screen it's not opening the CoE PreReq batch, it opens the batches screen"): an
+        // existing VoE batch, once saved, goes on like a new one: to the CoE PreReq batch, or Finish when the course has no prerequisites.
+        if (hasPre) { setWizard({ courseId: wizard.courseId, step: "prereq-coe" }); return; }
+        const id = wizard.courseId;
+        if (drafts?.courseId === id && drafts.startDate) { void finishWizard(id, drafts.startDate, drafts).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
+        void createIntakes(id).then(() => navigate("/admin/lms/cohorts"));
       }} /> : null}
     {(wizard?.step === "prereqcal-coe" || wizard?.step === "prereqcal-voe") && canEdit && selected?.id === wizard.courseId
       ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereqcal-voe" ? "voe" : "coe"} stepLabel="Course setup" mode="calendar"

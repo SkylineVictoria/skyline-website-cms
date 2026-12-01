@@ -4,11 +4,13 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(641);
+select plan(661);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
 grant all on t to public;
+-- ASM-NOTIFY-HOLD (2026-12-01): the checks below expect notifications to go; the held list is switched off here (rolled back) and tested at the end
+update public.comms_testing_mode set hold_events = '{}' where id;
 create function pg_temp.v(text) returns uuid language sql stable as $$ select v::uuid from t where k = $1 $$;
 create function pg_temp.s(text) returns text language sql stable as $$ select v from t where k = $1 $$;
 create function pg_temp.put(text, text) returns void language sql as $$ insert into t values ($1, $2) on conflict (k) do update set v = excluded.v $$;
@@ -1362,5 +1364,52 @@ select is((select (a.marking_hash = f.marking_hash)::text || ':' || (a.acknowled
   from public.asm_attempt_outputs a join public.asm_attempt_outputs f on f.attempt_id = a.attempt_id and f.kind = 'final' where a.attempt_id = pg_temp.v('r2')::uuid and a.kind = 'acknowledged'),
   'true:true:I declare that I have been assessed in this unit, and I have been advised of my result. I also am aware of my appeal rights.', 'ACK the marking is the same in both copies; the acknowledged copy names who acknowledged and the statement');
 select throws_ok(format($$delete from public.asm_attempt_outputs where attempt_id = '%s' and kind = 'acknowledged'$$, pg_temp.v('r2')), '42501', null, 'ACK the acknowledged copy is never removed');
+-- ---------------------------------------------------------------- ASM-NOTIFY-HOLD + ASM-NOTIFY-ONCE (owner 2026-12-01)
+select pg_temp.as_postgres();
+update public.comms_testing_mode set hold_events = array['assessment_*'] where id;
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'marked', 'HD marked', 'b', null, pg_temp.v('assignment'), null);
+select is((select count(*)::int from public.asm_notifications where title = 'HD marked'), 0, 'HOLD a held assessment notification creates no in-app notification yet');
+select is((select count(*)::int from public.notification_deliveries where subject = 'HD marked'), 0, 'HOLD ...and queues no email');
+select is((select count(*)::int from public.asm_held_notifications where title = 'HD marked' and status = 'held' and email = 'asm.student1@example.test'), 1, 'HOLD ...it waits in Held for review with its address');
+insert into public.notification_deliveries(recipient_email, event, template_source, subject, body) values ('hd.staff@slit.edu.au', 'ops_hd_check', 'default', 'HD normal', 'b');
+select is((select state from public.notification_deliveries where subject = 'HD normal'), 'pending', 'HOLD any other email is queued as normal');
+select pg_temp.put('held1', (select id::text from public.asm_held_notifications where title = 'HD marked'));
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
+select throws_ok($$select public.comms_hold_admin('get')$$, '42501', null, 'HOLD only an Admin reviews held notifications');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.comms_hold_admin('release', '{"ids": ["%s"]}')$$, pg_temp.v('held1')), '22023', null, 'HOLD Release needs a reason');
+select is((public.comms_hold_admin('release', jsonb_build_object('ids', jsonb_build_array(pg_temp.v('held1')), 'reason', 'checked, send it'))->>'released')::int, 1, 'HOLD the Admin releases it');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.asm_notifications n join public.asm_held_notifications h on h.notification_id = n.id where h.title = 'HD marked' and n.created_at >= h.decided_at - interval '1 second'), 1, 'HOLD released: the in-app notification is created at release time');
+select is((select d.event from public.notification_deliveries d join public.asm_held_notifications h on h.delivery_id = d.id where h.title = 'HD marked'), 'assessment_marked', 'HOLD released: its email is queued');
+select is((select status || '/' || (decided_by = 'a5000000-0000-0000-0000-000000000001')::text || '/' || reason from public.asm_held_notifications where title = 'HD marked'), 'released/true/checked, send it', 'HOLD the decision records who and why');
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'marked', 'HD discard', 'b', null, pg_temp.v('assignment'), null);
+select pg_temp.put('held2', (select id::text from public.asm_held_notifications where title = 'HD discard'));
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select is((public.comms_hold_admin('discard', jsonb_build_object('ids', jsonb_build_array(pg_temp.v('held2')), 'reason', 'test only'))->>'discarded')::int, 1, 'HOLD the Admin discards one');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.asm_notifications where title = 'HD discard') + (select count(*)::int from public.notification_deliveries where subject = 'HD discard'), 0, 'HOLD discarded: nothing is sent');
+-- once per assignment and email address
+update public.comms_testing_mode set hold_events = '{}' where id;
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'due_soon', 'HD due', 'b', null, pg_temp.v('assignment'), null);
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'due_soon', 'HD due', 'b', null, pg_temp.v('assignment'), null);
+select is((select count(*)::int from public.asm_notifications where title = 'HD due'), 1, 'ONCE due soon goes once per assignment and address');
+select public.asm_notify('a5000000-0000-0000-0000-000000000012', 'student', 'due_soon', 'HD due', 'b', 'Asm.Student1@example.test', null, pg_temp.v('assignment'), null);
+select is((select count(*)::int from public.asm_notifications where title = 'HD due'), 1, 'ONCE ...also for another login or student record with the same email address');
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'overdue', 'HD over', 'b', null, pg_temp.v('assignment'), null);
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'overdue', 'HD over', 'b', null, pg_temp.v('assignment'), null);
+select is((select count(*)::int from public.asm_notifications where title = 'HD over'), 1, 'ONCE overdue goes once too (separately from due soon)');
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'marked', 'HD twice', 'b', null, pg_temp.v('assignment'), null);
+select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'marked', 'HD twice', 'b', null, pg_temp.v('assignment'), null);
+select is((select count(*)::int from public.asm_notifications where title = 'HD twice'), 2, 'ONCE other events are not limited');
+update public.comms_testing_mode set hold_events = array['assessment_*'] where id;
+select public.asm_notify('a5000000-0000-0000-0000-000000000013', 'student', 'reassigned', 'HD avail', 'b', 'hd.new.joiner@example.test', null, pg_temp.v('assignment'), null);
+select public.asm_notify('a5000000-0000-0000-0000-000000000013', 'student', 'reassigned', 'HD avail', 'b', 'hd.new.joiner@example.test', null, pg_temp.v('assignment'), null);
+select is((select count(*)::int from public.asm_held_notifications where title = 'HD avail'), 1, 'ONCE "Assessment available" counts once even while held');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select is((public.comms_hold_admin('save_events', '{"holdEvents": ["assessment_marked"], "reason": "hold marking only"}'))->>'holdEvents', '["assessment_marked"]', 'HOLD the Admin edits the held list (with a reason)');
+select pg_temp.as_postgres();
+select ok(public.comms_event_held('assessment_marked') and not public.comms_event_held('assessment_due_soon'), 'HOLD only the listed events are held');
+select ok(exists (select 1 from public.comms_testing_mode_audit where reason = 'hold marking only' and after->'hold_events' = '["assessment_marked"]'::jsonb), 'HOLD the change is in the audit');
 select * from finish();
 rollback;

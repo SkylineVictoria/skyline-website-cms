@@ -52,7 +52,8 @@ export default function AssignmentsPanel({ assessmentId, courseId, assignments, 
       <section className="overflow-hidden rounded-xl border border-background-200 bg-white">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 bg-background-50 px-4 py-2.5">
           <p className="text-sm font-semibold text-foreground-900">Assignments <span className="font-normal text-foreground-500">· students come from the unit batch (or the intake), assessors from its trainer</span></p>
-          <Button size="sm" icon="ri-send-plane-line" disabled={!canAssign} title={canAssign ? "" : "Publish a version first"} onClick={() => setCreating(true)}>Assign</Button>
+          <span className="flex flex-wrap items-center gap-3"><AutoAssignSwitch assessmentId={assessmentId} canAssign={canAssign} onChanged={onChanged} />
+            <Button size="sm" icon="ri-send-plane-line" disabled={!canAssign} title={canAssign ? "" : "Publish a version first"} onClick={() => setCreating(true)}>Assign</Button></span>
         </div>
         {assignments.length === 0 ? <div className="p-4"><Empty icon="ri-group-line" title="Not assigned yet" text="Once published, assign the assessment to one or more batches of its unit." /></div> : (
           <ul className="divide-y divide-background-100" data-testid="assignments-list">{assignments.map((a) => (
@@ -68,90 +69,146 @@ export default function AssignmentsPanel({ assessmentId, courseId, assignments, 
             </li>))}</ul>
         )}
       </section>
-      {creating ? <CreateDrawer assessmentId={assessmentId} courseId={courseId} onClose={() => setCreating(false)} onDone={() => { setCreating(false); onChanged(); push("Assigned."); }} /> : null}
+      {creating ? <CreateDrawer assessmentId={assessmentId} courseId={courseId} assignments={assignments} onClose={() => setCreating(false)} onDone={() => { setCreating(false); onChanged(); push("Assigned."); }} /> : null}
       {open ? <AssignmentDrawer assignment={open} onClose={() => setOpen(null)} onChanged={() => { onChanged(); }} onOpenAttempt={onOpenAttempt} /> : null}
     </div>
   );
 }
 
-function CreateDrawer({ assessmentId, courseId, onClose, onDone }: { assessmentId: string; courseId: string; onClose: () => void; onDone: () => void }) {
-  // CONTINUOUS-ENROLMENT 6.3 (owner: assign to a unit batch): batches of the unit first; intakes stay for older courses.
-  const [target, setTarget] = useState<"batch" | "intake">("batch");
+function CreateDrawer({ assessmentId, courseId, assignments, onClose, onDone }: { assessmentId: string; courseId: string; assignments: AssignmentRow[]; onClose: () => void; onDone: () => void }) {
+  // ASM-ASSIGN-SIMPLE (owner 2026-12-01): the unit's batches, all ticked; dates and trainer come from the batch; late work until the batch's
+  // last day + lms.assessment_late_days_after_batch_end days (set by the database); the rest under "Advanced". Intakes only for older courses
+  // (no unit batches).
   const [unitBatches, setUnitBatches] = useState<UnitBatchOption[] | null>(null);
   const [pickedUnit, setPickedUnit] = useState<string[]>([]);
   const [batches, setBatches] = useState<BatchOption[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [trainers, setTrainers] = useState<string[]>([]);
+  const [ownDates, setOwnDates] = useState(false);
   const [availableFrom, setAvailableFrom] = useState(toLocalInput(new Date().toISOString()));
   const [dueAt, setDueAt] = useState(toLocalInput(new Date(Date.now() + ruleNumber("lms.assessment_assignment_default_days", 7) * 86400000).toISOString()));
   const [lateUntil, setLateUntil] = useState("");
   const lateAllowed = useLateAllowed(assessmentId);
-  // rule-policy: technical asm-late-setting-read Reads the existing late_submission setting (allow / block, block when none); the owner's rule adds no new value.
-  const lateMissing = lateAllowed === true && !lateUntil;
+  // rule-policy: business lms.assessment_late_days_after_batch_end ASM-ASSIGN-SIMPLE (owner 2026-12-01): shows the database's late-until default (batch end + the rule's days)
+  const lateDays = ruleNumber("lms.assessment_late_days_after_batch_end", 7);
   const [rule, setRule] = useState<"follow_master" | "keep">("follow_master");
-  const [useMaster, setUseMaster] = useState(true);
   const [windows, setWindows] = useState<Record<string, MasterWindow | null>>({});
   const [notes, setNotes] = useState("");
   const [events, setEvents] = useState<{ kind: string; title: string; startsAt: string; endsAt: string }[]>([]);
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
+  // batches that already have a live assignment of this assessment are shown, not ticked
+  // rule-policy: technical asm-assign-simple ASM-ASSIGN-SIMPLE (owner 2026-12-01): the simplified Assign dialog (batch dates, late-until from the database); no value of its own.
+  const assigned = new Set(assignments.filter((a) => a.status !== "cancelled" && a.unitBatchId).map((a) => a.unitBatchId as string));
   useEffect(() => {
-    void supabase.rpc("asm_unit_batches", { p_assessment: assessmentId }).then(({ data, error }) => setUnitBatches(error ? [] : ((data ?? []) as UnitBatchOption[])));
-  }, [assessmentId]);
+    void supabase.rpc("asm_unit_batches", { p_assessment: assessmentId }).then(({ data, error }) => {
+      const list = error ? [] : ((data ?? []) as UnitBatchOption[]);
+      setUnitBatches(list);
+      setPickedUnit(list.filter((b) => !assigned.has(b.id)).map((b) => b.id));
+    });
+  }, [assessmentId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { void asmAdmin<BatchOption[]>("batch_list", { courseId }).then(setBatches).catch(() => setBatches([])); void asmAdmin<StaffOption[]>("staff_list").then(setStaff).catch(() => setStaff([])); }, [courseId]);
+  const target: "batch" | "intake" = unitBatches === null || unitBatches.length > 0 ? "batch" : "intake";
   useEffect(() => {
+    if (target !== "intake") return;
     for (const id of picked) if (!(id in windows)) void masterWindow(assessmentId, batches.find((b) => b.id === id)?.intakeId ?? id).then((w) => setWindows((x) => ({ ...x, [id]: w })));
-  }, [picked, assessmentId, batches, windows]);
-  const missingMaster = target === "intake" && useMaster && picked.some((id) => windows[id] === null);
+  }, [target, picked, assessmentId, batches, windows]);
+  const useBatchDates = !ownDates;
+  const missingMaster = target === "intake" && useBatchDates && picked.some((id) => windows[id] === null);
   const chosen = target === "batch" ? pickedUnit : picked;
+  // rule-policy: technical asm-late-setting-read Reads the existing late_submission setting (allow / block, block when none); the owner's rule adds no new value.
+  const lateMissing = lateAllowed === true && !lateUntil && (target === "intake" || ownDates);
   const submit = async () => {
     setBusy(true); setError("");
     try {
       // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): an assessment is assigned to a unit batch or an intake; fixed, no configurable value.
-      const out = await asmAdmin<{ ok: boolean; created: number; errors: { message: string }[] }>("assignment_create", { assessmentId, ...(target === "batch" ? { unitBatchIds: pickedUnit } : { batchIds: picked }), availableFrom: useMaster ? undefined : fromLocalInput(availableFrom), dueAt: useMaster ? undefined : fromLocalInput(dueAt), lateUntil: fromLocalInput(lateUntil), trainerStaffIds: trainers, reassignRule: rule, notes, events: events.filter((e) => e.startsAt).map((e) => ({ ...e, startsAt: fromLocalInput(e.startsAt), endsAt: fromLocalInput(e.endsAt) })) });
+      const out = await asmAdmin<{ ok: boolean; created: number; errors: { message: string }[] }>("assignment_create", { assessmentId, ...(target === "batch" ? { unitBatchIds: pickedUnit } : { batchIds: picked }),
+        availableFrom: useBatchDates ? undefined : fromLocalInput(availableFrom), dueAt: useBatchDates ? undefined : fromLocalInput(dueAt), lateUntil: lateUntil ? fromLocalInput(lateUntil) : undefined,
+        trainerStaffIds: trainers, reassignRule: rule, notes, events: events.filter((e) => e.startsAt).map((e) => ({ ...e, startsAt: fromLocalInput(e.startsAt), endsAt: fromLocalInput(e.endsAt) })) });
       if (out.errors?.length) setError(out.errors.map((e) => e.message).join(" "));
       if (out.created > 0) onDone();
     } catch (e) { setError(fail(e)); } finally { setBusy(false); }
   };
-  // rule-policy: technical asm-late-setting-read Reads the existing late_submission setting (allow / block, block when none); the owner's rule adds no new value.
+  const lateLine = (b: UnitBatchOption) => {
+    // rule-policy: business lms.assessment_late_days_after_batch_end ASM-ASSIGN-SIMPLE (owner 2026-12-01): late work until the batch's last day + the rule's days
+    const d = new Date(`${b.endDate}T00:00:00`); d.setDate(d.getDate() + lateDays);
+    return `late work until ${d.toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} 23:59`;
+  };
   return (
-    <Drawer open title="Assign" onClose={onClose} width="max-w-2xl" footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !chosen.length || (!useMaster && !dueAt) || missingMaster || lateMissing} onClick={() => void submit()}>Assign</Button></>}>
+    // rule-policy: technical asm-assign-simple ASM-ASSIGN-SIMPLE (owner 2026-12-01): the simplified Assign dialog (batch dates, late-until from the database); no value of its own.
+    <Drawer open title="Assign" onClose={onClose} width="max-w-2xl" footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button data-testid="assign-submit" disabled={busy || !chosen.length || (ownDates && !dueAt) || missingMaster || lateMissing} onClick={() => void submit()}>Assign{chosen.length > 1 ? ` to ${chosen.length} ${target === "batch" ? "batches" : "intakes"}` : ""}</Button></>}>
       <div className="space-y-4">
-        <div className="inline-flex rounded-lg border border-background-200 bg-background-50 p-0.5 text-sm" role="tablist" aria-label="Assign to">
-          {(["batch", "intake"] as const).map((t) => <button key={t} type="button" role="tab" aria-selected={target === t} onClick={() => setTarget(t)}
-            className={`rounded-md px-3 py-1 font-medium ${target === t ? "bg-white text-foreground-950 shadow-sm" : "text-foreground-600"}`}>{t === "batch" ? "Unit batches" : "Intakes (older courses)"}</button>)}
-        </div>
-        {target === "batch" ? <div data-testid="assign-unit-batches"><span className="mb-1.5 block text-label font-medium text-foreground-800">Batches of this unit <span className="font-normal text-foreground-500">· the students allocated to the batch take it; it opens on the batch's first day and is due at the end of its last day</span></span>
-          {unitBatches === null ? <p className="text-sm text-foreground-600">Loading…</p> : unitBatches.length === 0 ? <p className="text-sm text-foreground-600">No batches of this unit yet (LMS › Unit batches).</p>
-            : <ul className="grid gap-1">{unitBatches.map((b) => <li key={b.id}><label className="flex cursor-pointer items-center gap-2 rounded-lg border border-background-200 bg-white px-2.5 py-1.5 text-sm hover:border-primary-300">
-              <input type="checkbox" checked={pickedUnit.includes(b.id)} onChange={(e) => setPickedUnit(e.target.checked ? [...pickedUnit, b.id] : pickedUnit.filter((x) => x !== b.id))} />
-              <span className="min-w-0 flex-1 truncate">{b.name}{b.load ? <span className="ml-1.5 text-2xs font-semibold uppercase text-foreground-500">{b.load}</span> : null}{b.type !== "regular" ? <span className="ml-1.5 text-2xs text-foreground-500">{b.type}</span> : null}</span>
-              <span className="hidden text-xs text-foreground-500 sm:inline">{batchWindowText(b)}</span>
-              <span className="text-xs text-foreground-500">{b.students} student{b.students === 1 ? "" : "s"}{b.trainer ? ` · ${b.trainer}` : ""}</span></label></li>)}</ul>}
-          <label className="mt-2 flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" checked={useMaster} onChange={(e) => setUseMaster(e.target.checked)} /> Use the batch's dates</label>
+        {target === "batch" ? <div data-testid="assign-unit-batches"><span className="mb-1.5 block text-label font-medium text-foreground-800">Batches of this unit <span className="font-normal text-foreground-500">· the students allocated to a batch take it; it opens on the batch's first day, is due at the end of its last day, and its trainer marks it</span></span>
+          {unitBatches === null ? <p className="text-sm text-foreground-600">Loading…</p>
+            : <ul className="grid gap-1">{unitBatches.map((b) => {
+              const done = assigned.has(b.id);
+              return <li key={b.id}><label className={`flex items-center gap-2 rounded-lg border border-background-200 bg-white px-2.5 py-1.5 text-sm ${done ? "opacity-60" : "cursor-pointer hover:border-primary-300"}`} data-testid="assign-batch-row" data-assigned={done ? "true" : "false"}>
+                <input type="checkbox" disabled={done} checked={!done && pickedUnit.includes(b.id)} onChange={(e) => setPickedUnit(e.target.checked ? [...pickedUnit, b.id] : pickedUnit.filter((x) => x !== b.id))} />
+                <span className="min-w-0 flex-1"><span className="block truncate font-medium">{b.name}{b.load ? <span className="ml-1.5 text-2xs font-semibold uppercase text-foreground-500">{b.load}</span> : null}<span className="ml-1.5 text-2xs text-foreground-500">{b.type}</span>{done ? <span className="ml-1.5 text-2xs font-semibold text-foreground-600">already assigned</span> : null}</span>
+                  {/* // rule-policy: technical asm-assign-simple ASM-ASSIGN-SIMPLE (owner 2026-12-01): the simplified Assign dialog (batch dates, late-until from the database); no value of its own. */}
+                  <span className="block text-xs text-foreground-600">{batchWindowText(b)}{lateAllowed && !ownDates ? ` · ${lateLine(b)}` : ""}</span></span>
+                <span className="text-right text-xs text-foreground-600">{b.students} student{b.students === 1 ? "" : "s"}<br />{b.trainer ?? "no trainer yet"}</span></label></li>;
+            })}</ul>}
         </div> : <>
+        <p className="rounded-md border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-700">This unit has no batches: assign to intakes (older courses).</p>
         <div><span className="mb-1.5 block text-label font-medium text-foreground-800">Intakes on this course</span>
           {batches.length === 0 ? <p className="text-sm text-foreground-600">No intakes on this course yet (Courses › Intakes).</p> : <ul className="grid gap-1 sm:grid-cols-2">{batches.map((b) => <li key={b.id}><label className="flex cursor-pointer items-center gap-2 rounded-lg border border-background-200 bg-white px-2.5 py-1.5 text-sm hover:border-primary-300"><input type="checkbox" checked={picked.includes(b.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, b.id] : picked.filter((x) => x !== b.id))} /><span className="min-w-0 flex-1 truncate">{b.name}</span><span className="text-xs text-foreground-500">{b.students}</span></label></li>)}</ul>}</div>
         <div className="rounded-xl border border-background-200 bg-white p-3" data-testid="assignment-master-window">
-          <label className="flex items-center gap-2 text-sm font-medium text-foreground-900"><input type="checkbox" checked={useMaster} onChange={(e) => setUseMaster(e.target.checked)} /> Use the Master unit dates (opens on the unit's start, due at the end of its last day)</label>
+          <p className="text-sm font-medium text-foreground-900">Dates: the Master unit dates (opens on the unit's start, due at the end of its last day)</p>
           {picked.length ? <ul className="mt-2 space-y-0.5 text-xs text-foreground-700">{picked.map((id) => <li key={id}><span className="font-medium">{batches.find((b) => b.id === id)?.name ?? "Intake"}:</span> {id in windows ? windowText(windows[id]) : "Loading…"}</li>)}</ul> : <p className="mt-1 text-xs text-foreground-600">Pick intakes to see their Master window.</p>}
-          {missingMaster ? <p className="mt-1 text-xs text-red-700">An intake has no Master dates for this unit: untick to type the dates.</p> : null}
-        </div></>}
-        {useMaster ? null : <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Available from"><TextInput type="datetime-local" value={availableFrom} onChange={(e) => setAvailableFrom(e.target.value)} /></Field>
-          <Field label="Due" required><TextInput type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} /></Field>
-        </div>}
+          {missingMaster ? <p className="mt-1 text-xs text-red-700">An intake has no Master dates for this unit: set your own dates under Advanced.</p> : null}
+        </div>
         {/* // rule-policy: technical asm-late-setting-read Reads the existing late_submission setting (allow / block, block when none); the owner's rule adds no new value. */}
-        <Field label="Late submissions until" required={lateAllowed === true} hint={lateHint(lateAllowed)}><TextInput type="datetime-local" value={lateUntil} onChange={(e) => setLateUntil(e.target.value)} data-testid="assignment-late-until" /></Field>
-        <Field label={target === "batch" ? "Extra assessors (the batch's trainer is always an assessor)" : "Extra assessors (the intake's trainers are always assessors)"}><Select multiple size={4} value={trainers} onChange={(e) => setTrainers([...e.target.selectedOptions].map((o) => o.value))}>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.isTrainer ? "" : " (no trainer role)"}</option>)}</Select></Field>
-        <Field label={target === "batch" ? "When a student leaves or joins" : "When a student leaves or joins the intake"}><Select value={rule} onChange={(e) => setRule(e.target.value as "follow_master" | "keep")}><option value="follow_master">Follow the Master: dates move with the Master unit dates; leavers lose open drafts, joiners are added and told</option><option value="keep">Keep: existing attempts stay as they are</option></Select></Field>
-        <div><span className="mb-1.5 block text-label font-medium text-foreground-800">Practical / observation sessions (calendar)</span>
-          <ul className="space-y-1.5">{events.map((ev, i) => <li key={i} className="grid gap-1.5 sm:grid-cols-[7rem_1fr_1fr_1fr_auto]"><Select value={ev.kind} onChange={(e) => setEvents(events.map((x, k) => (k === i ? { ...x, kind: e.target.value } : x)))}><option value="practical">Practical</option><option value="observation">Observation</option><option value="other">Other</option></Select><TextInput placeholder="Title" value={ev.title} onChange={(e) => setEvents(events.map((x, k) => (k === i ? { ...x, title: e.target.value } : x)))} /><TextInput type="datetime-local" value={ev.startsAt} onChange={(e) => setEvents(events.map((x, k) => (k === i ? { ...x, startsAt: e.target.value } : x)))} /><TextInput type="datetime-local" value={ev.endsAt} onChange={(e) => setEvents(events.map((x, k) => (k === i ? { ...x, endsAt: e.target.value } : x)))} /><Button size="sm" variant="ghost" icon="ri-delete-bin-line" aria-label="Remove" onClick={() => setEvents(events.filter((_, k) => k !== i))} /></li>)}</ul>
-          <Button size="sm" variant="outline" icon="ri-add-line" className="mt-2" onClick={() => setEvents([...events, { kind: "practical", title: "", startsAt: "", endsAt: "" }])}>Add session</Button></div>
-        <Field label="Notes for students"><TextArea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        <Field label="Late submissions until" required={lateAllowed === true} hint={lateHint(lateAllowed)}><TextInput type="datetime-local" value={lateUntil} onChange={(e) => setLateUntil(e.target.value)} data-testid="assignment-late-until" /></Field></>}
+        {/* // rule-policy: technical asm-late-setting-read Reads the existing late_submission setting (allow / block, block when none); the owner's rule adds no new value. */}
+        {target === "batch" && lateAllowed && !ownDates ? <p className="text-xs text-foreground-600" data-testid="assign-late-rule">Late work is allowed: each batch accepts it until its last day + {lateDays} day{lateDays === 1 ? "" : "s"} (Business rule "Late work accepted for").</p> : null}
+        <details className="rounded-xl border border-background-200 bg-white" data-testid="assign-advanced">
+          <summary className="cursor-pointer px-3 py-2 text-sm font-semibold text-foreground-900">Advanced <span className="font-normal text-foreground-500">· extra assessors, own dates, sessions, notes</span></summary>
+          <div className="space-y-4 border-t border-background-200 p-3">
+            <Field label={target === "batch" ? "Extra assessors (the batch's trainer is always an assessor)" : "Extra assessors (the intake's trainers are always assessors)"}><Select multiple size={4} value={trainers} onChange={(e) => setTrainers([...e.target.selectedOptions].map((o) => o.value))}>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.isTrainer ? "" : " (no trainer role)"}</option>)}</Select></Field>
+            <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" checked={ownDates} onChange={(e) => setOwnDates(e.target.checked)} data-testid="assign-own-dates" /> Set my own dates (they then no longer follow the {target === "batch" ? "batch" : "Master"})</label>
+            {ownDates ? <div className="grid gap-3 sm:grid-cols-3">
+              <Field label="Available from"><TextInput type="datetime-local" value={availableFrom} onChange={(e) => setAvailableFrom(e.target.value)} /></Field>
+              {/* // rule-policy: technical asm-assign-simple ASM-ASSIGN-SIMPLE (owner 2026-12-01): the simplified Assign dialog (batch dates, late-until from the database); no value of its own. */}
+              <Field label="Due" required><TextInput type="datetime-local" value={dueAt} onChange={(e) => setDueAt(e.target.value)} /></Field>
+              {/* // rule-policy: technical asm-late-setting-read Reads the existing late_submission setting (allow / block, block when none); the owner's rule adds no new value. */}
+              {target === "batch" ? <Field label="Late submissions until" required={lateAllowed === true}><TextInput type="datetime-local" value={lateUntil} onChange={(e) => setLateUntil(e.target.value)} data-testid="assignment-late-until" /></Field> : null}
+            </div> : null}
+            {target === "intake" ? <Field label="When a student leaves or joins the intake"><Select value={rule} onChange={(e) => setRule(e.target.value as "follow_master" | "keep")}><option value="follow_master">Follow the Master: dates move with the Master unit dates; leavers lose open drafts, joiners are added and told</option><option value="keep">Keep: existing attempts stay as they are</option></Select></Field> : null}
+            <div><span className="mb-1.5 block text-label font-medium text-foreground-800">Practical / observation sessions (calendar)</span>
+              <ul className="space-y-1.5">{events.map((ev, i) => <li key={i} className="grid gap-1.5 sm:grid-cols-[7rem_1fr_1fr_1fr_auto]"><Select value={ev.kind} onChange={(e) => setEvents(events.map((x, k) => (k === i ? { ...x, kind: e.target.value } : x)))}><option value="practical">Practical</option><option value="observation">Observation</option><option value="other">Other</option></Select><TextInput placeholder="Title" value={ev.title} onChange={(e) => setEvents(events.map((x, k) => (k === i ? { ...x, title: e.target.value } : x)))} /><TextInput type="datetime-local" value={ev.startsAt} onChange={(e) => setEvents(events.map((x, k) => (k === i ? { ...x, startsAt: e.target.value } : x)))} /><TextInput type="datetime-local" value={ev.endsAt} onChange={(e) => setEvents(events.map((x, k) => (k === i ? { ...x, endsAt: e.target.value } : x)))} /><Button size="sm" variant="ghost" icon="ri-delete-bin-line" aria-label="Remove" onClick={() => setEvents(events.filter((_, k) => k !== i))} /></li>)}</ul>
+              <Button size="sm" variant="outline" icon="ri-add-line" className="mt-2" onClick={() => setEvents([...events, { kind: "practical", title: "", startsAt: "", endsAt: "" }])}>Add session</Button></div>
+            <Field label="Notes for students"><TextArea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+          </div>
+        </details>
         {error ? <p className="text-sm text-primary-700" role="alert">{error}</p> : null}
       </div>
     </Drawer>
+  );
+}
+
+/** ASM-AUTO-ASSIGN (owner 2026-12-01): per assessment, off by default. On: every batch of the unit gets the current version, now and later. */
+function AutoAssignSwitch({ assessmentId, canAssign, onChanged }: { assessmentId: string; canAssign: boolean; onChanged: () => void }) {
+  const { push } = useToast();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void supabase.from("asm_assessments").select("auto_assign").eq("id", assessmentId).maybeSingle().then(({ data }) => setOn((data as { auto_assign?: boolean } | null)?.auto_assign === true));
+  }, [assessmentId]);
+  const set = async (v: boolean) => {
+    setBusy(true);
+    try {
+      const out = await asmAdmin<{ autoAssign: boolean; created: number; moved: number }>("auto_assign_set", { assessmentId, enabled: v });
+      setOn(out.autoAssign);
+      push(out.autoAssign ? `Auto-assign on${out.created ? `: assigned to ${out.created} more batch${out.created === 1 ? "" : "es"}` : ""}.` : "Auto-assign off: new batches are not assigned automatically.");
+      onChanged();
+    } catch (e) { push(fail(e)); } finally { setBusy(false); }
+  };
+  if (on === null) return null;
+  return (
+    <span className="flex items-center gap-2 text-xs text-foreground-700" data-testid="auto-assign" data-on={on ? "true" : "false"} title={canAssign ? "" : "Publish a version first"}>
+      <Toggle label="Assign automatically to every batch of this unit" checked={on} disabled={busy || (!canAssign && !on)} onChange={(v) => void set(v)} />
+    </span>
   );
 }
 

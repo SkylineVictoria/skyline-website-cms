@@ -224,9 +224,9 @@ async function publishWorkbook(page: Page, file: string, questions: number): Pro
   await page.getByRole("button", { name: "Publish", exact: true }).last().click();
   await expect(page.getByTestId("status-badge")).toHaveText("Published", { timeout: 15_000 });
   await page.getByRole("button", { name: "Assignments" }).click();
-  // CONTINUOUS-ENROLMENT 6.3: one "Assign" drawer with Unit batches / Intakes (older courses); this fixture course uses an intake
+  // ASM-ASSIGN-SIMPLE: a unit without batches is assigned to intakes (older courses); this fixture course uses an intake
   await page.getByRole("button", { name: "Assign", exact: true }).first().click();
-  await page.getByRole("tab", { name: "Intakes (older courses)" }).click();
+  await expect(page.getByTestId("assignment-master-window")).toBeVisible({ timeout: 15_000 });
   await page.locator("label").filter({ hasText: /^G1/ }).locator("input[type=checkbox]").check();
   // ASM-DATES: late work is allowed (the default), so "Late until" is required before Assign
   await expect(page.getByRole("button", { name: "Assign", exact: true }).last()).toBeDisabled();
@@ -818,11 +818,18 @@ test("ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; t
   await expect(page.getByTestId("status-badge")).toHaveText("Published", { timeout: 15_000 });
   await page.getByRole("button", { name: "Assignments" }).click();
   await page.getByRole("button", { name: "Assign", exact: true }).first().click();
-  await page.getByTestId("assign-unit-batches").locator("label").filter({ hasText: `ZZ Test Batch – CPCCPD2012 ${RUN}` }).locator("input[type=checkbox]").check();
+  // ASM-ASSIGN-SIMPLE: every batch of the unit is ticked; this test keeps only its own batch
+  await expect(page.getByTestId("assign-unit-batches").locator("label").filter({ hasText: `ZZ Test Batch – CPCCPD2012 ${RUN}` }).locator("input[type=checkbox]")).toBeChecked({ timeout: 15_000 });
+  for (const row of await page.getByTestId("assign-batch-row").all()) {
+    const box = row.locator("input[type=checkbox]");
+    if (!(await box.isDisabled()) && !((await row.textContent()) ?? "").includes(`ZZ Test Batch – CPCCPD2012 ${RUN}`)) await box.uncheck();
+  }
   await expect(page.locator(`option[value="${gourav}"]`)).toHaveText("Gourav Gupta"); // listed without "(no trainer role)"
-  await page.getByTestId("assignment-late-until").fill(`${sql(`select date '${today}' + 40`)}T17:00`);
-  await page.getByRole("button", { name: "Assign", exact: true }).last().click();
+  // ASM-ASSIGN-SIMPLE: late work is allowed, so each batch accepts it until its last day + the business rule's days (set by the database)
+  await expect(page.getByTestId("assign-late-rule")).toContainText("last day + 7 days");
+  await page.getByTestId("assign-submit").click();
   await expect.poll(() => sql(`select count(*) from public.asm_assignments where assessment_id = '${assessmentId}' and unit_batch_id = '${unitBatch}'`), { timeout: 15_000 }).toBe("1");
+  expect(sql(`select (late_until_from_rule and window_from_master and late_until = ((((select end_date from public.intake_batch_units where id = '${unitBatch}') + 7)::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz()))::text from public.asm_assignments where assessment_id = '${assessmentId}'`)).toBe("true");
   const assignment = sql(`select id from public.asm_assignments where assessment_id = '${assessmentId}'`);
   const base = `/agency/assessments/${assignment}`;
   const [s1, s2, s3] = students;

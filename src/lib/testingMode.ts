@@ -46,3 +46,18 @@ export function useTestingModeOn(): boolean | null {
   }, []);
   return on;
 }
+
+// ASM-NOTIFY-HOLD (owner 2026-12-01): assessment notifications held for review (public.comms_hold_admin, Admin only).
+export interface HeldNotification { id: string; createdAt: string; event: string; role: string; email: string | null; title: string; body: string; assessment: string | null }
+// rule-policy: technical asm-notify-hold ASM-NOTIFY-HOLD / ASM-NOTIFY-ONCE (owner 2026-12-01): assessment notifications held for review, once per assignment and address; no configurable value.
+export interface HeldDecision { id: string; event: string; email: string | null; title: string; status: "released" | "discarded"; by: string | null; at: string; reason: string }
+export interface HoldOverview { holdEvents: string[]; counts: Record<string, number>; held: HeldNotification[]; decided: HeldDecision[] }
+async function hold<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
+  const { data: out, error } = await supabase.rpc("comms_hold_admin", { p_action: action, p_data: data });
+  if (error) throw new Error(error.message);
+  return out as T;
+}
+export const holdOverview = () => hold<HoldOverview>("get");
+export const saveHoldEvents = (holdEvents: string[], reason: string) => hold<{ holdEvents: string[] }>("save_events", { holdEvents, reason });
+export const releaseHeld = (ids: string[], reason: string) => hold<{ released: number }>("release", { ids, reason });
+export const discardHeld = (ids: string[], reason: string) => hold<{ discarded: number }>("discard", { ids, reason });

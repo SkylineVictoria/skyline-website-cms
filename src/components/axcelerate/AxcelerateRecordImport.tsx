@@ -224,10 +224,12 @@ export function RunSummary({ run }: { run: ImportRun }) {
  * Every record comes with what it needs first (the engine imports dependencies before the record), so nothing fails for a missing
  * reference. Shown only to holders of the aXcelerate import permission; the Edge Function checks it again. Nothing is sent to aXcelerate.
  */
-export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: RecordKind; label?: string; onDone?: () => void }) {
+/** startOpen: opened from another control (e.g. LMS › Courses › Add course › Import from aXcelerate): no button of its own; onClose when shut. */
+export default function AxcelerateRecordImport({ kind, label, onDone, startOpen, onClose }: { kind: RecordKind; label?: string; onDone?: () => void; startOpen?: boolean; onClose?: () => void }) {
   const cfg = KINDS[kind];
   const allowed = useImportAllowed();
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(!!startOpen);
+  const setOpen = (v: boolean) => { setOpenState(v); if (!v) onClose?.(); };
   const [step, setStep] = useState<'choose' | 'one' | 'all'>(cfg.one ? 'choose' : 'all');
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<Hit[] | null>(null);
@@ -273,7 +275,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone }: { kind: 
   const allRun = runs.all;
 
   return <>
-    <Button variant="outline" icon="ri-download-cloud-2-line" onClick={() => { reset(); setOpen(true); }} data-testid={`axcelerate-import-${kind}`}>{label ?? 'Import from aXcelerate'}</Button>
+    {startOpen ? null : <Button variant="outline" icon="ri-download-cloud-2-line" onClick={() => { reset(); setOpen(true); }} data-testid={`axcelerate-import-${kind}`}>{label ?? 'Import from aXcelerate'}</Button>}
     <Modal closable={!working} open={open} title={cfg.title} width="max-w-2xl" keepOpen={working} onClose={() => { if (!working) setOpen(false); }}
       footer={<>
         {cfg.one && step !== 'choose' && <Button variant="outline" disabled={working} onClick={reset}>Back</Button>}

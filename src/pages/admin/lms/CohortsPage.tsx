@@ -334,8 +334,19 @@ export default function CohortsPage() {
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
         {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} assign={creating.assign} batchId={creating.batchId} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
       </Modal>
+      {/* INTAKE-ONLY (owner, 2026-12-01: "a cohort only shows when the course's setup is finished and its intake with its batches is
+          created"): courses without an intake are not listed; a finished one is offered here to create its intakes. */}
+      {(() => {
+        const waiting = groups.filter((g) => !cohortGroups.some((x) => x.courseId === g.id) && ready?.[g.id]);
+        return canManage && waiting.length ? <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <span className="font-semibold">Setup finished, no intake yet:</span>
+          {waiting.map((g) => <button key={g.id} type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
+            title="Creates the CoE and VoE intakes from their master calendars: Regular, Prerequisite (when the course has prerequisite units) and Catch-up batches"
+            className="rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{onboarding === g.id ? "Creating…" : `Create ${g.code} intakes`}</button>)}
+        </div> : null;
+      })()}
       <div className="space-y-3">
-        {groups.map((g) => {
+        {groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id)).map((g) => {
           const has = g.rows.length > 0 || cohortGroups.some((x) => x.courseId === g.id) || !!importWaiting[g.id];
           return <section key={g.id} className="rounded-xl border border-background-200 bg-background-50 shadow-sm">
             <button type="button" aria-expanded={isOpen(g.id, has)} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen(g.id, has) }))} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">
@@ -401,7 +412,7 @@ export default function CohortsPage() {
             </div> : null}
           </section>;
         })}
-        {!groups.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No courses yet.</p> : null}
+        {!cohortGroups.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No intakes yet. A course's CoE and VoE intakes are created when its setup is finished (Setup › Courses).</p> : null}
       </div>
       {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>

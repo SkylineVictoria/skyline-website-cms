@@ -1,3 +1,5 @@
+import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
+import { useImportAllowed } from "@/lib/axcelerateImport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ListPane from "@/pages/admin/components/ListPane";
 import { paneGrid, useListPane, type Pane } from "@/pages/admin/lib/listPane";
@@ -129,6 +131,10 @@ export default function LmsCoursesPage() {
   const [editing, setEditing] = useState(false);
   const [bulkSync, setBulkSync] = useState(false);
   const [fromDocs, setFromDocs] = useState(false);
+  // CRM-COURSE-IMPORT (owner, 2026-12-01: "allow importing a course and its units as the student import from the CRM does"): aXcelerate's
+  // course import (the course, its units, classes and trainers; a missing course is created as a Draft), from the Add course menu.
+  const [crmImport, setCrmImport] = useState(false);
+  const crmAllowed = useImportAllowed();
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncNote, setSyncNote] = useState<string[]>([]);
@@ -425,7 +431,8 @@ export default function LmsCoursesPage() {
     { icon: "ri-search-line", label: "Add a course", hint: "Find a qualification on Training.gov.au and add it.", detail: "Search by code or name; the core units, packaging rules and nominal hours come with it.", run: () => setAddingCourse("tga") },
     { icon: "ri-refresh-line", label: "Sync from Training.gov.au", hint: "Import one qualification from SLIT's scope of registration.", detail: "Pick from the qualifications SLIT is registered to deliver.", run: () => setBulkSync(true) },
     { icon: "ri-file-upload-line", label: "Add from documents", hint: "Upload course documents; the qualification and units are found in them.", detail: "Drop in training and assessment documents; each file is filed under its unit.", run: () => setFromDocs(true) },
-  ] as const;
+    ...(crmAllowed ? [{ icon: "ri-download-cloud-2-line", label: "Import from aXcelerate (CRM)", hint: "Bring in a course with its units, as the student import does.", detail: "Search aXcelerate by code or name; the course comes with its units, classes and trainers (a new course is a Draft).", run: () => setCrmImport(true) }] : []),
+  ];
   const noCourses = !loading && !error && courses.length === 0;
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -449,6 +456,7 @@ export default function LmsCoursesPage() {
       </div> : null}
     </header>
 
+    {crmImport && canEdit ? <AxcelerateRecordImport kind="courses" startOpen onClose={() => setCrmImport(false)} onDone={() => setReloadKey(k => k + 1)} /> : null}
     <CourseFromDocuments open={fromDocs && canEdit} courses={courses} onClose={() => setFromDocs(false)}
       // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
       onCreated={(courseId, next, message) => {

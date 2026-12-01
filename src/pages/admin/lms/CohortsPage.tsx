@@ -195,32 +195,13 @@ export default function CohortsPage() {
     setNotice(`${(data as { name: string }).name} added to ${g.name}.`);
     await load();
   };
-  const groupCard = (g: CohortGroup) => {
-    const byType = (t: CohortType) => rows.find((r) => r.id === g.batches[t]);
-    const members = TYPES.reduce((n, t) => n + (byType(t.id)?.members ?? 0), 0);
-    const open = !folded[g.id];
-    return <div key={g.id} className={`overflow-hidden rounded-lg border bg-white ${g.imported ? "border-amber-300" : "border-primary-200"}`} data-testid="cohort-group">
-      <div className={`flex flex-wrap items-center gap-2 px-3 py-2 ${g.imported ? "bg-amber-50" : "bg-primary-50/70"}`}>
-        <button type="button" aria-expanded={open} aria-label={`${open ? "Fold" : "Open"} ${g.name}`} onClick={() => setFolded((f) => ({ ...f, [g.id]: open }))}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
-          <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${open ? "rotate-90" : ""}`} aria-hidden="true" />
-          <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{g.calendar === "coe" ? "CoE" : "VoE"}</span>
-          <span className="font-semibold text-foreground-950">{g.name}</span>
-          <span className="text-xs text-foreground-600">Starts <b>{fmt(g.start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
-          {g.unitsTotal ? <span className="text-xs text-foreground-600">· <b>{g.unitsFinished ?? 0}</b> of {g.unitsTotal} units finished{g.catchUp ? <> · <b className="text-red-700">{g.catchUp}</b> to catch up</> : ""}</span> : null}
-        </button>
-        {canManage ? <button type="button" disabled={rolling === g.id} onClick={() => void rollForward(g)} title="Add the next cycles of the master calendar to the Regular and Prerequisite batches (18 months ahead)"
-          className="rounded border border-background-300 bg-background-50 px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{rolling === g.id ? "Adding cycles…" : "Keep running"}</button> : null}
-        {canManage && !members ? <button type="button" className="text-xs font-semibold text-red-700 hover:underline"
-          onClick={() => { if (window.confirm(`Remove the intake ${g.name} with its batches? Nobody is in it; their classes are removed with them.`)) void removeGroup(g); }}>Remove intake</button> : null}
-      </div>
-      {open ? <div className={`grid gap-2 p-3 ${hasPrereq[g.courseId] ? "lg:grid-cols-3" : "lg:grid-cols-2"}`}>
-        {/* CATCH-UP-MANY (owner, 2026-12-01): no Prerequisite column for a course without prerequisite units; any number of Catch-up batches. */}
-        {TYPES.filter((t) => t.id !== "prerequisite" || hasPrereq[g.courseId]).map((t) => {
+  /** One batch column of an intake side (CoE or VoE): its Regular, Prerequisite or Catch-up batches with their actions. */
+  const typeColumn = (g: CohortGroup, t: (typeof TYPES)[number], title?: string) => {
+    const byType = (x: CohortType) => rows.find((r) => r.id === g.batches[x]);
           const list = t.id === "catch_up" ? (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x) : [byType(t.id)].filter((x): x is Cohort => !!x);
           const b = list[0];
-          return <div key={t.id} className={`rounded-md p-2 ${t.id === "regular" ? "bg-primary-50/60" : t.id === "prerequisite" ? "bg-violet-50/60" : "bg-sky-50/70"}`}>
-            <div className="mb-1 flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground-800">{t.label}{t.id === "catch_up" && list.length > 1 ? ` (${list.length})` : ""}</p>
+          return <div key={g.id + ":" + t.id} className={`rounded-md p-2 ${t.id === "regular" ? "bg-primary-50/60" : t.id === "prerequisite" ? "bg-violet-50/60" : "bg-sky-50/70"}`}>
+            <div className="mb-1 flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground-800">{title ?? t.label}{t.id === "catch_up" && list.length > 1 ? ` (${list.length})` : ""}</p>
               {canManage && t.id === "catch_up" ? <button type="button" disabled={addingCatchUp === g.id} onClick={() => void addCatchUp(g)}
                 className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{addingCatchUp === g.id ? "Adding…" : "+ Catch-up batch"}</button> : null}
               {canManage && b && t.id === "prerequisite" && !b.units ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.courseId, group: g }); setNotice(""); }}
@@ -242,9 +223,9 @@ export default function CohortsPage() {
               </li>)}</ul>
             </div> : null}
           </div>;
-        })}
-      </div> : null}
-      {open && calendars[g.id] ? (() => {
+  };
+  /** An intake side's full calendar (units in master calendar order, each student's progress). */
+  const calendarBlock = (g: CohortGroup, label?: string) => calendars[g.id] ? (() => {
         const cal = calendars[g.id];
         const show = calOpen[g.id] ?? !!g.imported;
         const TYPE_LABEL: Record<string, string> = { regular: "Regular", prerequisite: "Prerequisite", catch_up: "Catch-up" };
@@ -252,7 +233,7 @@ export default function CohortsPage() {
         return <div className="border-t border-background-200 px-3 pb-3">
           <button type="button" aria-expanded={show} onClick={() => setCalOpen((c) => ({ ...c, [g.id]: !show }))} className="flex w-full items-center gap-2 py-2 text-left">
             <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${show ? "rotate-90" : ""}`} aria-hidden="true" />
-            <span className="text-sm font-semibold text-foreground-900">Full calendar</span>
+            <span className="text-sm font-semibold text-foreground-900">{label ? `${label} full calendar` : "Full calendar"}</span>
             <span className="text-xs text-foreground-500">{cal.units.length} units in master calendar order{cal.students.length ? ` · ${cal.students.length} student${cal.students.length === 1 ? "" : "s"}` : ""}</span>
           </button>
           {show && cal.students.length ? <ul className="mb-2 space-y-2 rounded-md border border-background-200 p-2" aria-label="Students' progress">
@@ -292,7 +273,51 @@ export default function CohortsPage() {
             </table>
           </div> : null}
         </div>;
-      })() : null}
+  })() : null;
+  // ONE-INTAKE-TWO-BATCHES (owner, 2026-12-01: "we should see the CoE batch and the VoE batch; the intake name is coming as the batch name"):
+  // a course shows ONE intake card holding its CoE batch and VoE batch side by side (each the Regular batch of that calendar's intake),
+  // the Prerequisite batches when the course has prerequisite units, and the Catch-up batches. A side not set up yet says what it needs.
+  const intakeCard = (courseId: string, code: string, list: CohortGroup[]) => {
+    const coe = list.find((x) => x.calendar === "coe"), voe = list.find((x) => x.calendar === "voe");
+    const sides = [coe, voe].filter((x): x is CohortGroup => !!x);
+    const batchOf = (g: CohortGroup, t: CohortType) => rows.find((r) => r.id === g.batches[t]);
+    const members = sides.reduce((n, g) => n + TYPES.reduce((m, t) => m + (batchOf(g, t.id)?.members ?? 0), 0), 0);
+    const key = "intake:" + courseId;
+    const open = !folded[key];
+    const start = sides.map((g) => g.start).sort()[0];
+    const T = (id: CohortType) => TYPES.find((t) => t.id === id) ?? TYPES[0];
+    const CAL = (g: CohortGroup) => (g.calendar === "coe" ? "CoE" : "VoE");
+    const missing = (cal: "coe" | "voe") => <div className={`rounded-md p-2 ${cal === "coe" ? "bg-primary-50/60" : "bg-sky-50/70"}`}>
+      <p className="mb-1 text-xs font-semibold text-foreground-800">{cal === "coe" ? "CoE" : "VoE"} batch</p>
+      <p className="rounded border border-dashed border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900">Not set up yet: it needs the {cal === "coe" ? "CoE" : "VoE"} master calendar and the {cal === "coe" ? "CoE" : "VoE"} batch week: its classes, rooms, trainers and times.</p>
+      {canManage ? <div className="mt-1 flex flex-wrap gap-1">
+        <Link to={`/admin/lms/courses?course=${encodeURIComponent(courseId)}&setup=1`} className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700">Finish setup</Link>
+        <button type="button" disabled={onboarding === courseId} onClick={() => void onboard(courseId, code)} className="rounded border border-background-300 bg-background-50 px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{onboarding === courseId ? "Creating…" : `Create the ${cal === "coe" ? "CoE" : "VoE"} batch`}</button>
+      </div> : null}
+    </div>;
+    const rollAll = async () => { for (const g of sides) await rollForward(g); };
+    const removeAll = async () => { for (const g of sides) await removeGroup(g); };
+    return <div key={key} className="overflow-hidden rounded-lg border border-primary-200 bg-white" data-testid="cohort-group">
+      <div className="flex flex-wrap items-center gap-2 bg-primary-50/70 px-3 py-2">
+        <button type="button" aria-expanded={open} aria-label={`${open ? "Fold" : "Open"} the ${code} intake`} onClick={() => setFolded((f) => ({ ...f, [key]: open }))}
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
+          <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${open ? "rotate-90" : ""}`} aria-hidden="true" />
+          <span className="font-semibold text-foreground-950">{code} intake</span>
+          {sides.map((g) => <span key={g.id} className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{CAL(g)}</span>)}
+          <span className="text-xs text-foreground-600">Starts <b>{fmt(start)}</b> · {members} student{members === 1 ? "" : "s"}</span>
+        </button>
+        {canManage ? <button type="button" disabled={!!rolling} onClick={() => void rollAll()} title="Add the next cycles of the master calendars to the Regular and Prerequisite batches (18 months ahead)"
+          className="rounded border border-background-300 bg-background-50 px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{rolling ? "Adding cycles…" : "Keep running"}</button> : null}
+        {canManage && !members ? <button type="button" className="text-xs font-semibold text-red-700 hover:underline"
+          onClick={() => { if (window.confirm(`Remove the ${code} intake with its CoE and VoE batches? Nobody is in it; their classes are removed with them.`)) void removeAll(); }}>Remove intake</button> : null}
+      </div>
+      {open ? <div className={`grid gap-2 p-3 ${hasPrereq[courseId] ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+        {coe ? typeColumn(coe, T("regular"), "CoE batch") : missing("coe")}
+        {voe ? typeColumn(voe, T("regular"), "VoE batch") : missing("voe")}
+        {hasPrereq[courseId] ? <div className="space-y-2">{sides.map((g) => typeColumn(g, T("prerequisite"), `${CAL(g)} Prerequisite`))}</div> : null}
+        <div className="space-y-2">{sides.map((g) => typeColumn(g, T("catch_up"), `${CAL(g)} Catch-up`))}</div>
+      </div> : null}
+      {open ? sides.map((g) => <div key={g.id}>{calendarBlock(g, CAL(g))}</div>) : null}
     </div>;
   };
 
@@ -366,7 +391,7 @@ export default function CohortsPage() {
                 const olderOpen = !!open[`older:${g.id}`];
                 return <>
                   <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Intakes <span className="font-normal text-foreground-500">({regular.length}: one per calendar, students join any time)</span></p>
+                    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Intake <span className="font-normal text-foreground-500">(students join any time; the CoE and VoE batches keep running)</span></p>
                       {canManage && ready?.[g.id] && calendarsTaken.size < 2 ? <button type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
                         title="Creates the CoE and VoE intakes from their master calendars' first start: Regular, Prerequisite (when the course has prerequisite units) and Catch-up batches"
                         className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600 disabled:opacity-60">{onboarding === g.id ? "Creating…" : "+ Cohort / Intake"}</button> : null}</div>
@@ -375,7 +400,7 @@ export default function CohortsPage() {
                       <p className="mt-0.5">A regular intake needs the course's master calendar and its weekly and daily timetables. Finish the setup first.</p>
                       {canManage ? <Link to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700">Finish setup</Link> : null}
                     </div> : null}
-                    {regular.map(groupCard)}
+                    {regular.length ? intakeCard(g.id, g.code, regular) : null}
                     {!regular.length ? <p className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-500">No intake yet. Finishing the course setup creates them; or press + Cohort / Intake: the CoE and VoE intakes start on their master calendar's first day and keep running from there.</p> : null}
                   </div>
                   <div className="space-y-2">

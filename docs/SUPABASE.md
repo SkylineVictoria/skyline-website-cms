@@ -1605,3 +1605,4 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - 20261201017000 catch_up_preview(group, enrolment, unit, start, end, week, hours): preview of a catch-up placement (classes, hours, suggested end, clashes).
 - 20261201018000 catch_up_guided: catch_up_need, catch_up_dates, catch_up_slots(group, enrolment, unit, start, hours), catch_up_place(...) (checked placement; deferred students are placed by the Return wizard).
 - 20261201050000 status_dates + 20261201051000 status_dates_fix: qualification_status_date_problems (checked by qualification_set_status), qualification_status_missed.
+- 20261201052000 catch_up_many_and_joiner: several Catch-up batches per intake (catch_up_batch_create, catch_up_batch_unit_add), mid-intake joiner order in cohort_add_member, catchUps in cohort_groups_overview.

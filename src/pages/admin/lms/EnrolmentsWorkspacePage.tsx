@@ -337,7 +337,6 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
           </div>
           {q ? <div className="flex flex-wrap items-center gap-2" aria-label="Actions">
             {primary ? <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} onClick={primary.run}>{primary.label}</button> : null}
-            {q.applicationId ? <Link className={btn} to={`/admin/applications/${q.applicationId}`}>Open application</Link> : null}
             <div className="relative">
               <button type="button" className={`${btn} inline-flex items-center gap-1`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>More actions <i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
               {menu ? <div role="menu" className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-background-200 bg-white py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>

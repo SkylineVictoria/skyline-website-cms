@@ -194,7 +194,9 @@ export default function CohortsPage() {
     const { data, error: e } = await supabase.rpc("catch_up_batch_create", { p_group: g.id, p_name: null });
     setAddingCatchUp("");
     if (e) { setError(e.message); return; }
-    setNotice(`${(data as { name: string }).name} added to ${g.name}.`);
+    // CATCH-UP-REUSE (owner, 2026-12-01): an empty catch-up batch is filled first; no second empty one is made.
+    const made = data as { name: string; reused?: boolean };
+    setNotice(made.reused ? `${made.name} is still empty: use it first (+ Unit on its row). A new catch-up batch is made once it has units.` : `${made.name} added to ${g.name}.`);
     await load();
   };
   /** An intake side's full calendar (units in master calendar order, each student's progress). */

@@ -1550,6 +1550,21 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - asm_marking_outcome(template, attempt) -> {outcome S | NYS | null, reasons, message}: NYS when a question is Not Satisfactory or a required row is No; S when every question is S and every ticked row is answered with the required ones Yes.
 - asm_trainer mark_return refuses a contradicting decision (ok false, code outcome_mismatch), both ways. Marking screen: side-panel checklist card with progress, clickable "Before the result can be released" items, the contradicting button disabled with the reason.
 
+## Resubmission carry and locks (20261201019000)
+- A resubmission opened from the previous decided attempt of the same round (asm_open_attempt -> asm_carry_forward) copies each Satisfactory question's marks as locked rows (asm_results.carried_from_attempt_id, origin_attempt_id / origin_round_no / origin_marked_by / origin_marked_at) and records the carry in asm_attempt_carry (source, questions, evaluation_locked, skipped, via open / backfill). A reset round's first attempt has no source.
+- Locks in the database: asm_results_carry_lock (a carried mark cannot change or be deleted; an unchanged save keeps it), asm_attempts_carry_lock (the student's carried answers / learner evaluation and the trainer's checklist ticks of a carried question), asm_evidence_carry_lock (files of a carried question). asm_attempt_json returns `carry` and each result's `carried`.
+- Backfill for attempts already open (draft / submitted / marking): asm_carry_forward(id, 'backfill') per attempt (insert-only, idempotent); hosted had none to carry at release.
+
+## Exception closed by an allocation (20261201020000)
+- batch_allocations_close_exceptions: an allocation that is (or becomes) active / suspended / completed resolves the open no_prerequisite_batch / no_regular_batch / no_catchup_batch / capacity_full exceptions of that enrolment and unit, with a note naming the batch and dates. Conflicts, break reviews and calendar notices stay open. Manual resolve with a reason: LMS-EXC-01 (backlog; RPC scheduling_exception_resolve exists).
+
+## Unit enrolment from the allocation (20261201030000)
+- batch_allocations_unit_enrolment -> unit_enrolment_ensure(enrolment, unit): reuses any lms_unit_students row for the student + course + unit (any intake, any source), else creates it from existing data (unit batch dates, enrolment funding, course delivery mode, location from avetmiss_batch_location, which now also reads the allocated unit batch's classroom); a missing AVETMISS value leaves no row and the allocation stands. Then unit_enrolment_apply_parked applies a trainer outcome parked as no_unit_enrolment (asm_outcome_apply, the unchanged rule moved out of asm_outcome_to_avetmiss) and closes its reconcile rows.
+- aXcelerate-linked students are skipped: unit_enrolment_from_skyline_allowed(student) (AVETMISS.md AVM-ACT-04; lifting it is AVM-SRC-01).
+
+## NAT end date on the institution's day (20261201040000)
+- avetmiss_nat_problems: "final outcome NN needs its actual end date (not in the future)" compares with course_intake_today() (general.time_zone), not current_date (UTC). The outcome-85 check and avetmiss_nat_build's 85 / 70 choice still use current_date.
+
 ## Cohort containers (20261130235500)
 - cohort_groups + intake_batches.group_id; cohort_group_create(course, calendar, start, name, capacity, override_reason), cohort_group_unit_add(group, type, unit, start, end, week), cohort_group_delete(group), cohort_groups_overview(); cohort_change_start keeps the container.
 

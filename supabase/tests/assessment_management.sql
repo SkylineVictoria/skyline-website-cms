@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(613);
+select plan(641);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -319,9 +319,9 @@ select is((public.asm_student('results', jsonb_build_object('attemptId', pg_temp
 select is((select count(*)::int from public.asm_notifications where recipient_auth_user = 'a5000000-0000-0000-0000-000000000011' and event = 'reassessment'), 1, 'the student is told about the reassessment');
 select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt2'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sam Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'attempt 2 submits');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
-select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('attempt2'), 'results', '[{"questionId":"1.2","outcome":"S"}]'::jsonb, 'taskResults', '[{"taskId":"1","outcome":"S"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'attempt 2: Q2 of task 1 marked');
--- ASM-IMPORT-SIMPLE: the task results the caller sends are not taken: with only one question marked both tasks stay undecided, and the decision waits
-select is((select count(*)::int from public.asm_task_results where attempt_id = pg_temp.v('attempt2') and outcome is not null), 0, 'ASM-IMPORT-SIMPLE: a task stays undecided while any of its questions is unmarked, whatever the caller sends');
+select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('attempt2'), 'results', '[]'::jsonb, 'taskResults', '[{"taskId":"1","outcome":"S"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'attempt 2: marking starts (Q1.1 and Q2.1 carried Satisfactory from attempt 1, Q1.2 not marked yet)');
+-- ASM-IMPORT-SIMPLE: the task results the caller sends are not taken: with Q1.2 unmarked task 1 stays undecided, and the decision waits
+select is((select count(*)::int from public.asm_task_results where attempt_id = pg_temp.v('attempt2') and task_id = '1' and outcome is not null), 0, 'ASM-IMPORT-SIMPLE: a task stays undecided while any of its questions is unmarked, whatever the caller sends');
 select is((public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('attempt2'), 'outcome', 'S')))->'errors'->0->>'code', 'unmarked', 'ASM-IMPORT-SIMPLE: the sign-off waits until every question is marked (automatic task results)');
 select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('attempt2'), 'results', pg_temp.all_marks('S'), 'taskResults', '[{"taskId":"1","outcome":"NYS"}]'::jsonb)))->>'state', 'marking', 'attempt 2: every question marked Yes');
 select is((select string_agg(task_id || '=' || outcome, ',' order by task_id) from public.asm_task_results where attempt_id = pg_temp.v('attempt2')), '1=S,2=S', 'ASM-IMPORT-SIMPLE: every question Yes: both tasks Satisfactory (the NYS the caller sent for task 1 is not taken)');
@@ -844,7 +844,7 @@ select lives_ok($$select public.asm_trainer('unit_outcome_record', jsonb_build_o
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select throws_like(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'keep', 'reason', 'again'))$$, pg_temp.v('ra')), '%Competent unit outcome%', 'RESET refused on a current Competent unit outcome');
 select pg_temp.as_postgres();
-select ok(position('asm_round_start' in pg_get_functiondef('public.asm_outcome_to_avetmiss()'::regprocedure)) > 0, 'AVETMISS an NYC sign-off counts the current round''s attempts (30 on its last allowed attempt, else 70)');
+select ok(position('asm_round_start' in pg_get_functiondef('public.asm_outcome_apply(uuid,boolean)'::regprocedure)) > 0 and position('asm_outcome_apply' in pg_get_functiondef('public.asm_outcome_to_avetmiss()'::regprocedure)) > 0, 'AVETMISS an NYC sign-off counts the current round''s attempts (30 on its last allowed attempt, else 70; the rule is in asm_outcome_apply since UNIT-ENROLMENT-FROM-ALLOCATION)');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.asm_admin('assessment_update', '{"id": "%s", "settingsOverride": {"max_attempts": 6}}')$$, pg_temp.v('assessment')), 'RESET fixture: back to six attempts');
 select pg_temp.as_postgres();
@@ -897,6 +897,77 @@ select is((select string_agg(public.asm_checklist_role(jsonb_build_object('label
   'required,required,required,required,required,required,record,record,record', 'CONSIST the wording rule matches the owner''s list (decision A)');
 select is((public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('k2'), 'outcome', 'S')))->>'ok', 'true', 'CONSIST Satisfactory agrees with the marks and is released');
 select pg_temp.as_postgres();
+
+-- ---------------------------------------------------------------- ASM-RESUBMISSION-CARRY (owner 2026-11-30): Satisfactory carries forward, locked
+-- Cara Carry (G3): attempt 1 has Q1.1 and Q2.1 Satisfactory, Q1.2 not; attempt 2 carries the two, locked for the student and the trainer.
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('a5000000-0000-0000-0000-000000000017', 'asm.student7@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('d5000000-0000-0000-0000-000000000017', 'a5000000-0000-0000-0000-000000000017', 'Cara Carry', 'asm.student7@example.test');
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('e5000000-0000-0000-0000-000000000017', 'c5000000-0000-0000-0000-000000000001', 'Cara Carry', 'asm.student7@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('d5000000-0000-0000-0000-000000000017', 'c5000000-0000-0000-0000-000000000001', 'student', 'e5000000-0000-0000-0000-000000000017');
+update public.enrollment_students set sex_code = 'F', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || '{"first_name": "Cara", "last_name": "Carry", "dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id = 'e5000000-0000-0000-0000-000000000017';
+select set_config('rto.carry_over_planning', 'on', true);
+insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values ('f5000000-0000-0000-0000-000000000013', 'e5000000-0000-0000-0000-000000000017', '01');
+select set_config('rto.carry_over_planning', '', true);
+select pg_temp.put('c1', pg_temp.open_as('a5000000-0000-0000-0000-000000000017', pg_temp.v('ra')));
+select is(pg_temp.submit_as('a5000000-0000-0000-0000-000000000017', pg_temp.v('c1')), 'true', 'CARRY Cara''s attempt 1 submits');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.asm_attempt_carry where attempt_id = pg_temp.v('c1')), 0, 'CARRY a round''s first attempt carries nothing');
+select pg_temp.put('c2', pg_temp.decide(pg_temp.v('c1'), 'NYS')->>'nextAttemptId');
+select pg_temp.as_postgres();
+select is((select array_to_string(questions, ',') || '|' || source_round_no || '|' || via || '|' || (source_attempt_id = pg_temp.v('c1'))::text from public.asm_attempt_carry where attempt_id = pg_temp.v('c2')),
+  '1.1,2.1|1|open|true', 'CARRY attempt 2 carries the Satisfactory questions of attempt 1 when it opens (recorded: source, questions, how)');
+select is((select string_agg(question_id || ':' || outcome || ':' || origin_round_no || ':' || (marked_by = 'a5000000-0000-0000-0000-000000000003')::text || ':' || (origin_attempt_id = pg_temp.v('c1'))::text, ',' order by question_id)
+  from public.asm_results where attempt_id = pg_temp.v('c2')), '1.1:S:1:true:true,2.1:S:1:true:true', 'CARRY the carried marks keep the original marker and point to attempt 1; Q1.2 stays unmarked');
+select is((select count(*)::int from public.asm_template_marking_missing((select template from public.asm_versions v join public.asm_attempts a on a.version_id = v.id where a.id = pg_temp.v('c2')), pg_temp.v('c2'))), 1, 'CARRY only the resubmitted question is left to mark');
+-- the student: the carried answers are locked (any writer), the Not Satisfactory one is editable
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000017');
+select is((select (o->'attempt'->'carry'->>'sourceAttemptNo') || '|' || jsonb_array_length(o->'attempt'->'carry'->'questions') || '|' || (o->'attempt'->'carry'->'questions'->0->>'attemptNo')
+  from (select public.asm_student('assessment_open', jsonb_build_object('assignmentId', pg_temp.v('ra'))) o) x), '1|2|1', 'CARRY the student sees what is carried and locked (Satisfactory in attempt 1)');
+select throws_ok(format($$select public.asm_student('draft_save', jsonb_build_object('attemptId', '%s', 'responses', jsonb_set(pg_temp.responses(), '{pdf,s11}', '"Changed"')))$$, pg_temp.v('c2')), '42501', null, 'CARRY the student cannot change a Satisfactory answer (draft save)');
+select is((public.asm_student('draft_save', jsonb_build_object('attemptId', pg_temp.v('c2'), 'responses', jsonb_set(pg_temp.responses(), '{pdf,s12}', '"Isolate it, test it, then work"'))))->>'ok', 'true', 'CARRY the student can change the Not Satisfactory answer');
+select throws_ok(format($$select public.asm_student('submit', jsonb_build_object('attemptId', '%s', 'responses', jsonb_set(jsonb_set(pg_temp.responses(), '{pdf,s12}', '"Isolate it, test it, then work"'), '{pdf,s21}', '"Changed"'), 'declaration', '{"signature": "Cara", "agreed": true}'::jsonb))$$, pg_temp.v('c2')), '42501', null, 'CARRY the student cannot change a Satisfactory answer (submit)');
+select pg_temp.as_postgres();
+select throws_ok(format($$update public.asm_attempts set responses = jsonb_set(responses, '{pdf,s21}', '"Changed"') where id = '%s'$$, pg_temp.v('c2')), '42501', null, 'CARRY the lock holds for any writer, not only the student''s function');
+select throws_ok(format($$insert into public.asm_evidence_files(attempt_id, question_id, object_path, file_name, mime, bytes) values ('%s', '1.1', '%s/1.1/x.pdf', 'x.pdf', 'application/pdf', 1)$$, pg_temp.v('c2'), pg_temp.v('c2')), '42501', null, 'CARRY no file can be added to a Satisfactory question');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000017');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('c2'), 'responses', jsonb_set(pg_temp.responses(), '{pdf,s12}', '"Isolate it, test it, then work"'), 'declaration', '{"signature": "Cara", "agreed": true}'::jsonb)))->>'ok', 'true', 'CARRY attempt 2 submits with the resubmitted answer');
+-- the trainer: the carried marks are locked, the resubmitted question is marked
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
+select throws_ok(format($$select public.asm_trainer('mark_save', jsonb_build_object('id', '%s', 'results', '[{"questionId":"1.1","outcome":"NYS"}]'::jsonb))$$, pg_temp.v('c2')), '42501', null, 'CARRY the trainer cannot change a carried mark');
+select throws_ok(format($$select public.asm_trainer('mark_save', jsonb_build_object('id', '%s', 'results', '[{"questionId":"2.1","outcome":"S","feedback":"Rewritten"}]'::jsonb))$$, pg_temp.v('c2')), '42501', null, 'CARRY the trainer cannot rewrite a carried comment');
+select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('c2'), 'results', pg_temp.all_marks('NYS'), 'taskResults', '[{"taskId":"1","outcome":"NYS"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'CARRY re-sending a carried mark unchanged is accepted; the resubmitted question is marked');
+select is((select (r->'carried'->>'attemptNo') || '|' || (r->>'outcome') from (select jsonb_array_elements(public.asm_trainer('attempt_get', jsonb_build_object('id', pg_temp.v('c2')))->'results') r) x where r->>'questionId' = '1.1'), '1|S', 'CARRY the trainer sees the carried mark with its attempt');
+select pg_temp.as_postgres();
+select is((select (marked_by = 'a5000000-0000-0000-0000-000000000003')::text || '|' || (carried_from_attempt_id = pg_temp.v('c1'))::text from public.asm_results where attempt_id = pg_temp.v('c2') and question_id = '1.1'), 'true|true', 'CARRY the unchanged save kept the original mark');
+select throws_ok(format($$delete from public.asm_results where attempt_id = '%s' and question_id = '1.1'$$, pg_temp.v('c2')), '42501', null, 'CARRY a carried mark cannot be deleted');
+select throws_ok(format($$insert into public.asm_results(attempt_id, question_id, outcome, carried_from_attempt_id) values ('%s', '9.9', 'S', '%s')$$, pg_temp.v('c2'), pg_temp.v('c1')), '42501', null, 'CARRY carried marks are written only when an attempt opens');
+-- cumulative: attempt 3 carries the same two, still "Satisfactory in attempt 1"
+select pg_temp.put('c3', (public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('c2'), 'outcome', 'NYS')))->>'nextAttemptId');
+select is((select string_agg(question_id || ':' || origin_round_no || ':' || (origin_attempt_id = pg_temp.v('c1'))::text || ':' || (carried_from_attempt_id = pg_temp.v('c2'))::text, ',' order by question_id)
+  from public.asm_results where attempt_id = pg_temp.v('c3')), '1.1:1:true:true,2.1:1:true:true', 'CARRY attempt 3 carries them again, still Satisfactory in attempt 1 (cumulative)');
+select is(public.asm_carry_forward(pg_temp.v('c3'), 'backfill')->>'already', 'true', 'CARRY the carry is idempotent');
+-- the backfill on an open draft: a question whose answer already changed keeps it and stays open
+select set_config('asm.unlock_results', 'true', true);
+delete from public.asm_results where attempt_id = pg_temp.v('c3');
+delete from public.asm_attempt_carry where attempt_id = pg_temp.v('c3');
+select set_config('asm.unlock_results', '', true);
+update public.asm_attempts set responses = jsonb_set(responses, '{pdf,s21}', '"Changed before the backfill"') where id = pg_temp.v('c3');
+select is((select (b->'questions')::text || '|' || (b->'skipped'->0->>'questionId') || ':' || (b->'skipped'->0->>'reason') from (select public.asm_carry_forward(pg_temp.v('c3'), 'backfill') b) x), '["1.1"]|2.1:changed', 'CARRY the backfill carries what is unchanged and skips an answer already changed');
+select is((select via from public.asm_attempt_carry where attempt_id = pg_temp.v('c3')), 'backfill', 'CARRY the backfill is recorded as such');
+select is((select count(*)::int from public.asm_carry_locked_fields('{"fields":[{"id":"e1","role":"student","kind":"text","questionKey":null},{"id":"s1","role":"student","kind":"signature","questionKey":null},{"id":"q1","role":"student","kind":"text","questionKey":"1.1"}]}'::jsonb, '{}', true)), 1,
+  'CARRY a completed learner evaluation is locked; signatures are not (signed again every attempt)');
+-- a reset round starts fresh: nothing carried
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000017');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('c3'), 'responses', (select responses from public.asm_attempts where id = pg_temp.v('c3')), 'declaration', '{"signature": "Cara", "agreed": true}'::jsonb)))->>'ok', 'true', 'CARRY attempt 3 submits');
+select ok((pg_temp.decide(pg_temp.v('c3'), 'NYS'))->>'nextAttemptId' is not null, 'CARRY attempt 3 is returned (six attempts allowed here); the reset below voids the open attempt 4');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select pg_temp.put('c4', (public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', pg_temp.v('ra'), 'studentId', 'e5000000-0000-0000-0000-000000000017', 'mode', 'keep', 'reason', 'Fresh round')))->>'attemptId');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.asm_attempt_carry where attempt_id = pg_temp.v('c4')) + (select count(*)::int from public.asm_results where attempt_id = pg_temp.v('c4')), 0, 'CARRY a reset round starts fresh: nothing carried or locked');
+select lives_ok(format($$update public.asm_attempts set responses = jsonb_set(responses, '{pdf,s11}', '"New round answer"') where id = '%s'$$, pg_temp.v('c4')), 'CARRY in the new round every answer is editable');
 
 -- ---------------------------------------------------------------- hardening T5 (20261113480000): acknowledgment and idempotent submit
 -- Student 3's attempts 2..4 are returned / final; attempt 6 was voided and the assignment is open again.
@@ -1254,7 +1325,7 @@ select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('r
   'taskResults', '[{"taskId":"1","feedback":"Good."},{"taskId":"2","feedback":"Done."}]'::jsonb, 'overallFeedback', 'Competent.')))->>'state', 'marking', 'REAL attempt 2 partly marked');
 select is((public.asm_sign(pg_temp.v('r2')::uuid, 'assessor_signoff', 'typed'))->>'kind', 'assessor_signoff', 'REAL attempt 2 signed off');
 select is((select string_agg(e->>'message', ' | ') from jsonb_array_elements((public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('r2'), 'outcome', 'S', 'overallFeedback', 'Competent.')))->'errors') e),
-  'Q11 is not marked yet. | Marking checklist, page 4: "Submitted written answers" has no Yes / No. | Marking checklist, page 4: "Plan work" has no Yes / No.', 'RELEASE each attempt answers its own checklist: attempt 2 starts with none, and an unmarked question is listed');
+  'Marking checklist, page 4: "Submitted written answers" has no Yes / No. | Marking checklist, page 4: "Plan work" has no Yes / No.', 'RELEASE each attempt answers its own checklist: attempt 2 starts with none (Q11, Satisfactory in attempt 1, is carried: ASM-RESUBMISSION-CARRY)');
 select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('r2'), 'results', '[{"questionId":"2.11","outcome":"S"}]'::jsonb, 'assessorResponses', '{"pdf":{},"pdfChoice":{"p4.ev1":"no","p4.pf1":"yes"}}'::jsonb)))->>'state', 'marking', 'REAL attempt 2 fully marked, its checklist answered');
 select is((select outcome from public.asm_task_results where attempt_id = pg_temp.v('r2')::uuid and task_id = '2'), 'S', 'RELEASE a question marked in a later save updates its task result (the save names no task)');
 select is((public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('r2'), 'outcome', 'S', 'overallFeedback', 'Competent.')))->>'ok', 'true', 'REAL attempt 2 released Competent (final)');

@@ -18,7 +18,9 @@ import { isFilled, reviewName } from "./student";
 export interface PdfSig { signerName: string; signaturePng: string | null; signedAt: string; statement?: string }
 export interface Snapshot { answers: { pdf?: Record<string, string>; pdfChoice?: Record<string, string> }; signatures: Record<string, PdfSig>; record: SnapshotRecord; hash: string; createdAt?: string }
 export interface SnapshotRecord { studentName?: string; studentRef?: string; studentEmail?: string; trainers?: string[]; unitCode?: string; unitName?: string; qualificationCode?: string; qualificationName?: string; attemptNo?: number; startedAt?: string; submittedAt?: string }
-export interface BundleResult { questionId: string; criterionId?: string | null; outcome: "S" | "NYS" | null; feedback?: string }
+export interface BundleResult { questionId: string; criterionId?: string | null; outcome: "S" | "NYS" | null; feedback?: string;
+  /** ASM-RESUBMISSION-CARRY: carried (locked) from an earlier attempt of the round */
+  carried?: { fromAttemptId: string; attemptNo: number; markedBy: string | null; markedAt: string | null } | null }
 export interface BundleTask { taskId: string; outcome: "S" | "NYS" | null; feedback?: string; signedAt?: string | null }
 export interface BundleAttempt {
   id: string; attemptNo: number; state: string; submittedAt?: string | null; returnedAt?: string | null; finalisedAt?: string | null;
@@ -29,6 +31,8 @@ export interface BundleAttempt {
   snapshot: Snapshot | null; signoff: PdfSig | null; acknowledgement: PdfSig | null;
   /** The official stored PDF (the acknowledged copy when there is one, else the sign-off copy); outputs = every stored copy. */
   output: StoredPdf | null; outputs?: StoredPdf[];
+  /** ASM-RESUBMISSION-CARRY: what this attempt carried forward, locked */
+  carry?: { sourceAttemptId: string; sourceAttemptNo: number; evaluationLocked: boolean; questions: { questionId: string; attemptNo: number; markedBy: string | null; markedAt: string | null; feedback: string }[] } | null;
 }
 export interface StoredPdf { kind?: "final" | "acknowledged"; path: string; pdfSha256: string; snapshotHash: string; markingHash?: string; acknowledgementHash?: string; createdAt: string }
 export interface PdfBundle { attemptId: string; attemptNo: number; studentId?: string; unitId?: string | null; role: "trainer" | "student"; canAssess: boolean; template: PdfTemplate; attempts: BundleAttempt[] }
@@ -190,6 +194,18 @@ function autoValue(f: TemplateField, rec: SnapshotRecord, cur: BundleAttempt | u
   }
 }
 
+/** ASM-RESUBMISSION-CARRY: on the results sheet, the task's questions carried (Satisfactory, locked) from an earlier attempt, labelled as such. */
+export function carriedNote(t: PdfTemplate, a: BundleAttempt | undefined, task: number | null | undefined): string {
+  if (!a || task == null) return "";
+  const byAttempt = new Map<number, string[]>();
+  for (const q of t.questions) {
+    if (q.task !== task) continue;
+    const c = a.results.find((r) => r.questionId === q.key && !r.criterionId)?.carried;
+    if (c) byAttempt.set(c.attemptNo, [...(byAttempt.get(c.attemptNo) ?? []), reviewName(t, q)]);
+  }
+  return [...byAttempt].map(([n, qs]) => `Satisfactory in attempt ${n} (carried): ${qs.join(", ")}`).join("\n");
+}
+
 function trainerValue(t: PdfTemplate, f: TemplateField, cur: BundleAttempt | undefined, byNo: (k: number | null | undefined) => BundleAttempt | undefined,
   decided: BundleAttempt | undefined, snap: Snapshot | null, pageKind: string | undefined): StampValue | null {
   const choice = cur?.assessorResponses?.pdfChoice ?? {};
@@ -206,7 +222,7 @@ function trainerValue(t: PdfTemplate, f: TemplateField, cur: BundleAttempt | und
   if (pageKind === "results_sheet") {
     const r = taskOf(byNo(f.attempt), page?.task);
     if (f.kind === "yes_no") return pick(sOf(r?.outcome));
-    if (f.kind === "text") return text(r?.feedback, "trainer");
+    if (f.kind === "text") return text([r?.feedback?.trim(), carriedNote(t, byNo(f.attempt), page?.task)].filter(Boolean).join("\n"), "trainer");
   }
   if (pageKind === "summary") {
     const a = byNo(f.attempt);

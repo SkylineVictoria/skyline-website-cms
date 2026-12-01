@@ -70,7 +70,7 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
           <ul className="mt-2 divide-y divide-background-100">{t.questions.filter((q) => String(q.task) === tk.number).map((q) => { const m = a.results.find((x) => x.questionId === q.key && !x.criterionId); return <li key={q.key} className="flex items-start gap-3 py-2 text-sm">
             <span className="w-28 shrink-0 font-semibold text-foreground-900">{reviewName(t, q)}</span>
             <span className="min-w-0 flex-1 text-foreground-700"><span className="line-clamp-1">{q.label}</span>{m?.feedback ? <span className="mt-0.5 block whitespace-pre-wrap text-foreground-600">{m.feedback}</span> : null}</span>
-            {m?.outcome ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${m.outcome === "S" ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`}>{m.outcome === "S" ? "Yes" : "No"}</span> : null}
+            {m?.outcome ? <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${m.outcome === "S" ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`}>{m.outcome === "S" ? "Yes" : "No"}{m.carried ? ` · attempt ${m.carried.attemptNo}` : ""}</span> : null}
           </li>; })}</ul>
         </section>;
       })}

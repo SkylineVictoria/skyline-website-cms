@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- The INSTALLED functions and triggers (pg_get_functiondef / pg_get_triggerdef of public.*) are copied into a scratch schema with
 -- small fixture tables, so the live code is exercised without any LMS guard and without touching real rows. Rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(17);
+select plan(18);
 
 create schema avetmiss_loc_t;
 create table avetmiss_loc_t.locations (id uuid primary key, name text);
@@ -16,6 +16,9 @@ create table avetmiss_loc_t.course_intakes (id uuid primary key, classroom_id uu
 create table avetmiss_loc_t.intake_batches (id uuid primary key, intake_id uuid, room_id uuid, archived_at timestamptz);
 create table avetmiss_loc_t.intake_enrolments (id uuid primary key, intake_id uuid, student_id uuid, archived_at timestamptz);
 create table avetmiss_loc_t.batch_students (enrolment_id uuid, batch_id uuid, unit_id text, archived_at timestamptz);
+-- UNIT-ENROLMENT-FROM-ALLOCATION: the student's allocated unit batch and its classroom
+create table avetmiss_loc_t.batch_allocations (enrolment_id uuid, unit_id text, batch_id uuid, allocation_status text, allocated_at timestamptz default now());
+create table avetmiss_loc_t.intake_batch_units (id uuid primary key, classroom_id uuid);
 create table avetmiss_loc_t.class_sessions (id uuid primary key default gen_random_uuid(), intake_id uuid, unit_id text, batch_id uuid,
   room_id uuid, session_type text, status text default 'scheduled', delivery text default 'face_to_face', start_time time, end_time time);
 create table avetmiss_loc_t.lms_unit_students (intake_id uuid, unit_id text, student_id uuid, location_id uuid, location_is_auto boolean);
@@ -109,6 +112,11 @@ select ok((select location_is_auto from lms_unit_students where unit_id = 'U1' a
 delete from class_sessions where unit_id = 'U1';
 select is(pg_temp.loc('U1'), 'Batch campus', 'deleting the unit''s sessions falls back to the batch room (delete trigger)');
 select is(pg_temp.loc('U1', '60000000-0000-0000-0000-00000000000f'), 'Manual campus', 'a manual location is not overwritten on delete');
+
+-- ---------------------------------------------------------------- U5 (UNIT-ENROLMENT-FROM-ALLOCATION): no sessions -> the allocated unit batch's classroom
+insert into intake_batch_units values ('70000000-0000-0000-0000-000000000005', '20000000-0000-0000-0000-00000000000b');
+insert into batch_allocations(enrolment_id, unit_id, batch_id, allocation_status) values ('50000000-0000-0000-0000-000000000005', 'U5', '70000000-0000-0000-0000-000000000005', 'active');
+select is(pg_temp.resolve('U5'), 'Campus B', 'no sessions: the classroom of the unit batch the student is allocated to comes before the cohort room and the intake classroom');
 
 -- ---------------------------------------------------------------- the migration file holds the installed code
 select ok(pg_get_functiondef('public.avetmiss_batch_location(uuid, uuid, text)'::regprocedure) like '%order by sum(secs) desc, bool_or(session_type = ''theory'') desc, location_id%', 'most hours, then theory, then location_id');

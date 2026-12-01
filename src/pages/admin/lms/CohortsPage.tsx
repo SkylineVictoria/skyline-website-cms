@@ -390,7 +390,7 @@ export default function CohortsPage() {
       </div>
       {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
-        {current ? <CohortDetail cohort={current} canManage={canManage} onChanged={load} /> : null}
+        {current ? <CohortDetail cohort={current} canManage={canManage} inIntake={grouped.has(current.id)} onChanged={load} /> : null}
       </Modal>
     </div>
   );
@@ -782,7 +782,9 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   );
 }
 
-function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canManage: boolean; onChanged: () => Promise<void> }) {
+function CohortDetail({ cohort, canManage, inIntake = false, onChanged }: { cohort: Cohort; canManage: boolean; inIntake?: boolean; onChanged: () => Promise<void> }) {
+  // REGULAR-MASTER-ONLY (owner, 2026-12-01): an intake's Regular batch follows the master calendar only; changes go to a Catch-up batch
+  const masterOnly = inIntake && cohort.type === "regular";
   const [tab, setTab] = useState<"units" | "students" | "exceptions">("units");
   const [ex, setEx] = useState<Exceptions | null>(null);
   const [move, setMove] = useState<{ start: string; reason: string; clash: boolean } | null>(null);
@@ -818,7 +820,8 @@ function CohortDetail({ cohort, canManage, onChanged }: { cohort: Cohort; canMan
         <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
       <div className="grid gap-2 sm:grid-cols-3">
         <div className="rounded-lg bg-background-100 p-3"><p className="flex items-center justify-between text-xs text-foreground-500">Dates
-          {canManage && cohort.type === "regular" && !cohort.members && !move ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setMove({ start: cohort.start?.slice(0, 10) ?? "", reason: "", clash: false })}>Change start</button> : null}</p>
+          {masterOnly ? <span className="text-xs text-foreground-500">Follows the master calendar: it can't be changed by hand; use a Catch-up batch for a different plan.</span> : null}
+          {canManage && cohort.type === "regular" && !masterOnly && !cohort.members && !move ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setMove({ start: cohort.start?.slice(0, 10) ?? "", reason: "", clash: false })}>Change start</button> : null}</p>
           <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Classes</p><p className="text-sm font-semibold">{cohort.slot ? slotText(cohort.slot) : cohort.classes ? `${cohort.classes} booked` : "None yet"}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Students</p><p className="text-sm font-semibold">{cohort.members}{cohort.capacity ? ` of ${cohort.capacity} seats` : ""}</p></div>

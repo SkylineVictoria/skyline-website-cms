@@ -91,16 +91,13 @@ export default function CohortsPage() {
       const out: Record<string, boolean> = {};
       const pres: Record<string, boolean> = {};
       await Promise.all(list.map(async (x) => {
-        const [mc, mv, wc, wv, pre] = await Promise.all([
-          supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: x.id } }),
-          supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId: x.id } }),
-          supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "coe" }),
-          supabase.rpc("cohort_week", { p_course: x.id, p_calendar: "voe" }),
+        // INTAKES-ONLY-AFTER-SETUP (owner 2026-12-01): offered only when the whole setup wizard is finished (both calendars, both
+        // batch weeks, the PreReq calendars when needed); it used to be enough for one calendar to have its week.
+        const [rd, pre] = await Promise.all([
+          supabase.rpc("course_setup_ready", { p_course: x.id }),
           supabase.rpc("course_prereq_units", { p_course: x.id }),
         ]);
-        const saved = (r: { data: unknown }) => !!(r.data as { saved?: boolean } | null)?.saved;
-        const booked = (r: { data: unknown }) => ((r.data as { times?: unknown[] } | null)?.times?.length ?? 0) > 0;
-        out[x.id] = (saved(mc) && booked(wc)) || (saved(mv) && booked(wv));
+        out[x.id] = rd.data === true;
         pres[x.id] = ((pre.data as unknown[] | null) ?? []).length > 0;
       }));
       setReady(out);

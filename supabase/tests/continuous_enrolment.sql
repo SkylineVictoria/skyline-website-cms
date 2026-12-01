@@ -333,6 +333,10 @@ begin
  end;
  -- COURSE-GO-LIVE-REPORT (20261201120000): the wizard's last screen gets what a course still needs; not open to anonymous callers.
  perform pg_temp.chk('go-live', 'course_go_live is not open to anonymous callers', not has_function_privilege('anon', 'public.course_go_live(text)', 'execute'));
+ -- INTAKES-ONLY-AFTER-SETUP (20261201140000): the setup check is not open to anonymous callers; a course with only units has its gaps listed.
+ perform pg_temp.chk('setup-gate', 'course_setup_ready is not open to anonymous callers', not has_function_privilege('anon', 'public.course_setup_ready(text)', 'execute'));
+ perform pg_temp.chk('setup-gate', 'a course with units only is not ready (no masters, no batch weeks)', not public.course_setup_ready(cC) and cardinality(public.course_setup_gaps(cC)) >= 2,
+  array_to_string(public.course_setup_gaps(cC), ' '));
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

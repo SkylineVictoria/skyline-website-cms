@@ -61,7 +61,8 @@ export default function WeeklyClassesPanel({ course, detail, loads, load, canEdi
     // The booked week is kept if this fails; the intake can be created on Cohort / Intake.
     const ob = await supabase.rpc("intake_onboard", { p_course: course.id });
     onChanged();
-    if (ob.error) throw new Error(`The week is booked, but the intake was not created: ${ob.error.message} Create it on Cohort / Intake.`);
+    // INTAKES-ONLY-AFTER-SETUP (owner 2026-12-01): until the whole setup is finished no intake is made (55000); the week stays booked.
+    if (ob.error && ob.error.code !== "55000") throw new Error(`The week is booked, but the intake was not created: ${ob.error.message} Create it on Cohort / Intake.`);
   };
 
   const header = <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 ${look.box}`}>

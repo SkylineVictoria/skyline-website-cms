@@ -6,6 +6,7 @@ import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImpo
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
+import EnrolmentsEmptyState from "@/pages/admin/lms/EnrolmentsEmptyState";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -137,6 +138,10 @@ export default function EnrolmentsWorkspacePage() {
   // ENROLMENT-VIEW (owner, 2026-12-01: "looks cluttered, allow me to manage properly from here with a fantastic view"): one status bar, one
   // search with filters folded away, "action needed" chips, a list with progress, and the enrolment on the right.
   const total = rows?.length ?? 0;
+  // ENROLMENTS-EMPTY (owner, 2026-12-01, the screen looked very empty): with no enrolments at all, how students get here instead of an empty list.
+  // rule-policy: technical enrolments-empty The starting panel shows only while the workspace has no enrolments at all.
+  const noEnrolments = !!rows && !total && !selected;
+  const emptyImport = <AxcelerateRecordImport kind="students" label="Import from aXcelerate" onDone={() => void load()} />;
   const activeFilters = [course, cohort, agent].filter(Boolean).length;
   const setStatus = (id: string) => updateFilter("status", status.length === 1 && status[0] === id ? "" : id);
   const STATUS_TABS = TILES.filter((t) => t.id !== "problems");
@@ -205,6 +210,7 @@ export default function EnrolmentsWorkspacePage() {
         </li>)}</ul>
       </section> : null}
 
+      {noEnrolments ? <EnrolmentsEmptyState importButton={emptyImport} /> :
       <div className="grid gap-4 lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)] lg:items-start">
         <div className={`overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4 ${selected ? "hidden lg:block" : ""}`}>
           <p className="border-b border-background-200 px-3 py-2 text-xs font-semibold text-foreground-500">{rows ? `${shown.length} shown` : "Loading…"}</p>
@@ -253,7 +259,7 @@ export default function EnrolmentsWorkspacePage() {
             <p className="font-semibold text-foreground-700">Choose a student</p>
             <p className="mt-1 max-w-sm">See their units, details, documents, cohort / intake, fees and history, and change their status from one place.</p>
           </div>}
-      </div>
+      </div>}
     </div>
   );
 }

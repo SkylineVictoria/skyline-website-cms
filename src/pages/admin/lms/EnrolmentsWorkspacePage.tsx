@@ -57,14 +57,6 @@ const TILES = [
 ] as const;
 const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", deferred: "Defer", suspended: "Suspend", withdrawn: "Withdraw", completed: "Mark completed" };
 const fmt = formatQualificationDate;
-// MISSED-HOURS (owner, 2026-12-01): a catch-up is sized from the hours missed: one weekly class of from-to, weeks until the hours are made up.
-const classHours = (from: string, to: string) => { const [a, b] = [from, to].map((t) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); }); return Math.max(0, (b - a) / 60); };
-const catchUpEnd = (start: string, hours: number, from: string, to: string) => {
-  const per = classHours(from, to);
-  if (!start || !per || !hours) return start;
-  const d = new Date(`${start}T00:00:00`); d.setDate(d.getDate() + Math.ceil(hours / per) * 7 - 1);
-  return d.toISOString().slice(0, 10);
-};
 const hrs = (n: number | string | null | undefined) => `${Math.round(Number(n ?? 0) * 10) / 10} h`;
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");
 const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
@@ -428,18 +420,16 @@ interface ReturnPlan {
   catchUpCohort: { groupId: string; batchId: string; name: string } | null; units: ReturnUnit[];
   nextUnit: { batchId: string; code: string; start: string } | null; rejoinOptions: { batchId: string; code: string; name: string; start: string; end: string }[]; expectedEnd: string | null;
 }
-type Choice = { action: "join" | "catchup" | "later" | "none"; batchId: string; start: string; end: string; weekday: number; from: string; to: string; hours: number; type: string; roomId: string; trainerId: string; slot?: SlotChoice };
 function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDone }: { enrolmentId: string; studentName: string; expectedReturn: string | null; onClose: () => void; onDone: (msg: string) => void }) {
   const today = new Date().toISOString().slice(0, 10);
   const [step, setStep] = useState(1);
   const [date, setDate] = useState(expectedReturn && expectedReturn > today ? expectedReturn : today);
   const [plan, setPlan] = useState<ReturnPlan | null>(null);
-  const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [rejoin, setRejoin] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // CATCH-UP-ALL (owner, 2026-12-01): only the units with missed hours are planned, each for its missed hours, all of them before Next.
+  // only the units with missed hours: each stays in Regular or goes into the one catch-up batch
   const missed = (plan?.units ?? []).filter((u) => u.gap !== "none" && Number(u.missedHours ?? 0) > 0);
   const check = async () => {
     setBusy(true); setError("");
@@ -447,43 +437,37 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
     setBusy(false);
     if (e) { setError(e.message); return; }
     const p = data as ReturnPlan; setPlan(p);
-    // Default per missed unit: the first batch already running it from the return date, else arrange later.
-    setChoices(Object.fromEntries(p.units.filter((u) => u.gap !== "none").map((u) => [u.unitId, {
-      action: "catchup", batchId: "", start: date, end: catchUpEnd(date, Number(u.missedHours ?? 0), "09:00", "13:00"),
-      weekday: 1, from: "09:00", to: "13:00", hours: Number(u.missedHours ?? 0), type: "theory", roomId: "", trainerId: "" } as Choice])));
+    setStayUnits({}); setOneSlot(undefined);
     setRejoin(p.nextUnit?.batchId ?? "");
     setStep(2);
   };
   // a change of start, hours or class time moves the end date so the catch-up covers the hours (the end can still be changed by hand)
-  const set = (unit: string, patch: Partial<Choice>) => setChoices((c) => {
-    const n = { ...c[unit], ...patch };
-    if (!("end" in patch) && ("start" in patch || "hours" in patch || "from" in patch || "to" in patch)) n.end = catchUpEnd(n.start, n.hours, n.from, n.to);
-    return { ...c, [unit]: n };
-  });
-  const problems = plan && missed.length && !plan.catchUpCohort ? ["The intake has no Catch-up batch."] : missed.flatMap((u) => {
-    const c = choices[u.unitId];
-    if (!c) return [];
-    if (c.action === "join" && !c.batchId) return [`${u.code}: pick the batch to join.`];
-    if (c.action === "catchup" && !slotReady(c.slot)) return [`${u.code}: choose the weekly class, its trainer and its room.`];
-    return [];
-  });
+  // CATCH-UP-CONSOLIDATE (owner, 2026-12-01): each missed unit stays in Regular or goes into ONE catch-up batch with the others kept for catch-up
+  const [stayUnits, setStayUnits] = useState<Record<string, boolean>>({});
+  const [oneSlot, setOneSlot] = useState<SlotChoice | undefined>();
+  const toCatchUp = missed.filter((u) => !stayUnits[u.unitId]);
+  const catchUpHours = toCatchUp.reduce((t, u) => t + Number(u.missedHours ?? 0), 0);
+  const problems = !toCatchUp.length ? [] : !plan?.catchUpCohort ? ["The student has no intake to make the catch-up batch in: let the units stay in Regular, or place the student in an intake first."]
+    : !oneSlot || oneSlot.join || !slotReady(oneSlot) ? ["Choose the weekly class, its trainer and its room for the catch-up batch."] : [];
   const complete = async () => {
     setBusy(true); setError("");
-    const items = missed.map((u) => {
-      const c = choices[u.unitId];
-      // CATCH-UP-GUIDED: a catch-up is the weekly class picked from the server's list (dates for exactly the hours, free trainer and room),
-      // or joining the catch-up class that already runs the unit
-      const sl = c.action === "catchup" ? c.slot : undefined;
-      if (sl?.join) return { unitId: u.unitId, action: "join", missed: u.missed, full: u.gap === "full", batchId: sl.existingId };
-      return { unitId: u.unitId, action: c.action, missed: u.missed, full: u.gap === "full", batchId: c.action === "join" ? c.batchId : undefined,
-        start: sl?.slot?.start, end: sl?.slot?.end,
-        week: sl?.slot ? [{ weekday: sl.slot.weekday, start: sl.slot.from, end: sl.slot.to, type: "theory", roomId: sl.roomId, trainerId: sl.trainerId }] : undefined };
-    });
+    // every missed unit stays where it is at the return; the ones kept for catch-up then go together into one catch-up batch
+    const items = missed.map((u) => ({ unitId: u.unitId, action: "none", missed: u.missed, full: u.gap === "full" }));
     const { data, error: e } = await supabase.rpc("enrolment_return_complete", { p_enrolment: enrolmentId, p_return: date, p_plan: items, p_rejoin: rejoin || null, p_note: note || null });
     setBusy(false);
     if (e) { setError(e.message); return; }
     const r = data as { catchUpJoined: number; arrangeLater: number; rejoinPlaces: number; expectedEnd: string | null };
-    onDone(`${studentName} returns on ${fmt(date)}. ${r.catchUpJoined} catch-up place${r.catchUpJoined === 1 ? "" : "s"}, ${r.arrangeLater} to arrange later, ${r.rejoinPlaces} home cohort place${r.rejoinPlaces === 1 ? "" : "s"}${r.expectedEnd ? `; expected completion ${fmt(r.expectedEnd)}` : ""}.`);
+    let extra = "";
+    if (toCatchUp.length && plan?.catchUpCohort && oneSlot?.slot) {
+      setBusy(true);
+      const c = await supabase.rpc("catch_up_consolidate", { p_group: plan.catchUpCohort.groupId, p_enrolment: enrolmentId, p_units: toCatchUp.map((u) => u.unitId),
+        p_start: oneSlot.slot.start, p_weekday: oneSlot.slot.weekday, p_from: oneSlot.slot.from, p_to: oneSlot.slot.to, p_room: oneSlot.roomId, p_trainer: oneSlot.trainerId });
+      setBusy(false);
+      if (c.error) { onDone(`${studentName} returns on ${fmt(date)}, but the catch-up batch was not made: ${c.error.message} Make it from the Full calendar (Missed while deferred).`); return; }
+      const k = c.data as { name: string; start: string; end: string; classes: number };
+      extra = ` ${k.name}: ${toCatchUp.length} unit(s), ${k.classes} classes, ${fmt(k.start)} – ${fmt(k.end)}.`;
+    }
+    onDone(`${studentName} returns on ${fmt(date)}. ${missed.length - toCatchUp.length} unit(s) stay in Regular, ${r.rejoinPlaces} home cohort place${r.rejoinPlaces === 1 ? "" : "s"}${r.expectedEnd ? `; expected completion ${fmt(r.expectedEnd)}` : ""}.${extra}`);
   };
   const STEPS = ["Return date", "Gap check", "Catch-up plan", "Rejoin"];
   return (
@@ -509,22 +493,18 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
             <p>Next unit of the home cohort: {plan.nextUnit ? <b>{plan.nextUnit.code} from {fmt(plan.nextUnit.start)}</b> : "none planned after this date"}.</p>
           </> : null}
           {step === 3 && plan ? <>
-            {/* CATCH-UP-ALL (owner, 2026-12-01): only the units with missed hours, each with its hours taken as found; every one must be planned
-                (the hours are a prerequisite to finish), so there is no "later" / "none" and no other unit to add. */}
             {!missed.length ? <p className="rounded-lg bg-green-50 p-2 text-green-800">No hours were missed: nothing to catch up.</p> : <>
-              <p className="rounded-lg bg-background-100 p-2" role="status">Plan every missed unit: <b>{missed.filter((u) => slotReady(choices[u.unitId]?.slot)).length} of {missed.length}</b> units ·
-                {" "}<b>{hrs(missed.filter((u) => slotReady(choices[u.unitId]?.slot)).reduce((t, u) => t + Number(u.missedHours ?? 0), 0))}</b> of <b>{hrs(missed.reduce((t, u) => t + Number(u.missedHours ?? 0), 0))}</b> planned.</p>
-              {!plan.catchUpCohort ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-red-800">The student's intake has no Catch-up batch: add one in Cohort / Intake, then start the return again.</p> : null}
-              {missed.map((u) => {
-                const c = choices[u.unitId];
-                const ok = slotReady(c?.slot);
-                return <fieldset key={u.unitId} className={`space-y-2 rounded-lg border p-3 ${ok ? "border-green-300" : "border-amber-300"}`}>
-                  <legend className="px-1 font-semibold">{u.code} · {u.name} — <span className="text-red-700">{hrs(u.missedHours)} missed</span> {ok ? <span className="text-green-700">· planned</span> : null}</legend>
-                  <p className="text-xs text-foreground-600">{u.missed} of {u.sessions} classes missed{u.cohort ? ` in ${u.cohort}` : ""}; the catch-up makes up exactly {hrs(u.missedHours)}.</p>
-                  {plan.catchUpCohort ? <SlotPicker groupId={plan.catchUpCohort.groupId} enrolmentId={enrolmentId} unitId={u.unitId} start={date}
-                    hours={Number(u.missedHours ?? 0)} value={c?.slot} onChange={(x) => set(u.unitId, { action: "catchup", slot: x })} /> : null}
-                </fieldset>;
-              })}
+              <table className="w-full text-left text-sm"><thead className="text-[11px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Missed</th><th className="py-1">Missed classes</th></tr></thead>
+                <tbody>{missed.map((u) => <tr key={u.unitId} className="border-t border-background-100 align-top">
+                  <td className="py-2 pr-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
+                  <td className="py-2 pr-2"><b className="text-red-700">{hrs(u.missedHours)}</b><div className="text-xs text-foreground-500">{u.missed} of {u.sessions} classes</div></td>
+                  <td className="py-2"><select aria-label={`Missed classes of ${u.code}`} className={input} value={stayUnits[u.unitId] ? "stay" : "catchup"} onChange={(e) => setStayUnits((x) => ({ ...x, [u.unitId]: e.target.value === "stay" }))}>
+                    <option value="catchup">Include in the catch-up batch</option><option value="stay">Stay in Regular</option></select></td>
+                </tr>)}</tbody></table>
+              {toCatchUp.length && plan.catchUpCohort ? <div className="space-y-2 rounded-lg border border-background-200 p-3">
+                <p className="font-semibold">One catch-up batch: {toCatchUp.map((u) => u.code).join(", ")} · {hrs(catchUpHours)}</p>
+                <SlotPicker groupId={plan.catchUpCohort.groupId} enrolmentId={enrolmentId} unitId={toCatchUp[0].unitId} start={date} hours={catchUpHours} value={oneSlot} onChange={setOneSlot} allowJoin={false} />
+              </div> : toCatchUp.length ? null : <p className="rounded-lg bg-background-100 p-2 text-sm">Every missed unit stays in Regular: no catch-up batch is made.</p>}
             </>}
             {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
           </> : null}
@@ -616,8 +596,8 @@ type SlotChoice = { join: boolean; slot: Slot | null; trainerId: string; roomId:
 const DAY = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const slotKey = (x: Slot) => `${x.weekday}-${x.from}-${x.to}`;
 const slotReady = (c: SlotChoice | undefined) => !!c && (c.join ? !!c.existingId : !!c.slot && !!c.trainerId && !!c.roomId);
-function SlotPicker({ groupId, enrolmentId, unitId, start, hours, value, onChange }: {
-  groupId: string; enrolmentId: string; unitId: string; start?: string | null; hours?: number | null; value: SlotChoice | undefined; onChange: (c: SlotChoice) => void;
+function SlotPicker({ groupId, enrolmentId, unitId, start, hours, value, onChange, allowJoin = true }: {
+  groupId: string; enrolmentId: string; unitId: string; start?: string | null; hours?: number | null; value: SlotChoice | undefined; onChange: (c: SlotChoice) => void; allowJoin?: boolean;
 }) {
   const [data, setData] = useState<Slots | null>(null);
   const [error, setError] = useState("");
@@ -640,12 +620,12 @@ function SlotPicker({ groupId, enrolmentId, unitId, start, hours, value, onChang
   return <div className="space-y-3 text-sm" data-testid="catch-up-slots">
     <p className="rounded-md bg-background-100 p-2"><b>{data.need.code}</b>: <b>{hrs(hours || data.need.hours)}</b> to make up
       {data.need.missed ? ` (missed ${data.need.missedClasses} classes)` : " (the unit's hours)"}{data.need.unitHours ? ` · the unit is ${hrs(data.need.unitHours)}` : ""} · from <b>{fmtD(data.from)}</b>.</p>
-    {data.existing ? <label className="flex items-start gap-2 rounded-md border border-sky-300 bg-sky-50 p-2">
+    {allowJoin && data.existing ? <label className="flex items-start gap-2 rounded-md border border-sky-300 bg-sky-50 p-2">
       <input type="radio" className="mt-1" checked={v.join} onChange={() => onChange({ join: true, slot: null, trainerId: "", roomId: "", existingId: data.existing!.unitBatchId })} />
       <span>Join the existing catch-up class for {data.need.code}: {fmtD(data.existing.start)} – {fmtD(data.existing.end)} · {data.existing.classesLeft} classes, {hrs(data.existing.hoursLeft)} left from {fmtD(data.from)}
         {Number(data.existing.hoursLeft) < Number(hours || data.need.hours) ? <b className="text-red-700"> (less than the hours needed)</b> : null}. The catch-up batch already runs this unit, so new dates can't be added.</span>
     </label> : null}
-    {!data.existing ? <fieldset>
+    {!(allowJoin && data.existing) ? <fieldset>
       <legend className="mb-1 font-medium">Choose the weekly class (each makes up exactly the hours)</legend>
       {!free.length ? <p className="text-red-700">Every weekly class clashes with the student's other classes from {fmtD(data.from)}.</p> : null}
       <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-background-200 p-1">
@@ -668,6 +648,39 @@ function SlotPicker({ groupId, enrolmentId, unitId, start, hours, value, onChang
         {!chosen.rooms.length ? <span className="text-xs text-red-700">No room is free at this time: choose another weekly class.</span> : null}</label>
     </div> : null}
   </div>;
+}
+
+/** CATCH-UP-CONSOLIDATE: the missed units in ONE catch-up batch of the intake, back to back on one weekly class (catch_up_consolidate). */
+function ConsolidateDialog({ enrolmentId, groupId, units, onClose, onDone }: {
+  enrolmentId: string; groupId: string; units: Missed["units"]; onClose: () => void; onDone: (msg: string) => void;
+}) {
+  const [choice, setChoice] = useState<SlotChoice | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const total = units.reduce((t, m) => t + Number(m.missedHours), 0);
+  const ready = !!choice && !choice.join && slotReady(choice);
+  const make = async () => {
+    if (!ready || !choice?.slot) return;
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("catch_up_consolidate", { p_group: groupId, p_enrolment: enrolmentId, p_units: units.map((m) => m.unitId),
+      p_start: choice.slot.start, p_weekday: choice.slot.weekday, p_from: choice.slot.from, p_to: choice.slot.to, p_room: choice.roomId, p_trainer: choice.trainerId });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { name: string; start: string; end: string; classes: number; hours: number };
+    onDone(`${r.name}: ${units.length} unit(s), ${r.classes} classes, ${hrs(r.hours)}, ${fmtD(r.start)} – ${fmtD(r.end)}.`);
+  };
+  return <Modal open keepOpen title="One catch-up batch for the missed classes" width="max-w-3xl" onClose={onClose}
+    footer={<><button type="button" className={btn} onClick={onClose}>Cancel</button>
+      <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !ready} onClick={() => void make()}>{busy ? "Making…" : "Make the catch-up batch"}</button></>}>
+    <div className="space-y-3 text-sm">
+      <table className="w-full text-left text-xs"><thead className="text-[10px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Unit, in this order</th><th className="py-1 pr-2">Missed</th><th className="py-1">Hours to make up</th></tr></thead>
+        <tbody>{units.map((m) => <tr key={m.unitId} className="border-t border-background-100"><td className="py-1 pr-2"><b>{m.code}</b> {m.name}</td><td className="py-1 pr-2">{m.missedClasses} classes</td><td className="py-1 font-semibold">{hrs(m.missedHours)}</td></tr>)}</tbody>
+        <tfoot><tr className="border-t border-background-200"><td className="py-1 pr-2 font-semibold" colSpan={2}>Total</td><td className="py-1 font-semibold">{hrs(total)}</td></tr></tfoot></table>
+      <SlotPicker groupId={groupId} enrolmentId={enrolmentId} unitId={units[0].unitId} hours={total} value={choice} onChange={setChoice} allowJoin={false} />
+      <p className="text-xs text-foreground-500">The units run back to back on the weekly class you pick, each for exactly its missed hours (term breaks skipped). The database checks the student, trainer and room again before it makes the batch.</p>
+      {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
+    </div>
+  </Modal>;
 }
 
 /** The guided catch-up for an enrolment that is In progress: one unit, chosen from the list; checked again by catch_up_place. */
@@ -740,6 +753,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     return () => { live = false; };
   }, [enrolmentId, cal]);
   const missOf = (unitId: string) => missed?.units.find((m) => m.unitId === unitId && m.missedClasses > 0);
+  const [stay, setStay] = useState<Record<string, boolean>>({});
+  const [consolidating, setConsolidating] = useState<string[] | null>(null);
   // a deferred / suspended student can't be placed in a batch: the catch-up is planned in Start return, from the return date
   const paused = status === "deferred" || status === "suspended";
   const openMove = (u: FullCalendar["units"][number]) => {
@@ -749,7 +764,6 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const today = new Date().toISOString().slice(0, 10);
-  const catchUp = cal.intake?.batches.find((b) => b.type === "catch_up");
   const count = (k: string) => cal.units.filter((u) => u.state === k).length;
   const TONE: Record<string, string> = { finished: "bg-green-100 text-green-800", placed: "bg-primary-100 text-primary-800", missing: "bg-red-100 text-red-800" };
   // REGULAR-ASSIGN (owner, 2026-12-01): a unit in catch-up (or missing) goes back to the intake's Regular batch while it still runs it.
@@ -811,20 +825,19 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? (u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—")
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
-        <td className="space-y-1 px-3 py-2 text-right">{u.state !== "finished" && !ended ? <button type="button" className={`${btn} block w-full`} disabled={busy} onClick={() => openPick(u.unitId)}>Move to batch…</button> : null}
-          {u.state !== "finished" && u.regularStart && u.label !== "Regular" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
-          title={`Regular batch: ${fmtD(u.regularStart)} – ${fmtD(u.regularEnd)}`} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>Move to regular</button> : null}
-          {u.state !== "finished" && catchUp && u.batchType !== "catch_up" ? <button type="button" className={`${btn} block w-full`} disabled={busy}
-          onClick={() => openMove(u)}>{paused ? "Catch-up: Start return" : missOf(u.unitId) ? "Catch up missed hours…" : "Move to catch-up…"}</button> : null}
-          {!catchUp && u.state !== "finished" ? <span className="text-xs text-foreground-400">No catch-up batch</span> : null}</td>
+        {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
+        <td className="px-3 py-2 text-right">{u.state === "finished" || ended ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
+          : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>{picking === u.unitId ? "Close" : "Change…"}</button>}</td>
       </tr>
       {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-2 text-xs" data-testid="unit-batch-options">
         <div className="mb-2 flex flex-wrap items-end gap-2">
-          <span className="font-semibold text-foreground-800">Batches running {u.code}{missOf(u.unitId) ? ` · ${hrs(missOf(u.unitId)!.missedHours)} missed` : ""}</span>
+          <span className="font-semibold text-foreground-800">Change {u.code}{missOf(u.unitId) ? ` · ${hrs(missOf(u.unitId)!.missedHours)} missed` : ""}</span>
+          {u.regularStart && u.label !== "Regular" ? <button type="button" className={btn} disabled={busy} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>Back to Regular ({fmtD(u.regularStart)} – {fmtD(u.regularEnd)})</button> : null}
+          {cal.intake && u.batchType !== "catch_up" ? <button type="button" className={btn} disabled={busy} onClick={() => openMove(u)}>Catch-up batch of its own…</button> : null}
           <label>From<input type="date" className={input} value={pickFrom} onChange={(e) => { setPickFrom(e.target.value); void loadOptions(u.unitId, e.target.value); }} /></label>
           <button type="button" className={btn} onClick={() => setPicking(null)}>Close</button>
         </div>
-        {opts === null ? <p>Loading…</p> : !opts.length ? <p>No batch runs {u.code} from {fmtD(pickFrom)}.{catchUp ? " Use Catch up missed hours… / Move to catch-up… to give it its own dates in the catch-up batch." : ""}</p>
+        {opts === null ? <p>Loading…</p> : !opts.length ? <p>No other batch runs {u.code} from {fmtD(pickFrom)}: use Catch-up batch of its own….</p>
           : <table className="w-full text-left"><thead className="text-[10px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Batch</th><th className="py-1 pr-2">Dates</th><th className="py-1 pr-2">From {fmtD(pickFrom)}</th><th className="py-1 pr-2">Seats</th><th className="py-1 pr-2">Clashes</th><th /></tr></thead>
             <tbody>{opts.map((o) => <tr key={o.unitBatchId} className="border-t border-background-200">
               <td className="py-1 pr-2"><b>{o.batch}</b> <span className="text-foreground-500">· {o.type === "catch_up" ? "Catch-up" : o.type === "prerequisite" ? "Prerequisite" : "Regular"}{o.ownIntake ? " · own intake" : o.intake ? ` · ${o.intake}` : ""}</span></td>
@@ -857,13 +870,25 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           <td className="px-3 py-2 text-xs">{m.gap === "full" ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">All {m.missedClasses}</span> : <>{m.missedClasses} of {m.classes}<div className="text-foreground-500">{fmtD(m.missedFrom)} – {fmtD(m.missedTo)}</div></>}</td>
           <td className="px-3 py-2"><b className="text-red-700">{hrs(m.missedHours)}</b>{m.unitHours ? <div className="text-xs text-foreground-500">of the unit's {hrs(m.unitHours)}</div> : null}</td>
           <td className="px-3 py-2 text-xs">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
-          <td className="space-y-1 px-3 py-2 text-xs">{u?.batchType === "catch_up" ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800">In catch-up {fmtD(u.start)} – {fmtD(u.end)}</span>
-            : u && u.state !== "finished" && catchUp ? <><span className="block font-semibold text-red-700">Not allocated</span>
-              <button type="button" className={`${btn} block w-full`} disabled={busy} onClick={() => openMove(u)}>{paused ? "Plan in Start return" : "Allocate to catch-up"}</button></>
-            : !catchUp ? <span className="text-foreground-500">No catch-up batch in the intake</span> : null}</td>
-        </tr>; })}</tbody></table></div> : <p className="px-3 py-2 text-xs text-foreground-600">No class of a remaining unit falls in the pause.</p>}
+          <td className="px-3 py-2 text-xs">{u?.batchType === "catch_up" ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800">In catch-up {fmtD(u.start)} – {fmtD(u.end)}</span>
+            : u && u.state !== "finished" ? <select aria-label={`Missed classes of ${m.code}`} className={input} value={stay[m.unitId] ? "stay" : "catchup"} onChange={(e) => setStay((x) => ({ ...x, [m.unitId]: e.target.value === "stay" }))}>
+                <option value="catchup">Include in catch-up</option><option value="stay">Stay in Regular</option></select> : null}</td>
+        </tr>; })}</tbody></table>
+        {(() => {
+          // CATCH-UP-CONSOLIDATE (owner, 2026-12-01): the units kept for catch-up go together into ONE catch-up batch of the intake
+          const todo = missed.units.filter((m) => m.missedClasses > 0 && !stay[m.unitId] && cal.units.some((x) => x.unitId === m.unitId && x.state !== "finished" && x.batchType !== "catch_up"));
+          const total = todo.reduce((t, m) => t + Number(m.missedHours), 0);
+          return todo.length ? <div className="flex flex-wrap items-center gap-2 border-t border-background-100 px-3 py-2 text-sm">
+            <span><b>{todo.length}</b> unit{todo.length === 1 ? "" : "s"} · <b>{hrs(total)}</b> to catch up in one batch; the others stay in Regular.</span>
+            {paused ? <button type="button" className={`${btn} ml-auto`} onClick={() => onStartReturn?.()}>Start return to place them</button>
+              : cal.intake ? <button type="button" className={`${btn} ml-auto border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy} onClick={() => setConsolidating(todo.map((m) => m.unitId))}>Make one catch-up batch…</button> : null}
+          </div> : null;
+        })()}
+      </div> : <p className="px-3 py-2 text-xs text-foreground-600">No class of a remaining unit falls in the pause.</p>}
     </div> : null}
-    {moving && cal.intake && catchUp ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName={catchUp.name}
+    {consolidating && cal.intake && missed ? <ConsolidateDialog enrolmentId={enrolmentId} groupId={cal.intake.id} units={missed.units.filter((m) => consolidating.includes(m.unitId))}
+      onClose={() => setConsolidating(null)} onDone={(msg) => { setConsolidating(null); onChanged(msg); }} /> : null}
+    {moving && cal.intake ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName="a catch-up batch of its own"
       unit={cal.units.find((x) => x.unitId === moving)!} onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); onChanged(msg); }} /> : null}
   </section>;
 }

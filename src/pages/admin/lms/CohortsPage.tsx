@@ -598,6 +598,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
     await onEnrolled(`${st.name} is in the ${code} ${side.calendar === "coe" ? "CoE" : "VoE"} batches: ${r.prerequisite ?? 0} PreReq and ${n} Regular unit${n === 1 ? "" : "s"}${r.waiting ? `, ${r.waiting} waiting for a later cycle` : ""}.`);
   };
   const sel = "mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
+  const twoMonths = (() => { const d = new Date(); d.setMonth(d.getMonth() + 2); return d.toISOString().slice(0, 10); })();
   return <section className="border-b border-amber-200 bg-amber-50/50 px-3 py-3" data-testid="not-assigned">
     <p className="text-sm font-bold text-amber-900">Students to assign · {students.length}</p>
     <p className="mb-2 text-xs text-foreground-600">Check the start dates, then Assign batch.</p>
@@ -605,7 +606,12 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       const p = pick[st.studentId] ?? {};
       const cal = p.cal ?? st.calendar;
       const side = sideOf(cal);
-      const pres = side?.hasPrereq ? side.prereqStarts : [];
+      // PREREQ-TWO-MONTHS (owner 2026-12-01: "prereq should display the upcoming 2 months' batches at the time of assignment"): the PreReq runs
+      // starting in the next 2 months (the next one when none does).
+      // rule-policy: technical prereq-two-months 2026-12-01 owner (PREREQ-TWO-MONTHS): two months of PreReq runs offered; no configurable value.
+      const allPres = side?.hasPrereq ? side.prereqStarts : [];
+      const soon = allPres.filter((x) => x.date <= twoMonths);
+      const pres = soon.length ? soon : allPres.slice(0, 1);
       const pre = pres.find((x) => x.date === p.pre) ?? pres[0];
       // the Regular units start once the prerequisite units have ended
       const regs = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);

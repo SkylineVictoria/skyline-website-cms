@@ -211,9 +211,9 @@ export default function LmsCoursesPage() {
   /** Finish: both intakes are created now, each with its booked week and dated classes; nothing is left behind if a step fails. */
   /** The course's CoE and VoE intakes with their batches, one request per calendar; the course goes live when everything is set. */
   const createIntakes = async (courseId: string) => {
-    setOpening("Creating the intakes and their batches…");
     const failed: string[] = [];
     for (const cal of ["coe", "voe"] as const) {
+      setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake and its batches…`);
       const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
       if (ob.error) failed.push(`${cal.toUpperCase()}: ${ob.error.message}`);
     }
@@ -225,6 +225,8 @@ export default function LmsCoursesPage() {
   const finishWizard = async (courseId: string, startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek }) => {
     if (finishing) return;
     setFinishing(true);
+    // HOLD-SCREEN (owner, 2026-12-01: "while the intakes are created, hold the screen showing it is creating so the user does not keep clicking").
+    setOpening("Getting ready…");
     const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId } });
     try {
       await discard();
@@ -234,6 +236,7 @@ export default function LmsCoursesPage() {
       for (const load of ["coe", "voe"] as const) {
         const week = weeks[load];
         if (!week) continue;
+        setOpening(`Booking the ${load === "coe" ? "CoE" : "VoE"} batch week and its classes…`);
         const name = intakeDefaultName(course.course.code, load, startDate, names);
         names.push(name);
         const out = await rto<IntakeDetail>("intake_save", { courseId, startDate, status: "open", generate: true, wizard: true, campus: course.course.campus ?? "", name });
@@ -254,7 +257,7 @@ export default function LmsCoursesPage() {
       await discard();
       // Shown inside the timetable screen (it is open), which stays so the week can be changed.
       throw new Error(`The intakes were not created: ${e instanceof Error ? e.message : "error"} Change the timetable and finish again; nothing was saved.`);
-    } finally { setFinishing(false); setReloadKey(k => k + 1); }
+    } finally { setOpening(""); setFinishing(false); setReloadKey(k => k + 1); }
   };
   // Wizard lock: only one manager runs a course's wizard at a time (20261121180000). The page acquires the lock when the
   // wizard opens, pings while it is open and releases it on Finish or when the page closes; a crashed page stops pinging
@@ -505,8 +508,13 @@ export default function LmsCoursesPage() {
       </ul>
       <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
     </Modal>
-    {opening ? <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/20" role="alert" aria-busy="true">
-      <p className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-3 text-sm font-semibold text-foreground-900 shadow-xl"><i className="ri-loader-4-line animate-spin text-lg text-primary-600" aria-hidden="true" />{opening}</p>
+    {opening ? <div className="fixed inset-0 z-[200] flex cursor-wait items-center justify-center bg-black/40" role="alertdialog" aria-modal="true" aria-busy="true" aria-label={opening}
+      onClickCapture={(e) => { e.stopPropagation(); e.preventDefault(); }} onKeyDownCapture={(e) => { e.stopPropagation(); e.preventDefault(); }}>
+      <div className="w-[min(92vw,26rem)] rounded-xl bg-white p-5 text-center shadow-2xl">
+        <i className="ri-loader-4-line block animate-spin text-4xl text-primary-600" aria-hidden="true" />
+        <p className="mt-3 text-base font-semibold text-foreground-950">{opening}</p>
+        <p className="mt-1 text-sm text-foreground-600">Please wait: this can take a little while. Don't close the page or click again.</p>
+      </div>
     </div> : null}
     {crmImport && canEdit ? <AxcelerateRecordImport kind="courses" startOpen onClose={() => setCrmImport(false)} onDone={() => setReloadKey(k => k + 1)} /> : null}
     <CourseFromDocuments open={fromDocs && canEdit} courses={courses} onClose={() => setFromDocs(false)}

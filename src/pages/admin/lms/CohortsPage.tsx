@@ -195,35 +195,6 @@ export default function CohortsPage() {
     setNotice(`${(data as { name: string }).name} added to ${g.name}.`);
     await load();
   };
-  /** One batch column of an intake side (CoE or VoE): its Regular, Prerequisite or Catch-up batches with their actions. */
-  const typeColumn = (g: CohortGroup, t: (typeof TYPES)[number], title?: string) => {
-    const byType = (x: CohortType) => rows.find((r) => r.id === g.batches[x]);
-          const list = t.id === "catch_up" ? (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x) : [byType(t.id)].filter((x): x is Cohort => !!x);
-          const b = list[0];
-          return <div key={g.id + ":" + t.id} className={`rounded-md p-2 ${t.id === "regular" ? "bg-primary-50/60" : t.id === "prerequisite" ? "bg-violet-50/60" : "bg-sky-50/70"}`}>
-            <div className="mb-1 flex items-center justify-between gap-2"><p className="text-xs font-semibold text-foreground-800">{title ?? t.label}{t.id === "catch_up" && list.length > 1 ? ` (${list.length})` : ""}</p>
-              {canManage && t.id === "catch_up" ? <button type="button" disabled={addingCatchUp === g.id} onClick={() => void addCatchUp(g)}
-                className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{addingCatchUp === g.id ? "Adding…" : "+ Catch-up batch"}</button> : null}
-              {canManage && b && t.id === "prerequisite" && !b.units ? <button type="button" onClick={() => { setCreating({ type: t.id, course: g.courseId, group: g }); setNotice(""); }}
-                className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">+ Units</button> : null}</div>
-            {!list.length ? <p className="rounded border border-dashed border-background-300 bg-white/60 p-2 text-[11px] text-foreground-500">{t.id === "catch_up" ? "No catch-up batch yet: + Catch-up batch adds one." : "None."}</p> : null}
-            <div className="space-y-2">{list.map((x) => <div key={x.id}>
-              {card(x)}
-              {canManage && t.id === "catch_up" ? <button type="button" onClick={() => { setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: x.id }); setNotice(""); }}
-                className="mt-1 rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100">+ Unit in {x.name}</button> : null}
-              {t.id !== "regular" && !x.units ? <p className="mt-1 text-[11px] text-foreground-500">{t.id === "catch_up" ? "Empty: + Unit adds a unit with its dates and classes." : "Empty: + Units adds all the course's prerequisite units from the intake's start."}</p> : null}
-            </div>)}</div>
-            {t.id === "catch_up" && catchNeed[g.id]?.length ? <div className="mt-2 rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
-              <p className="text-[11px] font-semibold text-red-800">Needs catch-up ({catchNeed[g.id].length})</p>
-              <ul className="mt-1 space-y-1">{catchNeed[g.id].map((n) => <li key={n.enrolmentId + n.unitId} className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="min-w-0 flex-1 truncate"><b>{n.student}</b> · {n.code}{n.catchUpRow ? <span className="text-foreground-500"> (class {fmt(n.catchUpStart)} – {fmt(n.catchUpEnd)})</span> : null}</span>
-                {canManage && b ? <button type="button" className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700"
-                  onClick={() => { if (n.catchUpRow) void assignExisting(g, n); else { setCreating({ type: "catch_up", course: g.courseId, group: g, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } }}>
-                  {n.catchUpRow ? "Assign" : "Assign…"}</button> : null}
-              </li>)}</ul>
-            </div> : null}
-          </div>;
-  };
   /** An intake side's full calendar (units in master calendar order, each student's progress). */
   const calendarBlock = (g: CohortGroup, label?: string) => calendars[g.id] ? (() => {
         const cal = calendars[g.id];
@@ -285,7 +256,6 @@ export default function CohortsPage() {
     const key = "intake:" + courseId;
     const open = !folded[key];
     const start = sides.map((g) => g.start).sort()[0];
-    const T = (id: CohortType) => TYPES.find((t) => t.id === id) ?? TYPES[0];
     const CAL = (g: CohortGroup) => (g.calendar === "coe" ? "CoE" : "VoE");
     const missing = (cal: "coe" | "voe") => <div className={`rounded-md p-2 ${cal === "coe" ? "bg-primary-50/60" : "bg-sky-50/70"}`}>
       <p className="mb-1 text-xs font-semibold text-foreground-800">{cal === "coe" ? "CoE" : "VoE"} batch</p>
@@ -311,12 +281,68 @@ export default function CohortsPage() {
         {canManage && !members ? <button type="button" className="text-xs font-semibold text-red-700 hover:underline"
           onClick={() => { if (window.confirm(`Remove the ${code} intake with its CoE and VoE batches? Nobody is in it; their classes are removed with them.`)) void removeAll(); }}>Remove intake</button> : null}
       </div>
-      {open ? <div className={`grid gap-2 p-3 ${hasPrereq[courseId] ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-        {coe ? typeColumn(coe, T("regular"), "CoE batch · from Master CoE calendar") : missing("coe")}
-        {voe ? typeColumn(voe, T("regular"), "VoE batch · from Master VoE calendar") : missing("voe")}
-        {hasPrereq[courseId] ? <div className="space-y-2">{sides.map((g) => typeColumn(g, T("prerequisite"), `${CAL(g)} PreReq batch · from Master ${CAL(g)} PreReq calendar`))}</div> : null}
-        <div className="space-y-2">{sides.map((g) => typeColumn(g, T("catch_up"), `${CAL(g)} Catch-up`))}</div>
-      </div> : null}
+      {/* INTAKE-TABLE (owner, 2026-12-01): a proper group-by without clutter, and Active / Inactive in one click from a drop-down:
+          one table, grouped by CoE and VoE, a row per batch (Regular, PreReq, Catch-up) with what it follows, its dates, students,
+          classes and an Active / Inactive status. */}
+      {open ? <div className="overflow-x-auto p-3"><table className="w-full min-w-[760px] text-left text-sm">
+        <thead className="text-[11px] uppercase text-foreground-500"><tr>
+          <th className="px-2 py-1.5">Batch</th><th className="px-2 py-1.5">Follows</th><th className="px-2 py-1.5">Dates</th>
+          <th className="px-2 py-1.5 text-right">Students</th><th className="px-2 py-1.5 text-right">Classes</th><th className="px-2 py-1.5">Active</th><th className="px-2 py-1.5" /></tr></thead>
+        {(["coe", "voe"] as const).map((cal) => {
+          const g = cal === "coe" ? coe : voe;
+          const name = cal === "coe" ? "CoE" : "VoE";
+          if (!g) return <tbody key={cal}><tr className="border-t border-background-200 bg-background-100/60"><td colSpan={7} className="px-2 py-1.5 text-xs font-bold text-foreground-800">{name}</td></tr>
+            <tr><td colSpan={7} className="px-2 py-2">{missing(cal)}</td></tr></tbody>;
+          const catchUps = (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x);
+          const lines: { c: Cohort | undefined; kind: string; follows: string }[] = [
+            { c: batchOf(g, "regular"), kind: "Regular", follows: `Master ${name} calendar` },
+            ...(hasPrereq[courseId] ? [{ c: batchOf(g, "prerequisite"), kind: "PreReq", follows: `Master ${name} PreReq calendar` }] : []),
+            ...catchUps.map((c) => ({ c, kind: "Catch-up", follows: "Its own dates" })),
+          ];
+          return <tbody key={cal}>
+            <tr className="border-t border-background-200 bg-background-100/60"><td colSpan={7} className="px-2 py-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${cal === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{name}</span>
+                {canManage ? <button type="button" disabled={addingCatchUp === g.id} onClick={() => void addCatchUp(g)}
+                  className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{addingCatchUp === g.id ? "Adding…" : `+ ${name} catch-up batch`}</button> : null}
+              </div></td></tr>
+            {lines.map(({ c, kind, follows }, i) => {
+              if (!c) return <tr key={kind + i} className="border-t border-background-100"><td className="px-2 py-1.5 text-foreground-500">{kind}</td><td colSpan={6} className="px-2 py-1.5 text-xs text-foreground-500">Not made yet.</td></tr>;
+              const held = !!inactive[c.id];
+              return <tr key={c.id} className={`border-t border-background-100 align-top ${held ? "opacity-60" : ""} ${c.id === selected ? "bg-primary-50" : "hover:bg-background-50"}`}>
+                <td className="px-2 py-1.5"><button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} className="text-left">
+                  <span className="block font-semibold text-foreground-950 hover:text-primary-700">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+                  <span className="block max-w-[16rem] truncate text-xs text-foreground-500">{c.name}</span></button>
+                  {canManage && kind === "Catch-up" ? <button type="button" onClick={() => { setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); }}
+                    className="mt-0.5 text-[11px] font-semibold text-primary-700 hover:underline">+ Unit</button> : null}
+                  {canManage && kind === "PreReq" && !c.units ? <button type="button" onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}
+                    className="mt-0.5 text-[11px] font-semibold text-primary-700 hover:underline">+ Units</button> : null}</td>
+                <td className="px-2 py-1.5 text-xs text-foreground-700">{follows}</td>
+                <td className="whitespace-nowrap px-2 py-1.5 text-xs">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{c.members}</td>
+                <td className="px-2 py-1.5 text-right tabular-nums">{c.classes ?? 0}</td>
+                <td className="px-2 py-1.5">{canManage ? <select aria-label={`${kind}: active or inactive`} value={held ? "inactive" : "active"} disabled={toggling === c.id || (!held && c.members > 0)}
+                  title={!held && c.members > 0 ? "Students are in this batch: move them before making it inactive." : "Inactive: its future classes are on hold and its rooms and trainers are free."}
+                  onChange={(e) => void setActive(c, e.target.value === "active")}
+                  className={`rounded-md border px-2 py-1 text-xs font-semibold ${held ? "border-background-300 bg-background-100 text-foreground-700" : "border-green-300 bg-green-50 text-green-800"}`}>
+                  <option value="active">Active</option><option value="inactive">Inactive</option></select>
+                  : <span className="text-xs">{held ? "Inactive" : "Active"}</span>}</td>
+                <td className="px-2 py-1.5 text-right">{canManage && !c.members ? <button type="button" title="Remove" aria-label={`Remove ${c.name}`}
+                  onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
+                  className="rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}</td>
+              </tr>;
+            })}
+            {catchNeed[g.id]?.length ? <tr><td colSpan={7} className="px-2 py-1.5"><div className="rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
+              <p className="text-[11px] font-semibold text-red-800">Needs catch-up ({catchNeed[g.id].length})</p>
+              <ul className="mt-1 space-y-1">{catchNeed[g.id].map((n) => <li key={n.enrolmentId + n.unitId} className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="min-w-0 flex-1 truncate"><b>{n.student}</b> · {n.code}{n.catchUpRow ? <span className="text-foreground-500"> (class {fmt(n.catchUpStart)} – {fmt(n.catchUpEnd)})</span> : null}</span>
+                {canManage ? <button type="button" className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700"
+                  onClick={() => { if (n.catchUpRow) void assignExisting(g, n); else { setCreating({ type: "catch_up", course: g.courseId, group: g, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } }}>
+                  {n.catchUpRow ? "Assign" : "Assign…"}</button> : null}
+              </li>)}</ul></div></td></tr> : null}
+          </tbody>;
+        })}
+      </table></div> : null}
       {open ? sides.map((g) => <div key={g.id}>{calendarBlock(g, CAL(g))}</div>) : null}
     </div>;
   };
@@ -335,7 +361,6 @@ export default function CohortsPage() {
     return () => { live = false; };
   }, [rowIds]);
   const setActive = async (c: Cohort, active: boolean) => {
-    if (!active && !window.confirm(`Deactivate ${c.name}? Its future classes go on hold and their rooms and trainers become free for other batches. You can activate it again while they are still free.`)) return;
     setToggling(c.id); setError(""); setNotice("");
     const { data, error: e } = await supabase.rpc("batch_set_active", { p_batch: c.id, p_active: active });
     setToggling("");

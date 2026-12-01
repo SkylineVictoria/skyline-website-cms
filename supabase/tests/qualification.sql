@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(94);
+select plan(97);
 
 create function pg_temp.as_user(p uuid) returns void language plpgsql as $$
 begin perform set_config('role', 'authenticated', true); perform set_config('request.jwt.claim.sub', p::text, true); end $$;
@@ -108,6 +108,10 @@ select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'd
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', null, null, null, current_date + 30)$$) like 'refused:%reason%', 'deferring needs a reason');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request')$$) like 'refused:%resume date%', 'deferring needs the resume date');
+-- STATUS-DATES (20261201050000 / 20261201051000): the date rules of a status change
+select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request', null, current_date + 5, current_date + 2)$$) like 'refused:%resume date must be after the effective date%', 'STATUS-DATES the resume date must be after the effective date');
+select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request', null, current_date - 3650, current_date + 30)$$) like 'refused:%before the student was enrolled%', 'STATUS-DATES not before the student was enrolled');
+select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'withdrawn', 'Visa refused or cancelled', null, current_date + 5)$$) like 'refused:%can''t be in the future%', 'STATUS-DATES a cancellation is not dated in the future');
 select is(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request', 'Back after surgery', null, current_date + 30)$$), 'ok', 'an Admin defers with a reason and a resume date');
 select is((select status_reason || '/' || status_note from public.intake_enrolments where id = pg_temp.qid()), 'Student request/Back after surgery', 'the reason and note are on the Qualification');
 select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.qid() and kind = 'prisms_report' and event = 'deferred' and due_on = public.course_intake_today() + 14), 1, 'a CoE deferral raises Report in PRISMS within 14 days');
@@ -236,8 +240,10 @@ select is((select a.source from public.intake_enrolments e join public.enrollmen
 -- ---------------------------------------------------------------- MONITORING (20261128010517)
 -- gate 9: the resume date has come -> Resume or extend
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
-select is(pg_temp.try($$select public.qualification_set_status((select id from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-000000000013'), 'deferred', 'Student request', null, null, current_date - 1)$$), 'ok', 'gate 9: a deferral whose resume date has passed');
+select is(pg_temp.try($$select public.qualification_set_status((select id from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-000000000013'), 'deferred', 'Student request', null, null, current_date + 30)$$), 'ok', 'gate 9: a deferral whose resume date has passed');
 select pg_temp.as_postgres();
+-- STATUS-DATES: a resume date can't be set before the effective date, so the passed resume date is made here
+update public.intake_enrolments set resume_date = current_date - 1 where student_id = 'e6000000-0000-0000-0000-000000000013';
 select is((public.qualification_daily() ->> 'resumeChecks')::int, 1, 'gate 9: the daily job finds it');
 select is((select title from public.qualification_tasks where kind = 'resume_check' and student_id = 'e6000000-0000-0000-0000-000000000013'), 'Resume or extend', 'gate 9: a Resume or extend task');
 select is((public.qualification_daily() ->> 'resumeChecks')::int, 0, 'gate 9: once per resume date');

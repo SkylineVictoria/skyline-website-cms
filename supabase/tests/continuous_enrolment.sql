@@ -222,7 +222,12 @@ begin
  update public.intake_batch_units set classroom_id = v_room where unit_id = a1;
  s8 := pg_temp.mk_student(v_agency, 'ZZ CE Parked');
  insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name) values (s8, a1, 'C', '00000000-0000-0000-0000-000000000000', 'trainer', 'ZZ CE Trainer');
- perform pg_temp.chk('UE', 'fixture: a Competent recorded before the student has a unit enrolment is parked', exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
+ -- ASM-OFFICE-USE (owner 2026-12-01): a final result waits for office use first; once done, it is parked until the unit enrolment exists
+ perform pg_temp.chk('UE', 'a Competent waits for office use first (nothing reported yet)', exists (select 1 from public.asm_office_use where student_id = s8 and unit_id = a1 and status = 'awaiting')
+   and not exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1));
+ update public.asm_office_use set status = 'done', done_at = now(), initials = 'ZZ', office_date = current_date where student_id = s8 and unit_id = a1 and status = 'awaiting';
+ perform public.asm_outcome_apply((select outcome_id from public.asm_office_use where student_id = s8 and unit_id = a1 and status = 'done'), true);
+ perform pg_temp.chk('UE', 'fixture: after office use, a Competent recorded before the student has a unit enrolment is parked', exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, funding_source_code) values (s8, iA, cA, 'active', 'CoE', '01', base + 5, '20') returning id into e8;
  if not exists (select 1 from public.batch_allocations where enrolment_id = e8 and unit_id = a1 and allocation_status in ('active', 'completed')) then
   insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e8, a1, b_ue, 'manual');

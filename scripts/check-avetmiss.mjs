@@ -2,7 +2,7 @@
 // AVETMISS compliance gate (CI, no database): node scripts/check-avetmiss.mjs <base-commit>
 // Fails when a change (1) drops or disables an AVETMISS guard (trigger, constraint or avetmiss_* function) without the line
 // comment `-- avetmiss-reviewed: <reason>`, or (2) adds a column to a NAT source table without changing an AVETMISS test suite
-// (supabase/tests/avetmiss_*.sql). Rules: CLAUDE.md "AVETMISS compliance" and docs/compliance/AVETMISS.md.
+// (supabase/tests/avetmiss_*.sql), or (3) creates a table in public / hr without the Switch view write log. Rules: CLAUDE.md "AVETMISS compliance" and docs/compliance/AVETMISS.md.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 
@@ -29,5 +29,26 @@ for (const file of migrations) {
   if (NAT_TABLES.test(text) && !testsChanged)
     problems.push(`${file}: adds a column to a NAT source table; add or update a case in supabase/tests/avetmiss_*.sql`);
 }
-if (problems.length) { console.error(`AVETMISS gate FAILED:\n${problems.join("\n")}`); process.exit(1); }
+// (3) VIEW-AS-GUARD (owner 2026-12-01): every table of public and hr logs writes made in Switch view. A migration from 20261201140000
+// that creates a table there calls public.admin_view_attach('<schema.table>') for it (or is the "-- view-guard: every table" migration);
+// the database side is checked by supabase/tests/avetmiss_no_junk.sql. Dropping or disabling zzz_admin_view_write needs a reviewed comment.
+for (const file of migrations) {
+  const version = file.match(/migrations\/(\d{14})_/)?.[1] ?? "";
+  if (version < "20261201140000") continue;
+  const text = fs.readFileSync(file, "utf8");
+  const everyTable = /--\s*view-guard:\s*every table/i.test(text);
+  for (const m of text.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?((?:public|hr)\.\w+)/gi)) {
+    const table = m[1].toLowerCase();
+    if (everyTable || /^public\.admin_view_(writes|events)$/.test(table)) continue;
+    // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
+    if (!new RegExp(`admin_view_attach\\(\\s*'${table.replace(".", "\\.")}'`, "i").test(text))
+      // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
+      problems.push(`${file}: creates ${table} without select public.admin_view_attach('${table}') (Switch view write log)`);
+  }
+  text.split("\n").forEach((line, i) => {
+    // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
+    if (/(disable\s+trigger|drop\s+trigger)[^;\n]*zzz_admin_view_write/i.test(line) && !/--\s*view-guard-reviewed:\s*\S/.test(line) && !/format\('drop trigger if exists zzz_admin_view_write on %s', p_table\)/.test(line))
+      problems.push(`${file}:${i + 1}: removes the Switch view write log: ${line.trim()}`);
+  });
+}if (problems.length) { console.error(`AVETMISS gate FAILED:\n${problems.join("\n")}`); process.exit(1); }
 console.log(`AVETMISS gate passed (${migrations.length} migration file(s) checked against ${base}).`);

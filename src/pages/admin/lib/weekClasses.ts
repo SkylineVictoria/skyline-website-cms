@@ -130,25 +130,43 @@ export const weekHours = (week: WeekRow[]) => week.reduce((n, w) => n + (w.start
  * (one trainer kept for the week where possible). Returns fewer hours when not enough is free.
  */
 export function autoWeek(av: WeekAvailability, hours: number): WeekRow[] {
-  const blocks: [string, string][] = [["09:00", "13:00"], ["14:00", "18:00"], ["18:00", "22:00"]];
+  // AUTO-WEEK-ANY-TIME (owner 2026-12-01: "AI is not picking data properly"): the week is searched in 30-minute steps across the day
+  // (Business Rule lms.class_suggestion_hours), not only 9-1 / 2-6 / 6-10: trainers free 9 am - 5 pm had only 9-1, which the CoE / VoE
+  // batches already use, so nothing was found though 1-5 pm was free. 4-hour classes first, then 3 and 2 hours for what is left;
+  // each class in a room and with a trainer that are open then (Bookings availability, other cohorts' weeks, classes on these dates).
   // rule-policy: technical auto-week Auto-fill picks a week of classes from what Bookings show as free.
   const perDay = Math.max(1, Math.ceil(hours / 4 / 5));
   const out: WeekRow[] = [];
   let lead: string | undefined;
-  const clash = (wd: number, s: number, e: number, key: "roomId" | "trainerId", id: string) => out.some((o) => o[key] === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s);
-  for (let wd = 1; wd <= 5; wd++) {
-    let placed = 0;
-    for (const [st, en] of blocks) {
-      if (placed >= perDay || weekHours(out) >= hours) break;
-      const s = toMin(st), e = toMin(en);
-      const room = av.rooms.find((r) => !clash(wd, s, e, "roomId", r.id) && av.roomOpen(r.id, wd, s, e));
-      const order = lead ? [...av.staff.filter((x) => x.id === lead), ...av.staff.filter((x) => x.id !== lead)] : av.staff;
-      const trainer = order.find((x) => !clash(wd, s, e, "trainerId", x.id) && av.trainerOpen(x.id, wd, s, e));
-      if (!room || !trainer) continue;
-      lead = lead ?? trainer.id;
-      out.push({ weekday: wd, start: st, end: en, type: "theory", roomId: room.id, trainerId: trainer.id });
-      placed++;
+  const grid = CLASS_TIMES.map(toMin);
+  const lastEnd = grid[grid.length - 1];
+  const overlaps = (o: WeekRow, wd: number, s: number, e: number) => o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s;
+  const perDayCount = (wd: number) => out.filter((o) => o.weekday === wd).length;
+  for (const dur of [240, 180, 120]) {
+    for (let wd = 1; wd <= 5; wd++) {
+  // rule-policy: technical auto-week 2026-12-01 owner (AUTO-WEEK-ANY-TIME): class lengths tried in order; fixed, no configurable value.
+      while (perDayCount(wd) < perDay && weekHours(out) < hours) {
+        const left = (hours - weekHours(out)) * 60;
+        const len = Math.min(dur, Math.max(60, Math.ceil(left / 30) * 30));
+        let placed = false;
+        for (const s of grid) {
+          const e = s + len;
+          if (e > lastEnd) break;
+          if (out.some((o) => overlaps(o, wd, s, e))) continue; // one class of this batch at a time
+          const room = av.rooms.find((r) => av.roomOpen(r.id, wd, s, e));
+          if (!room) continue;
+          const order = lead ? [...av.staff.filter((x) => x.id === lead), ...av.staff.filter((x) => x.id !== lead)] : av.staff;
+          const trainer = order.find((x) => av.trainerOpen(x.id, wd, s, e));
+          if (!trainer) continue;
+          lead = lead ?? trainer.id;
+          out.push({ weekday: wd, start: hhmm(s), end: hhmm(e), type: "theory", roomId: room.id, trainerId: trainer.id });
+          placed = true;
+          break;
+        }
+        if (!placed) break;
+      }
     }
+    if (weekHours(out) >= hours) break;
   }
-  return out;
+  return out.sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start));
 }

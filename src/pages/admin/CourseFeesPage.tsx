@@ -5,9 +5,7 @@ import { Badge, Button, Card, PageHeader, StatusBadge } from "@/pages/admin/comp
 import { ListMessage, SearchBox } from "@/pages/admin/components/ListControls";
 import { ChipFilter } from "@/pages/admin/components/rto/shared";
 import { money, rto, shortDate, stepPath, type RtoCourse } from "@/pages/admin/lib/rto";
-import RoomsBoard from "@/pages/admin/components/rto/RoomsBoard";
 
-type View = "courses" | "rooms";
 
 /** Master Data › Courses: the one course list. A course's facts, units, fees, intakes, class setup and website content open from here. */
 export default function CourseFeesPage() {
@@ -17,10 +15,6 @@ export default function CourseFeesPage() {
   const [category, setCategory] = useState("");
   const [active, setActive] = useState<"" | "active" | "inactive">("");
   const [published, setPublished] = useState<"" | "Published" | "Draft">("");
-  const [view, setView] = useState<View>(() => { const v = new URLSearchParams(window.location.search).get("view"); return v === "rooms" ? v : "courses"; });
-  const switchView = (v: View) => { setView(v); window.history.replaceState(null, "", v === "courses" ? window.location.pathname : `?view=${v}`); };
-  const [rtoManager, setRtoManager] = useState(false);
-  useEffect(() => { rto<{ rtoManager: boolean }>("me").then((m) => setRtoManager(m.rtoManager)).catch(() => undefined); }, []);
 
   const load = useCallback(async () => {
     try { setRows(await rto<RtoCourse[]>("course_list")); setError(""); }
@@ -37,15 +31,7 @@ export default function CourseFeesPage() {
 
   return (
     <div data-testid="course-fees-page">
-      <PageHeader title="Courses" description={view === "rooms" ? "Which intake is in which room, week by week." : "One record per course: open a course to set it up step by step (details, units & timetable, fees, website)."} />
-      <div className="mb-4 inline-flex rounded-full border border-background-300 bg-background-50 p-0.5" role="tablist" aria-label="View">
-        {([["courses", "Courses"], ["rooms", "Rooms"]] as const).map(([v, label]) => (
-          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => switchView(v)}
-            className={`rounded-full px-4 py-1.5 text-label font-medium ${view === v ? "bg-primary-500 text-background-50" : "text-foreground-700 hover:bg-background-100"}`}>{label}</button>
-        ))}
-      </div>
-      {view === "rooms" ? <RoomsBoard canEdit={rtoManager} /> : null}
-      {view === "rooms" ? null : <>
+      <PageHeader title="Courses" description="Open a course to set it up step by step: details, units, fees and website." />
       <div className="sticky top-0 z-10 -mx-1 mb-4 space-y-3 bg-background-100/95 px-1 py-2 backdrop-blur">
         <SearchBox label="Search courses" value={search} onSearch={setSearch} placeholder="Search code, name, CRICOS or category" />
         <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -65,7 +51,7 @@ export default function CourseFeesPage() {
               <tr>
                 <th className="w-[44%]">Course</th>
                 <th className="w-[14%]">Units</th>
-                <th className="w-[16%]">Next intake</th>
+                <th className="w-[16%]">Next start</th>
                 <th className="w-[14%] text-right">Total fees</th>
                 <th className="w-[12%] text-right">Status</th>
               </tr>
@@ -87,7 +73,6 @@ export default function CourseFeesPage() {
           </ResponsiveTable>
         )}
       </Card>
-      </>}
     </div>
   );
 }

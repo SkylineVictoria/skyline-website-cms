@@ -6,6 +6,7 @@ import { AdminLoading, AdminError } from "@/pages/admin/components/ui";
 import { DraftProvider } from "@/pages/admin/lib/draft";
 import { requestWebsiteDomain } from "@/lib/tenantHost";
 import AdminMenu from "@/pages/admin/components/AdminMenu";
+import FlowGuide from "@/pages/admin/components/FlowGuide";
 import { hadSession, loginUrl } from "@/lib/loginRouting";
 import { useUiPrefs, type Density } from "@/pages/admin/lib/uiPrefs";
 import { VIEW_LABELS, type ViewKind } from "@/lib/viewAs";
@@ -217,7 +218,7 @@ export default function AdminLayout() {
             ) : status === "error" ? (
               <AdminError message={error ?? undefined} onRetry={reload} />
             ) : (
-              <Outlet />
+              <><FlowGuide /><Outlet /></>
             )}
           </main>
         </div>

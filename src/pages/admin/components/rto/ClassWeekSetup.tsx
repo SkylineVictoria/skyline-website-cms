@@ -130,8 +130,9 @@ function SlotEditor({ value, onChange, avail, disabled, label, limit, taken = []
         const on = value.days.includes(i + 1), open = openOn(i + 1);
         const tooMany = !on && open && over({ ...value, days: [...value.days, i + 1] });
         const held = !on && taken.some((w) => slotsOverlap(w, { ...value, days: [i + 1] }));
-        return <button key={d} type="button" aria-pressed={on} aria-label={`${label}: ${d}${open ? "" : " (closed in Bookings)"}${tooMany ? ` (over ${limit.name})` : ""}`} disabled={disabled || (!open && !on) || held}
-          title={!open ? "Closed on this day in Bookings › Availability" : held ? "Already booked for this course at these times (its other booking)" : tooMany ? `Adding this day takes the week over ${limit.max} hrs (${limit.name}): shorten the times after` : undefined}
+        // rule-policy: technical simple-ui 2026-11-30 owner (SIMPLE-UI): day-chip labels only; fixed, no configurable value.
+        return <button key={d} type="button" aria-pressed={on} aria-label={`${label}: ${d}${open ? "" : " (not available)"}${tooMany ? ` (over ${limit.name})` : ""}`} disabled={disabled || (!open && !on) || held}
+          title={!open ? "Not available on this day" : held ? "Already booked for this course at these times (its other booking)" : tooMany ? `Adding this day takes the week over ${limit.max} hrs (${limit.name}): shorten the times after` : undefined}
           onClick={() => onChange({ ...value, days: on ? value.days.filter((x) => x !== i + 1) : [...value.days, i + 1].sort((a, b) => a - b) })}
           className={`h-8 w-9 rounded border text-xs font-semibold ${on ? "border-primary-600 bg-primary-600 text-white" : open && !held ? `bg-background-50 text-foreground-600 hover:bg-background-100 ${tooMany ? "border-amber-400" : "border-background-300"}` : "cursor-not-allowed border-background-200 bg-background-200 text-foreground-400 line-through"}`}>{d.slice(0, 2)}</button>;
       })}
@@ -617,10 +618,11 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
       {loadPanel}
 
       {page === "rooms" ? <section className="space-y-3">
-        <p className="text-sm text-foreground-600">Which rooms will this course use, and when? Each room is for theory or for practical; pick the days and times it is booked for this course. A class can go in a room only inside those times, when it is open in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/bookings?tab=availability&who=rooms">Bookings › Availability</Link> and no other intake has a class in it then.</p>
+        {/* // rule-policy: technical simple-ui 2026-11-30 owner (SIMPLE-UI): instruction text only; fixed, no configurable value. */}
+        <p className="text-sm text-foreground-600">Add the rooms this course uses. For each room choose Theory or Practical, then tick the days and set the times.</p>
         {roomPicks.length ? <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[980px] text-sm">
-            <thead className="bg-background-100 text-left text-xs font-semibold text-foreground-600"><tr><th className="px-3 py-2">Room</th><th className="px-3 py-2">Used for</th><th className="px-3 py-2">Booked for this course</th><th className="px-3 py-2">Open (Bookings)</th><th className="px-3 py-2">Other intakes' classes</th><th className="px-3 py-2"><span className="sr-only">Remove</span></th></tr></thead>
+            <thead className="bg-background-100 text-left text-xs font-semibold text-foreground-600"><tr><th className="px-3 py-2">Room</th><th className="px-3 py-2">Used for</th><th className="px-3 py-2">Booked for this course</th><th className="px-3 py-2">Already in use</th><th className="px-3 py-2"><span className="sr-only">Remove</span></th></tr></thead>
             <tbody>{roomPicks.map((p) => { const r = rooms.find((x) => x.id === p.id); const h = roomHours[p.id]; return (
               <tr key={p.key} className="border-t border-background-200 align-top">
                 <td className="px-3 py-2 font-medium text-foreground-950">{r?.label ?? "Room"}</td>
@@ -630,7 +632,6 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
                 </div></td>
                 <td className="px-3 py-2"><SlotEditor label={`${r?.name ?? "Room"} booked`} value={p} avail={h ? h.avail : null} disabled={busy} limit={{ max: target, others: roomTotal - slotHours(p), name: loadName }} taken={roomPicks.filter((x) => x.key !== p.key && x.id === p.id)}
                   onChange={(w) => setRoomPicks((l) => l.map((x) => (x.key === p.key ? { ...x, ...w, fresh: false } : x)))} /></td>
-                <td className="px-3 py-2 text-xs text-foreground-700">{!h ? "…" : h.avail.length ? hoursText(h.avail) : "Any time (no hours set)"}</td>
                 <td className="px-3 py-2 text-xs text-foreground-700">{!h ? "…" : busyText(h.uses)}</td>
                 <td className="px-3 py-2 text-right"><button type="button" disabled={busy} aria-label={`Remove ${r?.name ?? "room"}`} className="rounded p-2 text-red-700 hover:bg-red-50"
                   onClick={() => setRoomPicks((l) => l.filter((x) => x.key !== p.key))}><i className="ri-delete-bin-line" aria-hidden="true" /></button></td>
@@ -646,10 +647,11 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
       </section> : null}
 
       {page === "trainers" ? <section className="space-y-3">
-        <p className="text-sm text-foreground-600">Who teaches this course, and when? Pick the days and times each trainer is booked for it. A trainer can take a class only inside those times, when they are free in <Link className="font-semibold text-primary-700 hover:underline" to="/admin/bookings?tab=availability&who=trainers">Bookings › Availability</Link> (Mon–Sun 9 am – 10 pm when they have no hours there) and are not teaching another intake then.</p>
+        {/* // rule-policy: technical simple-ui 2026-11-30 owner (SIMPLE-UI): instruction text only; fixed, no configurable value. */}
+        <p className="text-sm text-foreground-600">Add the trainers who teach this course. For each trainer choose what they teach, then tick the days and set the times.</p>
         {trainerPicks.length ? <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[980px] text-sm">
-            <thead className="bg-background-100 text-left text-xs font-semibold text-foreground-600"><tr><th className="px-3 py-2">Trainer</th><th className="px-3 py-2">Teaches</th><th className="px-3 py-2">Booked for this course</th><th className="px-3 py-2">Free (Bookings)</th><th className="px-3 py-2">Other intakes' classes</th><th className="px-3 py-2"><span className="sr-only">Remove</span></th></tr></thead>
+            <thead className="bg-background-100 text-left text-xs font-semibold text-foreground-600"><tr><th className="px-3 py-2">Trainer</th><th className="px-3 py-2">Teaches</th><th className="px-3 py-2">Booked for this course</th><th className="px-3 py-2">Already in use</th><th className="px-3 py-2"><span className="sr-only">Remove</span></th></tr></thead>
             <tbody>{trainerPicks.map((p) => { const h = trainerHours[p.id]; return (
               <tr key={p.key} className="border-t border-background-200 align-top">
                 <td className="px-3 py-2 font-medium text-foreground-950">{trainerName(p.id)}</td>
@@ -659,7 +661,6 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
                 </div></td>
                 <td className="px-3 py-2"><SlotEditor label={`${trainerName(p.id)} booked`} value={p} avail={h ? (h.avail.length ? h.avail : TRAINER_DEFAULT) : null} disabled={busy} limit={{ max: target, others: trainerTotal - slotHours(p), name: loadName }} taken={trainerPicks.filter((x) => x.key !== p.key && x.id === p.id)}
                   onChange={(w) => setTrainerPicks((l) => l.map((x) => (x.key === p.key ? { ...x, ...w, fresh: false } : x)))} /></td>
-                <td className="px-3 py-2 text-xs text-foreground-700">{!h ? "…" : h.avail.length ? hoursText(h.avail) : "Mon–Sun 9 am – 10 pm"}</td>
                 <td className="px-3 py-2 text-xs text-foreground-700">{!h ? "…" : busyText(h.uses)}</td>
                 <td className="px-3 py-2 text-right"><button type="button" disabled={busy} aria-label={`Remove ${trainerName(p.id)}`} className="rounded p-2 text-red-700 hover:bg-red-50"
                   onClick={() => setTrainerPicks((l) => l.filter((x) => x.key !== p.key))}><i className="ri-delete-bin-line" aria-hidden="true" /></button></td>

@@ -494,7 +494,14 @@ export default function CohortsPage() {
       </div>
       {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
-        {current ? <CohortDetail cohort={current} canManage={canManage} inIntake={grouped.has(current.id)} onChanged={load} /> : null}
+        {current ? (() => {
+          const g = cohortGroups.find((x) => (x.catchUps ?? []).includes(current.id) || Object.values(x.batches).includes(current.id));
+          return <CohortDetail cohort={current} canManage={canManage} inIntake={grouped.has(current.id)} onChanged={load}
+            needs={g ? catchNeed[g.id] ?? [] : []}
+            onAddUnit={g && current.type === "catch_up" ? () => { setSelected(""); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: current.id }); setNotice(""); } : undefined}
+      // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
+            onAssignNeed={g ? (n) => { setSelected(""); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: current.id, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } : undefined} />;
+        })() : null}
       </Modal>
     </div>
   );
@@ -561,6 +568,17 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
       if (e) { setError(e.message); return; }
       const r = data as { name: string; units: number; classes: number };
       onCreated(`${r.name}: ${r.units} prerequisite unit${r.units === 1 ? "" : "s"} with ${r.classes} class${r.classes === 1 ? "" : "es"}.`);
+      return;
+    }
+    // CATCH-UP-DETAIL: assigning from a chosen catch-up batch puts the unit in that batch, then the student.
+    if (group && assign && batchId) {
+      const added = await supabase.rpc("catch_up_batch_unit_add", { p_batch: batchId, p_unit: assign.unitId, p_start: f.start, p_end: f.end, p_week });
+      if (added.error) { setBusy(false); setError(added.error.message); return; }
+      // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
+      const joined = await supabase.rpc("cohort_add_member", { p_cohort: batchId, p_enrolment: assign.enrolmentId, p_role: "add_on", p_unit: assign.unitId, p_reason: "Catch-up" });
+      setBusy(false);
+      if (joined.error) { setError(`${assign.code} was added to the batch, but ${assign.student} was not placed: ${joined.error.message}`); return; }
+      onCreated(`${assign.student} placed in the catch-up batch for ${assign.code} (${fmt(f.start)} – ${fmt(f.end)}).`);
       return;
     }
     if (group && assign) {
@@ -778,7 +796,10 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
   );
 }
 
-function CohortDetail({ cohort, canManage, inIntake = false, onChanged }: { cohort: Cohort; canManage: boolean; inIntake?: boolean; onChanged: () => Promise<void> }) {
+/** CATCH-UP-DETAIL (owner, 2026-12-01: "allow me to create a catch-up batch and assign students to it, also those who are sitting"): a catch-up
+ *  batch adds its units here, and lists the intake's students waiting for a catch-up to place them in one click. */
+function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUnit, needs = [], onAssignNeed }: { cohort: Cohort; canManage: boolean; inIntake?: boolean; onChanged: () => Promise<void>;
+  onAddUnit?: () => void; needs?: CatchUpNeed[]; onAssignNeed?: (n: CatchUpNeed) => void }) {
   // REGULAR-MASTER-ONLY (owner, 2026-12-01): an intake's Regular batch follows the master calendar only; changes go to a Catch-up batch
   const masterOnly = inIntake && cohort.type === "regular";
   const [tab, setTab] = useState<"units" | "students" | "exceptions">("units");
@@ -875,7 +896,8 @@ function CohortDetail({ cohort, canManage, inIntake = false, onChanged }: { coho
             <div className="text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.sessions} session{u.sessions === 1 ? "" : "s"} · {u.trainer ?? <span className="font-semibold text-amber-800">No trainer</span>}{u.fromMaster ? " · from the master calendar" : ""}</div>
             {u.prerequisites.length || u.holidays.length ? <div className="text-xs text-foreground-500">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")} first. ` : ""}{u.holidays.length ? `Holiday inside: ${u.holidays.join(", ")}.` : ""}</div> : null}</div>
         </li>)}
-        {!d.units.length ? <li className="text-sm text-foreground-500">No units in this cohort.</li> : null}
+        {!d.units.length ? <li className="text-sm text-foreground-500">No units in this batch yet.</li> : null}
+        {canManage && cohort.type === "catch_up" && onAddUnit ? <li><button type="button" className={btnPrimary} onClick={onAddUnit}>+ Add a unit (dates and weekly classes)</button></li> : null}
       </ol> : <div className="space-y-3">
         {/* Students only (owner, 2026-11-30): unit progress (CT / RPL, in progress, NYC, ...) is shown in Qualification / Enrolment. */}
         <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
@@ -885,8 +907,22 @@ function CohortDetail({ cohort, canManage, inIntake = false, onChanged }: { coho
             {canManage ? <button disabled={busy} className="text-xs font-semibold text-red-700 hover:underline"
               onClick={() => { if (window.confirm(`Take ${s.name} out of this cohort? Their places in units that have not finished are released.`)) void run(`${s.name} removed from the cohort.`, () => supabase.rpc("cohort_remove_member", { p_cohort: cohort.id, p_enrolment: s.enrolmentId, p_reason: "Removed by staff" })); }}>Remove</button> : null}
           </li>)}
-          {!d.students.length ? <li className="px-3 py-4 text-center text-sm text-foreground-500">No students in this cohort yet.</li> : null}
+          {!d.students.length ? <li className="px-3 py-4 text-center text-sm text-foreground-500">No students in this batch yet.</li> : null}
         </ul>
+        {canManage && cohort.type === "catch_up" && needs.length ? <section className="rounded-lg border border-amber-200 bg-amber-50 p-3" aria-label="Waiting for a catch-up">
+          <p className="text-sm font-semibold text-amber-900">Waiting for a catch-up ({needs.length})</p>
+          <ul className="mt-1 space-y-1">{needs.map((n) => {
+            const runsIt = d.units.some((u) => u.unitId === n.unitId);
+            // rule-policy: technical catch-up-detail Lists the waiting students the server reports; one click places them.
+            return <li key={n.enrolmentId + n.unitId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span><b>{n.student}</b> · {n.code} <span className="text-xs text-foreground-600">{n.name}</span></span>
+              <button type="button" disabled={busy} className={btnPrimary}
+    // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
+                onClick={() => runsIt ? void run(`${n.student} added for ${n.code}.`, () => supabase.rpc("cohort_add_member", { p_cohort: cohort.id, p_enrolment: n.enrolmentId, p_role: "add_on", p_unit: n.unitId, p_reason: "Catch-up" }))
+                  : onAssignNeed?.(n)}>{runsIt ? "Add here" : `Add ${n.code} and assign`}</button>
+            </li>;
+          })}</ul>
+        </section> : null}
         {canManage ? (add ? <div className="grid gap-2 rounded-lg border border-background-200 p-3 md:grid-cols-4" aria-label="Add a student">
           <label className="text-xs font-medium text-foreground-700 md:col-span-2">Student (enrolled in {cohort.courseCode})<SearchableSelect className={`${input} mt-1`} value={add.enrolment} onChange={(e) => setAdd({ ...add, enrolment: e.target.value })}>
             <option value="">Choose a student</option>{d.candidates.map((c) => <option key={c.enrolmentId} value={c.enrolmentId}>{c.name}{c.homeCohort ? ` (home cohort now: ${c.homeCohort})` : ""}</option>)}</SearchableSelect></label>

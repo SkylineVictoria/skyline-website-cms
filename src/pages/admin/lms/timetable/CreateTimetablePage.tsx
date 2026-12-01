@@ -40,7 +40,7 @@ export default function CreateTimetablePage() {
 
   return (
     <div className="mx-auto max-w-6xl pb-10">
-      <PageHeader title="Create classes" description="Choose the course and VoE or CoE, choose the week, press Create classes. Unit dates come from the master timetable." />
+      <PageHeader title="Create timetable" description="Choose the course and VoE or CoE, choose the week, press Create classes. Unit dates come from the master timetable." />
       {error ? <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       <Card className="mb-4">
         <div className="flex items-start gap-3"><span className={step}>1</span>

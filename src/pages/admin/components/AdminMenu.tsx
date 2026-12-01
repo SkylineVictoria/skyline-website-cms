@@ -51,7 +51,7 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
     "/admin/applications", "/admin/students", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
   { id: "learning-management", label: "Courses & Classes", icon: "ri-graduation-cap-line", items: [
     { route: "/admin/course-fees", label: "Courses" }, lms("master-calendar", "Course calendar"), lms("tt-calendar", "Timetable"),
-    lms("timetable-create", "Create classes"), lms("unit-batches"), lms("enrolments"), "/admin/qualifications"] },
+    lms("timetable-create", "Create classes"), lms("unit-batches"), lms("enrolments"), "/admin/qualifications", "/admin/bookings"] },
   { id: "teaching", label: "Teaching", icon: "ri-presentation-line", items: [
     // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
     lms("attendance"), lms("assessments"), { route: "/admin/assessments", label: "Assessment library" }, lms("results"),
@@ -59,7 +59,7 @@ const LAYOUT: { id: string; label: string; icon: string; items: Slot[] }[] = [
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }, "/admin/signing/templates"] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
-    "/admin/communication", email, "/admin/notifications", "/admin/tickets", { route: "/admin/bookings", label: "Meeting bookings" }] },
+    "/admin/communication", email, "/admin/notifications", "/admin/tickets"] },
   { id: "staff", label: "HR", icon: "ri-user-star-line", items: [
     "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/timesheets", "/admin/staff/leave", "/admin/staff/pay-schedules",
     "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export", "/admin/staff/templates"] },

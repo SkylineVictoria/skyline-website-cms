@@ -189,6 +189,8 @@ export default function LmsCoursesPage() {
   // here in the browser and Finish creates both intakes on the master calendar's start date, books their classes and opens them together.
   const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek; startDate?: string } | null>(null);
   const [finishing, setFinishing] = useState(false);
+  // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "the wizard got finished without the course becoming active"): what the course still needs.
+  const [liveReport, setLiveReport] = useState<{ courseId: string; active: boolean; missing: string[]; failed: string[] } | null>(null);
   /** Daily timetable of one kind: an existing intake of that kind opens as before (editing); otherwise the draft screen opens. */
   // OPENING (owner, 2026-12-01: "the CoE regular batch didn't open on one click; the second click opened it"): the batch screen reads the lock,
   // the course and the master calendar first; meanwhile an overlay says so and further clicks wait.
@@ -217,8 +219,11 @@ export default function LmsCoursesPage() {
       const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
       if (ob.error) failed.push(`${cal.toUpperCase()}: ${ob.error.message}`);
     }
+    setOpening("Checking that the course can go live…");
+    const live = await supabase.rpc("course_go_live", { p_course: courseId });
     setOpening("");
-    if (failed.length) window.alert(`The course is set up, but not every intake was created (${failed.join("; ")}). Create them on Cohort / Intake.`);
+    const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
+    setLiveReport({ courseId, active: !!report?.active, failed, missing: live.error ? [live.error.message] : report?.missing ?? [] });
     await releaseLock();
     setWizard(null); setReloadKey(k => k + 1);
   };
@@ -231,6 +236,12 @@ export default function LmsCoursesPage() {
     try {
       await discard();
       const course = await rto<CourseDetail>("course_get", { courseId });
+      // FINISH-NEEDS-BOTH (owner 2026-12-01): the course goes live only with a CoE and a VoE batch week; one that was never set is named
+      // here instead of being skipped (it used to finish with the VoE intake only, and the course stayed inactive).
+      const loads = await loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>));
+      // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): CoE and VoE batch weeks both required; fixed, no configurable value.
+      const unset = (["coe", "voe"] as const).filter(l => !weeks[l] && !course.intakes.some(i => i.status !== "closed" && (loads[i.id] ?? "coe") === l));
+      if (unset.length) throw new Error(`Set the ${unset.map(l => l === "coe" ? "CoE" : "VoE").join(" and ")} batch week first (Back to the batch screen, set the days, times, room and trainer).`);
       const names = course.intakes.map(i => i.customName || i.name);
       let firstId = "";
       for (const load of ["coe", "voe"] as const) {
@@ -426,13 +437,29 @@ export default function LmsCoursesPage() {
   };
   // A new (inactive) course is finished only through the wizard (owner, 2026-11-20): units, their hours, the master calendar,
   // then an intake with its weekly class times. Until then it cannot be made active, and the course shows where to carry on.
-  const classesDone = (detail?.batches ?? []).some(b => b.classDays.length > 0);
+  // COURSE-GO-LIVE-REPORT (owner 2026-12-01): the setup is done when the course is live; a VoE batch alone used to count as done, so a
+  // course without its CoE batch week showed no Continue setup and stayed inactive.
+  // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): setup done = course live; fixed, no configurable value.
+  const classesDone = !!detail?.course.isActive && (detail?.batches ?? []).some(b => b.classDays.length > 0);
   const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
     : !units.length ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
   const SETUP_TEXT = { units: "Step 2 of 3 · Units", hours: "Step 3 of 3 · Hours", master: "CoE master calendar", classes: "CoE and VoE regular batchs" } as const;
-  const continueSetup = () => {
+  const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
+    // TGA-FIRST (owner 2026-12-01: "it didn't ask for the CoE PreReq and VoE PreReq batch screens"): a course from the aXcelerate import has no
+    // training.gov.au data, so its prerequisite units are not known (no PreReq steps) and it cannot be published (no AVETMISS level,
+    // field of education, ANZSCO). Fetch it once before the setup continues.
+    if (canEdit && detail?.course.id === courseId && !detail.course.tgaUrl) {
+      setOpening("Fetching the course from training.gov.au (units, prerequisites, AVETMISS codes)…");
+      try { await sync(); } finally { setOpening(""); }
+    }
+    // Everything may already be in place (only the go-live was refused before): try it first and say what is still missing.
+    if (setupStep === "classes" && canEdit) {
+      const live = await supabase.rpc("course_go_live", { p_course: courseId });
+      const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
+      if (report?.active) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
+    }
     // Weekly classes: the CoE intake's screen first (then VoE).
     if (setupStep === "classes") { void openClasses(courseId, "coe"); return; }
     void acquireLock(courseId).then(ok => {
@@ -507,6 +534,21 @@ export default function LmsCoursesPage() {
         <li>CoE master calendar</li><li>VoE master calendar</li><li>CoE Regular Batch (its weekly class times)</li><li>VoE Regular Batch (its weekly class times)</li><li>CoE and VoE PreReq batches, when the course has prerequisite units</li>
       </ul>
       <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
+    </Modal>
+    <Modal open={!!liveReport} title={liveReport?.active ? "The course is live" : "The course is not live yet"} width="max-w-lg" onClose={() => setLiveReport(null)}
+      footer={<div className="flex flex-wrap justify-end gap-2">
+        {liveReport && !liveReport.active ? <Button variant="outline" onClick={() => { setLiveReport(null); setAutoSetup(true); setReloadKey(k => k + 1); }}>Continue setup</Button> : null}
+        <Button onClick={() => setLiveReport(null)}>OK</Button>
+      </div>}>
+      {/* // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): go-live report wording; fixed, no configurable value. */}
+      {liveReport?.active
+        ? <p className="text-sm text-foreground-800"><b>{courses.find(c => c.id === liveReport.courseId)?.code ?? "The course"}</b> is set up and active: students can be enrolled.</p>
+        : <>
+          <p className="text-sm text-foreground-800">The setup is saved, but <b>{courses.find(c => c.id === liveReport?.courseId)?.code ?? "the course"}</b> stays inactive until this is done:</p>
+          <ul className="mt-2 list-disc space-y-1 pl-6 text-sm text-foreground-800">
+            {[...(liveReport?.failed ?? []).map(f => `Creating the intake failed: ${f}`), ...(liveReport?.missing ?? [])].map(m => <li key={m}>{m}</li>)}
+          </ul>
+        </>}
     </Modal>
     {opening ? <div className="fixed inset-0 z-[200] flex cursor-wait items-center justify-center bg-black/40" role="alertdialog" aria-modal="true" aria-busy="true" aria-label={opening}
       onClickCapture={(e) => { e.stopPropagation(); e.preventDefault(); }} onKeyDownCapture={(e) => { e.stopPropagation(); e.preventDefault(); }}>

@@ -249,6 +249,11 @@ Owner decisions (2026-10-27), recorded for P08-04 to P08-07:
   - Scope: when Skyline is confirmed as the only NCVER source: a migration replacing that function's body with `select true`, then the unit-enrolment backfill for aXcelerate-linked students' allocations (insert-only, reuse rule unchanged), after a read-only hosted count.
   - Acceptance: `supabase/tests/continuous_enrolment.sql` UE cases updated (the linked student gets one row, no duplicate with the import's); `avetmiss_nat.sql` passing.
 
+- ASM-SMS-ENTRY-01 Office-use "outcome entered into the Student Management System / Database — Initial / Updated" boxes of the workbooks. status: BLOCKED (backlog, owner 2026-12-01: awaits the client's choice of option A or B, the same question as AVM-SRC-01: which system holds SLIT's official results). Deps: AVM-SRC-01 answer.
+  - Now: the boxes are not fields (ASM-SMS-ENTRY-UNMAPPED, `SMS_ENTRY_BOX` in src/lib/assessment/pdfTemplate/model.ts); the stamped PDF leaves them blank.
+  - Option A (Skyline is the SMS): filled from the unit outcome, Initial = name + date when first recorded, Updated = name + date of the latest change (auto record values, no data entry).
+  - Option B (aXcelerate is the SMS): an audited admin "Recorded in aXcelerate" action per student / unit / attempt, a to-do count until done, stale again when the outcome changes; printed in the same boxes. Skyline never writes to aXcelerate.
+
 - AVM-TEST-01 NAT exclusion flag for test students. status: TODO (backlog, owner 2026-12-01). Deps: none.
   - Why: there is no way today to keep test students (ZZ names, @blackhole.postmarkapp.com accounts, other test records) out of the NAT export: avetmiss_nat_build takes every lms_unit_students row (NAT00120) and every client it references, so a test student given a unit enrolment (e.g. by UNIT-ENROLMENT-FROM-ALLOCATION) would be reported to NCVER.
   - Scope: an explicit flag on the student record (e.g. enrollment_students.exclude_from_nat, set by an admin with a reason, audited; never inferred silently from the name), read by avetmiss_nat_build for every file (NAT00080 / 00085 / 00090 / 00100 / 00120 / 00130) and listed by avetmiss_full_audit; existing test students identified read-only first and flagged only with the owner's go. Separate from AVM-SRC-01 (the aXcelerate single-source limit).

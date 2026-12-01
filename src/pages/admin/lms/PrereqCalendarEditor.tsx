@@ -4,7 +4,6 @@
 // Prerequisite batch (only free times, rooms and trainers). Saving fills the intake's Prerequisite batch when it has no units yet.
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
-import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
@@ -12,10 +11,12 @@ import { useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pa
 
 type Calendar = "coe" | "voe";
 type PlanRow = { cycle: number; unitId: string; code: string; name: string; hours: number | null; weeks: number; startDate: string; endDate: string };
-type Saved = { saved: boolean; startDate?: string; cycles?: number; week?: WeekRow[]; rows?: PlanRow[] };
-const LOOK: Record<Calendar, { name: string; chip: string; hours: string }> = {
-  coe: { name: "CoE PreReq master calendar", chip: "bg-primary-600 text-white", hours: "SLIT hours ÷ 20 a week" },
-  voe: { name: "VoE PreReq master calendar", chip: "bg-sky-700 text-white", hours: "SLIT hours ÷ 40 a week" },
+type Saved = { saved: boolean; startDate?: string | null; endDate?: string | null; cycles?: number; week?: WeekRow[]; rows?: PlanRow[] };
+// rule-policy: technical prereq-pace The PreReq calendars lay their units out as the master calendars do: SLIT hours over 20 (CoE) or 40 (VoE) a week.
+const LOOK: Record<Calendar, { name: string; chip: string; pace: string }> = {
+  coe: { name: "CoE PreReq master calendar", chip: "bg-primary-600 text-white", pace: "SLIT hours ÷ 20 a week" },
+  // rule-policy: technical prereq-pace VoE PreReq units run at the VoE weekly study hours (40), as the VoE master calendar does.
+  voe: { name: "VoE PreReq master calendar", chip: "bg-sky-700 text-white", pace: "SLIT hours ÷ 40 a week" },
 };
 const blankWeek = (): WeekRow[] => [{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }];
 
@@ -34,13 +35,15 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const look = LOOK[calendar];
   const [units, setUnits] = useState<{ unitId: string; code: string; name: string }[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
+  // PREREQ-FOLLOWS-MASTER (owner, 2026-12-01): the start, end and cycles come from the CoE / VoE master calendar (one run of the
+  // prerequisite units at the start of each master cycle, from the intake's start to the master calendar's end); only the week is set here.
   const [start, setStart] = useState("");
-  const [cycles, setCycles] = useState(calendar === "voe" ? 20 : 10);
+  const [end, setEnd] = useState("");
+  const [cycles, setCycles] = useState(0);
   const [week, setWeek] = useState<WeekRow[]>(blankWeek);
   const [rows, setRows] = useState<PlanRow[]>([]);
   const [savedAt, setSavedAt] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [breaks, setBreaks] = useState<{ label: string; startDate: string; endDate: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -53,47 +56,29 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       const d = data as { units: { unitId: string; code: string; name: string }[]; canEdit: boolean } & Record<Calendar, Saved>;
       setUnits(d.units); setCanEdit(d.canEdit);
       const s = d[calendar];
-      if (s?.saved) { setStart(s.startDate ?? ""); setCycles(s.cycles ?? cycles); setWeek(s.week?.length ? s.week : blankWeek()); setRows(s.rows ?? []); setSavedAt(true); }
-    });
-    void supabase.from("academic_breaks").select("label,start_date,end_date,course_id").or(`course_id.is.null,course_id.eq.${course.id}`).then(({ data }) => {
-      if (live) setBreaks(((data ?? []) as { label: string; start_date: string; end_date: string }[]).map((b) => ({ label: b.label, startDate: b.start_date, endDate: b.end_date })));
+      if (s) { setStart(s.startDate ?? ""); setEnd(s.endDate ?? ""); setCycles(s.cycles ?? 0); setRows(s.rows ?? []); }
+      if (s?.saved) { setWeek(s.week?.length ? s.week : blankWeek()); setSavedAt(true); }
     });
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once per course and calendar
   }, [course.id, calendar]);
-
-  // The dates for the start date and cycles on screen (nothing is saved).
-  useEffect(() => {
-    if (!start || !units?.length || !dirty) return;
-    let live = true;
-    void supabase.rpc("prereq_calendar", { p_action: "preview", p_data: { courseId: course.id, calendar, startDate: start, cycles } }).then(({ data, error: e }) => {
-      if (!live) return;
-      if (e) { setError(e.message); return; }
-      setError(""); setRows(((data as { rows: PlanRow[] }).rows) ?? []);
-    });
-    return () => { live = false; };
-  }, [start, cycles, units, dirty, course.id, calendar]);
 
   const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const firstCycle = rows.filter((r) => r.cycle === 1);
   const av = useWeekAvailability(week, start, lastEnd || start);
-  const notMonday = !!start && new Date(start + "T00:00:00Z").getUTCDay() !== 1;
   const problems = useMemo(() => {
     const out: string[] = [];
-    if (!start) out.push("Pick the start date (a Monday).");
-    if (notMonday) out.push(`The ${look.name} starts on a Monday.`);
-    if (!Number.isInteger(cycles) || cycles < 1 || cycles > 60) out.push("Choose between 1 and 60 cycles.");
+    if (!start) out.push(`Save the ${calendar === "coe" ? "CoE" : "VoE"} master calendar first: this calendar follows its cycles.`);
     out.push(...weekProblems(week, av));
     if (calendar === "voe" && weekHours(week) > 40) out.push("A VoE week has 40 hours at most.");
     return out;
-  }, [start, notMonday, cycles, week, av, calendar, look.name]);
+  }, [start, week, av, calendar]);
 
   /** Saves the calendar; true when saved. */
   const save = async () => {
     if (busy || problems.length) return false;
     setBusy(true); setError(""); setNotice("");
     const p_week = week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null }));
-    const { data, error: e } = await supabase.rpc("prereq_calendar", { p_action: "save", p_data: { courseId: course.id, calendar, startDate: start, cycles, week: p_week } });
+    const { data, error: e } = await supabase.rpc("prereq_calendar", { p_action: "save", p_data: { courseId: course.id, calendar, week: p_week } });
     setBusy(false);
     if (e) { setError(e.message); return false; }
     const r = data as { rows: PlanRow[]; batchFilled: { units: number; classes: number } | null };
@@ -109,13 +94,10 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${look.chip}`}>{calendar === "coe" ? "CoE" : "VoE"} PreReq</span>
-        <label className="flex items-center gap-2 text-sm font-semibold text-foreground-800">Starts
-          <BreakDateField label={`${look.name} start date`} className="border-2 border-primary-300 font-semibold" value={start} disabled={!canEdit || busy} breaks={breaks} mondaysOnly
-            breakNote="a PreReq calendar cannot start in a term break" onChange={(d) => { setStart(d); setDirty(true); }} /></label>
-        <label className="flex items-center gap-2 text-sm font-semibold text-foreground-800">Cycles
-          <input type="number" min={1} max={60} disabled={!canEdit || busy} value={cycles} onChange={(e) => { setCycles(Number(e.target.value)); setDirty(true); }}
-            className="w-20 rounded-lg border border-background-300 bg-background-50 px-2 py-1 text-sm font-normal" /></label>
-        <span className="text-xs text-foreground-500">Prerequisite units only, back to back ({look.hours}); then they start again.</span>
+        <span className="text-sm text-foreground-800">Starts <b>{start ? shortDate(start) : "—"}</b> <span className="text-xs text-foreground-500">(the intake's start)</span></span>
+        <span className="text-sm text-foreground-800">Ends <b>{end ? shortDate(end) : "—"}</b> <span className="text-xs text-foreground-500">(the master calendar's end)</span></span>
+        <span className="text-sm text-foreground-800"><b>{cycles}</b> cycle{cycles === 1 ? "" : "s"} <span className="text-xs text-foreground-500">(one at the start of each {calendar === "coe" ? "CoE" : "VoE"} master cycle)</span></span>
+        <span className="text-xs text-foreground-500">Prerequisite units only, back to back ({look.pace}).</span>
       </div>
       <section>
         <h3 className="mb-1 text-sm font-bold text-foreground-950">Units (first cycle)</h3>
@@ -127,7 +109,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
               <td className="px-2 py-1.5 text-right">{r.hours ?? "—"}</td><td className="px-2 py-1.5 text-right">{r.weeks ? Number(r.weeks) : "—"}</td>
               <td className="whitespace-nowrap px-2 py-1.5">{r.startDate ? shortDate(r.startDate) : "—"}</td><td className="whitespace-nowrap px-2 py-1.5">{r.endDate ? shortDate(r.endDate) : "—"}</td></tr>)}</tbody></table>
         </div>
-        {lastEnd ? <p className="mt-1 text-xs text-foreground-600">{cycles} cycle{cycles === 1 ? "" : "s"} until {shortDate(lastEnd)}.</p> : null}
+        {lastEnd ? <p className="mt-1 text-xs text-foreground-600">The last run ends {shortDate(lastEnd)}.</p> : null}
       </section>
       <section>
         <h3 className="mb-1 text-sm font-bold text-foreground-950">Prerequisite batch: classes each week <span className="font-normal text-foreground-500">({weekHours(week)} h a week)</span></h3>

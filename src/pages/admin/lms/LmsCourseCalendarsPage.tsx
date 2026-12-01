@@ -48,14 +48,12 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   const course = courses?.find((c) => c.id === courseId) ?? null;
   // A course on the CRICOS register runs CoE intakes first; otherwise VoE.
   const load: "coe" | "voe" = loadParam === "coe" || loadParam === "voe" ? loadParam : course?.cricos ? "coe" : "voe";
-  const setLoad = (l: string) => setParams((p) => { p.set("load", l); return p; }, { replace: true });
   // MENU-REARRANGE / PREREQ-MASTER-CALENDARS (owner, 2026-12-01): Calendars › Master CoE, VoE, CoE PreReq and VoE PreReq calendars.
   const prereq: "coe" | "voe" | null = kind === "master" && (loadParam === "coe-prereq" || loadParam === "voe-prereq") ? (loadParam.slice(0, 3) as "coe" | "voe") : null;
-  const choices = kind === "master"
-    ? [["coe", "CoE"], ["voe", "VoE"], ["coe-prereq", "CoE PreReq"], ["voe-prereq", "VoE PreReq"]] as const
-    : [["coe", "CoE"], ["voe", "VoE"]] as const;
-  const chosen = prereq ? `${prereq}-prereq` : load;
-  const title = kind === "master" ? "Master calendars" : kind === "classes" ? `${load === "voe" ? "VoE" : "CoE"} batches` : "Weekly calendar";
+  // CALENDAR-SWITCH-GONE (owner, 2026-12-01): the menu chooses the calendar (Master CoE / VoE / CoE PreReq / VoE PreReq, CoE / VoE batches);
+  // the page has no CoE / VoE switch of its own.
+  const calName = `${(prereq ?? load) === "voe" ? "VoE" : "CoE"}${prereq ? " PreReq" : ""}`;
+  const title = kind === "master" ? `Master ${calName} calendar` : kind === "classes" ? `${load === "voe" ? "VoE" : "CoE"} batches` : "Weekly calendar";
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-wrap items-end justify-between gap-3">
@@ -76,10 +74,6 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
             : courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
         </SearchableSelect>
       </label>
-      <div className="inline-flex overflow-hidden rounded-lg border border-background-300 text-sm font-semibold" role="group" aria-label="CoE or VoE">
-        {choices.map(([k, label]) => <button key={k} type="button" aria-pressed={chosen === k} onClick={() => setLoad(k)}
-          className={`px-5 py-2 ${chosen === k ? "bg-primary-600 text-white" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
-      </div>
     </section>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!course ? (courses ? null : <p className="text-sm text-foreground-500">Loading…</p>) : <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">

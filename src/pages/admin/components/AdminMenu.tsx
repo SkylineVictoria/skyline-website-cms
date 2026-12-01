@@ -155,11 +155,11 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
   // that lists its pages under it folds with its chevron; the choice is kept in this browser, so moving between pages does not change it.
   const nestKey = "menu-open:" + entry.id;
   const [nestOpen, setNestOpen] = useState<boolean>(() => { try { return window.localStorage.getItem(nestKey) !== "closed"; } catch { return true; } });
-  const childCurrent = !!entry.related?.some((child) => isCurrent(child, pathname, search));
-  const showNested = nestOpen || childCurrent;
+  // MENU-FOLD (owner, 2026-12-01: "Calendars is not expandable"): it folds even while one of its pages is open.
+  const showNested = nestOpen;
   const chevronTurn = showNested ? "rotate-90" : "";
   const toggleNested = () => setNestOpen((v) => {
-    const next = !(v || childCurrent);
+    const next = !v;
     try { window.localStorage.setItem(nestKey, next ? "open" : "closed"); } catch { /* private mode: not kept */ }
     return next;
   });

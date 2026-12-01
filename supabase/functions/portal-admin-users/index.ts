@@ -20,6 +20,7 @@ import { activationSite, sendAccountEmail, sendActivationEmail } from "../_share
 import { loadEmailBranding } from "../_shared/email-html.ts";
 import { loadInstitutionTimeZone } from "../_shared/time-zone.ts";
 import { contactCodeEmail, newCode, sendText } from "../_shared/contact-links.ts";
+import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -96,9 +97,14 @@ async function deliverInvite(admin: any, anon: any, email: string, name: string,
       const sent = await sendActivationEmail(Deno.env.toObject(), { to: email, name, ...activation });
       return "error" in sent ? { error: sent.error } : { emailSent: true, existingIdentity: true, inviteLink: null as string | null };
     }
+    // COMMS-TESTING-MODE: an address outside the allow-list gets no Auth email (nothing changed)
+    // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+    if (!(await sendAllowed("email", email, "auth_reset"))) return { error: heldBackMessage(email) };
     const { error } = await anon.auth.resetPasswordForEmail(email, redirectTo ? { redirectTo } : undefined);
     return error ? { error: error.message } : { emailSent: true, existingIdentity: false, inviteLink: null as string | null };
   }
+  // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+  if (!(await sendAllowed("email", email, "auth_invite"))) return { error: heldBackMessage(email) }; // COMMS-TESTING-MODE
   const { error: inviteErr } = await admin.auth.admin.inviteUserByEmail(email, { data: { name }, redirectTo });
   if (!inviteErr) return { emailSent: true, existingIdentity: false, inviteLink: null as string | null };
   const { error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { name } });

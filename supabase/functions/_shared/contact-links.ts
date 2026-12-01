@@ -6,6 +6,7 @@
 import { createClickSendProvider } from "./notification/sms.ts";
 import { normalizeMobile } from "./validation/phone.ts";
 import { simpleEmailHtml } from "./email-html.ts";
+import { sendAllowed, TESTING_MODE_CODE } from "./testing-mode.ts";
 
 // deno-lint-ignore no-explicit-any
 type Service = { rpc: (name: string, args?: Record<string, unknown>) => PromiseLike<{ data: any; error: { message: string; code?: string } | null }> };
@@ -38,6 +39,8 @@ export async function sendText(service: Service, input: { mobile: string; body: 
     if (!settings?.username || !settings?.apiKey) return { state: "skipped", code: "not_connected", to: "" };
     const to = normalizeMobile(String(input.mobile ?? ""));
     if (!to) return { state: "skipped", code: "no_mobile", to: "" };
+    // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+    if (!(await sendAllowed("sms", to, "contact_link_sms"))) return { state: "skipped", code: TESTING_MODE_CODE, to }; // COMMS-TESTING-MODE
     const provider = createClickSendProvider({ username: settings.username, apiKey: settings.apiKey, senderId: settings.from ?? undefined, ...(fetchImpl ? { fetch: fetchImpl } : {}) });
     const outcome = await provider.send({ deliveryId: input.deliveryId, to, body: input.body });
     return outcome.kind === "accepted" ? { state: "sent", code: "", to } : { state: "failed", code: String((outcome as { code?: string }).code ?? "error"), to };

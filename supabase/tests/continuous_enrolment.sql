@@ -406,6 +406,16 @@ begin
   begin perform public.intake_enrol_student(gv, sx, null, null); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'an Admin cannot enrol a student without an application', t = 'refused', t);
   update public.cms_users set rto_manager = true where id = 'zz-ce-admin';
+  -- STUDENT-STUDY-REASON (20261201270000): the study reason recorded on the student page (AVETMISS code only) is what the enrolment uses
+  begin perform public.student_set_study_reason(sx, 'nope'); t := 'accepted'; exception when check_violation then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'the student page refuses a study reason not on the AVETMISS list', t = 'refused', t);
+  t := public.student_set_study_reason(sx, '01');
+  perform pg_temp.chk('intake-enrol', 'the student page records the main study reason', t = '01'
+   and (select details->>'study_reason' from public.enrollment_students where id = sx) = '01', t);
+  perform set_config('request.jwt.claims', '', true);
+  begin perform public.student_set_study_reason(sx, '01'); t := 'accepted'; exception when insufficient_privilege then t := 'refused'; end;
+  perform pg_temp.chk('intake-enrol', 'only an Admin or RTO Manager records the study reason', t = 'refused', t);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
   -- STUDY-REASON-AT-ASSIGN (20261201250000): an RTO Manager assigns a student with no application and no study reason from the card
   begin perform public.intake_enrol_student(gv, sx, null, null, 'not-a-code'); t := 'accepted'; exception when check_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a study reason not on the AVETMISS list is refused', t = 'refused', t);

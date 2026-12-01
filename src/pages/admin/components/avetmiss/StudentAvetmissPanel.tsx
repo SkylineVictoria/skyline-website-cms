@@ -57,6 +57,8 @@ export default function StudentAvetmissPanel({ studentId }: { studentId: string 
   const [enrolments, setEnrolments] = useState<Enrolment[]>([]);
   const [app, setApp] = useState<{ id: string; reference: string | null; values: AppValues } | null>(null);
   const [usi, setUsi] = useState<UsiState | null>(null);
+  // STUDENT-STUDY-REASON (owner 2026-12-01: "add study reason in the student page"): the student's main study reason (student record's details).
+  const [mainReason, setMainReason] = useState<string>("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -79,6 +81,7 @@ export default function StudentAvetmissPanel({ studentId }: { studentId: string 
     const failed = [s, d, p, e, a, sd].find((r) => r.error);
     if (failed?.error) { setError(failed.error.message); return; }
     setStudent((s.data as Student | null) ?? null);
+    setMainReason(String(((sd.data as { details?: Record<string, unknown> } | null)?.details?.study_reason) ?? ""));
     setDisabilities(((d.data ?? []) as { disability_type_code: string }[]).map((r) => r.disability_type_code));
     setPrior(((p.data ?? []) as { prior_education_code: string; recognition_code: string; qualification_name: string | null }[])
       .map((r) => ({ code: r.prior_education_code, recognition: r.recognition_code, name: r.qualification_name ?? "" })));
@@ -121,6 +124,8 @@ export default function StudentAvetmissPanel({ studentId }: { studentId: string 
     if (del.error) return del;
     return supabase.from("student_prior_education").insert(next.map((r) => ({ student_id: studentId, prior_education_code: r.code, recognition_code: r.recognition, qualification_name: r.name.trim() || null })));
   }, "Prior education saved.");
+  // rule-policy: technical student-study-reason 2026-12-01 owner (STUDENT-STUDY-REASON): saved through student_set_study_reason (AVETMISS code checked); no configurable value.
+  const saveMainReason = (value: string) => run("main-study-reason", async () => supabase.rpc("student_set_study_reason", { p_student: studentId, p_code: value }), "Study reason saved.");
   const saveEnrolment = (id: string, column: "study_reason_code" | "funding_source_code", value: string) =>
     run(`enr-${id}-${column}`, async () => supabase.from("intake_enrolments").update({ [column]: value || null }).eq("id", id), "Saved.");
 
@@ -128,18 +133,22 @@ export default function StudentAvetmissPanel({ studentId }: { studentId: string 
   if (!student) return <Card className="p-5"><p className="text-sm text-foreground-600" role="status">Loading AVETMISS details…</p></Card>;
 
   const shown = FIELDS.filter((f) => !f.when || f.when(student));
+  // the saved answer may be the code or, from an older application, its label
+  const reasonCode = (codes.study_reason ?? []).find((c) => c.code === mainReason || c.label === mainReason)?.code ?? "";
   const pendingEnglish = app ? String(app.values.english_proficiency_code ?? "") : "";
   const pendingTypes = app ? parseCodeList(app.values.disability_types) : [];
   const pendingPrior = app ? parsePriorEducation(app.values.prior_education) : [];
   const missingCount = shown.filter((f) => !student[f.column]).length
     + (student.disability_flag === "Y" && !disabilities.length ? 1 : 0) + (student.prior_education_flag === "Y" && !prior.length ? 1 : 0)
     + enrolments.filter((e) => !e.study_reason_code).length + (usi?.usi || app?.values.usi_number ? 0 : 1);
+  // rule-policy: technical student-study-reason 2026-12-01 owner (STUDENT-STUDY-REASON): the main study reason counts as missing until an enrolment holds one; no configurable value.
+  const missingTotal = missingCount + (!enrolments.length && !reasonCode ? 1 : 0);
 
   return (
     <Card className="p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-heading text-base font-semibold text-foreground-900">AVETMISS details</h2>
-        {missingCount ? <Badge tone="warn">{missingCount} missing</Badge> : <Badge tone="success">Complete</Badge>}
+        {missingTotal ? <Badge tone="warn">{missingTotal} missing</Badge> : <Badge tone="success">Complete</Badge>}
       </div>
       {codesError ? <p role="alert" className="mb-2 text-sm text-red-700">The AVETMISS code lists could not be loaded: {codesError}</p> : null}
       <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2" data-testid="avetmiss-fields">
@@ -232,9 +241,19 @@ export default function StudentAvetmissPanel({ studentId }: { studentId: string 
         </section>
       ) : null}
 
+      <section className="mt-5 border-t border-background-200 pt-4" data-testid="avetmiss-study-reason">
+        <h3 className="mb-2 text-sm font-semibold text-foreground-900">Main study reason</h3>
+        <div className="max-w-md">
+          {/* // rule-policy: technical student-study-reason 2026-12-01 owner (STUDENT-STUDY-REASON): required until an enrolment holds it; no configurable value. */}
+          <CodeSelect label="Study reason (used when the student is enrolled)" set="study_reason" codes={codes} value={reasonCode || null}
+            busy={busy === "main-study-reason"} onSave={(v) => { if (v) void saveMainReason(v); }} optional={enrolments.length > 0} />
+        </div>
+      </section>
+
       <section className="mt-5 border-t border-background-200 pt-4" data-testid="avetmiss-enrolments">
         <h3 className="mb-2 text-sm font-semibold text-foreground-900">Qualifications</h3>
-        {!enrolments.length ? <p className="text-sm text-foreground-500">No intake enrolments yet. The study reason and funding source are recorded once the student is placed in an intake{app?.values.study_reason ? ` (the application says: ${String(app.values.study_reason)})` : ""}.</p> : (
+        {/* // rule-policy: technical student-study-reason 2026-12-01 owner (STUDENT-STUDY-REASON): explanatory wording only; no configurable value. */}
+        {!enrolments.length ? <p className="text-sm text-foreground-500">No intake enrolments yet. Each enrolment takes the main study reason above; the funding source is recorded once the student is placed in an intake{app?.values.study_reason ? ` (the application says: ${String(app.values.study_reason)})` : ""}.</p> : (
           <ul className="space-y-3">{enrolments.map((e) => (
             <li key={e.id} className="rounded-md border border-background-200 p-3 text-sm">
               <p className="font-medium text-foreground-900">{e.course || "Course"} · {e.intakeName} <span className="text-xs font-normal text-foreground-500">(Qualification {qualificationLabel(e.status)})</span></p>

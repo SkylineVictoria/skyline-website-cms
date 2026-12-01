@@ -69,6 +69,8 @@ type Workspace = {
 
 // rule-policy: technical simple-menu Links to existing LMS screens and their in-page navigation.
 export const LMS_WORKSPACES: readonly Workspace[] = [
+  // LMS-DASHBOARD (owner 2026-12-01): what needs doing first, most urgent first.
+  { id: "dashboard", label: "LMS Dashboard", icon: "ri-dashboard-3-line", route: "/admin/lms/dashboard" },
   // MENU-REARRANGE (owner, 2026-12-01: "remove Setup; Courses › Units; Calendars › Master CoE, Master VoE, Master CoE PreReq, Master VoE PreReq;
   // Intake / Cohort › Batches › CoE batches, VoE batches, Catch-up batches; Qualification separate"). Setup's other pages moved: Holidays to
   // Calendars, Rooms to Timetable, Compliance settings to Reports.

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LmsDashboardPage from "./LmsDashboardPage";
 import { Link, NavLink, Navigate, useLocation, useParams } from "react-router-dom";
 import { PageHeader } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -91,7 +92,8 @@ function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_W
 function LmsAreaPage({ area }: { area: Area | undefined }) {
   // Retired areas stay in the URL space so old links redirect instead of 404ing.
   const selected = LMS_MENU.find(x => x.id === area);
-  if (!area || area === "dashboard") return <Navigate to="/admin/lms/courses" replace />;
+  // LMS-DASHBOARD (owner 2026-12-01): the LMS opens on its dashboard.
+  if (!area || area === "dashboard") return <LmsDashboardPage />;
   // MENU-REARRANGE (owner, 2026-12-01): Setup is gone from the menu; its old address opens Courses.
   if (area === "setup") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "courses") return <LmsCoursesPage />;

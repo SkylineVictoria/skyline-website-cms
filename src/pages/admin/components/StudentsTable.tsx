@@ -6,6 +6,7 @@ import { Button, Card, ConfirmDialog, DangerDialog } from "@/pages/admin/compone
 import { ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
 import { ListMessage, Pager, SearchBox, StatusTabs } from "@/pages/admin/components/ListControls";
 import { useToast } from "@/pages/admin/components/toastContext";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { deleteStudentEverything, studentDeletePreview, studentLinks, ENROLMENT_LABEL, ENROLMENT_ORDER, listStudents, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus, type EnrolmentStage, type PortalAccess, type StudentCounts, type StudentRow } from "@/pages/admin/lib/businessData";
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
 import { StatusBadge } from "@/pages/agency/components/PortalUI";
@@ -214,6 +215,19 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
 
   const filtered = Boolean(search || access || enrolment);
   const columns = businessId ? 4 : 5;
+  // STUDENTS-WITHOUT-INTAKE (owner 2026-12-01: "show students who haven't got an intake so the admin knows to assign them").
+  const [noIntake, setNoIntake] = useState<Map<string, { name: string; reason: string; course: string | null }> | null>(null);
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("students_without_intake").then(({ data, error: e }) => {
+      if (!live || e) return;
+      setNoIntake(new Map(((data ?? []) as { student_id: string; full_name: string | null; reason: string; course_code: string | null }[])
+        .map((r) => [r.student_id, { name: r.full_name || "Name not read yet", reason: r.reason, course: r.course_code }])));
+    });
+    return () => { live = false; };
+  }, [reload, refreshKey]);
+  // rule-policy: technical students-without-intake 2026-12-01 owner (STUDENTS-WITHOUT-INTAKE): reason wording; fixed, no configurable value.
+  const noIntakeWhy = (r: { reason: string; course: string | null }) => r.reason === "not_placed" ? `enrolled${r.course ? ` in ${r.course}` : ""}, not placed in an intake` : "not enrolled in a course";
   return (
     <div>
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
@@ -231,7 +245,15 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
         </label>
         <div className="flex-1"><SearchBox label="Search students" value={search} onSearch={(v) => { setSearch(v); setPage(1); }}
           placeholder={businessId ? "Search name, email, mobile, passport, agent or application reference" : "Search name, email, mobile, passport, business, agent or application reference"} /></div>
+      {/* // rule-policy: technical students-without-intake 2026-12-01 owner (STUDENTS-WITHOUT-INTAKE): banner wording; fixed, no configurable value. */}
       </div>
+      {noIntake && noIntake.size && !businessId && !agentId ? <div role="status" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+        {/* // rule-policy: technical students-without-intake 2026-12-01 owner (STUDENTS-WITHOUT-INTAKE): banner wording; fixed, no configurable value. */}
+        <p className="font-semibold">{noIntake.size} student{noIntake.size === 1 ? " is" : "s are"} not in an intake yet: open a student and press Enrol in course.</p>
+        <ul className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">{[...noIntake.entries()].map(([id, r]) => <li key={id}>
+          <Link to={`/admin/students/${id}`} className="font-semibold text-primary-700 hover:underline">{r.name}</Link>
+          <span className="text-xs text-amber-900"> · {noIntakeWhy(r)}</span></li>)}</ul>
+      </div> : null}
       <Card>
         {error ? (
           <ListMessage icon="ri-error-warning-line" title="Students did not load" text={error}
@@ -263,6 +285,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                           {row.name || <span className="italic text-foreground-500">Name not read from passport yet</span>}
                         </Link>
                         <PersonMessageIcon phone={row.phone} name={row.name} email={row.email} />
+                        {noIntake?.get(row.id) ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900" title={noIntakeWhy(noIntake.get(row.id)!)}>No intake</span> : null}
                         <p className="mt-0.5 text-xs text-foreground-600">{row.email || "No email"}</p>
                         {!draftsOnly && row.phone ? <p className="text-xs text-foreground-600">{formatPhone(row.phone)}</p> : null}
                         {!draftsOnly && (row.passportNumber || row.nationality) ? (

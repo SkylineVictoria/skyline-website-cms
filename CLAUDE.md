@@ -107,9 +107,11 @@ TODO, IN_PROGRESS, BLOCKED, DONE (DONE needs verified acceptance). Local status 
 - Kept decisions: "Your RTO hours" (avetmiss_nominal_hours), unit field-of-education codes at onboarding, location and room
   completeness, delivery mode at course onboarding, domestic / international from the passport; program level / recognition codes
   stored on the course (cms_courses.avetmiss_level_code / _recognition_code, set when it is saved).
-- Outcome (NAT00120) from the trainer's sign-off: C = 20 (end date = sign-off day); NYC with attempts left = 70 (no actual end);
-  NYC on the last allowed attempt = 30 (end date = sign-off day); a resubmission re-signs and moves outcome and date; 40 / 41 / 51 /
-  52 / 60 / 61 (withdrawal, RPL, credit transfer, superseded) are set by staff and never overwritten by a sign-off.
+- Outcome (NAT00120) from the trainer's sign-off, final only after an Admin's office use (owner 2026-12-01): C = 20 and NYC on the last
+  allowed attempt = 30 are reported once office use is done, end date = the final marking date; until then the unit is awaiting office
+  use (not finished; prerequisites, completion and certificates wait; the batch allocation completes at sign-off). NYC with attempts
+  left = 70 (no actual end); a resubmission re-signs and moves outcome and date; 40 / 41 / 51 / 52 / 60 / 61 (withdrawal, RPL, credit
+  transfer, superseded) are set by staff and never overwritten by a sign-off. Attempt / marking dates keep their order in the database.
 
 ## AVETMISS rules (owner, 2026-11-26: no junk, new code follows AVETMISS)
 - Past rows are never re-checked or rewritten; only values written from now on are refused (check_violation 23514, the field's own message).

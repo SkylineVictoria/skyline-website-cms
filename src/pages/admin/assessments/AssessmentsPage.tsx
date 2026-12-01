@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import OfficeUsePanel from "@/pages/admin/assessments/panels/OfficeUsePanel";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Badge, Button, Field, Modal, PageHeader, SectionTabs, Select, StatCard, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -16,7 +17,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 const TABS = [
   { id: "library", label: "Library", icon: "ri-book-2-line" }, { id: "submissions", label: "Submissions", icon: "ri-inbox-line" }, { id: "outcomes", label: "Outcomes", icon: "ri-award-line" },
   { id: "calendar", label: "Calendar", icon: "ri-calendar-2-line" }, { id: "reports", label: "Reports", icon: "ri-bar-chart-2-line" },
-  { id: "settings", label: "Settings", icon: "ri-settings-3-line" }, { id: "audit", label: "Audit", icon: "ri-history-line" },
+  { id: "office-use", label: "Office use", icon: "ri-stamp-line" }, { id: "settings", label: "Settings", icon: "ri-settings-3-line" }, { id: "audit", label: "Audit", icon: "ri-history-line" },
 ];
 const fail = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
@@ -36,6 +37,7 @@ export default function AssessmentsPage() {
       {tab === "outcomes" ? <Outcomes /> : null}
       {tab === "calendar" ? <AdminCalendar /> : null}
       {tab === "reports" ? <Reports /> : null}
+      {tab === "office-use" ? <OfficeUsePanel initialId={params.get("officeUse")} /> : null}
       {tab === "settings" ? <SettingsTab /> : null}
       {tab === "audit" ? <Audit /> : null}
     </div>

@@ -26,6 +26,8 @@ export interface BundleAttempt {
   id: string; attemptNo: number; state: string; submittedAt?: string | null; returnedAt?: string | null; finalisedAt?: string | null;
   /** ASM-DATES: the trainer's marking / result date (YYYY-MM-DD, institution time zone) */
   markedOn?: string | null;
+  /** ASM-OFFICE-USE: the official attempt date an admin set (office use / correction); empty = the submission day. */
+  attemptOn?: string | null;
   outcome?: "S" | "NYS" | null; overallFeedback?: string; rowVersion?: number;
   results: BundleResult[]; taskResults: BundleTask[]; assessorResponses?: { pdf?: Record<string, string>; pdfChoice?: Record<string, string>; [k: string]: unknown };
   snapshot: Snapshot | null; signoff: PdfSig | null; acknowledgement: PdfSig | null;
@@ -34,8 +36,8 @@ export interface BundleAttempt {
   /** ASM-RESUBMISSION-CARRY: what this attempt carried forward, locked */
   carry?: { sourceAttemptId: string; sourceAttemptNo: number; evaluationLocked: boolean; questions: { questionId: string; attemptNo: number; markedBy: string | null; markedAt: string | null; feedback: string }[] } | null;
 }
-export interface StoredPdf { kind?: "final" | "acknowledged"; path: string; pdfSha256: string; snapshotHash: string; markingHash?: string; acknowledgementHash?: string; createdAt: string }
-export interface PdfBundle { attemptId: string; attemptNo: number; studentId?: string; unitId?: string | null; role: "trainer" | "student"; canAssess: boolean; template: PdfTemplate; attempts: BundleAttempt[] }
+export interface StoredPdf { kind?: "final" | "acknowledged" | "office_use"; path: string; pdfSha256: string; snapshotHash: string; markingHash?: string; acknowledgementHash?: string; createdAt: string }
+export interface PdfBundle { attemptId: string; attemptNo: number; studentId?: string; unitId?: string | null; role: "trainer" | "student"; canAssess: boolean; template: PdfTemplate; attempts: BundleAttempt[]; officeUse?: import("./officeUsePage").OfficeUsePdf | null }
 
 export type StampValue = { kind: "text"; text: string; by: "student" | "trainer" | "record" } | { kind: "tick"; by: "student" | "trainer" | "record" } | { kind: "png"; png: string; name: string; by: "student" | "trainer" };
 
@@ -51,7 +53,7 @@ export const fmtDay = (v: string | null | undefined) => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : fmtDate(v);
 };
 /** The attempt's submission date (its locked snapshot's, else the attempt's). */
-const submitted = (a: BundleAttempt | undefined) => fmtDate(a?.snapshot?.record?.submittedAt ?? a?.submittedAt);
+const submitted = (a: BundleAttempt | undefined) => (a?.attemptOn ? fmtDay(a.attemptOn) : fmtDate(a?.snapshot?.record?.submittedAt ?? a?.submittedAt));
 
 const resultOf = (a: BundleAttempt | undefined, key: string | null | undefined) => key ? a?.results.find((r) => r.questionId === key && !r.criterionId)?.outcome ?? null : null;
 const taskOf = (a: BundleAttempt | undefined, task: number | null | undefined) => task == null ? undefined : a?.taskResults.find((t) => t.taskId === String(task));

@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { officeUseForEnrolment, awaitingLabel, doneLabel, type OfficeUseRow } from "@/pages/admin/lib/officeUse";
 import { Link, useSearchParams } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
@@ -758,6 +759,9 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // RESULT-DATES-FIX (owner, 2026-12-01: "allow the admin to modify the dates in case a mistake was made when marking"): a finished unit's
   // activity start and end dates (NAT00120) and its result date, corrected with a reason (unit_result_dates_fix; kept in the LMS audit).
   const [fixing, setFixing] = useState<{ unitId: string; code: string; start: string; end: string; reason: string } | null>(null);
+  // ASM-OFFICE-USE (owner 2026-12-01): each unit's office use (awaiting / done), linked to the queue
+  const [office, setOffice] = useState<Record<string, OfficeUseRow>>({});
+  useEffect(() => { void officeUseForEnrolment(enrolmentId).then(setOffice).catch(() => setOffice({})); }, [enrolmentId, cal]);
   const saveDates = async () => {
     if (!fixing) return;
     setBusy(true); setError("");
@@ -806,6 +810,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <h3 className="text-sm font-semibold text-foreground-900">Progress</h3>
         <span className="text-sm text-foreground-800"><b className="text-green-800">{done} of {total}</b> units finished · <b className="text-primary-800">{total - done}</b> remaining
           {nyc ? <> ({nyc} to redo after NYC)</> : null}{count("missing") ? <> · <b className="text-red-700">{count("missing")}</b> without a class</> : null}</span>
+        <a href="/admin/assessments?tab=office-use" className="text-xs font-semibold text-primary-700 hover:underline" data-testid="office-use-queue-link">Office use queue</a>
         <span className="ml-auto text-xs text-foreground-600">{cal.calendar.toUpperCase()} calendar{next ? <> · next: <b>{next.code}</b> from {fmtD(next.start)}</> : null}</span>
       </div>
       <PhaseProgress units={cal.units} />
@@ -823,7 +828,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONE.finished}`}>{u.label}</span>
           : <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${stage(u).c}`}>{stage(u).t}</span>
             {u.nyc && stage(u).t !== "Redo (NYC)" ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">NYC</span> : null}
-            {u.state === "placed" ? <div className="mt-0.5 text-[11px] text-foreground-500">{u.label}</div> : null}</>}</td>
+            {u.state === "placed" ? <div className="mt-0.5 text-[11px] text-foreground-500">{u.label}</div> : null}</>}
+          <OfficeUseLine row={office[u.unitId]} /></td>
         <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
         <td className="px-3 py-2 tabular-nums">{sched.get(u.unitId)?.attempts ?? "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}
@@ -917,4 +923,13 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     {moving && cal.intake ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName="a catch-up batch of its own"
       unit={cal.units.find((x) => x.unitId === moving)!} onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); onChanged(msg); }} /> : null}
   </section>;
+}
+
+/** ASM-OFFICE-USE (owner 2026-12-01): a unit's office use on the Units tab: awaiting (links to the queue) or "Office use: initials, name, date". */
+function OfficeUseLine({ row }: { row?: OfficeUseRow }) {
+  if (!row) return null;
+  // rule-policy: technical asm-office-use ASM-OFFICE-USE (owner 2026-12-01): the unit's office-use status; no value of its own.
+  return row.status === "awaiting"
+    ? <a href={`/admin/assessments?tab=office-use&officeUse=${row.id}`} className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:underline" data-testid="unit-office-awaiting">{awaitingLabel(row)}</a>
+    : <div className="mt-1 text-[11px] text-foreground-600" data-testid="unit-office-done">{doneLabel(row)}</div>;
 }

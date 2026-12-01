@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(693);
+select plan(724);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -1511,5 +1511,78 @@ select ok(public.asm_due_for(pg_temp.v('assignment'), 'e5000000-0000-0000-0000-0
   and (select dates_override from public.asm_assignment_students where assignment_id = pg_temp.v('assignment') and student_id = 'e5000000-0000-0000-0000-000000000011'),
   'OVERRIDE an extension after it is the new end; the override stays');
 update public.comms_testing_mode set hold_events = '{}' where id;
+-- ---------------------------------------------------------------- ASM-OFFICE-USE (owner 2026-12-01, decisions D-H)
+select pg_temp.as_postgres();
+set constraints all immediate;
+select pg_temp.put('ou', (select u.id::text from public.asm_office_use u where u.status = 'awaiting'
+   and exists (select 1 from public.asm_attempts t join public.asm_assignments a on a.id = t.assignment_id where t.student_id = u.student_id and a.assessment_id = u.assessment_id and t.marked_on is not null)
+ order by u.created_at limit 1));
+select ok(pg_temp.s('ou') is not null, 'OFFICE a trainer''s final result waits for office use');
+select ok(not exists (select 1 from public.asm_office_use u join public.lms_unit_students l on l.student_id = u.student_id and l.unit_id = u.unit_id
+  where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30')), 'OFFICE nothing final is reported before office use (no 20 / 30)');
+select pg_temp.put('ou_att', (select t.id::text from public.asm_office_use u join public.asm_assignments a on a.assessment_id = u.assessment_id
+  join public.asm_attempts t on t.assignment_id = a.id and t.student_id = u.student_id where u.id = pg_temp.v('ou') and t.marked_on is not null and t.state <> 'void' order by t.attempt_no limit 1));
+select ok(public.asm_office_pending(pg_temp.v('ou_att')), 'OFFICE the student''s attempt is "being finalised" until office use');
+select ok(not exists (select 1 from public.asm_office_use u cross join lateral public.rto_unit_outcome(u.student_id, u.unit_id) r where u.id = pg_temp.v('ou') and r.outcome = u.outcome), 'OFFICE prerequisites, completion and the Units tab do not count the result yet');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
+select throws_ok($$select public.asm_office_use_queue('{}')$$, '42501', null, 'OFFICE only an Admin or RTO Manager sees the queue');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), repeat('A', 300)), '42501', null, 'OFFICE only an Admin or RTO Manager confirms');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select ok(public.asm_office_use_queue('{}')->'rows' @> jsonb_build_array(jsonb_build_object('id', pg_temp.s('ou'))), 'OFFICE the queue lists the waiting result');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), repeat('A', 300)), '23514', null, 'OFFICE initials are required');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": ""}')$$, pg_temp.v('ou')), '23514', null, 'OFFICE a signature is required');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s", "dates": [{"attemptId": "%s", "attemptOn": "%s"}]}')$$,
+  pg_temp.v('ou'), repeat('A', 300), pg_temp.v('ou_att'), (select marked_on + 1 from public.asm_attempts where id = pg_temp.v('ou_att'))), '23514', null, 'OFFICE an attempt dated after its marking is refused (admins too)');
+select pg_temp.as_postgres();
+select ok((select status from public.asm_office_use where id = pg_temp.v('ou')) = 'awaiting', 'OFFICE ...and nothing was saved');
+select pg_temp.put('ou_final', (select t.id::text from public.asm_office_use u join public.asm_assignments a on a.assessment_id = u.assessment_id join public.asm_attempts t on t.assignment_id = a.id and t.student_id = u.student_id where u.id = pg_temp.v('ou') and t.state = 'final' order by t.attempt_no desc limit 1));
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), '42501', null, 'PDF no office-use copy before office use is done');
+select ok(public.asm_pdf_attempt(pg_temp.v('ou_final'))->'officeUse' = 'null'::jsonb, 'PDF the workbook carries no office-use page before office use');
+select pg_temp.as_postgres();
+select pg_temp.put('ou_mark', (select marked_on::text from public.asm_attempts where id = pg_temp.v('ou_att')));
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select pg_temp.put('ou_res', public.asm_office_use_confirm(jsonb_build_object('officeUseId', pg_temp.v('ou'), 'initials', 'ab', 'officeDate', '2026-12-01', 'signature', 'data:image/png;base64,' || repeat('A', 300),
+  'dates', jsonb_build_array(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', (pg_temp.s('ou_mark')::date - 1)::text, 'markedOn', (pg_temp.s('ou_mark')::date - 1)::text))))::text);
+select pg_temp.as_postgres();
+select is((select status || '/' || initials || '/' || office_date::text from public.asm_office_use where id = pg_temp.v('ou')), 'done/AB/2026-12-01', 'OFFICE done: initials (upper case) and the office-use date are recorded');
+select ok(exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.field = 'attempt_on' and c.kind = 'office_use' and c.new_value = pg_temp.s('ou_mark')::date - 1 and c.changed_by = 'a5000000-0000-0000-0000-000000000001'),
+  'OFFICE the attempt and marking dates moved (marking equal to the attempt date is allowed), recorded old -> new with who');
+select ok(pg_temp.s('ou_res')::jsonb->>'avetmiss' in ('20', '30', 'no_unit_enrolment', 'ambiguous_unit_enrolment'), 'OFFICE after office use the final outcome is applied (or parked without a unit enrolment)');
+select ok(not exists (select 1 from public.asm_office_use u join public.lms_unit_students l on l.student_id = u.student_id and l.unit_id = u.unit_id
+  where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30') and l.actual_end_date <> (select max(t.marked_on) from public.asm_attempts t join public.asm_assignments a on a.id = t.assignment_id where t.student_id = u.student_id and a.assessment_id = u.assessment_id and t.state <> 'void')), 'OFFICE the AVETMISS end date is the final marking date');
+select ok(not public.asm_office_pending(pg_temp.v('ou_att')), 'OFFICE the student sees the result once office use is done');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select is(public.asm_pdf_attempt(pg_temp.v('ou_final'))->'officeUse'->>'initials', 'AB', 'PDF after office use the workbook carries the office-use page data (initials, name, date, signature, final dates)');
+select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), 'P0002', null, 'PDF an Admin may store the office-use copy (here: refused only because no file was uploaded)');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
+select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), '42501', null, 'PDF only an Admin stores the office-use copy');
+select pg_temp.as_postgres();
+select ok(exists (select 1 from public.asm_office_use u cross join lateral public.rto_unit_outcome(u.student_id, u.unit_id) r where u.id = pg_temp.v('ou') and r.outcome = u.outcome), 'OFFICE after office use the result counts for prerequisites and completion');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), repeat('A', 300)), '22023', null, 'OFFICE office use is done once');
+select throws_ok(format($$select public.asm_attempt_dates_correct('{"attemptId": "%s", "markedOn": "%s"}')$$, pg_temp.v('ou_att'), pg_temp.s('ou_mark')), '23514', null, 'OFFICE a later correction needs a reason');
+select public.asm_attempt_dates_correct(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', (pg_temp.s('ou_mark')::date - 2)::text, 'reason', 'typed the wrong day'));
+select pg_temp.as_postgres();
+select ok(exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.kind = 'correction' and c.reason = 'typed the wrong day'), 'OFFICE a correction is audited with its reason');
+-- VIEW-AS-GUARD: a session that began right after an admin's switch is Switch view
+insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
+values ('a5000000-0000-0000-0000-000000000001', 'Asm Admin', 'student', 'a5000000-0000-0000-0000-000000000011', 'Sam Student', 'student');
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e550000-0000-4000-8000-000000000001', 'a5000000-0000-0000-0000-000000000011', now(), now()),
+  ('5e550000-0000-4000-8000-000000000002', 'a5000000-0000-0000-0000-000000000011', now() - interval '1 hour', now());
+select set_config('request.jwt.claim.sub', 'a5000000-0000-0000-0000-000000000011', true);
+select set_config('request.jwt.claims', '{"sub": "a5000000-0000-0000-0000-000000000011", "role": "authenticated", "session_id": "5e550000-0000-4000-8000-000000000002"}', true);
+select ok(public.admin_view_current() is null, 'VIEW the person''s own session is not Switch view');
+select set_config('request.jwt.claims', '{"sub": "a5000000-0000-0000-0000-000000000011", "role": "authenticated", "session_id": "5e550000-0000-4000-8000-000000000001"}', true);
+select is(public.admin_view_current()->>'adminName', 'Asm Admin', 'VIEW the session the admin''s switch opened is Switch view, naming the admin');
+select throws_ok($$insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name) values ('e5000000-0000-0000-0000-000000000011', 'unit-asm-1', 'C', 'a5000000-0000-0000-0000-000000000011', 'trainer', 'Sam')$$,
+  '42501', null, 'VIEW a unit result is refused in Switch view');
+select throws_ok(format($$insert into public.asm_pdf_signatures(attempt_id, slot, signer_user, signer_name, method, signature_png) values ('%s', 'decl:9', 'a5000000-0000-0000-0000-000000000011', 'Sam', 'drawn', 'x')$$, pg_temp.v('ou_att')),
+  '42501', null, 'VIEW signing is refused in Switch view');
+select throws_ok(format($$update public.asm_office_use set note = 'x' where id = '%s'$$, pg_temp.v('ou')), '42501', null, 'VIEW office use is refused in Switch view');
+update public.asm_assignments set notes = 'written in switch view' where id = pg_temp.v('assignment');
+select is((select admin_name || '/' || table_name || '/' || op from public.admin_view_writes where row_id = pg_temp.s('assignment') order by id desc limit 1), 'Asm Admin/public.asm_assignments/UPDATE',
+  'VIEW any write in Switch view records the real admin');
+select set_config('request.jwt.claims', '', true);
 select * from finish();
 rollback;

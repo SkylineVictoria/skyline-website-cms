@@ -8,7 +8,7 @@ import { asmStudent, fmtDateTime, OUTCOME_LABEL, STATE_LABEL } from "@/lib/asses
 export interface MyAssessment {
   assignmentId: string; assessmentId: string; title: string; code: string | null; description: string; unitCode: string | null; unitName: string | null; courseName: string; batchName: string;
   availableFrom: string; dueAt: string; lateUntil: string | null; status: string; maxAttempts: number;
-  attempts: { id: string; attemptNo: number; state: string; outcome: string | null; submittedAt: string | null; dueAt: string | null; receiptNo: string | null; acknowledgedAt?: string | null }[];
+  attempts: { id: string; attemptNo: number; state: string; outcome: string | null; submittedAt: string | null; dueAt: string | null; receiptNo: string | null; acknowledgedAt?: string | null; finalising?: boolean }[];
   events: { kind: string; title: string; startsAt: string; endsAt: string | null; room: string | null }[];
 }
 
@@ -19,6 +19,8 @@ function statusOf(a: MyAssessment): { label: string; tone: "primary" | "accent" 
   const now = Date.now();
   if (!last) return now < new Date(a.availableFrom).getTime() ? { label: `Opens ${fmtDateTime(a.availableFrom)}`, tone: "muted" } : now > new Date(a.dueAt).getTime() ? { label: "Overdue · not started", tone: "warn" } : { label: "Not started", tone: "accent" };
   if (last.state === "draft") return now > new Date(last.dueAt ?? a.dueAt).getTime() ? { label: `Overdue · attempt ${last.attemptNo} in progress`, tone: "warn" } : { label: `Attempt ${last.attemptNo} in progress`, tone: "accent" };
+  // ASM-OFFICE-USE (owner 2026-12-01 decision G): a final result shows once office use is done
+  if (last.state === "final" && last.finalising) return { label: "Result being finalised", tone: "primary" };
   if (last.state === "final") return { label: last.outcome ? OUTCOME_LABEL[last.outcome] : "Final", tone: last.outcome === "S" ? "success" : "warn" };
   return { label: STATE_LABEL[last.state] ?? last.state, tone: "primary" };
 }

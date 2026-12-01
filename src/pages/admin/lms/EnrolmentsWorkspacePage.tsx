@@ -722,14 +722,13 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // UNIT-BATCH-OPTIONS (owner, 2026-12-01): "Move to batch…" lists every batch still running the unit from a date (the return date for a paused
   // student), with hours, seats and clashes, and moves the student there.
   const [picking, setPicking] = useState<string | null>(null);
-  const [pickFrom, setPickFrom] = useState("");
   const [opts, setOpts] = useState<BatchOption[] | null>(null);
   const loadOptions = async (unitId: string, from: string) => {
     setOpts(null); setError("");
     const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: unitId, p_from: from || null });
     if (e) { setError(e.message); setOpts([]); return; }
     const r = data as { from: string; options: BatchOption[] };
-    setPickFrom(r.from); setOpts(r.options);
+    setOpts(r.options);
   };
   const openPick = (unitId: string) => {
     if (picking === unitId) { setPicking(null); return; }
@@ -829,24 +828,35 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <td className="px-3 py-2 text-right">{u.state === "finished" || ended ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
           : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>{picking === u.unitId ? "Close" : "Change…"}</button>}</td>
       </tr>
-      {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-2 text-xs" data-testid="unit-batch-options">
-        <div className="mb-2 flex flex-wrap items-end gap-2">
-          <span className="font-semibold text-foreground-800">Change {u.code}{missOf(u.unitId) ? ` · ${hrs(missOf(u.unitId)!.missedHours)} missed` : ""}</span>
-          {u.regularStart && u.label !== "Regular" ? <button type="button" className={btn} disabled={busy} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>Back to Regular ({fmtD(u.regularStart)} – {fmtD(u.regularEnd)})</button> : null}
-          {cal.intake && u.batchType !== "catch_up" ? <button type="button" className={btn} disabled={busy} onClick={() => openMove(u)}>Catch-up batch of its own…</button> : null}
-          <label>From<input type="date" className={input} value={pickFrom} onChange={(e) => { setPickFrom(e.target.value); void loadOptions(u.unitId, e.target.value); }} /></label>
-          <button type="button" className={btn} onClick={() => setPicking(null)}>Close</button>
-        </div>
-        {opts === null ? <p>Loading…</p> : !opts.length ? <p>No other batch runs {u.code} from {fmtD(pickFrom)}: use Catch-up batch of its own….</p>
-          : <table className="w-full text-left"><thead className="text-[10px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Batch</th><th className="py-1 pr-2">Dates</th><th className="py-1 pr-2">From {fmtD(pickFrom)}</th><th className="py-1 pr-2">Seats</th><th className="py-1 pr-2">Clashes</th><th /></tr></thead>
-            <tbody>{opts.map((o) => <tr key={o.unitBatchId} className="border-t border-background-200">
-              <td className="py-1 pr-2"><b>{o.batch}</b> <span className="text-foreground-500">· {o.type === "catch_up" ? "Catch-up" : o.type === "prerequisite" ? "Prerequisite" : "Regular"}{o.ownIntake ? " · own intake" : o.intake ? ` · ${o.intake}` : ""}</span></td>
-              <td className="py-1 pr-2">{fmtD(o.start)} – {fmtD(o.end)}</td>
-              <td className="py-1 pr-2">{o.classes} classes · {hrs(o.hours)}{missOf(u.unitId) && Number(o.hours) < Number(missOf(u.unitId)!.missedHours) ? <span className="text-amber-700"> (less than missed)</span> : null}</td>
-              <td className="py-1 pr-2">{o.seatsLeft == null ? "no limit" : o.seatsLeft}</td>
-              <td className="py-1 pr-2">{o.clashes ? <span className="text-red-700">{o.clashes}</span> : 0}</td>
-              <td className="py-1 text-right">{o.current ? <span className="text-green-800">Current</span> : <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy} onClick={() => void moveTo(u.code, o)}>Move here</button>}</td>
-            </tr>)}</tbody></table>}
+      {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-3 text-sm" data-testid="unit-batch-options">
+        {/* CHANGE-PANEL (owner, 2026-12-01: "not making sense"): plain choices, no repeated batch rows: where it is now, its next run in Regular,
+            a catch-up batch already running it, or a catch-up batch of its own. */}
+        {(() => {
+          const others = (opts ?? []).filter((o) => !o.current);
+          const nextRegular = u.label === "Regular" ? others.filter((o) => o.type === "regular" && o.start > (u.start ?? "")).sort((x, y) => x.start.localeCompare(y.start))[0] : undefined;
+          const catchUps = others.filter((o) => o.type === "catch_up");
+          const choice = "flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-background-200 bg-white px-3 py-2 text-left hover:border-primary-400 disabled:opacity-50";
+          return <div className="max-w-2xl space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-foreground-900">Change {u.code}{missOf(u.unitId) ? <span className="font-normal text-red-700"> · {hrs(missOf(u.unitId)!.missedHours)} missed</span> : null}</p>
+              <button type="button" className={btn} onClick={() => setPicking(null)}>Close</button>
+            </div>
+            <p className="rounded-md bg-background-100 px-3 py-2 text-xs">Now: <b>{u.state === "placed" ? `${u.label} · ${fmtD(u.start)} – ${fmtD(u.end)}` : "not in a class"}</b></p>
+            {opts === null ? <p className="text-xs text-foreground-500">Loading…</p> : <>
+              {u.regularStart && u.label !== "Regular" ? <button type="button" className={choice} disabled={busy} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>
+                <span><b>Back to Regular</b><span className="block text-xs text-foreground-600">{fmtD(u.regularStart)} – {fmtD(u.regularEnd)}</span></span><i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+              {nextRegular ? <button type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, nextRegular)}>
+                <span><b>Take it in the next cycle</b><span className="block text-xs text-foreground-600">Regular · {fmtD(nextRegular.start)} – {fmtD(nextRegular.end)} · {nextRegular.classes} classes{nextRegular.clashes ? ` · ${nextRegular.clashes} clash(es)` : ""}</span></span>
+                <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+              {catchUps.map((o) => <button key={o.unitBatchId} type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, o)}>
+                <span><b>Join {o.batch}</b><span className="block text-xs text-foreground-600">Catch-up · {fmtD(o.start)} – {fmtD(o.end)} · {o.classes} classes, {hrs(o.hours)}{o.clashes ? ` · ${o.clashes} clash(es)` : ""}</span></span>
+                <i className="ri-arrow-right-line" aria-hidden="true" /></button>)}
+              {cal.intake && u.batchType !== "catch_up" ? <button type="button" className={choice} disabled={busy} onClick={() => openMove(u)}>
+                <span><b>Catch-up batch of its own…</b><span className="block text-xs text-foreground-600">New dates for this student: weekly class, trainer and room from the free ones</span></span>
+                <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+            </>}
+          </div>;
+        })()}
       </td></tr> : null}
 </Fragment>)}</tbody>
     </table></div>

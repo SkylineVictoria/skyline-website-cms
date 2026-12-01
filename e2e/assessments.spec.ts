@@ -651,7 +651,19 @@ async function cpcSubmit(page: Page, email: string, base: string, attemptNo: num
       await answerStep(page, `Answer to ${key}`);
       await expect(page.getByTestId("autosave")).toContainText(/Saved/, { timeout: 10_000 });
     }
-  } else await expect(page.getByTestId("resubmission")).toContainText(`Attempt ${attemptNo}`, { timeout: 30_000 });
+  } else {
+    await expect(page.getByTestId("resubmission")).toContainText(`Attempt ${attemptNo}`, { timeout: 30_000 });
+    // ASM-RESUBMISSION-CARRY: Satisfactory before = locked and read-only; the Not Satisfactory question (2.3) is editable with the trainer's comment
+    await page.goto(`${base}?step=q-1.1`);
+    await expect(page.getByTestId("locked-question")).toContainText("Satisfactory in attempt", { timeout: 30_000 });
+    await expect(page.getByTestId("answer-locked").locator("textarea, input").first()).toBeDisabled();
+    if (attemptNo === 2) await shot(page, "resubmission-locked-question");
+    await page.goto(`${base}?step=q-2.3`);
+    await expect(page.getByTestId("previous-mark")).toContainText("Not yet satisfactory", { timeout: 30_000 });
+    await expect(page.getByTestId("locked-question")).toHaveCount(0);
+    await answerStep(page, `Attempt ${attemptNo} answer to 2.3`);
+    await expect(page.getByTestId("autosave")).toContainText(/Saved/, { timeout: 10_000 });
+  }
   for (const step of ["decl-1-19", "decl-2-46"]) {
     await page.goto(`${base}?step=${step}`);
     await signHere(page, page.getByTestId("sign-declaration"));
@@ -663,16 +675,71 @@ async function cpcSubmit(page: Page, email: string, base: string, attemptNo: num
   await page.getByTestId("submit").click();
 }
 /** The trainer opens the attempt from Pending marking on /staff/assessments, marks every question (2.3 NYS on an NYS decision), signs and releases. */
-async function cpcMark(page: Page, email: string, studentName: string, attemptNo: number, outcome: "S" | "NYS"): Promise<void> {
+async function cpcMark(page: Page, email: string, studentName: string, attemptNo: number, outcome: "S" | "NYS", checks = false, carried = 0): Promise<void> {
   await signInStaff(page, email, "/staff/assessments");
   const row = page.locator("li").filter({ hasText: studentName }).filter({ hasText: `attempt ${attemptNo}` });
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.getByRole("button", { name: "Mark", exact: true }).click();
   await expect(page.getByTestId("pdf-marking")).toBeVisible({ timeout: 30_000 });
-  for (const key of CPC_KEYS) await markQuestion(page, key, outcome === "NYS" && key === "2.3" ? "NYS" : "S", outcome === "NYS" && key === "2.3" ? `Attempt ${attemptNo}: add the safe method of use.` : undefined);
-  await page.getByTestId("marking-view-pages").click();
-  await tickEvidence(page, "yes");
+  // ASM-RESUBMISSION-CARRY: the questions Satisfactory in the previous attempt of the round are carried, marked and locked
+  await expect(page.locator("[data-testid=mark-status][data-carried=true]")).toHaveCount(carried, { timeout: 30_000 });
+  if (carried) {
+    await page.locator("[data-testid=marking-question][data-key='1.1'] button").first().click();
+    await expect(page.getByTestId("carried-mark")).toContainText("Satisfactory in attempt");
+    await expect(page.getByTestId("q-mark-NYS")).toBeDisabled();
+    await expect(page.getByTestId("q-left")).toContainText(`${14 - carried} to mark, ${carried} carried`);
+    if (checks) await shot(page, "resubmission-carried-mark");
+  }
+  for (const key of CPC_KEYS) {
+    if (await page.locator(`[data-testid=marking-question][data-key='${key}'] [data-carried=true]`).count()) continue;
+    await markQuestion(page, key, outcome === "NYS" && key === "2.3" ? "NYS" : "S", outcome === "NYS" && key === "2.3" ? `Attempt ${attemptNo}: add the safe method of use.` : undefined);
+  }
+  await expect(page.getByTestId("q-left")).toContainText("All questions marked");
+  // ASM-MARKING-CONSISTENCY: the marking checklist is answered in the side panel (progress 0/13 -> 13/13)
+  const card = page.getByTestId("checklist-card");
+  await expect(card.getByTestId("checklist-progress")).toHaveText(/Marking checklist \d+\/13/);
+  if (checks) {
+    await expect(card.getByTestId("checklist-progress")).toHaveText("Marking checklist 0/13");
+    // a "Before the result can be released" item goes to its checklist row
+    const item = page.getByTestId("missing-item").filter({ hasText: "Marking checklist, page 17" }).first();
+    const group = (await item.getAttribute("data-group")) ?? "";
+    await item.click({ timeout: 10_000 });
+    await expect(card.locator(`[data-testid=checklist-row][data-group="${group}"]`)).toBeInViewport({ timeout: 10_000 });
+    await shot(page, "checklist-card");
+  }
+  if (carried) {
+    await expect(card.getByTestId("checklist-suggested").first()).toBeVisible();
+    await card.getByTestId("checklist-confirm-all").click();
+    await expect(card.getByTestId("checklist-suggested")).toHaveCount(0);
+  }
+  for (const r of await card.getByTestId("checklist-row").all()) if ((await r.getAttribute("data-answer")) !== "yes") await r.getByTestId("checklist-yes").click();
+  await expect(card.getByTestId("checklist-progress")).toHaveText("Marking checklist 13/13");
   await expect(page.getByTestId("marking-missing")).toHaveCount(0);
+  // the overall result follows the marks: the contradicting button is disabled, with the reason
+  if (outcome === "NYS") {
+    await expect(page.getByTestId("overall-S")).toBeDisabled();
+    await expect(page.getByTestId("overall-reason")).toContainText("is Not Satisfactory");
+  } else {
+    await expect(page.getByTestId("overall-NYS")).toBeDisabled();
+    if (checks) {
+      const plagiarism = card.getByTestId("checklist-row").filter({ hasText: "free from plagiarism" }).first();
+      await expect(plagiarism.getByTestId("checklist-affects")).toBeVisible();
+      await plagiarism.getByTestId("checklist-no").click();
+      await expect(page.getByTestId("overall-S")).toBeDisabled();
+      await expect(page.getByTestId("overall-NYS")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("overall-reason")).toContainText("free from plagiarism");
+      await shot(page, "overall-follows-checklist");
+      await plagiarism.getByTestId("checklist-yes").click();
+      await expect(page.getByTestId("overall-NYS")).toBeDisabled();
+      // a record-only row answered No does not change the result
+      const timeframe = card.getByTestId("checklist-row").filter({ hasText: "agreed timeframe" }).first();
+      await expect(timeframe.getByTestId("checklist-affects")).toHaveCount(0);
+      await timeframe.getByTestId("checklist-no").click();
+      await expect(page.getByTestId("overall-S")).toBeEnabled();
+      await timeframe.getByTestId("checklist-yes").click();
+    }
+  }
+  await page.getByTestId("marking-view-pages").click();
   if (outcome === "NYS") await page.getByTestId("task-feedback").nth(1).fill("Q3 needs the safe methods of use.");
   await page.getByTestId(`overall-${outcome}`).click();
   await page.getByTestId("overall-feedback").fill(`Attempt ${attemptNo}: ${outcome}`);
@@ -763,8 +830,20 @@ test("ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; t
 
   step("4-5 Gourav marks attempts 1, 2 and 3 Not Yet Satisfactory from his assessments page");
   for (const n of [1, 2, 3]) {
-    if (n > 1) { await cpcSubmit(page, s1.email, base, n); await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 }); }
-    await cpcMark(page, g.email, s1.name, n, "NYS");
+    if (n > 1) {
+      // ASM-RESUBMISSION-CARRY: the database refuses a change to a carried answer, whoever sends it
+      const open = sql(`select id from public.asm_attempts where assignment_id = '${assignment}' and student_id = '${s1.student}' and attempt_no = ${n}`);
+      const resp = JSON.parse(sql(`select responses::text from public.asm_attempts where id = '${open}'`));
+      const field = sql(`select f->>'id' from public.asm_versions v cross join lateral jsonb_array_elements(v.template->'fields') f where v.id = (select version_id from public.asm_attempts where id = '${open}') and f->>'role' = 'student' and f->>'questionKey' = '1.1' limit 1`);
+      const locked = await (await signedInClient(s1.email)).rpc("asm_student", { p_action: "draft_save", p_data: { attemptId: open, responses: { ...resp, pdf: { ...resp.pdf, [field]: "Changed" } } } });
+      expect(locked.error?.message ?? "").toMatch(/Satisfactory in attempt \d+ and is locked/);
+      await cpcSubmit(page, s1.email, base, n); await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
+      // while the attempt is open for marking: the carried marks are still attempt 1's (cumulative) and the trainer cannot change them
+      expect(sql(`select count(*) || '|' || min(origin_round_no) from public.asm_results where attempt_id = '${open}' and carried_from_attempt_id is not null and criterion_id is null`)).toBe("13|1");
+      const changed = await (await signedInClient(g.email)).rpc("asm_trainer", { p_action: "mark_save", p_data: { id: open, results: [{ questionId: "1.1", outcome: "NYS" }] } });
+      expect(changed.error?.message ?? "").toMatch(/Satisfactory in attempt 1 and its mark is locked/);
+    }
+    await cpcMark(page, g.email, s1.name, n, "NYS", n === 1, n > 1 ? 13 : 0);
     await expect.poll(() => sql(`select state from public.asm_attempts where assignment_id = '${assignment}' and student_id = '${s1.student}' and attempt_no = ${n}`), { timeout: 30_000 }).toBe(n < 3 ? "returned" : "final");
   }
   expect(attempts(s1.student)).toBe("1:returned:NYS,2:returned:NYS,3:final:NYS");
@@ -818,11 +897,11 @@ test("ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; t
   await expect(page.getByTestId("reset-note")).toContainText("this is attempt 1 of 3", { timeout: 30_000 });
   await cpcSubmit(page, s1.email, base, 1, true);
   await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
-  await cpcMark(page, g.email, s1.name, 1, "NYS");
+  await cpcMark(page, g.email, s1.name, 1, "NYS", false, 0); // a reset round starts fresh: nothing carried or locked
   await expect.poll(() => attempts(s1.student), { timeout: 30_000 }).toBe("1:returned:NYS,2:returned:NYS,3:final:NYS,4:returned:NYS,5:draft:-");
   await cpcSubmit(page, s1.email, base, 2);
   await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
-  await cpcMark(page, g.email, s1.name, 2, "S");
+  await cpcMark(page, g.email, s1.name, 2, "S", true, 13);
   await expect(page.getByTestId("stored-final")).toContainText("Sign-off copy", { timeout: 60_000 });
   expect(attempts(s1.student)).toBe("1:returned:NYS,2:returned:NYS,3:final:NYS,4:returned:NYS,5:final:S");
   const att5 = sql(`select id from public.asm_attempts where assignment_id = '${assignment}' and student_id = '${s1.student}' and attempt_no = 5`);
@@ -850,7 +929,7 @@ test("ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; t
   expect(sql(`select (a.due_at = g.late_until)::text from public.asm_attempts a join public.asm_assignments g on g.id = a.assignment_id where a.assignment_id = '${assignment}' and a.student_id = '${s2.student}' and a.attempt_no = 2`)).toBe("true");
   await cpcSubmit(page, s2.email, base, 2);
   await expect(page.getByTestId("pdf-results")).toContainText(/receipt/i, { timeout: 20_000 });
-  await cpcMark(page, g.email, s2.name, 2, "S");
+  await cpcMark(page, g.email, s2.name, 2, "S", false, 13); // ASM-RESUBMISSION-CARRY: attempt 2 carries the 13 Satisfactory questions of attempt 1
   await expect.poll(() => attempts(s2.student), { timeout: 60_000 }).toBe("1:returned:NYS,2:final:S");
   await signInStaff(page, s2.email, base);
   await expect(page.getByTestId("overall-outcome")).toHaveText("Competent", { timeout: 30_000 });

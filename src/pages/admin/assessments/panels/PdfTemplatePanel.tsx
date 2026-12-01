@@ -7,6 +7,7 @@ import FieldEditor, { type EditorField, type EditorOwner, type EditorSlot, type 
 import { AUTO_KEYS, SUBMISSION_OPTIONS, templateProblems, type AutoKey, type FieldKind, type FieldRole, type PdfTemplate, type TemplateField } from "@/lib/assessment/pdfTemplate/model";
 import { detectWorkbookAny, downloadWorkbook, loadTemplate, saveLayoutProfile, saveTemplate, unitInWorkbook, uploadWorkbook, type AnyLayoutRun, type TemplateState } from "@/lib/assessment/pdfTemplate/api";
 import { toFraction } from "@/lib/assessment/pdfTemplate/model";
+import { checklistRole } from "@/lib/assessment/pdfTemplate/output";
 import { checkUnit, unitDecisionError, type UnitCheck } from "@/lib/assessment/workbookFiling";
 import { takePendingWorkbook } from "@/lib/assessment/pdfTemplate/pending";
 import { asmAdmin } from "@/pages/admin/lib/assessments";
@@ -27,7 +28,7 @@ const KINDS: Record<FieldKind, FieldKindSpec> = {
 
 type Field = EditorField<FieldKind>;
 const toEditor = (f: TemplateField): Field => ({ key: f.id, type: f.kind, owner: f.role, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: !!f.required, label: f.label,
-  meta: { questionKey: f.questionKey, dataKey: f.dataKey ?? null, option: f.option ?? null, group: f.group ?? null, attempt: f.attempt ?? null, table: f.table ?? null, step: f.step ?? null, slot: f.slot ?? null, checklist: f.checklist ?? null, origin: f.origin ?? null, review: f.review ?? null } });
+  meta: { questionKey: f.questionKey, dataKey: f.dataKey ?? null, option: f.option ?? null, group: f.group ?? null, attempt: f.attempt ?? null, table: f.table ?? null, step: f.step ?? null, slot: f.slot ?? null, checklist: f.checklist ?? null, outcomeRole: f.outcomeRole ?? null, origin: f.origin ?? null, review: f.review ?? null } });
 const fromEditor = (f: Field): TemplateField => {
   const m = (f.meta ?? {}) as Partial<TemplateField>;
   const out: TemplateField = { id: f.key, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, role: f.owner as FieldRole, kind: f.type, questionKey: m.questionKey ?? null, label: f.label };
@@ -40,6 +41,7 @@ const fromEditor = (f: Field): TemplateField => {
   if (m.step) out.step = m.step;
   if (m.slot) out.slot = m.slot;
   if (m.checklist) out.checklist = m.checklist;
+  if (m.outcomeRole) out.outcomeRole = m.outcomeRole;
   if (m.origin) out.origin = m.origin;
   if (m.review) out.review = m.review;
   return out;
@@ -283,6 +285,13 @@ function FieldDetails({ field, update, questions, onReview }: { field: Field; up
       <label className="block text-xs">Group<input value={meta.group ?? ""} maxLength={80} onChange={(e) => setMeta({ group: e.target.value || null })} className={input} /></label>
       <label className="block text-xs">Option<input value={meta.option ?? ""} maxLength={20} onChange={(e) => setMeta({ option: e.target.value || null })} className={input} placeholder={field.type === "yes_no" ? "yes / no" : "1–5"} /></label>
     </div> : null}
+    {/* // rule-policy: technical asm-checklist-role ASM-MARKING-CONSISTENCY (owner 2026-11-30 decision A): an admin sets each Evidence Outcome row's role; empty = by its wording. */}
+    {field.owner === "trainer" && field.type === "yes_no" && (meta.checklist === "evidence" || (meta.checklist === "performance" && !meta.questionKey)) ? <label className="block text-xs">Counts for the result
+      <select value={meta.outcomeRole ?? ""} onChange={(e) => setMeta({ outcomeRole: (e.target.value || null) as TemplateField["outcomeRole"] })} className={input} data-testid="tpl-field-outcome-role">
+        {/* // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30, decisions A-B): checklist row roles and the overall result follow the marks; no configurable value. */}
+        <option value="">By its wording ({checklistRole({ label: field.label } as TemplateField) === "required" ? "required" : "record only"})</option>
+        <option value="required">Required for Competent (No makes the result Not Yet Competent)</option>
+        <option value="record">Record only</option></select></label> : null}
     {field.owner === "trainer" ? <label className="block text-xs">Attempt
       <select value={String(meta.attempt ?? "")} onChange={(e) => setMeta({ attempt: e.target.value ? Number(e.target.value) : null })} className={input}>
         <option value="">Any</option><option value="1">First</option><option value="2">Second</option><option value="3">Third</option></select></label> : null}

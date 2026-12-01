@@ -1544,3 +1544,68 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - asm_admin assignment_student_set: a later end date needs `reason`; audited as student_extension (oldEndAt, oldDueAt, newDueAt, reason). Student list carries endAt, extensionNeeded, resets.
 - asm_admin assignment_attempt_reset_preview / assignment_attempt_reset ({id: assignment, studentId, mode keep|remove, reason}): table asm_attempt_resets; attempts count after the latest reset and are numbered within their round (asm_attempt_round_no / asm_attempt_round, JSON attemptNo; absoluteAttemptNo = stored). Remove hides earlier attempts (asm_attempt_hidden: RLS, student / trainer helpers, bundle, history); deletes them only for a test student (ZZ / @blackhole.postmarkapp.com) under asm.reset_delete_ids, files queued in storage_cleanup_queue. Refused while an attempt waits for marking, on a final S, on a current C unit outcome, or with no attempt since the last reset. Audited as attempt_reset.
 - The limit override is gone: asm_next_attempt ignores p_override (old attempt_limit_override audit rows remain). asm_outcome_to_avetmiss counts the current round for 30 / 70.
+
+## ASM-MARKING-CONSISTENCY: the overall result follows the marks (20261130235000, APPLIED hosted 2026-11-30)
+- asm_checklist_role(field): an Evidence Outcome row's role, the template field's outcomeRole ("required" / "record", set per row on the PDF template tab) else its wording (plagiarism / collusion / cheating, covering all the questions, all the templates / report, role-play, length / depth / format = required; timeframe, AI tools, verbal-questioning authenticity = record). Same rule as output.ts checklistRole.
+- asm_marking_outcome(template, attempt) -> {outcome S | NYS | null, reasons, message}: NYS when a question is Not Satisfactory or a required row is No; S when every question is S and every ticked row is answered with the required ones Yes.
+- asm_trainer mark_return refuses a contradicting decision (ok false, code outcome_mismatch), both ways. Marking screen: side-panel checklist card with progress, clickable "Before the result can be released" items, the contradicting button disabled with the reason.
+
+## Resubmission carry and locks (20261201019000)
+- A resubmission opened from the previous decided attempt of the same round (asm_open_attempt -> asm_carry_forward) copies each Satisfactory question's marks as locked rows (asm_results.carried_from_attempt_id, origin_attempt_id / origin_round_no / origin_marked_by / origin_marked_at) and records the carry in asm_attempt_carry (source, questions, evaluation_locked, skipped, via open / backfill). A reset round's first attempt has no source.
+- Locks in the database: asm_results_carry_lock (a carried mark cannot change or be deleted; an unchanged save keeps it), asm_attempts_carry_lock (the student's carried answers / learner evaluation and the trainer's checklist ticks of a carried question), asm_evidence_carry_lock (files of a carried question). asm_attempt_json returns `carry` and each result's `carried`.
+- Backfill for attempts already open (draft / submitted / marking): asm_carry_forward(id, 'backfill') per attempt (insert-only, idempotent); hosted had none to carry at release.
+
+## Exception closed by an allocation (20261201020000)
+- batch_allocations_close_exceptions: an allocation that is (or becomes) active / suspended / completed resolves the open no_prerequisite_batch / no_regular_batch / no_catchup_batch / capacity_full exceptions of that enrolment and unit, with a note naming the batch and dates. Conflicts, break reviews and calendar notices stay open. Manual resolve with a reason: LMS-EXC-01 (backlog; RPC scheduling_exception_resolve exists).
+
+## Unit enrolment from the allocation (20261201030000)
+- batch_allocations_unit_enrolment -> unit_enrolment_ensure(enrolment, unit): reuses any lms_unit_students row for the student + course + unit (any intake, any source), else creates it from existing data (unit batch dates, enrolment funding, course delivery mode, location from avetmiss_batch_location, which now also reads the allocated unit batch's classroom); a missing AVETMISS value leaves no row and the allocation stands. Then unit_enrolment_apply_parked applies a trainer outcome parked as no_unit_enrolment (asm_outcome_apply, the unchanged rule moved out of asm_outcome_to_avetmiss) and closes its reconcile rows.
+- aXcelerate-linked students are skipped: unit_enrolment_from_skyline_allowed(student) (AVETMISS.md AVM-ACT-04; lifting it is AVM-SRC-01).
+
+## NAT end date on the institution's day (20261201040000)
+- avetmiss_nat_problems: "final outcome NN needs its actual end date (not in the future)" compares with course_intake_today() (general.time_zone), not current_date (UTC). The outcome-85 check and avetmiss_nat_build's 85 / 70 choice still use current_date.
+
+## Cohort containers (20261130235500)
+- cohort_groups + intake_batches.group_id; cohort_group_create(course, calendar, start, name, capacity, override_reason), cohort_group_unit_add(group, type, unit, start, end, week), cohort_group_delete(group), cohort_groups_overview(); cohort_change_start keeps the container.
+
+## LMS restructure phase 5: pause and return (20261130235900)
+- enrolment_pauses (trigger on intake_enrolment_status_history), enrolment_catch_ups, enrolment_on_catch_up, enrolment_return_plan(enrolment, date), enrolment_return_complete(enrolment, date, plan, rejoin, note), cohort_close_if_finished (+ triggers on student_units / batch_allocations), cohort_exceptions(cohort); enrolments_workspace / enrolment_workspace_extra return pause and catch-up fields.
+
+## Prerequisite batches with all prerequisite units (20261201001000)
+- course_prereq_units(course), prereq_batch_plan(course, start), prereq_batch_create(course, start, week, capacity, group); cohort_group_create skips the Prerequisite batch for a course without prerequisite units.
+
+## Imported cohort / intake (20261201002000)
+- cohort_groups.imported; enrolment_calendar, imported_cohort_for, imported_place, imported_place_safe, trigger imported_place_after_run on axcelerate_import_runs (status -> done), imported_place_course(course), imported_waiting(); cohort_groups_overview returns imported, unitsFinished, unitsTotal, catchUp.
+
+## VoE shared week (20261201003000)
+- cohort_create: booked-week classes are made once per day and time, overlapping ones skipped, and shared in turn by units running on the same day (VoE).
+
+## Catch-up assignment (20261201004000)
+- cohort_catch_up_needed(group), catch_up_assign(group, enrolment, unit, start, end, week).
+
+## One intake per student, intake calendar (20261201005000)
+- trigger batch_students_keep_intake_home (aXcelerate import keeps a cohort / intake home), imported_place archives other homes, cohort_group_calendar(group).
+
+## Units outside the course, enrolment calendar, CoE / VoE from the enrolment (20261201006000, 20261201007000)
+- enrolment_outside_units + outside_unit_decide(id, decision, course unit, note, start, end); axcelerate_import_unit_results keeps units not in the course; enrolment_full_calendar(enrolment); enrolment_calendar uses enrolment_type first.
+
+## Move a unit back to the Regular batch (20261201008000)
+- regular_assign(group, enrolment, unit); enrolment_full_calendar returns regularStart / regularEnd.
+
+## Imported students wait for the course setup (20261201009000) and the import asks before building setup (20261201010000)
+- course_import_setup(course, calendar), imported_setup_status(); imported_place waits (waiting 'setup') until the setup matches the master calendar.
+- axcelerate_import_setup_choice(yes / no) before an import; tables axcelerate_import_choices, axcelerate_new_courses. Master calendars and weekly class times come from aXcelerate only for a course the import created with Yes; a course already in Skyline is never changed (no units, hours, calendars or class times).
+
+## The import's CoE / VoE (20261201011000, 20261201012000)
+- axcelerate_import_setup_choice(p_import, p_calendars text[]) replaces the one-argument version. Only the ticked master calendars are built for a course the import creates; axcelerate_student_calendar decides a student's CoE / VoE; tables axcelerate_run_students, columns calendars on axcelerate_import_choices / axcelerate_new_courses.
+- 20261201013000: the master calendar question is asked after the run (axcelerate_run_new_courses, axcelerate_course_setup_decide); axcelerate_import_setup_choice is no longer used by the screens.
+- 20261201014000 progress_tracking: problems on finished units are closed (triggers on scheduling_exceptions / student_units); enrolment_full_calendar returns resultDate / outcomeCode.
+- 20261201015000 missed_hours: enrolment_missed(enrolment), session_hours(); enrolment_return_plan returns hours / missedHours / unitHours.
+- 20261201016000 unit_batch_options: enrolment_unit_batch_options(enrolment, unit, from) for the enrolment calendar's Move to batch.
+- 20261201017000 catch_up_preview(group, enrolment, unit, start, end, week, hours): preview of a catch-up placement (classes, hours, suggested end, clashes).
+- 20261201018000 catch_up_guided: catch_up_need, catch_up_dates, catch_up_slots(group, enrolment, unit, start, hours), catch_up_place(...) (checked placement; deferred students are placed by the Return wizard).
+- 20261201050000 status_dates + 20261201051000 status_dates_fix: qualification_status_date_problems (checked by qualification_set_status), qualification_status_missed.
+- 20261201052000 catch_up_many_and_joiner: several Catch-up batches per intake (catch_up_batch_create, catch_up_batch_unit_add), mid-intake joiner order in cohort_add_member, catchUps in cohort_groups_overview.
+- 20261201053000 one_rolling_intake: one live intake per course and calendar; intake_batch_units.cycle; intake_roll_forward(group, until).
+- 20261201054000 catch_up_consolidate: one catch-up batch for several missed units; catch_up_place makes a batch of its own.
+- 20261201055000 regular_master_only: triggers regular_master_guard on intake_batch_units / class_sessions (an intake's Regular batch changes only by the system: lms.master_sync).

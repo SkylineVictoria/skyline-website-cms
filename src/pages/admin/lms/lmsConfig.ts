@@ -33,7 +33,7 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "setup-rooms", label: "Rooms", route: "/admin/lms/locations", icon: "ri-door-open-line", dependencies: [] },
   { id: "setup-compliance", label: "Compliance settings", route: "/admin/lms/setup-compliance", icon: "ri-shield-check-line", dependencies: [] },
   // LMS-RESTRUCTURE phase 2: cohorts (home cohort per student; regular cohorts follow the CoE / VoE master calendar).
-  { id: "cohorts", label: "Cohorts", route: "/admin/lms/cohorts", icon: "ri-group-line", dependencies: ["course"] },
+  { id: "cohorts", label: "Cohort / Intake", route: "/admin/lms/cohorts", icon: "ri-group-line", dependencies: ["course"] },
   { id: "unit-batches", label: "Unit batches", route: "/admin/lms/unit-batches", icon: "ri-stack-line", dependencies: ["course"] },
   { id: "enrolments", label: "Qualification / Enrolment", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
   // Timetable: three links (TIMETABLE-TIDY, owner 2026-11-28: "remove all garbage calendars"): one calendar of every class, Create
@@ -69,7 +69,7 @@ type Workspace = {
 // rule-policy: technical simple-menu Links to existing LMS screens and their in-page navigation.
 export const LMS_WORKSPACES: readonly Workspace[] = [
   { id: "enrolments", label: "Qualification / Enrolment", icon: "ri-user-follow-line", route: "/admin/lms/enrolments", badge: "pendingEnrolments" },
-  { id: "cohorts", label: "Cohorts", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
+  { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
     { route: "/admin/lms/unit-batches", label: "Unit batches" },
   ] },
   // rule-policy: technical simple-menu Timetable destinations use the existing scheduling and attendance screens.

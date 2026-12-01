@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
@@ -78,7 +78,33 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   const reasons = reasonList ? q.reasons.filter((r) => r.status === reasonList) : [];
   const reason = reasons.find((r) => r.id === reasonId);
   const needsResume = to === "deferred" || to === "suspended";
-  const ready = Boolean(to) && (!reasons.length || (reason && (!reason.isOther || note.trim()))) && (!needsResume || resumeDate);
+  // STATUS-DATES (owner, 2026-12-01): the date rules of every status are checked by the database as the dates are picked (and again on Save),
+  // and the classes / hours each unit would miss are shown; the admin confirms them before saving.
+  const [problems, setProblems] = useState<string[]>([]);
+  const [checking, setChecking] = useState(false);
+  const [missed, setMissed] = useState<{ units: { unitId: string; code: string; name: string; classes: number; hours: number; from: string; to: string; unitHours: number | null }[]; classes: number; hours: number } | null>(null);
+  const [ack, setAck] = useState(false);
+  const showsMissed = ["deferred", "suspended", "withdrawn", "cancelled"].includes(to);
+  useEffect(() => {
+    setAck(false);
+    if (!to) return;
+    let live = true;
+    setChecking(true);
+    const t = window.setTimeout(async () => {
+      const args = { p_enrolment: q.id, p_status: to, p_effective: effectiveOn || null, p_resume: needsResume ? resumeDate || null : null };
+      const [pr, ms] = await Promise.all([supabase.rpc("qualification_status_date_problems", args),
+        showsMissed ? supabase.rpc("qualification_status_missed", args) : Promise.resolve({ data: null, error: null })]);
+      if (!live) return;
+      setChecking(false);
+      setProblems(pr.error ? [pr.error.message] : ((pr.data ?? []) as string[]));
+      setMissed(ms.error ? null : (ms.data as typeof missed));
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [q.id, to, effectiveOn, resumeDate, needsResume, showsMissed]);
+  const missedHours = Number(missed?.hours ?? 0);
+  const ready = Boolean(to) && (!reasons.length || (reason && (!reason.isOther || note.trim()))) && (!needsResume || resumeDate)
+    && !checking && !problems.length && (!showsMissed || missedHours === 0 || ack);
+  const nextDay = (d: string) => { if (!d) return undefined; const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toISOString().slice(0, 10); };
   const save = async () => {
     if (!ready || busy) return;
     setBusy(true); setError("");
@@ -102,8 +128,22 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
             <option value="">Choose a reason</option>
             {reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select></div> : null}
-        <div><label className={LABEL} htmlFor="q-effective">Effective date</label><input id="q-effective" type="date" className={INPUT} value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
-        {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><input id="q-resume" type="date" className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
+        <div><label className={LABEL} htmlFor="q-effective">Effective date</label><input id="q-effective" type="date" className={INPUT} value={effectiveOn} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
+        {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><input id="q-resume" type="date" min={nextDay(effectiveOn)} className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
+        {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800" data-testid="qualification-date-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+        {showsMissed && !problems.length && missed ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="qualification-missed-hours">
+          {missedHours > 0 ? <>
+            <p className="text-sm font-semibold">{needsResume ? `Classes missed from ${formatQualificationDate(effectiveOn)} to ${formatQualificationDate(resumeDate)}` : `Classes not attended from ${formatQualificationDate(effectiveOn)}`}: {missed.classes} classes · {Math.round(missedHours * 10) / 10} h</p>
+            <table className="mt-2 w-full text-left"><thead className="text-[10px] uppercase text-amber-900/70"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Classes</th><th className="py-1 pr-2">Hours missed</th><th className="py-1">Dates</th></tr></thead>
+              <tbody>{missed.units.map((u) => <tr key={u.unitId} className="border-t border-amber-200 align-top">
+                <td className="py-1 pr-2"><b>{u.code}</b> {u.name}</td><td className="py-1 pr-2">{u.classes}</td>
+                <td className="py-1 pr-2 font-semibold">{Math.round(Number(u.hours) * 10) / 10} h{u.unitHours ? <span className="font-normal"> of {u.unitHours} h</span> : null}</td>
+                <td className="py-1">{formatQualificationDate(u.from)} – {formatQualificationDate(u.to)}</td></tr>)}</tbody></table>
+            <label className="mt-2 flex items-start gap-2 text-sm font-medium"><input type="checkbox" className="mt-0.5" checked={ack} onChange={(e) => setAck(e.target.checked)} data-testid="qualification-missed-ack" />
+              <span>{needsResume ? `I have checked the ${Math.round(missedHours * 10) / 10} h this student will miss in ${missed.units.length} unit${missed.units.length === 1 ? "" : "s"}; they are planned for catch-up when the student returns.`
+                : `I have checked the ${Math.round(missedHours * 10) / 10} h in ${missed.units.length} unit${missed.units.length === 1 ? "" : "s"} this student will not attend.`}</span></label>
+          </> : <p>{needsResume && !resumeDate ? "Choose the resume date to see the classes that would be missed." : "No class of the student's units falls in these dates."}</p>}
+        </div> : null}
         <div><label className={LABEL} htmlFor="q-note">{reason?.isOther ? "Reason (required)" : "Internal note (optional)"}</label><textarea id="q-note" rows={3} maxLength={2000} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
         <div><label className={LABEL} htmlFor="q-evidence">Evidence (optional, staff only)</label><input id="q-evidence" type="file" onChange={(e) => setEvidence(e.target.files?.[0] ?? null)} className="text-sm" /></div>
         {q.type === "CoE" && ["deferred", "suspended", "withdrawn"].includes(to) ? <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">This is a CoE student: a &ldquo;Report in PRISMS within 14 days&rdquo; task is created.</p> : null}

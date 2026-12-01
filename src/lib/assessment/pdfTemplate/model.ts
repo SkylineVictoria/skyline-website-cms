@@ -93,6 +93,12 @@ export interface TemplateField extends Rect {
    */
   checklist?: "evidence" | "performance" | "written" | null;
   /**
+   * ASM-MARKING-CONSISTENCY (owner 2026-11-30): an Evidence Outcome row "required" (Required for Competent: a No makes the result Not
+   * Yet Satisfactory) or "record" (recorded only). Unset: the row's wording decides (output.ts checklistRole, asm_checklist_role).
+   */
+  // rule-policy: technical asm-marking-consistency ASM-MARKING-CONSISTENCY (owner 2026-11-30, decisions A-B): checklist row roles and the overall result follow the marks; no configurable value.
+  outcomeRole?: "required" | "record" | null;
+  /**
    * ASM-ANY-LAYOUT: how the field was found: "rules" (code), "ai" (the classifier, for areas the rules could not settle), "profile" (a
    * saved layout profile's correction), "admin" (added by hand). The SLIT design's detector leaves it out.
    */

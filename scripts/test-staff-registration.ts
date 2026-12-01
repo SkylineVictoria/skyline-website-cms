@@ -5170,7 +5170,8 @@ test("AVETMISS unit location from the timetable (2026-11-25, 20261125153850): mo
   assert.ok(sql.trimEnd().endsWith("where u.location_id is null or u.location_is_auto;"), "the backfill at the end skips manual locations");
   // Behaviour is proven by the SQL suite on the installed code (U1 60 h / 40 h, equal hours, fallbacks, cancelled / online, moves).
   const suite = read("supabase/tests/avetmiss_unit_location.sql");
-  assert.ok(suite.includes("select plan(17);") && suite.includes("pg_get_functiondef(r.oid)") && suite.includes("'a manual location is not overwritten on update'"));
+  // UNIT-ENROLMENT-FROM-ALLOCATION (20261201030000): a U5 case for the allocated unit batch's classroom (plan 17 -> 18)
+  assert.ok(suite.includes("select plan(18);") && suite.includes("pg_get_functiondef(r.oid)") && suite.includes("'a manual location is not overwritten on update'") && suite.includes("pg_temp.resolve('U5')"));
   // Results page: the source of a saved location, the empty choice goes back to automatic, manual override unchanged.
   const page = read("src/pages/admin/lms/LmsResultsPage.tsx");
   assert.ok(page.includes("From timetable</>") && page.includes("Set by hand</>") && page.includes('const AUTO_LOCATION = "Automatic (from timetable)";'));

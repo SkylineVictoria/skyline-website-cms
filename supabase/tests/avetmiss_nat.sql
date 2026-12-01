@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(18);
+select plan(21);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -47,5 +47,13 @@ select ok(pg_temp.probs(jsonb_set((select n from v), '{NAT00130,0,client_id}', '
 -- QUALIFICATION (2026-11-27): a Cancelled Qualification closes its started units as withdrawn (40) on the withdrawal date
 select is(pg_temp.probs(pg_temp.with120('outcome', '"40"')), '', 'a unit withdrawn with its Qualification (40) reports the withdrawal date as its actual end');
 select ok(pg_temp.probs(pg_temp.with120('outcome', '"40"') #- '{NAT00120,0,actual_end}') like '%final outcome 40 needs its actual end date%', 'a withdrawn unit (40) without the withdrawal date is a problem');
+-- NAT-END-DATE-DAY (20261201040000): a sign-off between 00:00 and 11:00 Melbourne is dated the institution's day, which is still "tomorrow" on
+-- the server's UTC date. Made deterministic inside this rolled-back transaction: the session clock 12 h behind UTC and the institution 14 h
+-- ahead, so the institution's day is always after the server's date (as Melbourne's is during 00:00-11:00).
+set local timezone = 'Etc/GMT+12';
+create or replace function public.institution_tz() returns text language sql stable set search_path = '' as $$ select 'Pacific/Kiritimati'::text $$;
+select ok(public.course_intake_today() > current_date, 'fixture: the institution''s day is ahead of the server''s date (a Melbourne morning sign-off)');
+select is(pg_temp.probs(pg_temp.with120('actual_end', to_jsonb(public.course_intake_today()::text))), '', 'an outcome signed off today in the institution''s time zone is not "in the future" (compared with the institution''s day, not UTC)');
+select ok(pg_temp.probs(pg_temp.with120('actual_end', to_jsonb((public.course_intake_today() + 1)::text))) like '%final outcome 20 needs its actual end date (not in the future)%', 'an actual end after the institution''s today is still a problem');
 select * from finish();
 rollback;

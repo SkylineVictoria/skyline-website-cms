@@ -27,7 +27,7 @@ declare
  iA uuid; iB uuid; iC uuid;
  s1 uuid; s2 uuid; s3 uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; eB uuid;
  b_a1 uuid; b_a2 uuid; b_a3 uuid; b_bp uuid; b_bq uuid; b_c1 uuid; b_cu uuid; b_new uuid;
- n int; n2 int; v_loc uuid; r jsonb; t text; v_brk uuid; v_brk2 uuid; sess1 uuid; v_type text; s5 uuid; e5 uuid;
+ n int; n2 int; v_loc uuid; r jsonb; t text; v_brk uuid; v_brk2 uuid; sess1 uuid; v_type text; s5 uuid; e5 uuid; s6 uuid; e6 uuid; x1 uuid; x2 uuid; s7 uuid; e7 uuid; s8 uuid; e8 uuid; v_conn uuid; v_room uuid; b_ue uuid;
 
 begin
  base := v_today + 30;
@@ -143,7 +143,7 @@ begin
  begin
   insert into public.lms_intake_students(intake_id, student_id) values (iA, s1) on conflict do nothing;
   insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
-   values (iA, a1, s1, cA, '20', now(), base, base + 20, v_loc, '20', 'YNN', 'I'), (iA, a2, s1, cA, '20', now(), base + 30, base + 50, v_loc, '20', 'YNN', 'I'), (iA, a3, s1, cA, '20', now(), base + 60, base + 80, v_loc, '20', 'YNN', 'I');
+   values (iA, a1, s1, cA, '20', now(), base, base + 20, v_loc, '20', 'YNN', 'I'), (iA, a2, s1, cA, '20', now(), base + 30, base + 50, v_loc, '20', 'YNN', 'I'), (iA, a3, s1, cA, '20', now(), base + 60, base + 80, v_loc, '20', 'YNN', 'I') on conflict (intake_id, unit_id, student_id) do update set outcome_code = excluded.outcome_code, outcome_recorded_at = excluded.outcome_recorded_at, actual_start_date = excluded.actual_start_date, actual_end_date = excluded.actual_end_date, location_id = excluded.location_id, funding_source_code = excluded.funding_source_code, delivery_mode_identifier = excluded.delivery_mode_identifier, predominant_delivery_mode = excluded.predominant_delivery_mode;  -- UNIT-ENROLMENT-FROM-ALLOCATION: the allocation already created the unit enrolment
  exception when others then perform pg_temp.chk('18', 'fixture: outcomes were refused: ' || sqlerrm, false); end;
  select count(*) into n from public.student_units su where su.enrolment_id = e1 and su.internal_status = 'completed';
  perform pg_temp.chk('18', 'when every required unit has a Competent outcome the student units show completed', n = 3, 'completed=' || n);
@@ -178,7 +178,7 @@ begin
  begin
   insert into public.lms_intake_students(intake_id, student_id) values (iB, s1) on conflict do nothing;
   insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
-   values (iB, bp, s1, cB, '30', now(), base, base + 10, v_loc, '20', 'YNN', 'I');
+   values (iB, bp, s1, cB, '30', now(), base, base + 10, v_loc, '20', 'YNN', 'I') on conflict (intake_id, unit_id, student_id) do update set outcome_code = excluded.outcome_code, outcome_recorded_at = excluded.outcome_recorded_at, actual_start_date = excluded.actual_start_date, actual_end_date = excluded.actual_end_date, location_id = excluded.location_id, funding_source_code = excluded.funding_source_code, delivery_mode_identifier = excluded.delivery_mode_identifier, predominant_delivery_mode = excluded.predominant_delivery_mode;  -- UNIT-ENROLMENT-FROM-ALLOCATION: the allocation already created the unit enrolment
  exception when others then perform pg_temp.chk('6', 'fixture: not-yet-competent outcome refused: ' || sqlerrm, false); end;
  perform pg_temp.chk('6', 'after a failed prerequisite the dependent unit is no longer allocated', not exists (select 1 from public.batch_allocations where enrolment_id = eB and unit_id = bq and allocation_status = 'active'), 'dependent still allocated');
  perform pg_temp.chk('6', 'the failed prerequisite raises an exception for staff (needs another attempt)', exists (select 1 from public.scheduling_exceptions where enrolment_id = eB and unit_id = bp and status = 'open'));
@@ -189,6 +189,47 @@ begin
  select name into t from public.course_intakes where id = v_brk;
  perform pg_temp.chk('6.4', 'a CoE bridge beside a VoE bridge is named "<course> (CoE)", not "(VoE) (CoE)"',
   t !~ '\(VoE\) \(CoE\)$' and t ~ '\(CoE\)$', t);
+ -- SCHEDULING-EXCEPTION-CLOSE (owner 2026-11-30): an RTO Manager's allocation to a batch for the unit closes its "no batch" exception
+ s6 := pg_temp.mk_student(v_agency, 'ZZ CE Manual');
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s6, iA, cA, 'tentative', 'CoE', '01', base + 5) returning id into e6;
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e6 and unit_id = a1 and allocation_status = 'active';  -- waiting again, as before a batch existed
+ insert into public.scheduling_exceptions(enrolment_id, unit_id, kind, detail) values (e6, a1, 'no_regular_batch', '{"unit": "ZZ-A1"}') returning id into x1;
+ insert into public.scheduling_exceptions(enrolment_id, unit_id, kind, detail) values (e6, a1, 'student_conflict', '{}') returning id into x2;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e6, a1, b_cu, 'manual test');
+ select count(*) into n from public.scheduling_exceptions where id = x1 and status = 'resolved' and resolved_by is not null and resolution_note like 'Resolved: the student was allocated to a catchup batch for this unit%';
+ perform pg_temp.chk('EXC', 'a manual allocation to a batch for the unit resolves its "no batch" exception, with the batch named', n = 1, (select status || ' / ' || coalesce(resolution_note, '') from public.scheduling_exceptions where id = x1));
+ perform pg_temp.chk('EXC', 'a timetable-conflict exception stays open for a person to decide', (select status from public.scheduling_exceptions where id = x2) = 'open');
+
+ -- UNIT-ENROLMENT-FROM-ALLOCATION (owner 2026-11-30): the allocation gives a Skyline student the unit enrolment (NAT00120 row), never twice;
+ -- an aXcelerate-linked student gets none from Skyline; a Competent recorded before it existed is applied once it does
+ select count(*) into n from public.lms_unit_students where student_id = s6 and course_id = cA and unit_id = a1;
+ perform pg_temp.chk('UE', 'a Skyline student allocated to a batch for a unit gets its unit enrolment, once', n = 1, 'rows=' || n);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 160, base + 180, 50) returning id into b_ue;
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e6 and unit_id = a1 and allocation_status = 'active';
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e6, a1, b_ue, 'allocated again');
+ select count(*) into n from public.lms_unit_students where student_id = s6 and unit_id = a1;
+ perform pg_temp.chk('UE', 'allocated again: the existing unit enrolment is reused, never a second one (any source)', n = 1 and (public.unit_enrolment_ensure(e6, a1)->>'action') = 'reused', 'rows=' || n);
+ insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn;
+ s7 := pg_temp.mk_student(v_agency, 'ZZ CE Linked');
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'student', 'zz-ce-ax-1', 'public.enrollment_students', s7::text);
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s7, iA, cA, 'active', 'CoE', '01', base + 5) returning id into e7;
+ select count(*) into n from public.batch_allocations where enrolment_id = e7 and allocation_status = 'active';
+ select count(*) into n2 from public.lms_unit_students where student_id = s7;
+ perform pg_temp.chk('UE', 'an aXcelerate-linked student is allocated but gets no unit enrolment from Skyline (only from the import)', n > 0 and n2 = 0, 'allocations=' || n || ' rows=' || n2);
+ perform pg_temp.chk('UE', 'the one check (unit_enrolment_from_skyline_allowed) is the reason', (public.unit_enrolment_ensure(e7, (select unit_id from public.batch_allocations where enrolment_id = e7 limit 1))->>'reason') = 'axcelerate_linked');
+ update public.cms_courses set delivery_mode_identifier = 'YNN', predominant_delivery_mode = 'I' where id = cA;
+ insert into public.classrooms(name, location_id) values ('ZZ CE room', v_loc) returning id into v_room;
+ update public.intake_batch_units set classroom_id = v_room where unit_id = a1;
+ s8 := pg_temp.mk_student(v_agency, 'ZZ CE Parked');
+ insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name) values (s8, a1, 'C', '00000000-0000-0000-0000-000000000000', 'trainer', 'ZZ CE Trainer');
+ perform pg_temp.chk('UE', 'fixture: a Competent recorded before the student has a unit enrolment is parked', exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, funding_source_code) values (s8, iA, cA, 'active', 'CoE', '01', base + 5, '20') returning id into e8;
+ if not exists (select 1 from public.batch_allocations where enrolment_id = e8 and unit_id = a1 and allocation_status in ('active', 'completed')) then
+  insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e8, a1, b_ue, 'manual');
+ end if;
+ select outcome_code into t from public.lms_unit_students where student_id = s8 and unit_id = a1;
+ perform pg_temp.chk('UE', 'once allocated, the parked Competent is applied to the new unit enrolment (outcome 20)', t = '20', coalesce(t, 'none'));
+ perform pg_temp.chk('UE', 'and the parked record is closed with what was applied', not exists (select 1 from public.avetmiss_outcome_reconcile where student_id = s8 and unit_id = a1 and resolved_at is null));
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

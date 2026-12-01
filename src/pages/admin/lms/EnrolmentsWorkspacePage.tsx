@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, PersonalDocuments, QualificationHistory, TasksCard, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
-import { copyPendingDocuments, DOCUMENT_KIND_LABELS, formatQualificationDate, getQualification, listQualifications, openQualificationDocument,
+import { Modal } from "@/pages/admin/components/ui";
+import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
+import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
+import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
 
 interface Row {
@@ -13,13 +15,35 @@ interface Row {
   courseId: string; courseCode: string | null; courseName: string | null; homeCohortId: string | null; homeCohort: string | null; startDate: string | null; expectedEnd: string | null;
   agentId: string | null; agentName: string | null; applicationId: string | null; applicationReference: string | null; openTasks: number; problems: number; unitsDone: number; unitsTotal: number;
   qualification?: QualificationRow;
+  onCatchUp?: boolean; pause?: { kind: "suspension" | "deferral"; start: string; expectedReturn: string | null } | null; outsidePending?: number;
 }
 interface Extra {
-  units: { unitId: string; code: string; name: string; status: string; outcome: string | null; attempts: number; batchId: string | null; batchStart: string | null; batchEnd: string | null; batchType: string | null; cohort: string | null }[];
+  units: { unitId: string; code: string; name: string; status: string; outcome: string | null; attempts: number; batchId: string | null; batchStart: string | null; batchEnd: string | null; batchType: string | null; cohort: string | null; catchUp?: boolean }[];
   cohorts: { cohortId: string; name: string; role: string; unit: string | null; joined: string | null; left: string | null; current: boolean }[];
   exceptions: { id: string; kind: string; unit: string | null; createdAt: string }[];
+  pauses?: { kind: "suspension" | "deferral"; start: string; expectedReturn: string | null; actualReturn: string | null; endedAs: string | null; reason: string | null }[];
+  onCatchUp?: boolean;
+  outside?: OutsideUnit[];
 }
-type Tab = "units" | "details" | "documents" | "cohort" | "fees" | "history";
+/** ENROLMENT-CALENDAR (owner, 2026-12-01): the student's intake with its batches and every unit in master calendar order. */
+type Missed = {
+  pauses: { id: string; kind: string; start: string; expectedReturn: string | null; actualReturn: string | null; until: string; open: boolean; reason: string | null }[];
+  units: { unitId: string; code: string; name: string; unitHours: number | null; batch: string | null; start: string | null; end: string | null; classes: number; hours: number;
+    missedClasses: number; missedHours: number; missedFrom: string | null; missedTo: string | null; gap: "full" | "part" | "none" }[];
+  missedClasses: number; missedHours: number; unitsMissed: number;
+};
+interface FullCalendar {
+  calendar: "coe" | "voe";
+  intake: { id: string; name: string; calendar: "coe" | "voe"; imported: boolean; start: string;
+    batches: { id: string; type: "regular" | "prerequisite" | "catch_up"; name: string; status: string; start: string | null; end: string | null; units: number; classes: number; mine: number }[] } | null;
+  units: { unitId: string; code: string; name: string; order: number; state: "finished" | "placed" | "missing"; label: string; nyc: boolean;
+    batchType: string | null; batch: string | null; start: string | null; end: string | null; nextStart: string | null; nextEnd: string | null;
+    regularStart?: string | null; regularEnd?: string | null; resultDate?: string | null; outcomeCode?: string | null }[];
+}
+/** OUTSIDE-UNITS (owner, 2026-12-01): a unit aXcelerate sent that is not in the course, waiting for a decision. */
+interface OutsideUnit { id: string; code: string; name: string | null; outcome: string | null; start: string | null; end: string | null; decision: "pending" | "credit_transfer" | "added_to_course" | "ignored";
+  courseUnitId: string | null; courseUnit: string | null; note: string | null; decidedAt: string | null; inCourseNow: boolean }
+type Tab = "units" | "details" | "fees";
 
 // rule-policy: technical qualification-filters The workspace displays tasks and statuses raised by the server.
 const TASK_FILTERS = [
@@ -31,17 +55,9 @@ const TILES = [
   { id: "tentative", label: "Pending" }, { id: "active", label: "In progress" }, { id: "deferred", label: "Deferred" }, { id: "suspended", label: "Suspended" },
   { id: "withdrawn", label: "Withdrawn" }, { id: "completed", label: "Completed" }, { id: "problems", label: "Needs attention" },
 ] as const;
-const UNIT_STATUS: Record<string, { label: string; cls: string }> = {
-  completed: { label: "Competent", cls: "bg-green-100 text-green-800" }, recognised: { label: "CT / RPL", cls: "bg-purple-100 text-purple-800" },
-  in_progress: { label: "In progress", cls: "bg-blue-100 text-blue-800" }, scheduled: { label: "Planned", cls: "bg-primary-100 text-primary-800" },
-  not_yet_competent: { label: "NYC", cls: "bg-amber-100 text-amber-800" }, withdrawn: { label: "Withdrawn", cls: "bg-background-200 text-foreground-600" }, not_scheduled: { label: "Not placed", cls: "bg-red-100 text-red-800" },
-};
-const KIND: Record<string, string> = {
-  no_prerequisite_batch: "No prerequisite batch", no_regular_batch: "No batch for this unit", no_catchup_batch: "Catch-up needed", capacity_full: "Batches full",
-  student_conflict: "Timetable clash", break_review: "Break needs review", other: "Scheduling problem",
-};
 const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", deferred: "Defer", suspended: "Suspend", withdrawn: "Withdraw", completed: "Mark completed" };
 const fmt = formatQualificationDate;
+const hrs = (n: number | string | null | undefined) => `${Math.round(Number(n ?? 0) * 10) / 10} h`;
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");
 const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const btn = "rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100 disabled:opacity-50";
@@ -68,6 +84,7 @@ export default function EnrolmentsWorkspacePage() {
   const [cohort, setCohort] = useState("");
   const [agent, setAgent] = useState("");
   const [error, setError] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
   const listRequest = useRef(0);
   const selected = params.get("enrolment");
   const status = (params.get("status") ?? "").split(",").filter(Boolean);
@@ -104,98 +121,138 @@ export default function EnrolmentsWorkspacePage() {
     return () => { listRequest.current += 1; };
   }, [load]);
 
-  const counts = useMemo(() => Object.fromEntries(TILES.map((t) => [t.id, rows?.filter((r) => t.id === "problems" ? r.problems > 0 || r.openTasks > 0 : r.status === t.id).length ?? 0])), [rows]);
+  const counts = useMemo(() => Object.fromEntries(TILES.map((t) => [t.id, rows?.filter((r) => t.id === "problems" ? r.problems > 0 || r.openTasks > 0 || (r.outsidePending ?? 0) > 0 : r.status === t.id).length ?? 0])), [rows]);
   const options = (pick: (r: Row) => [string | null, string | null]) => [...new Map((rows ?? []).map(pick).filter(([id]) => id).map(([id, label]) => [id as string, label ?? id as string])).entries()];
   const term = search.trim().toLowerCase();
   const openTasks = task ? tasks[task.kind] : undefined;
   const taskIds = task ? new Set(openTasks?.map((item) => item.enrolmentId)) : null;
   const waiting = openTasks?.filter((item) => !item.enrolmentId) ?? [];
-  const shown = (rows ?? []).filter((r) => (!status.length || status.includes(r.status)) && (!attention || r.problems > 0 || r.openTasks > 0)
+  const shown = (rows ?? []).filter((r) => (!status.length || status.includes(r.status)) && (!attention || r.problems > 0 || r.openTasks > 0 || (r.outsidePending ?? 0) > 0)
     && (!taskIds || taskIds.has(r.id))
     && (!course || r.courseId === course) && (!cohort || r.homeCohortId === cohort) && (!agent || r.agentId === agent)
     && (!term || [r.studentName, r.usi, r.email, r.studentNumber, r.courseCode, r.courseName, r.qualification?.coeNumber, r.qualification?.voeNumber]
       .some((v) => (v ?? "").toLowerCase().includes(term))));
   const current = rows?.find((r) => r.id === selected);
 
+  // ENROLMENT-VIEW (owner, 2026-12-01: "looks cluttered, allow me to manage properly from here with a fantastic view"): one status bar, one
+  // search with filters folded away, "action needed" chips, a list with progress, and the enrolment on the right.
+  const total = rows?.length ?? 0;
+  const activeFilters = [course, cohort, agent].filter(Boolean).length;
+  const setStatus = (id: string) => updateFilter("status", status.length === 1 && status[0] === id ? "" : id);
+  const STATUS_TABS = TILES.filter((t) => t.id !== "problems");
+  const actionChips = [
+    { id: "attention", label: "Needs attention", count: counts.problems ?? 0, on: attention, toggle: () => updateFilter("attention", attention ? "" : "1"), testid: undefined as string | undefined },
+    ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => updateFilter("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
+  ];
   return (
-    <div className="mx-auto max-w-[1400px] space-y-4 pb-12">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-heading text-3xl font-bold text-foreground-950">Qualification / Enrolment</h1>
-        <AxcelerateRecordImport kind="students" label="Import from aXcelerate" onDone={() => void load()} />
+    <div className="mx-auto max-w-[1440px] space-y-4 pb-12">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
+          <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Qualification / Enrolment</h1>
+          <p className="mt-1 text-sm text-foreground-600">{rows ? `${total} enrolment${total === 1 ? "" : "s"}` : "Loading…"} · every student's course, status, units and next step in one place.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/admin/applications" className={`${btn} inline-flex items-center gap-1.5`}><i className="ri-file-list-3-line" aria-hidden="true" /> Applications</Link>
+          <AxcelerateRecordImport kind="students" label="Import from aXcelerate" onDone={() => void load()} />
+        </div>
       </header>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-        {TILES.map((t) => {
-          const pressed = t.id === "problems" ? attention : status.includes(t.id);
-          return <button key={t.id} type="button" aria-pressed={pressed} onClick={() => {
-            if (t.id === "problems") updateFilter("attention", attention ? "" : "1");
-            else updateFilter("status", (pressed ? status.filter((value) => value !== t.id) : [...status, t.id]).join(","));
-          }} className={`rounded-lg border p-3 text-left ${pressed ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
-            <span className="block font-heading text-2xl font-bold tabular-nums">{rows ? counts[t.id] : "–"}</span><span className="text-xs text-foreground-600">{t.label}</span>
-          </button>;
-        })}
-        <Link to="/admin/applications" className="rounded-lg border border-dashed border-background-300 p-3 text-left hover:border-primary-300">
-          <span className="block font-heading text-sm font-bold text-primary-700">Applications</span><span className="text-xs text-foreground-600">Applied, offer sent, accepted</span>
-        </Link>
-      </div>
-      <div className="flex flex-wrap gap-2" aria-label="Compliance task filters">
-        {TASK_FILTERS.map((filter) => <button key={filter.id} type="button" data-testid={`filter-${filter.id}`} aria-pressed={task?.id === filter.id}
-          onClick={() => updateFilter("task", task?.id === filter.id ? "" : filter.id)}
-          className={`${btn} ${task?.id === filter.id ? "border-primary-500 bg-primary-50" : ""}`}>
-          {filter.label} <span className="tabular-nums">{tasks[filter.kind]?.length ?? "–"}</span>
-        </button>)}
-      </div>
-      <div className="grid gap-2 md:grid-cols-4">
-        <input type="search" aria-label="Search by student, course, USI, email, student number, CoE or VoE" placeholder="Search student, course, USI or CoE" className={input}
-          value={search} onChange={(e) => updateFilter("q", e.target.value)} />
-        <SearchableSelect aria-label="Course" className={input} value={course} onChange={(e) => setCourse(e.target.value)}><option value="">All courses</option>
-          {options((r) => [r.courseId, r.courseCode]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
-        <SearchableSelect aria-label="Home cohort" className={input} value={cohort} onChange={(e) => setCohort(e.target.value)}><option value="">All cohorts</option>
-          {options((r) => [r.homeCohortId, r.homeCohort]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
-        <SearchableSelect aria-label="Agent" className={input} value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>
-          {options((r) => [r.agentId, r.agentName]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
-      </div>
+
+      <section className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm">
+        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Status">
+          <button type="button" role="tab" aria-selected={!status.length} onClick={() => updateFilter("status", "")}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold ${!status.length ? "bg-foreground-900 text-white" : "text-foreground-700 hover:bg-background-100"}`}>All <span className="tabular-nums opacity-70">{rows ? total : "–"}</span></button>
+          {STATUS_TABS.map((t) => {
+            const on = status.includes(t.id);
+            return <button key={t.id} type="button" role="tab" aria-selected={on} aria-pressed={on} onClick={() => setStatus(t.id)}
+              className={`rounded-full px-3 py-1.5 text-sm font-semibold ${on ? "bg-primary-600 text-white" : "text-foreground-700 hover:bg-background-100"}`}>
+              {t.label} <span className="tabular-nums opacity-70">{rows ? counts[t.id] : "–"}</span></button>;
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[240px] flex-1">
+            <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden="true" />
+            <input type="search" aria-label="Search by student, course, USI, email, student number, CoE or VoE" placeholder="Search name, student number, USI, email, course or CoE"
+              className={`${input} pl-9`} value={search} onChange={(e) => updateFilter("q", e.target.value)} />
+          </div>
+          <button type="button" className={`${btn} inline-flex items-center gap-1.5 ${showFilters || activeFilters ? "border-primary-400 bg-primary-50" : ""}`} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+            <i className="ri-filter-3-line" aria-hidden="true" /> Filters{activeFilters ? <span className="rounded-full bg-primary-600 px-1.5 text-xs text-white">{activeFilters}</span> : null}</button>
+          <span className="mx-1 hidden h-6 w-px bg-background-300 sm:block" aria-hidden="true" />
+          <div className="flex flex-wrap gap-1.5" aria-label="Action needed">
+            {actionChips.map((c) => <button key={c.id} type="button" data-testid={c.testid} aria-pressed={c.on} onClick={c.toggle}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${c.on ? "border-red-400 bg-red-50 text-red-800" : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>
+              {c.label}<span className={`rounded-full px-1.5 tabular-nums ${c.count ? "bg-red-600 text-white" : "bg-background-200 text-foreground-600"}`}>{rows ? c.count : "–"}</span></button>)}
+          </div>
+        </div>
+        {showFilters ? <div className="grid gap-2 border-t border-background-200 pt-3 md:grid-cols-[1fr_1fr_1fr_auto]">
+          <SearchableSelect aria-label="Course" className={input} value={course} onChange={(e) => setCourse(e.target.value)}><option value="">All courses</option>
+            {options((r) => [r.courseId, r.courseCode]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Home cohort" className={input} value={cohort} onChange={(e) => setCohort(e.target.value)}><option value="">All cohorts / intakes</option>
+            {options((r) => [r.homeCohortId, r.homeCohort]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Agent" className={input} value={agent} onChange={(e) => setAgent(e.target.value)}><option value="">All agents</option>
+            {options((r) => [r.agentId, r.agentName]).map(([id, n]) => <option key={id} value={id}>{n}</option>)}</SearchableSelect>
+          <button type="button" className={btn} disabled={!activeFilters} onClick={() => { setCourse(""); setCohort(""); setAgent(""); }}>Clear</button>
+        </div> : null}
+      </section>
+
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      {waiting.length ? <section className="rounded-xl border border-background-200 bg-background-50 p-4">
-        <h2 className="font-semibold text-foreground-900">{task?.id === "place" ? "Waiting for placement" : "Open tasks linked to applications"}</h2>
-        <ul className="divide-y divide-background-200">{waiting.map((item) => <li key={item.id} data-testid="waiting-placement-item" className="space-y-1 py-2 text-sm">
+      {waiting.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <h2 className="font-semibold text-amber-900">{task?.id === "place" ? "Waiting for placement" : "Open tasks linked to applications"}</h2>
+        <ul className="divide-y divide-amber-200">{waiting.map((item) => <li key={item.id} data-testid="waiting-placement-item" className="space-y-1 py-2 text-sm">
           {item.studentId ? <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/students/${item.studentId}`}>{item.studentName ?? "Student"}</Link> : <span>{item.studentName ?? "Student"}</span>}
           {item.applicationId ? <> · <Link className="text-primary-700 hover:underline" to={`/admin/applications/${item.applicationId}`}>{item.applicationReference ?? "Application"}</Link></> : null}
           <p className="text-foreground-600">{item.detail ?? item.title}{item.dueOn ? ` · due ${fmt(item.dueOn)}` : ""}</p>
         </li>)}</ul>
       </section> : null}
-      <div className="grid gap-4 lg:grid-cols-[minmax(280px,380px)_minmax(0,1fr)] lg:items-start">
-        <ul className={`divide-y divide-background-200 overflow-hidden rounded-xl border border-background-200 bg-background-50 ${selected ? "hidden lg:block" : ""}`} aria-label="Enrolments">
-          {shown.map((r) => {
-            const next = new URLSearchParams(params);
-            next.set("enrolment", r.id);
-            next.delete("tab");
-            return <li key={r.id}><Link to={{ search: `?${next}` }} aria-current={r.id === selected ? "true" : undefined}
-              className={`flex w-full items-center gap-3 p-3 text-left ${r.id === selected ? "bg-primary-50" : "hover:bg-background-100"}`}>
-              <span aria-hidden="true" className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-primary-100 font-semibold text-primary-800">{initials(r.studentName ?? "")}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate font-semibold text-foreground-950">{r.studentName ?? "Unnamed student"}</span>
-                <span className="block truncate text-xs text-foreground-500">{r.courseCode ?? "—"} · {r.homeCohort ?? r.qualification?.intakeName ?? (r.startDate ? `starts ${fmt(r.startDate)}` : "No cohort")}</span>
-              </span>
-              <span className="flex flex-col items-end gap-1">
-                <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${qualificationTone(r.status)}`}>{r.label}</span>
-                {r.qualification?.archived ? <span className="text-xs text-foreground-500">Archived</span> : null}
-                {r.problems + r.openTasks > 0 ? <span className="text-[11px] font-semibold text-red-700">{r.problems + r.openTasks} to do</span> : null}
-              </span>
-            </Link></li>;
-          })}
-          {!rows ? <li className="p-6 text-center text-sm text-foreground-500">Loading enrolments…</li> : null}
-          {rows && !shown.length ? <li className="p-6 text-center text-sm text-foreground-500">No enrolments match.</li> : null}
-        </ul>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(300px,400px)_minmax(0,1fr)] lg:items-start">
+        <div className={`overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4 ${selected ? "hidden lg:block" : ""}`}>
+          <p className="border-b border-background-200 px-3 py-2 text-xs font-semibold text-foreground-500">{rows ? `${shown.length} shown` : "Loading…"}</p>
+          <ul className="max-h-[calc(100vh-14rem)] divide-y divide-background-200 overflow-y-auto" aria-label="Enrolments">
+            {shown.map((r) => {
+              const next = new URLSearchParams(params);
+              next.set("enrolment", r.id);
+              next.delete("tab");
+              const pct = r.unitsTotal ? Math.round((r.unitsDone / r.unitsTotal) * 100) : 0;
+              const todo = r.problems + r.openTasks + (r.outsidePending ?? 0);
+              return <li key={r.id}><Link to={{ search: `?${next}` }} aria-current={r.id === selected ? "true" : undefined}
+                className={`flex w-full items-start gap-3 border-l-4 p-3 text-left ${r.id === selected ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
+                <span aria-hidden="true" className="mt-0.5 flex h-10 w-10 flex-none items-center justify-center rounded-full bg-primary-100 font-semibold text-primary-800">{initials(r.studentName ?? "")}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="truncate font-semibold text-foreground-950">{r.studentName ?? "Unnamed student"}</span>
+                    <span className={`flex-none rounded-full border px-2 py-0.5 text-[11px] font-semibold ${qualificationTone(r.status)}`}>{r.label}</span>
+                  </span>
+                  <span className="block truncate text-xs text-foreground-600">{r.courseCode ?? "—"} · {r.homeCohort ?? r.qualification?.intakeName ?? (r.startDate ? `starts ${fmt(r.startDate)}` : "No cohort")}</span>
+                  {r.unitsTotal ? <span className="mt-1.5 flex items-center gap-2"><span className="h-1.5 flex-1 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></span>
+                    <span className="text-[11px] tabular-nums text-foreground-500">{r.unitsDone}/{r.unitsTotal}</span></span> : null}
+                  {todo || r.onCatchUp || r.pause || r.qualification?.archived ? <span className="mt-1.5 flex flex-wrap gap-1">
+                    {todo ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">{todo} to do</span> : null}
+                    {r.pause ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] font-semibold text-foreground-700">{r.pause.expectedReturn ? `Back ${fmt(r.pause.expectedReturn)}` : "Paused"}</span> : null}
+                    {r.onCatchUp ? <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-800">On catch-up</span> : null}
+                    {r.qualification?.archived ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] text-foreground-600">Archived</span> : null}
+                  </span> : null}
+                </span>
+              </Link></li>;
+            })}
+            {!rows ? <li className="p-6 text-center text-sm text-foreground-500">Loading enrolments…</li> : null}
+            {rows && !shown.length ? <li className="p-8 text-center text-sm text-foreground-500"><i className="ri-search-eye-line mb-1 block text-2xl" aria-hidden="true" />No enrolments match.</li> : null}
+          </ul>
+        </div>
         {selected ? <div className="min-w-0">
           <button type="button" className={`${btn} mb-3 lg:hidden`} onClick={() => {
             const next = new URLSearchParams(params);
             next.delete("enrolment");
             next.delete("tab");
             setParams(next, { replace: true });
-          }}>Back to enrolments</button>
+          }}><i className="ri-arrow-left-line" aria-hidden="true" /> Back to enrolments</button>
           <EnrolmentDetail key={selected} id={selected} row={current} onChanged={load} />
         </div> :
-          <p className="rounded-xl border border-dashed border-background-300 p-8 text-center text-sm text-foreground-500">Choose an enrolment to see units, details, documents, cohort, fees and history.</p>}
+          <div className="flex min-h-[320px] flex-col items-center justify-center rounded-xl border border-dashed border-background-300 bg-background-50 p-8 text-center text-sm text-foreground-500">
+            <i className="ri-user-search-line mb-2 text-4xl text-foreground-300" aria-hidden="true" />
+            <p className="font-semibold text-foreground-700">Choose a student</p>
+            <p className="mt-1 max-w-sm">See their units, details, documents, cohort / intake, fees and history, and change their status from one place.</p>
+          </div>}
       </div>
     </div>
   );
@@ -205,6 +262,7 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState<QualificationDetail | null>(null);
   const [extra, setExtra] = useState<Extra | null>(null);
+  const [cal, setCal] = useState<FullCalendar | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [changing, setChanging] = useState<string | null>(null);
@@ -212,13 +270,17 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
   const [editingDates, setEditingDates] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [closing, setClosing] = useState<QualificationTask | null>(null);
+  const [returning, setReturning] = useState(false);
+  const [menu, setMenu] = useState(false);
   const copyStarted = useRef(false);
   const detailRequest = useRef(0);
   const load = useCallback(async () => {
     const request = ++detailRequest.current;
     try {
-      const [record, placement] = await Promise.all([getQualification(id), supabase.rpc("enrolment_workspace_extra", { p_enrolment: id })]);
+      const [record, placement, full] = await Promise.all([getQualification(id), supabase.rpc("enrolment_workspace_extra", { p_enrolment: id }),
+        supabase.rpc("enrolment_full_calendar", { p_enrolment: id })]);
       if (request !== detailRequest.current) return;
+      setCal(full.error ? null : full.data as FullCalendar);
       setQ(record);
       setExtra(placement.error ? null : placement.data as Extra);
       setError(placement.error?.message ?? "");
@@ -239,9 +301,9 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
     setNotice(message);
     await Promise.all([load(), onChanged()]);
   };
+  // QUALIFICATION-TABS (owner, 2026-12-01: "remove documents from the qualification, also task history and cohort"): Units, Details, Fees.
   const tabs: { id: Tab; label: string }[] = [
-    { id: "units", label: "Units" }, { id: "details", label: "Details" }, { id: "documents", label: `Documents${q ? ` (${q.documents.length})` : ""}` },
-    { id: "cohort", label: "Cohort" }, { id: "fees", label: "Fees" }, { id: "history", label: "Tasks & history" },
+    { id: "units", label: "Units" }, { id: "details", label: "Details" }, { id: "fees", label: "Fees" },
   ];
   const tab = tabs.find((item) => item.id === params.get("tab"))?.id ?? "units";
   const selectTab = (value: Tab) => {
@@ -249,34 +311,79 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
     next.set("tab", value);
     setParams(next, { replace: true });
   };
-  const openDocument = (documentId: string) => void openQualificationDocument(documentId).catch((failure) => setError(errorText(failure)));
   const studentName = q?.studentName ?? row?.studentName ?? "Student";
   const courseName = [q?.courseCode ?? row?.courseCode, q?.courseName ?? row?.courseName].filter(Boolean).join(" ");
 
+  const paused = q?.status === "suspended" || q?.status === "deferred";
+  const confirmMove = q?.canChange && q.status === "tentative" ? q.moves.find((m) => m.status === "active") : undefined;
+  const primary = q && paused ? { label: "Start return", run: () => setReturning(true) }
+    : confirmMove ? { label: ACTION_LABEL.active, run: () => setChanging("active") } : null;
+  const moreActions: { label: string; run?: () => void; to?: string; disabled?: boolean; title?: string; danger?: boolean }[] = q ? [
+    ...(q.canChange ? q.moves.filter((m) => m !== confirmMove).map((m) => ({ label: m.status === "active" && paused ? "Resume (without the return wizard)" : ACTION_LABEL[m.status] ?? m.label,
+      run: () => setChanging(m.status), danger: m.status === "withdrawn" })) : []),
+    ...(q.canUndo ? [{ label: "Undo last change", run: () => setUndoing(true) }] : []),
+    ...(q.canEditDates ? [{ label: "Edit dates", run: () => setEditingDates(true) }] : []),
+    { label: "Record CT / RPL", to: "/admin/lms/results" },
+    { label: "Transfer course", disabled: true, title: "Not built yet" },
+  ] : [];
+  const unitsDone = extra?.units.filter((u) => u.status === "completed" || u.status === "recognised").length ?? row?.unitsDone ?? 0;
+  const unitsTotal = extra?.units.length ?? row?.unitsTotal ?? 0;
   return (
-    <section data-testid="qualification-detail" aria-label={`Enrolment of ${studentName}`} className="space-y-4 rounded-xl border border-background-200 bg-background-50 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-heading text-xl font-semibold text-foreground-950">{studentName}</h2>
-          <p className="text-sm text-foreground-600">{[courseName, q?.type, row?.homeCohort ?? q?.intakeName].filter(Boolean).join(" · ")}</p>
+    <section data-testid="qualification-detail" aria-label={`Enrolment of ${studentName}`} className="overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm">
+      {/* ENROLMENT-VIEW (owner, 2026-12-01): a header card with the key facts, the one next step as the main button, the rest under More actions. */}
+      <div className="border-b border-background-200 bg-gradient-to-r from-primary-50 to-background-50 p-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <span aria-hidden="true" className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-primary-600 font-heading text-lg font-bold text-white">{initials(studentName)}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-heading text-xl font-semibold text-foreground-950">{studentName}</h2>
+              {q ? <span data-testid="qualification-status" className={`rounded-full border px-3 py-0.5 text-sm font-semibold ${qualificationTone(q.status)}`}>{q.label}</span> : null}
+              {q?.type ? <span className="rounded bg-background-200 px-1.5 py-0.5 text-[11px] font-bold text-foreground-700">{q.type}</span> : null}
+            </div>
+            <p className="truncate text-sm text-foreground-600">{courseName || "—"}{q?.studentNumber ? ` · ${q.studentNumber}` : ""}</p>
+          </div>
+          {q ? <div className="flex flex-wrap items-center gap-2" aria-label="Actions">
+            {primary ? <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} onClick={primary.run}>{primary.label}</button> : null}
+            {q.applicationId ? <Link className={btn} to={`/admin/applications/${q.applicationId}`}>Open application</Link> : null}
+            <div className="relative">
+              <button type="button" className={`${btn} inline-flex items-center gap-1`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>More actions <i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
+              {menu ? <div role="menu" className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-background-200 bg-white py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
+                {moreActions.map((m) => m.to
+                  ? <Link key={m.label} role="menuitem" to={m.to} className="block px-3 py-2 text-sm text-foreground-800 hover:bg-background-100">{m.label}</Link>
+                  : <button key={m.label} type="button" role="menuitem" disabled={m.disabled} title={m.title} onClick={() => { setMenu(false); m.run?.(); }}
+                    className={`block w-full px-3 py-2 text-left text-sm hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50 ${m.danger ? "text-red-700" : "text-foreground-800"}`}>{m.label}</button>)}
+              </div> : null}
+            </div>
+          </div> : null}
         </div>
-        {q ? <span data-testid="qualification-status" className={`rounded-full border px-3 py-1 text-sm font-semibold ${qualificationTone(q.status)}`}>{q.label}</span> : null}
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
+          {([
+            ["Start", fmt(q?.startDate ?? row?.startDate)], ["Expected end", fmt(row?.expectedEnd ?? q?.endDate)],
+            ["Cohort / intake", row?.homeCohort ?? q?.intakeName ?? "—"], ["Agent", row?.agentName ?? "—"],
+          ] as [string, string][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="truncate font-semibold text-foreground-900">{value || "—"}</dd></div>)}
+          <div><dt className="text-xs text-foreground-500">Units</dt><dd className="font-semibold text-foreground-900">{unitsDone} of {unitsTotal}
+            <span className="mt-1 block h-1.5 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${unitsTotal ? Math.round((unitsDone / unitsTotal) * 100) : 0}%` }} /></span></dd></div>
+        </dl>
       </div>
-      {q ? <div className="flex flex-wrap gap-2" aria-label="Actions">
-        {q.canChange ? q.moves.map((move) => <button type="button" key={move.status} className={btn} onClick={() => setChanging(move.status)}>{ACTION_LABEL[move.status] ?? move.label}</button>) : null}
-        {q.canUndo ? <button type="button" className={btn} onClick={() => setUndoing(true)}>Undo last change</button> : null}
-        <Link className={btn} to="/admin/lms/results">Record CT / RPL</Link>
-        {q.applicationId ? <Link className={btn} to={`/admin/applications/${q.applicationId}`}>Open application</Link> : null}
-        <button className={btn} disabled title="Comes with the Return wizard (phase 5)">Start return</button>
-        <button className={btn} disabled title="Not built yet">Transfer course</button>
-      </div> : null}
+      <div className="space-y-4 p-4">
+      {(() => {
+        // The open pause (suspension or deferral) and the catch-up tag (phase 5).
+        const open = extra?.pauses?.find((x) => !x.actualReturn);
+        return <>
+          {open ? <p className="rounded-lg border border-background-300 bg-background-100 p-2 text-sm text-foreground-800">{open.kind === "suspension" ? "Suspended" : "Deferred"} since <b>{fmt(open.start)}</b>
+            {open.expectedReturn ? <> · expected back <b>{fmt(open.expectedReturn)}</b></> : null}{open.reason ? ` · ${open.reason}` : ""}. The student is off the registers while paused; units in progress show as Paused.</p> : null}
+          {extra?.outside?.some((o) => o.decision === "pending") ? <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-800">
+            <b>{extra.outside.filter((o) => o.decision === "pending").length} unit{extra.outside.filter((o) => o.decision === "pending").length === 1 ? "" : "s"} from aXcelerate {extra.outside.filter((o) => o.decision === "pending").length === 1 ? "is" : "are"} not in this course.</b> Decide under Units: credit transfer, added to the course, or ignore.</p> : null}
+          {extra?.onCatchUp ? <p className="rounded-lg border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">On catch-up: a unit missed during a pause is not competent yet. The tag clears by itself once it is.</p> : null}
+        </>;
+      })()}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
       <div className="flex flex-wrap gap-1 border-b border-background-300" role="tablist" aria-label="Enrolment tabs">
         {tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => selectTab(item.id)}
           className={`-mb-px border-b-2 px-3 py-1.5 text-sm font-semibold ${tab === item.id ? "border-primary-500 text-primary-800" : "border-transparent text-foreground-600 hover:bg-background-100"}`}>{item.label}</button>)}
       </div>
-      {!q ? (error ? null : <p className="text-sm text-foreground-500">Loading…</p>) : tab === "units" ? <EnrolmentUnits qualification={q} extra={extra} />
+      {!q ? (error ? null : <p className="text-sm text-foreground-500">Loading…</p>) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} qualification={q} extra={extra} onStartReturn={() => setReturning(true)} onChanged={(msg) => void refresh(msg)} /> : null}{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
         : tab === "details" ? <div className="space-y-3">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             {([
@@ -291,73 +398,508 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
             ] as [string, React.ReactNode][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="whitespace-pre-wrap text-foreground-900">{value}</dd></div>)}
           </dl>
           {q.canEditDates ? <button type="button" data-testid="qualification-edit-dates" className={btn} onClick={() => setEditingDates(true)}>Edit dates</button> : null}
-        </div> : tab === "documents" ? <div className="space-y-2">
-          <ul className="divide-y divide-background-200 text-sm">{q.documents.map((document) => <li key={document.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-            <span>{document.title} <span className="text-xs text-foreground-500">({DOCUMENT_KIND_LABELS[document.kind] ?? document.kind}{document.studentVisible ? ", student can see" : ""})</span></span>
-            <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" disabled={document.copyState !== "copied"}
-              onClick={() => openDocument(document.id)}>{document.copyState === "copied" ? "Open" : document.copyState === "pending" ? "Copying…" : "Copy failed"}</button>
-          </li>)}
-            {!q.documents.length ? <li className="py-3 text-foreground-500">No documents yet.</li> : null}
-          </ul>
-          <button type="button" className={btn} onClick={() => setUploading(true)}>Add document</button>
-          <PersonalDocuments q={q} onError={setError} />
-        </div> : tab === "cohort" ? <div className="space-y-2 text-sm">
-          {extra?.cohorts.length ? <ul className="divide-y divide-background-200">{extra.cohorts.map((cohort) => <li key={cohort.cohortId + cohort.role + (cohort.joined ?? "")} className={`flex flex-wrap justify-between gap-2 py-2 ${cohort.current ? "" : "text-foreground-500"}`}>
-            <span><b>{cohort.name}</b> <span className="text-xs capitalize">{cohort.role.replace("_", "-")}{cohort.unit ? ` · ${cohort.unit}` : ""}</span></span>
-            <span className="text-xs">{cohort.current ? `since ${fmt(cohort.joined)}` : `${fmt(cohort.joined)} – ${fmt(cohort.left)}`}</span>
-          </li>)}</ul> : <p className="text-foreground-500">No cohort memberships to show.</p>}
-          <Link className={btn} to="/admin/lms/cohorts">Open Cohorts</Link>
-        </div> : tab === "fees" ? <StudentFeesPanel studentId={q.studentId} /> : <div>
-          <TasksCard tasks={q.tasks} onClose={setClosing} />
-          <QualificationHistory q={q} open={openDocument} />
-        </div>}
+        </div> : <StudentFeesPanel studentId={q.studentId} />}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}
+      {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} expectedReturn={extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}
+        onClose={() => setReturning(false)} onDone={(msg) => { setReturning(false); void refresh(msg); }} /> : null}
       {closing ? <CloseTaskDialog task={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); void refresh("Task marked done."); }} /> : null}
+      </div>
     </section>
   );
 }
 
-function EnrolmentUnits({ qualification, extra }: { qualification: QualificationDetail; extra: Extra | null }) {
-  const results = new Map(qualification.units.map((unit) => [unit.unitId, unit]));
-  const scheduled = extra?.units ?? [];
-  const scheduledIds = new Set(scheduled.map((unit) => unit.unitId));
-  const otherUnits = qualification.units.filter((unit) => !scheduledIds.has(unit.unitId));
-  const done = scheduled.filter((unit) => unit.status === "completed" || unit.status === "recognised").length;
-  const total = scheduled.length;
-  const resultLabel = (result?: QualificationDetail["units"][number], outcome?: string | null) =>
-    [result?.assessment, result?.assessmentOn && fmt(result.assessmentOn), result?.avetmissOutcome ?? outcome].filter(Boolean).join(" · ") || "—";
-  const dateRange = (start: string | null | undefined, end: string | null | undefined) => start || end ? `${fmt(start)} – ${fmt(end)}` : "—";
-  return <div className="space-y-3">
-    {extra ? <div>
-      <div className="h-2 rounded-full bg-background-200"><div className="h-2 rounded-full bg-primary-500" style={{ width: `${total ? Math.round((done / total) * 100) : 0}%` }} /></div>
-      <p className="mt-1 text-xs text-foreground-600">{done} of {total} units competent or recognised</p>
+
+/** Return wizard (phase 5): 1 return date, 2 gap check, 3 a catch-up plan per missed unit, 4 the rejoin unit in the home cohort. One server call at the end. */
+interface ReturnOption { batchId: string; cohort: string; cohortType: string | null; start: string; end: string; seatsLeft: number | null; clashes: number }
+interface ReturnUnit { unitId: string; code: string; name: string; status: string; cohort: string | null; sessions: number; missed: number; hours?: number; missedHours?: number; unitHours?: number | null; gap: "full" | "part" | "none"; options: ReturnOption[] }
+interface ReturnPlan {
+  pause: { kind: string; start: string; expectedReturn: string | null; reason: string | null } | null; homeCohort: string | null;
+  catchUpCohort: { groupId: string; batchId: string; name: string } | null; units: ReturnUnit[];
+  nextUnit: { batchId: string; code: string; start: string } | null; rejoinOptions: { batchId: string; code: string; name: string; start: string; end: string }[]; expectedEnd: string | null;
+}
+function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDone }: { enrolmentId: string; studentName: string; expectedReturn: string | null; onClose: () => void; onDone: (msg: string) => void }) {
+  const today = new Date().toISOString().slice(0, 10);
+  const [step, setStep] = useState(1);
+  const [date, setDate] = useState(expectedReturn && expectedReturn > today ? expectedReturn : today);
+  const [plan, setPlan] = useState<ReturnPlan | null>(null);
+  const [rejoin, setRejoin] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // only the units with missed hours: each stays in Regular or goes into the one catch-up batch
+  const missed = (plan?.units ?? []).filter((u) => u.gap !== "none" && Number(u.missedHours ?? 0) > 0);
+  const check = async () => {
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("enrolment_return_plan", { p_enrolment: enrolmentId, p_return: date });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const p = data as ReturnPlan; setPlan(p);
+    setStayUnits({}); setOneSlot(undefined);
+    setRejoin(p.nextUnit?.batchId ?? "");
+    setStep(2);
+  };
+  // a change of start, hours or class time moves the end date so the catch-up covers the hours (the end can still be changed by hand)
+  // CATCH-UP-CONSOLIDATE (owner, 2026-12-01): each missed unit stays in Regular or goes into ONE catch-up batch with the others kept for catch-up
+  const [stayUnits, setStayUnits] = useState<Record<string, boolean>>({});
+  const [oneSlot, setOneSlot] = useState<SlotChoice | undefined>();
+  const toCatchUp = missed.filter((u) => !stayUnits[u.unitId]);
+  const catchUpHours = toCatchUp.reduce((t, u) => t + Number(u.missedHours ?? 0), 0);
+  const problems = !toCatchUp.length ? [] : !plan?.catchUpCohort ? ["The student has no intake to make the catch-up batch in: let the units stay in Regular, or place the student in an intake first."]
+    : !oneSlot || oneSlot.join || !slotReady(oneSlot) ? ["Choose the weekly class, its trainer and its room for the catch-up batch."] : [];
+  const complete = async () => {
+    setBusy(true); setError("");
+    // every missed unit stays where it is at the return; the ones kept for catch-up then go together into one catch-up batch
+    const items = missed.map((u) => ({ unitId: u.unitId, action: "none", missed: u.missed, full: u.gap === "full" }));
+    const { data, error: e } = await supabase.rpc("enrolment_return_complete", { p_enrolment: enrolmentId, p_return: date, p_plan: items, p_rejoin: rejoin || null, p_note: note || null });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { catchUpJoined: number; arrangeLater: number; rejoinPlaces: number; expectedEnd: string | null };
+    let extra = "";
+    if (toCatchUp.length && plan?.catchUpCohort && oneSlot?.slot) {
+      setBusy(true);
+      const c = await supabase.rpc("catch_up_consolidate", { p_group: plan.catchUpCohort.groupId, p_enrolment: enrolmentId, p_units: toCatchUp.map((u) => u.unitId),
+        p_start: oneSlot.slot.start, p_weekday: oneSlot.slot.weekday, p_from: oneSlot.slot.from, p_to: oneSlot.slot.to, p_room: oneSlot.roomId, p_trainer: oneSlot.trainerId });
+      setBusy(false);
+      if (c.error) { onDone(`${studentName} returns on ${fmt(date)}, but the catch-up batch was not made: ${c.error.message} Make it from the Full calendar (Missed while deferred).`); return; }
+      const k = c.data as { name: string; start: string; end: string; classes: number };
+      extra = ` ${k.name}: ${toCatchUp.length} unit(s), ${k.classes} classes, ${fmt(k.start)} – ${fmt(k.end)}.`;
+    }
+    onDone(`${studentName} returns on ${fmt(date)}. ${missed.length - toCatchUp.length} unit(s) stay in Regular, ${r.rejoinPlaces} home cohort place${r.rejoinPlaces === 1 ? "" : "s"}${r.expectedEnd ? `; expected completion ${fmt(r.expectedEnd)}` : ""}.${extra}`);
+  };
+  const STEPS = ["Return date", "Gap check", "Catch-up plan", "Rejoin"];
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
+      <section role="dialog" aria-modal="true" aria-label="Return wizard" className="flex max-h-full w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <header className="flex items-start justify-between gap-3 border-b border-background-200 p-4">
+          <div><h2 className="font-heading text-lg font-bold text-foreground-950">Return: {studentName}</h2>
+            <ol className="mt-1 flex flex-wrap gap-2 text-xs">{STEPS.map((label, i) => <li key={label} className={`rounded-full px-2 py-0.5 ${step === i + 1 ? "bg-primary-500 text-white" : step > i + 1 ? "bg-green-100 text-green-800" : "bg-background-100 text-foreground-600"}`}>{i + 1}. {label}</li>)}</ol></div>
+          <button type="button" aria-label="Close" onClick={onClose} className="rounded-lg p-1.5 text-foreground-600 hover:bg-background-100"><i className="ri-close-line text-lg" aria-hidden="true" /></button>
+        </header>
+        <div className="space-y-3 overflow-y-auto p-4 text-sm">
+          {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
+          {step === 1 ? <>
+            <label className="block font-medium text-foreground-700">Actual return date<input type="date" className={`${input} mt-1 max-w-xs`} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+            <p className="text-xs text-foreground-600">From this date the student is back In progress and appears on registers again.</p>
+          </> : null}
+          {step === 2 && plan ? <>
+            {plan.pause ? <p>{plan.pause.kind === "suspension" ? "Suspended" : "Deferred"} {fmt(plan.pause.start)} – {fmt(date)}{plan.pause.reason ? ` · ${plan.pause.reason}` : ""}. Home cohort: <b>{plan.homeCohort ?? "none"}</b>.</p> : null}
+            {missed.length ? <ul className="divide-y divide-background-200 rounded-lg border border-background-200">{missed.map((u) => <li key={u.unitId} className="flex flex-wrap justify-between gap-2 p-2">
+              <span><b>{u.code}</b> <span className="text-foreground-600">{u.name}</span>{u.cohort ? <span className="text-xs text-foreground-500"> · {u.cohort}</span> : null}</span>
+              <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${u.gap === "full" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>{u.gap === "full" ? `Missed fully: ${u.missed} classes, ${hrs(u.missedHours)}` : `Missed ${u.missed} of ${u.sessions} classes · ${hrs(u.missedHours)} of ${hrs(u.hours)}`}</span>
+            </li>)}</ul> : <p className="rounded-lg bg-green-50 p-2 text-green-800">No classes were missed during the pause.</p>}
+            <p>Next unit of the home cohort: {plan.nextUnit ? <b>{plan.nextUnit.code} from {fmt(plan.nextUnit.start)}</b> : "none planned after this date"}.</p>
+          </> : null}
+          {step === 3 && plan ? <>
+            {!missed.length ? <p className="rounded-lg bg-green-50 p-2 text-green-800">No hours were missed: nothing to catch up.</p> : <>
+              <table className="w-full text-left text-sm"><thead className="text-[11px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Missed</th><th className="py-1">Missed classes</th></tr></thead>
+                <tbody>{missed.map((u) => <tr key={u.unitId} className="border-t border-background-100 align-top">
+                  <td className="py-2 pr-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
+                  <td className="py-2 pr-2"><b className="text-red-700">{hrs(u.missedHours)}</b><div className="text-xs text-foreground-500">{u.missed} of {u.sessions} classes</div></td>
+                  <td className="py-2"><select aria-label={`Missed classes of ${u.code}`} className={input} value={stayUnits[u.unitId] ? "stay" : "catchup"} onChange={(e) => setStayUnits((x) => ({ ...x, [u.unitId]: e.target.value === "stay" }))}>
+                    <option value="catchup">Include in the catch-up batch</option><option value="stay">Stay in Regular</option></select></td>
+                </tr>)}</tbody></table>
+              {toCatchUp.length && plan.catchUpCohort ? <div className="space-y-2 rounded-lg border border-background-200 p-3">
+                <p className="font-semibold">One catch-up batch: {toCatchUp.map((u) => u.code).join(", ")} · {hrs(catchUpHours)}</p>
+                <SlotPicker groupId={plan.catchUpCohort.groupId} enrolmentId={enrolmentId} unitId={toCatchUp[0].unitId} start={date} hours={catchUpHours} value={oneSlot} onChange={setOneSlot} allowJoin={false} />
+              </div> : toCatchUp.length ? null : <p className="rounded-lg bg-background-100 p-2 text-sm">Every missed unit stays in Regular: no catch-up batch is made.</p>}
+            </>}
+            {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+          </> : null}
+          {step === 4 && plan ? <>
+            <label className="block font-medium text-foreground-700">Rejoin the home cohort at<select className={`${input} mt-1`} value={rejoin} onChange={(e) => setRejoin(e.target.value)}>
+              <option value="">Keep the current places</option>
+              {plan.rejoinOptions.map((o) => <option key={o.batchId} value={o.batchId}>{o.code} · {fmt(o.start)} – {fmt(o.end)}{o.batchId === plan.nextUnit?.batchId ? " (next unit)" : ""}</option>)}</select></label>
+            <label className="block font-medium text-foreground-700">Note (optional)<input className={`${input} mt-1`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Returned after…" /></label>
+            <p className="text-xs text-foreground-600">The student is tagged On catch-up until every planned unit is competent; expected completion moves later if a catch-up place ends after it (now {fmt(plan.expectedEnd)}).</p>
+          </> : null}
+        </div>
+        <footer className="flex justify-between gap-2 border-t border-background-200 p-4">
+          <button type="button" className={btn} disabled={busy || step === 1} onClick={() => setStep((n) => n - 1)}>Back</button>
+          {step === 1 ? <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !date} onClick={() => void check()}>{busy ? "Checking…" : "Check gaps"}</button>
+            : step < 4 ? <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={step === 3 && problems.length > 0} onClick={() => setStep((n) => n + 1)}>Next</button>
+            : <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || problems.length > 0} onClick={() => void complete()}>{busy ? "Saving…" : "Complete return"}</button>}
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+/** OUTSIDE-UNITS (owner, 2026-12-01): units aXcelerate sent that are not in the course; each needs a decision (credit transfer to a unit of
+ * the course, added to the course, or ignored). Pending ones show under Needs attention. */
+function OutsideUnits({ units, courseUnits, onChanged }: { units: OutsideUnit[]; courseUnits: Extra["units"]; onChanged: (msg: string) => void }) {
+  const [open, setOpen] = useState<{ id: string; mode: "credit_transfer" | "ignored" } | null>(null);
+  const [f, setF] = useState({ unit: "", start: "", end: "", note: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const LABEL: Record<OutsideUnit["decision"], string> = { pending: "Needs a decision", credit_transfer: "Credit transfer", added_to_course: "Added to the course", ignored: "Ignored" };
+  const TONE: Record<OutsideUnit["decision"], string> = { pending: "bg-red-100 text-red-800", credit_transfer: "bg-purple-100 text-purple-800", added_to_course: "bg-green-100 text-green-800", ignored: "bg-background-200 text-foreground-600" };
+  const open_ = courseUnits.filter((u) => u.status !== "completed" && u.status !== "recognised");
+  const decide = async (o: OutsideUnit, decision: OutsideUnit["decision"], extra: Record<string, unknown> = {}) => {
+    setBusy(true); setError("");
+    const { error: e } = await supabase.rpc("outside_unit_decide", { p_id: o.id, p_decision: decision, p_course_unit: null, p_note: null, p_start: null, p_end: null, ...extra });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    setOpen(null);
+    onChanged(decision === "credit_transfer" ? `${o.code}: credit transfer recorded.` : decision === "added_to_course" ? `${o.code} marked as added to the course.` : decision === "ignored" ? `${o.code} ignored.` : `${o.code} needs a decision again.`);
+  };
+  return <section className="mt-4 rounded-lg border border-background-200" aria-label="Units outside the course">
+    <h3 className="border-b border-background-200 bg-background-100 px-3 py-2 text-sm font-semibold text-foreground-900">Units outside the course <span className="font-normal text-foreground-500">(from aXcelerate)</span></h3>
+    {error ? <p role="alert" className="m-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
+    <ul className="divide-y divide-background-200">{units.map((o) => <li key={o.id} className="space-y-2 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1"><b>{o.code}</b> <span className="text-foreground-600">{o.name ?? ""}</span>
+          <span className="block text-xs text-foreground-500">aXcelerate{o.outcome ? ` outcome ${o.outcome}` : ""}{o.start || o.end ? ` · ${fmt(o.start)} – ${fmt(o.end)}` : ""}{o.courseUnit ? ` · ${o.decision === "credit_transfer" ? "credit for" : "as"} ${o.courseUnit}` : ""}{o.note ? ` · ${o.note}` : ""}</span></span>
+        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${TONE[o.decision]}`}>{LABEL[o.decision]}</span>
+        {o.decision !== "credit_transfer" ? <span className="flex flex-wrap gap-1">
+          {<button type="button" className={btn} disabled={busy} onClick={() => { setOpen({ id: o.id, mode: "credit_transfer" }); setF({ unit: open_[0]?.unitId ?? "", start: o.start ?? "", end: o.end ?? "", note: "" }); }}>Credit transfer…</button>}
+          {o.decision !== "added_to_course" ? (o.inCourseNow ? <button type="button" className={btn} disabled={busy} onClick={() => void decide(o, "added_to_course")}>Added to the course</button>
+            : <Link className={btn} to="/admin/lms/units" title="Add the unit to the course first; then mark it here">Add to the course…</Link>) : null}
+          {o.decision !== "ignored" ? <button type="button" className={btn} disabled={busy} onClick={() => { setOpen({ id: o.id, mode: "ignored" }); setF({ unit: "", start: "", end: "", note: "" }); }}>Ignore…</button> : null}
+          {o.decision !== "pending" ? <button type="button" className={btn} disabled={busy} onClick={() => void decide(o, "pending")}>Undo</button> : null}
+        </span> : null}
+      </div>
+      {open?.id === o.id ? <div className="grid gap-2 rounded-md border border-primary-200 bg-primary-50 p-2 sm:grid-cols-4">
+        {open.mode === "credit_transfer" ? <>
+          <label className="text-xs sm:col-span-2">Credit for the course unit<select className={input} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
+            <option value="">Choose a unit</option>{open_.map((u) => <option key={u.unitId} value={u.unitId}>{u.code} · {u.name}</option>)}</select></label>
+          <label className="text-xs">Activity start<input type="date" className={input} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
+          <label className="text-xs">Activity end<input type="date" className={input} min={f.start} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
+          <label className="text-xs sm:col-span-4">Note (optional)<input className={input} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Evidence or reason" /></label>
+          <p className="text-[11px] text-foreground-600 sm:col-span-3">Records AVETMISS outcome 60 (credit transfer) on the chosen unit. Blank dates use aXcelerate's dates for this unit, else today.</p>
+        </> : <label className="text-xs sm:col-span-3">Why is it ignored?<input className={input} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="e.g. not part of this qualification" /></label>}
+        <span className="flex items-end gap-1"><button type="button" className={btn} onClick={() => setOpen(null)}>Cancel</button>
+          <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || (open.mode === "credit_transfer" ? !f.unit : !f.note.trim())}
+            onClick={() => void decide(o, open.mode, open.mode === "credit_transfer" ? { p_course_unit: f.unit, p_note: f.note || null, p_start: f.start || null, p_end: f.end || null } : { p_note: f.note })}>Save</button></span>
+      </div> : null}
+    </li>)}</ul>
+  </section>;
+}
+
+const fmtD = (d: string | null | undefined) => (d ? formatQualificationDate(d) : "—");
+
+
+/** The student's full calendar: every unit in master calendar order; finished units; for the rest, where and when, the master calendar's next
+ * run, and Move to catch-up (the unit into the intake's Catch-up batch on its own dates and weekly class; ENROLMENT-CALENDAR, owner 2026-12-01). */
+/**
+ * CATCH-UP-GUIDED (owner, 2026-12-01: "display all units whose hours are missed; no open-ended boxes; no chance for an admin mistake"):
+ * nothing is typed. The database works out the hours to make up, and every weekly class (day and time) with its dates for exactly those
+ * hours, the student's clashes and the trainers and rooms free on every one of those dates (catch_up_slots); the admin picks one of them.
+ */
+type Slot = { weekday: number; from: string; to: string; start: string; end: string; classes: number; hours: number; studentClashes: number;
+  trainers: { id: string; name: string }[]; rooms: { id: string; name: string }[] };
+type Slots = { need: { code: string; hours: number; missed: boolean; missedHours: number; missedClasses: number; unitHours: number | null; earliest: string };
+  from: string; existing: { unitBatchId: string; start: string; end: string; classesLeft: number; hoursLeft: number } | null; slots: Slot[] };
+type SlotChoice = { join: boolean; slot: Slot | null; trainerId: string; roomId: string; existingId: string };
+const DAY = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const slotKey = (x: Slot) => `${x.weekday}-${x.from}-${x.to}`;
+const slotReady = (c: SlotChoice | undefined) => !!c && (c.join ? !!c.existingId : !!c.slot && !!c.trainerId && !!c.roomId);
+function SlotPicker({ groupId, enrolmentId, unitId, start, hours, value, onChange, allowJoin = true }: {
+  groupId: string; enrolmentId: string; unitId: string; start?: string | null; hours?: number | null; value: SlotChoice | undefined; onChange: (c: SlotChoice) => void; allowJoin?: boolean;
+}) {
+  const [data, setData] = useState<Slots | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    setData(null); setError("");
+    supabase.rpc("catch_up_slots", { p_group: groupId, p_enrolment: enrolmentId, p_unit: unitId, p_start: start || null, p_hours: hours || null }).then(({ data: d, error: e }) => {
+      if (!live) return;
+      if (e) { setError(e.message); return; }
+      setData(d as Slots);
+    });
+    return () => { live = false; };
+  }, [groupId, enrolmentId, unitId, start, hours]);
+  if (error) return <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-700">{error}</p>;
+  if (!data) return <p className="text-sm text-foreground-500">Working out the classes that make up the hours…</p>;
+  const v: SlotChoice = value ?? { join: false, slot: null, trainerId: "", roomId: "", existingId: "" };
+  const free = data.slots.filter((x) => !x.studentClashes);
+  const busy = data.slots.filter((x) => x.studentClashes);
+  const chosen = v.slot ? data.slots.find((x) => slotKey(x) === slotKey(v.slot!)) ?? null : null;
+  return <div className="space-y-3 text-sm" data-testid="catch-up-slots">
+    <p className="rounded-md bg-background-100 p-2"><b>{data.need.code}</b>: <b>{hrs(hours || data.need.hours)}</b> to make up
+      {data.need.missed ? ` (missed ${data.need.missedClasses} classes)` : " (the unit's hours)"}{data.need.unitHours ? ` · the unit is ${hrs(data.need.unitHours)}` : ""} · from <b>{fmtD(data.from)}</b>.</p>
+    {allowJoin && data.existing ? <label className="flex items-start gap-2 rounded-md border border-sky-300 bg-sky-50 p-2">
+      <input type="radio" className="mt-1" checked={v.join} onChange={() => onChange({ join: true, slot: null, trainerId: "", roomId: "", existingId: data.existing!.unitBatchId })} />
+      <span>Join the existing catch-up class for {data.need.code}: {fmtD(data.existing.start)} – {fmtD(data.existing.end)} · {data.existing.classesLeft} classes, {hrs(data.existing.hoursLeft)} left from {fmtD(data.from)}
+        {Number(data.existing.hoursLeft) < Number(hours || data.need.hours) ? <b className="text-red-700"> (less than the hours needed)</b> : null}. The catch-up batch already runs this unit, so new dates can't be added.</span>
+    </label> : null}
+    {!(allowJoin && data.existing) ? <fieldset>
+      <legend className="mb-1 font-medium">Choose the weekly class (each makes up exactly the hours)</legend>
+      {!free.length ? <p className="text-red-700">Every weekly class clashes with the student's other classes from {fmtD(data.from)}.</p> : null}
+      <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-background-200 p-1">
+        {free.map((x) => <label key={slotKey(x)} className={`flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 ${chosen && slotKey(chosen) === slotKey(x) ? "bg-primary-50 ring-1 ring-primary-400" : "hover:bg-background-100"}`}>
+          <input type="radio" name={`slot-${unitId}`} checked={!!chosen && slotKey(chosen) === slotKey(x)} onChange={() => onChange({ join: false, slot: x, trainerId: "", roomId: "", existingId: "" })} />
+          <span className="flex-1"><b>{DAY[x.weekday]} {x.from}–{x.to}</b> · {fmtD(x.start)} – {fmtD(x.end)} · {x.classes} classes · {hrs(x.hours)}</span>
+          <span className="text-xs text-foreground-500">{x.trainers.length} trainers · {x.rooms.length} rooms free</span>
+        </label>)}
+        {busy.map((x) => <div key={slotKey(x)} className="flex items-center gap-2 px-2 py-1.5 text-foreground-400" title="The student already has classes at this time">
+          <input type="radio" disabled /><span className="flex-1 line-through">{DAY[x.weekday]} {x.from}–{x.to}</span><span className="text-xs">clashes with {x.studentClashes} of the student's classes</span>
+        </div>)}
+      </div>
+    </fieldset> : null}
+    {chosen ? <div className="grid gap-2 sm:grid-cols-2">
+      <label className="font-medium">Trainer (free on all {chosen.classes} dates)<select className={`${input} mt-1 w-full`} value={v.trainerId} onChange={(e) => onChange({ ...v, trainerId: e.target.value })}>
+        <option value="">Choose…</option>{chosen.trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+        {!chosen.trainers.length ? <span className="text-xs text-red-700">No trainer is free at this time: choose another weekly class.</span> : null}</label>
+      <label className="font-medium">Room (free on all {chosen.classes} dates)<select className={`${input} mt-1 w-full`} value={v.roomId} onChange={(e) => onChange({ ...v, roomId: e.target.value })}>
+        <option value="">Choose…</option>{chosen.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+        {!chosen.rooms.length ? <span className="text-xs text-red-700">No room is free at this time: choose another weekly class.</span> : null}</label>
     </div> : null}
-    {extra?.exceptions.length ? <ul className="space-y-1 rounded-lg bg-red-50 p-2 text-sm text-red-800">{extra.exceptions.map((item) =>
-      <li key={item.id}>{KIND[item.kind] ?? item.kind}{item.unit ? ` · ${item.unit}` : ""}</li>)}</ul> : null}
-    <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm">
-      <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
-        <th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Status</th><th className="py-1 pr-2">Class dates</th><th className="py-1 pr-2">Result</th><th className="py-1">Attempts</th>
-      </tr></thead>
-      <tbody>{scheduled.map((unit) => {
-        const status = UNIT_STATUS[unit.status] ?? UNIT_STATUS.not_scheduled;
-        const result = results.get(unit.unitId);
-        return <tr key={unit.unitId} className="border-t border-background-200 align-top">
-          <td className="py-2 pr-2"><b>{unit.code}</b><div className="text-xs text-foreground-600">{unit.name}</div></td>
-          <td className="py-2 pr-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${status.cls}`}>{status.label}</span></td>
-          <td className="py-2 pr-2 text-xs">{dateRange(unit.batchStart ?? result?.startDate, unit.batchEnd ?? result?.endDate)}
-            {unit.batchStart ? <div className="text-foreground-500">{unit.cohort ?? (unit.batchType === "catchup" ? "Catch-up batch" : unit.batchType === "prerequisite" ? "Prerequisite batch" : "Batch")}</div> : null}</td>
-          <td className="py-2 pr-2 text-xs">{resultLabel(result, unit.outcome)}</td><td className="py-2 tabular-nums">{unit.attempts}</td>
-        </tr>;
-      })}
-        {otherUnits.map((unit) => <tr key={unit.unitId} className="border-t border-background-200 align-top">
-          <td className="py-2 pr-2"><b>{unit.code}</b><div className="text-xs text-foreground-600">{unit.name}</div></td>
-          <td className="py-2 pr-2">—</td><td className="py-2 pr-2 text-xs">{dateRange(unit.startDate, unit.endDate)}</td>
-          <td className="py-2 pr-2 text-xs">{resultLabel(unit)}</td><td className="py-2">—</td>
-        </tr>)}
-      </tbody>
-    </table></div>
   </div>;
+}
+
+/** CATCH-UP-CONSOLIDATE: the missed units in ONE catch-up batch of the intake, back to back on one weekly class (catch_up_consolidate). */
+function ConsolidateDialog({ enrolmentId, groupId, units, onClose, onDone }: {
+  enrolmentId: string; groupId: string; units: Missed["units"]; onClose: () => void; onDone: (msg: string) => void;
+}) {
+  const [choice, setChoice] = useState<SlotChoice | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const total = units.reduce((t, m) => t + Number(m.missedHours), 0);
+  const ready = !!choice && !choice.join && slotReady(choice);
+  const make = async () => {
+    if (!ready || !choice?.slot) return;
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("catch_up_consolidate", { p_group: groupId, p_enrolment: enrolmentId, p_units: units.map((m) => m.unitId),
+      p_start: choice.slot.start, p_weekday: choice.slot.weekday, p_from: choice.slot.from, p_to: choice.slot.to, p_room: choice.roomId, p_trainer: choice.trainerId });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { name: string; start: string; end: string; classes: number; hours: number };
+    onDone(`${r.name}: ${units.length} unit(s), ${r.classes} classes, ${hrs(r.hours)}, ${fmtD(r.start)} – ${fmtD(r.end)}.`);
+  };
+  return <Modal open keepOpen title="One catch-up batch for the missed classes" width="max-w-3xl" onClose={onClose}
+    footer={<><button type="button" className={btn} onClick={onClose}>Cancel</button>
+      <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !ready} onClick={() => void make()}>{busy ? "Making…" : "Make the catch-up batch"}</button></>}>
+    <div className="space-y-3 text-sm">
+      <table className="w-full text-left text-xs"><thead className="text-[10px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Unit, in this order</th><th className="py-1 pr-2">Missed</th><th className="py-1">Hours to make up</th></tr></thead>
+        <tbody>{units.map((m) => <tr key={m.unitId} className="border-t border-background-100"><td className="py-1 pr-2"><b>{m.code}</b> {m.name}</td><td className="py-1 pr-2">{m.missedClasses} classes</td><td className="py-1 font-semibold">{hrs(m.missedHours)}</td></tr>)}</tbody>
+        <tfoot><tr className="border-t border-background-200"><td className="py-1 pr-2 font-semibold" colSpan={2}>Total</td><td className="py-1 font-semibold">{hrs(total)}</td></tr></tfoot></table>
+      <SlotPicker groupId={groupId} enrolmentId={enrolmentId} unitId={units[0].unitId} hours={total} value={choice} onChange={setChoice} allowJoin={false} />
+      <p className="text-xs text-foreground-500">The units run back to back on the weekly class you pick, each for exactly its missed hours (term breaks skipped). The database checks the student, trainer and room again before it makes the batch.</p>
+      {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
+    </div>
+  </Modal>;
+}
+
+/** The guided catch-up for an enrolment that is In progress: one unit, chosen from the list; checked again by catch_up_place. */
+function CatchUpDialog({ enrolmentId, groupId, catchUpName, unit, onClose, onDone }: {
+  enrolmentId: string; groupId: string; catchUpName: string; unit: FullCalendar["units"][number]; onClose: () => void; onDone: (msg: string) => void;
+}) {
+  const [choice, setChoice] = useState<SlotChoice | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const place = async () => {
+    if (!choice || !slotReady(choice)) return;
+    setBusy(true); setError("");
+    const { data, error: e } = await supabase.rpc("catch_up_place", { p_group: groupId, p_enrolment: enrolmentId, p_unit: unit.unitId,
+      p_start: choice.slot?.start ?? null, p_weekday: choice.slot?.weekday ?? null, p_from: choice.slot?.from ?? null, p_to: choice.slot?.to ?? null,
+      p_room: choice.roomId || null, p_trainer: choice.trainerId || null, p_join_existing: choice.join });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { start?: string; end?: string; joined: boolean; classes?: number; hours?: number };
+    onDone(`${unit.code} placed in ${catchUpName}: ${fmtD(r.start)} – ${fmtD(r.end)}${r.joined ? " (joined the existing class)" : `, ${r.classes} classes, ${hrs(r.hours)}`}.`);
+  };
+  return <Modal open keepOpen title={`Catch-up: ${unit.code} ${unit.name}`} width="max-w-3xl" onClose={onClose}
+    footer={<><button type="button" className={btn} onClick={onClose}>Cancel</button>
+      <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !slotReady(choice)} onClick={() => void place()}>{busy ? "Placing…" : `Place in ${catchUpName}`}</button></>}>
+    <SlotPicker groupId={groupId} enrolmentId={enrolmentId} unitId={unit.unitId} value={choice} onChange={setChoice} />
+    {!slotReady(choice) ? <p className="mt-2 text-xs text-foreground-500">Choose a weekly class, then its trainer and room.</p> : null}
+    {error ? <p role="alert" className="mt-2 rounded-md bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
+  </Modal>;
+}
+
+type BatchOption = { unitBatchId: string; batch: string; type: string; intake: string | null; ownIntake: boolean; start: string; end: string; classes: number; hours: number;
+  seatsLeft: number | null; current: boolean; clashes: number };
+function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onStartReturn, onChanged }: { enrolmentId: string; cal: FullCalendar; status?: string;
+  qualification?: QualificationDetail; extra?: Extra | null; onStartReturn?: () => void; onChanged: (msg: string) => void }) {
+  // UNIT-RESULTS (owner, 2026-12-01: "no need for the second unit list; add result and attempts columns on the view above")
+  const results = new Map((qualification?.units ?? []).map((x) => [x.unitId, x]));
+  const sched = new Map((extra?.units ?? []).map((x) => [x.unitId, x]));
+  const resultOf = (unitId: string, outcome?: string | null) => { const r = results.get(unitId);
+    return [r?.assessment, r?.assessmentOn && fmt(r.assessmentOn), r?.avetmissOutcome ?? sched.get(unitId)?.outcome ?? outcome].filter(Boolean).join(" · ") || "—"; };
+  // UNIT-BATCH-OPTIONS (owner, 2026-12-01): "Move to batch…" lists every batch still running the unit from a date (the return date for a paused
+  // student), with hours, seats and clashes, and moves the student there.
+  const [picking, setPicking] = useState<string | null>(null);
+  const [opts, setOpts] = useState<BatchOption[] | null>(null);
+  const loadOptions = async (unitId: string, from: string) => {
+    setOpts(null); setError("");
+    const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: unitId, p_from: from || null });
+    if (e) { setError(e.message); setOpts([]); return; }
+    const r = data as { from: string; options: BatchOption[] };
+    setOpts(r.options);
+  };
+  const openPick = (unitId: string) => {
+    if (picking === unitId) { setPicking(null); return; }
+    setPicking(unitId); setMoving(null); void loadOptions(unitId, "");
+  };
+  const moveTo = async (code: string, o: BatchOption) => {
+    if (!window.confirm(`Move ${code} to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)})? The current place for ${code} is released.`)) return;
+    setBusy(true); setError("");
+    const { error: e } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: o.unitBatchId, p_reason: `Moved to ${o.batch} from the enrolment calendar`, p_override: false });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    setPicking(null);
+    onChanged(`${code} moved to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)}).`);
+  };
+  const [moving, setMoving] = useState<string | null>(null);
+  // MISSED-HOURS (owner, 2026-12-01): what a deferral / suspension made the student miss, per unit, in classes and hours.
+  const [missed, setMissed] = useState<Missed | null>(null);
+  useEffect(() => {
+    let live = true;
+    supabase.rpc("enrolment_missed", { p_enrolment: enrolmentId }).then(({ data }) => { if (live) setMissed((data ?? null) as Missed | null); });
+    return () => { live = false; };
+  }, [enrolmentId, cal]);
+  const missOf = (unitId: string) => missed?.units.find((m) => m.unitId === unitId && m.missedClasses > 0);
+  const [stay, setStay] = useState<Record<string, boolean>>({});
+  const [consolidating, setConsolidating] = useState<string[] | null>(null);
+  // a deferred / suspended student can't be placed in a batch: the catch-up is planned in Start return, from the return date
+  const paused = status === "deferred" || status === "suspended";
+  const openMove = (u: FullCalendar["units"][number]) => {
+    if (paused && onStartReturn) { onStartReturn(); return; }
+    setMoving(moving === u.unitId ? null : u.unitId); setError("");
+  };
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const today = new Date().toISOString().slice(0, 10);
+  const count = (k: string) => cal.units.filter((u) => u.state === k).length;
+  const TONE: Record<string, string> = { finished: "bg-green-100 text-green-800", placed: "bg-primary-100 text-primary-800", missing: "bg-red-100 text-red-800" };
+  // REGULAR-ASSIGN (owner, 2026-12-01): a unit in catch-up (or missing) goes back to the intake's Regular batch while it still runs it.
+  const toRegular = async (unitId: string, code: string, start: string | null | undefined, end: string | null | undefined) => {
+    if (!cal.intake || !window.confirm(`Move ${code} to the Regular batch (${fmtD(start)} – ${fmtD(end)})? Its place in the catch-up batch is released.`)) return;
+    setBusy(true); setError("");
+    const { error: e } = await supabase.rpc("regular_assign", { p_group: cal.intake.id, p_enrolment: enrolmentId, p_unit: unitId });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    onChanged(`${code} moved to the Regular batch (${fmtD(start)} – ${fmtD(end)}).`);
+  };
+  // PROGRESS-TRACKING (owner, 2026-12-01: "not able to track finished units and remaining"): finished units first, then the remaining
+  // ones in the student's own date order (placed dates, else the master calendar's next run), with what each one is now.
+  const total = cal.units.length;
+  const done = count("finished");
+  const remaining = cal.units.filter((u) => u.state !== "finished")
+    .sort((a, b) => (a.start ?? a.nextStart ?? "9999").localeCompare(b.start ?? b.nextStart ?? "9999") || a.order - b.order);
+  const finished = cal.units.filter((u) => u.state === "finished").sort((a, b) => (a.resultDate ?? "").localeCompare(b.resultDate ?? "") || a.order - b.order);
+  const nyc = remaining.filter((u) => u.nyc).length;
+  const openPause = missed?.pauses.find((p) => p.open);
+  const away = !!status && !["active", "tentative"].includes(status);
+  const ended = !!status && ["withdrawn", "cancelled", "completed", "transferred"].includes(status);
+  const back = openPause?.until ?? today;
+  const next = ended ? undefined : remaining.find((u) => u.state === "placed" && (u.end ?? "") >= back && !(missOf(u.unitId)?.gap === "full"));
+  const stage = (u: FullCalendar["units"][number]) => u.state === "missing" ? { t: "Missing: no class", c: "bg-red-100 text-red-800" }
+    : ended ? { t: `Not attending (${status})`, c: "bg-background-200 text-foreground-700" }
+    : missOf(u.unitId) ? { t: missOf(u.unitId)!.gap === "full" ? `Missed fully · ${hrs(missOf(u.unitId)!.missedHours)}` : `Missed ${missOf(u.unitId)!.missedClasses} classes · ${hrs(missOf(u.unitId)!.missedHours)}`, c: "bg-red-100 text-red-800" }
+    : away && u.start && u.start <= today && (u.end ?? "") >= today ? { t: "Paused", c: "bg-amber-100 text-amber-900" }
+    : u.start && u.start <= today && (u.end ?? "") >= today ? { t: "In progress", c: "bg-amber-100 text-amber-900" }
+    : u === next ? { t: "Next", c: "bg-primary-600 text-white" }
+    : u.nyc ? { t: "Redo (NYC)", c: "bg-amber-100 text-amber-800" } : { t: "Not started", c: "bg-background-200 text-foreground-700" };
+  const ordered = [...finished, ...remaining];
+  return <section className="mb-4 overflow-hidden rounded-lg border border-background-200" aria-label="Full calendar">
+    <div className="space-y-2 border-b border-background-200 bg-background-100 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-foreground-900">Progress</h3>
+        <span className="text-sm text-foreground-800"><b className="text-green-800">{done} of {total}</b> units finished · <b className="text-primary-800">{total - done}</b> remaining
+          {nyc ? <> ({nyc} to redo after NYC)</> : null}{count("missing") ? <> · <b className="text-red-700">{count("missing")}</b> without a class</> : null}</span>
+        <span className="ml-auto text-xs text-foreground-600">{cal.calendar.toUpperCase()} calendar{next ? <> · next: <b>{next.code}</b> from {fmtD(next.start)}</> : null}</span>
+      </div>
+      <PhaseProgress units={cal.units} />
+    </div>
+    {error ? <p role="alert" className="m-2 rounded bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
+    <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
+      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
+      <tbody>{ordered.map((u, i) => <Fragment key={u.unitId}>
+        {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
+        {i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-primary-800">Remaining ({remaining.length}), in date order</td></tr> : null}
+        <tr className="border-t border-background-100 align-top">
+        <td className="px-3 py-2 tabular-nums text-foreground-500">{u.state === "finished" ? <i className="ri-check-line text-green-700" aria-label="Finished" /> : i - finished.length + 1}</td>
+        <td className="px-3 py-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
+        <td className="px-3 py-2">{u.state === "finished"
+          ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONE.finished}`}>{u.label}</span>
+          : <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${stage(u).c}`}>{stage(u).t}</span>
+            {u.nyc && stage(u).t !== "Redo (NYC)" ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">NYC</span> : null}
+            {u.state === "placed" ? <div className="mt-0.5 text-[11px] text-foreground-500">{u.label}</div> : null}</>}</td>
+        <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
+        <td className="px-3 py-2 tabular-nums">{sched.get(u.unitId)?.attempts ?? "—"}</td>
+        <td className="px-3 py-2 text-xs">{u.state === "finished" ? (u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—")
+          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
+        <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
+        {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
+        {/* SAME-AS-MASTER (owner, 2026-12-01: "if there is a difference in date allow move, only"): a unit on the master calendar's dates has nothing to change */}
+        <td className="px-3 py-2 text-right">{u.state === "finished" || ended || (u.state === "placed" && u.start === u.nextStart && u.end === u.nextEnd) ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
+          : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>{picking === u.unitId ? "Close" : "Change…"}</button>}</td>
+      </tr>
+      {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-3 text-sm" data-testid="unit-batch-options">
+        {/* CHANGE-PANEL (owner, 2026-12-01: "not making sense"): plain choices, no repeated batch rows: where it is now, its next run in Regular,
+            a catch-up batch already running it, or a catch-up batch of its own. */}
+        {(() => {
+          const others = (opts ?? []).filter((o) => !o.current);
+          const nextRegular = u.label === "Regular" ? others.filter((o) => o.type === "regular" && o.start > (u.start ?? "")).sort((x, y) => x.start.localeCompare(y.start))[0] : undefined;
+          const catchUps = others.filter((o) => o.type === "catch_up");
+          const choice = "flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-background-200 bg-white px-3 py-2 text-left hover:border-primary-400 disabled:opacity-50";
+          return <div className="max-w-2xl space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-foreground-900">Change {u.code}{missOf(u.unitId) ? <span className="font-normal text-red-700"> · {hrs(missOf(u.unitId)!.missedHours)} missed</span> : null}</p>
+              <button type="button" className={btn} onClick={() => setPicking(null)}>Close</button>
+            </div>
+            <p className="rounded-md bg-background-100 px-3 py-2 text-xs">Now: <b>{u.state === "placed" ? `${u.label} · ${fmtD(u.start)} – ${fmtD(u.end)}` : "not in a class"}</b></p>
+            {opts === null ? <p className="text-xs text-foreground-500">Loading…</p> : <>
+              {u.regularStart && u.label !== "Regular" ? <button type="button" className={choice} disabled={busy} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>
+                <span><b>Back to Regular</b><span className="block text-xs text-foreground-600">{fmtD(u.regularStart)} – {fmtD(u.regularEnd)}</span></span><i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+              {nextRegular ? <button type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, nextRegular)}>
+                <span><b>Take it in the next cycle</b><span className="block text-xs text-foreground-600">Regular · {fmtD(nextRegular.start)} – {fmtD(nextRegular.end)} · {nextRegular.classes} classes{nextRegular.clashes ? ` · ${nextRegular.clashes} clash(es)` : ""}</span></span>
+                <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+              {catchUps.map((o) => <button key={o.unitBatchId} type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, o)}>
+                <span><b>Join {o.batch}</b><span className="block text-xs text-foreground-600">Catch-up · {fmtD(o.start)} – {fmtD(o.end)} · {o.classes} classes, {hrs(o.hours)}{o.clashes ? ` · ${o.clashes} clash(es)` : ""}</span></span>
+                <i className="ri-arrow-right-line" aria-hidden="true" /></button>)}
+              {cal.intake && u.batchType !== "catch_up" ? <button type="button" className={choice} disabled={busy} onClick={() => openMove(u)}>
+                <span><b>Catch-up batch of its own…</b><span className="block text-xs text-foreground-600">New dates for this student: weekly class, trainer and room from the free ones</span></span>
+                <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+            </>}
+          </div>;
+        })()}
+      </td></tr> : null}
+</Fragment>)}</tbody>
+    </table></div>
+    {away ? <div className={`border-t border-background-200 px-3 py-2 text-sm ${ended ? "bg-background-100 text-foreground-800" : "bg-red-50 text-red-900"}`} role="status" data-testid="enrolment-status-banner">
+      <b className="capitalize">{status}</b>{openPause ? <> since {fmtD(openPause.start)} · {openPause.expectedReturn ? `expected back ${fmtD(openPause.expectedReturn)}` : "no return date yet"}{openPause.reason ? ` · ${openPause.reason}` : ""}</> : null}
+      {ended ? ". The remaining units are not attended." : ". Classes in this time are missed: each unit below shows what was missed; use Move to batch… or Catch up missed hours… to place it again."}
+    </div> : null}
+    {missed && missed.pauses.length ? <div className="border-t border-background-200" data-testid="enrolment-missed">
+      {/* DEFERRED-VIEW (owner, 2026-12-01: "fix the UI of the deferred hours shown in yellow, like the regular calendar"): the same table as the calendar */}
+      <div className="flex flex-wrap items-center gap-2 bg-background-100 px-3 py-2">
+        <h3 className="text-sm font-semibold text-foreground-900">Missed while {missed.pauses[0].kind === "deferral" ? "deferred" : "suspended"}</h3>
+        <span className="text-sm text-foreground-800"><b className="text-red-700">{missed.unitsMissed}</b> unit{missed.unitsMissed === 1 ? "" : "s"} · <b>{missed.missedClasses}</b> classes · <b className="text-red-700">{hrs(missed.missedHours)}</b></span>
+        <span className="ml-auto text-xs text-foreground-600">{missed.pauses.map((p) => `${p.kind === "deferral" ? "Deferred" : "Suspended"} ${fmtD(p.start)} – ${p.actualReturn ? `returned ${fmtD(p.actualReturn)}` : p.expectedReturn ? `back ${fmtD(p.expectedReturn)}` : "no return date yet"}`).join(" · ")}</span>
+      </div>
+      {missed.units.some((m) => m.missedClasses > 0) ? <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
+        <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Batch and dates</th><th className="px-3 py-1.5">Missed classes</th>
+          <th className="px-3 py-1.5">Hours missed</th><th className="px-3 py-1.5">Still in class</th><th className="px-3 py-1.5">Catch-up</th></tr></thead>
+        <tbody>{missed.units.filter((m) => m.missedClasses > 0).map((m) => { const u = cal.units.find((x) => x.unitId === m.unitId); return <tr key={m.unitId} className="border-t border-background-100 align-top">
+          <td className="px-3 py-2"><b>{m.code}</b><div className="text-xs text-foreground-500">{m.name}</div></td>
+          <td className="px-3 py-2 text-xs">{m.batch ? <>{fmtD(m.start)} – {fmtD(m.end)}<div className="text-foreground-500">{m.batch}</div></> : "—"}</td>
+          <td className="px-3 py-2 text-xs">{m.gap === "full" ? <span className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800">All {m.missedClasses}</span> : <>{m.missedClasses} of {m.classes}<div className="text-foreground-500">{fmtD(m.missedFrom)} – {fmtD(m.missedTo)}</div></>}</td>
+          <td className="px-3 py-2"><b className="text-red-700">{hrs(m.missedHours)}</b>{m.unitHours ? <div className="text-xs text-foreground-500">of the unit's {hrs(m.unitHours)}</div> : null}</td>
+          <td className="px-3 py-2 text-xs">{hrs(Number(m.hours) - Number(m.missedHours))}</td>
+          <td className="px-3 py-2 text-xs">{u?.batchType === "catch_up" ? <span className="rounded-full bg-green-100 px-2 py-0.5 font-semibold text-green-800">In catch-up {fmtD(u.start)} – {fmtD(u.end)}</span>
+            : u && u.state !== "finished" ? <select aria-label={`Missed classes of ${m.code}`} className={input} value={stay[m.unitId] ? "stay" : "catchup"} onChange={(e) => setStay((x) => ({ ...x, [m.unitId]: e.target.value === "stay" }))}>
+                <option value="catchup">Include in catch-up</option><option value="stay">Stay in Regular</option></select> : null}</td>
+        </tr>; })}</tbody></table>
+        {(() => {
+          // CATCH-UP-CONSOLIDATE (owner, 2026-12-01): the units kept for catch-up go together into ONE catch-up batch of the intake
+          const todo = missed.units.filter((m) => m.missedClasses > 0 && !stay[m.unitId] && cal.units.some((x) => x.unitId === m.unitId && x.state !== "finished" && x.batchType !== "catch_up"));
+          const total = todo.reduce((t, m) => t + Number(m.missedHours), 0);
+          return todo.length ? <div className="flex flex-wrap items-center gap-2 border-t border-background-100 px-3 py-2 text-sm">
+            <span><b>{todo.length}</b> unit{todo.length === 1 ? "" : "s"} · <b>{hrs(total)}</b> to catch up in one batch; the others stay in Regular.</span>
+            {paused ? <button type="button" className={`${btn} ml-auto`} onClick={() => onStartReturn?.()}>Start return to place them</button>
+              : cal.intake ? <button type="button" className={`${btn} ml-auto border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy} onClick={() => setConsolidating(todo.map((m) => m.unitId))}>Make one catch-up batch…</button> : null}
+          </div> : null;
+        })()}
+      </div> : <p className="px-3 py-2 text-xs text-foreground-600">No class of a remaining unit falls in the pause.</p>}
+    </div> : null}
+    {consolidating && cal.intake && missed ? <ConsolidateDialog enrolmentId={enrolmentId} groupId={cal.intake.id} units={missed.units.filter((m) => consolidating.includes(m.unitId))}
+      onClose={() => setConsolidating(null)} onDone={(msg) => { setConsolidating(null); onChanged(msg); }} /> : null}
+    {moving && cal.intake ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName="a catch-up batch of its own"
+      unit={cal.units.find((x) => x.unitId === moving)!} onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); onChanged(msg); }} /> : null}
+  </section>;
 }

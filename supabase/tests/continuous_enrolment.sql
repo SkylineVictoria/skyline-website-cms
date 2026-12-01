@@ -331,6 +331,8 @@ begin
   perform pg_temp.chk('AA', 'a dates override stays exact when the batch moves (student and draft)', public.asm_due_for(v_x.id, v_s) < v_x.due_at
     and (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft') = public.asm_due_for(v_x.id, v_s), public.asm_due_for(v_x.id, v_s)::text);
  end;
+ -- COURSE-GO-LIVE-REPORT (20261201120000): the wizard's last screen gets what a course still needs; not open to anonymous callers.
+ perform pg_temp.chk('go-live', 'course_go_live is not open to anonymous callers', not has_function_privilege('anon', 'public.course_go_live(text)', 'execute'));
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

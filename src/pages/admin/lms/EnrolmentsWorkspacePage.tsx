@@ -825,7 +825,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
         {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
-        <td className="px-3 py-2 text-right">{u.state === "finished" || ended ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
+        {/* SAME-AS-MASTER (owner, 2026-12-01: "if there is a difference in date allow move, only"): a unit on the master calendar's dates has nothing to change */}
+        <td className="px-3 py-2 text-right">{u.state === "finished" || ended || (u.state === "placed" && u.start === u.nextStart && u.end === u.nextEnd) ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
           : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>{picking === u.unitId ? "Close" : "Change…"}</button>}</td>
       </tr>
       {picking === u.unitId ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-3 text-sm" data-testid="unit-batch-options">

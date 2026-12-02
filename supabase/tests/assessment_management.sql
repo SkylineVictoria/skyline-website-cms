@@ -6,7 +6,8 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(776);
+select plan(800);
+select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -1698,5 +1699,80 @@ select is((select count(*)::text from public.asm_attempts where result_notified_
 select ok(not exists (select 1 from jsonb_array_elements(public.asm_result_notice_catch_up(false)) e where e->>'action' not in ('notice_now', 'notice_after_office_use', 'superseded')
   or (e->>'action' = 'superseded' and not exists (select 1 from public.asm_attempts l join public.asm_attempts t on t.id = (e->>'attemptId')::uuid where l.assignment_id = t.assignment_id and l.student_id = t.student_id and l.attempt_no > t.attempt_no and l.submitted_at is not null))
   or (e->>'action' = 'notice_after_office_use' and not public.asm_office_pending((e->>'attemptId')::uuid))), 'CATCH-UP each waiting result moves on: notice now, after office use, or superseded by a later attempt');
+-- ASM-QUAL-ASSIGN (owner, client decision 2026-12-02): assessments reach students from their Qualification, on their own unit dates
+select pg_temp.as_postgres();
+select set_config('asm.qual_sync', 'on', true);
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e5000000-0000-0000-0000-000000000020', 'c5000000-0000-0000-0000-000000000001', 'Quinn Qual', 'asm.student20@example.test'),
+ ('e5000000-0000-0000-0000-000000000021', 'c5000000-0000-0000-0000-000000000001', 'Wren Wait', 'asm.student21@example.test');
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', split_part(full_name, ' ', 1), 'last_name', split_part(full_name, ' ', 2))
+    || '{"dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id in ('e5000000-0000-0000-0000-000000000020', 'e5000000-0000-0000-0000-000000000021');
+select set_config('rto.carry_over_planning', 'on', true);
+insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000020', '01');
+select set_config('rto.carry_over_planning', '', true);
+select ok(not exists (select 1 from public.asm_assignments where assessment_id = pg_temp.v('assessment') and only_student_id = 'e5000000-0000-0000-0000-000000000020' and from_qualification and status <> 'cancelled')
+  and exists (select 1 from public.asm_assignments a where a.assessment_id = pg_temp.v('assessment') and a.only_student_id is null and not a.from_qualification and a.status <> 'cancelled' and 'e5000000-0000-0000-0000-000000000020'::uuid in (select public.asm_assignment_eligible(a.id))),
+  'QUAL a student still served by a batch-era assignment gets no second row until the conversion');
+-- as the conversion does: the batch-era rows end, every published assessment syncs
+update public.asm_assignments set status = 'cancelled', converted_at = now() where assessment_id = pg_temp.v('assessment') and not from_qualification and status <> 'cancelled';
+select public.asm_qual_sync(pg_temp.v('assessment'), null);
+select pg_temp.put('qa', (select id::text from public.asm_assignments where assessment_id = pg_temp.v('assessment') and only_student_id = 'e5000000-0000-0000-0000-000000000020' and from_qualification and status <> 'cancelled'));
+select ok(pg_temp.s('qa') is not null, 'QUAL a new Qualification that includes the unit gets the published assessment automatically (its own row)');
+select is((select dates_source || '|' || to_char(available_from at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI') || '|' || to_char(due_at at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI') from public.asm_assignments where id = pg_temp.v('qa')),
+  'master|2026-01-05 00:00|2026-12-18 23:59', 'QUAL without own unit dates: the master calendar dates (opens at the unit start, due at the unit end, Melbourne)');
+update public.intake_units set end_date = date '2026-11-30' where intake_id = 'f5000000-0000-0000-0000-000000000011' and unit_id = 'unit-asm-1';
+select is((select to_char(due_at at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI') from public.asm_assignments where id = pg_temp.v('qa')), '2026-11-30 23:59', 'QUAL the dates follow when the calendar moves');
+update public.asm_assessments set settings_override = coalesce(settings_override, '{}'::jsonb) || '{"late_grace_days": 3}'::jsonb where id = pg_temp.v('assessment');
+select is((select to_char(late_until at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI') from public.asm_assignments where id = pg_temp.v('qa')), '2026-12-03 23:59', 'QUAL late until = due + the grace days in Settings');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_qual_override('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "availableFrom": "2026-06-01T00:00:00+10:00", "dueAt": "2026-06-30T23:59:00+10:00"}')$$, pg_temp.v('assessment')), '23514', null, 'QUAL an override needs a reason');
+select lives_ok(format($$select public.asm_qual_override('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "availableFrom": "2026-06-01T00:00:00+10:00", "dueAt": "2026-06-30T23:59:00+10:00", "reason": "Approved extension"}')$$, pg_temp.v('assessment')), 'QUAL an admin overrides one student''s dates with a reason');
+select pg_temp.as_postgres();
+select is(to_char(public.asm_due_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-06-30 23:59', 'QUAL the override wins');
+update public.intake_units set end_date = date '2026-12-18' where intake_id = 'f5000000-0000-0000-0000-000000000011' and unit_id = 'unit-asm-1';
+select is(to_char(public.asm_due_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-06-30 23:59', 'QUAL an overridden student''s dates stay when the calendar moves');
+select ok(not public.asm_trainer_on_assignment(pg_temp.v('qa'), 'b5000000-0000-0000-0000-000000000003'), 'QUAL an intake trainer who does not teach the student''s class for the unit is not their assessor');
+select ok(not public.asm_trainer_on_assignment(pg_temp.v('qa'), 'b5000000-0000-0000-0000-000000000004'), 'QUAL no class trainer and not named: not an assessor');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.asm_qual_assessors_set('%s', array['b5000000-0000-0000-0000-000000000004']::uuid[])$$, pg_temp.v('assessment')), 'QUAL an admin names an assessor in Settings');
+select pg_temp.as_postgres();
+select ok(public.asm_trainer_on_assignment(pg_temp.v('qa'), 'b5000000-0000-0000-0000-000000000004') and public.asm_can_assess(pg_temp.v('qa'), 'b5000000-0000-0000-0000-000000000004'), 'QUAL a named assessor assesses a student with no class trainer');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_qual_exclude('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "excluded": true}')$$, pg_temp.v('assessment')), '23514', null, 'QUAL excluding needs a reason');
+select lives_ok(format($$select public.asm_qual_exclude('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "excluded": true, "reason": "Credit transfer agreed"}')$$, pg_temp.v('assessment')), 'QUAL an admin excludes a student with a reason');
+select pg_temp.as_postgres();
+select ok('e5000000-0000-0000-0000-000000000020'::uuid not in (select public.asm_assignment_eligible(pg_temp.v('qa'))), 'QUAL an excluded student does not get the assessment');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.asm_qual_exclude('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "excluded": false}')$$, pg_temp.v('assessment')), 'QUAL an admin includes the student again');
+select pg_temp.as_postgres();
+select ok('e5000000-0000-0000-0000-000000000020'::uuid in (select public.asm_assignment_eligible(pg_temp.v('qa'))), 'QUAL ...and they get it again');
+-- no unit dates and no master calendar dates: listed as waiting, no row, not open
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('f5000000-0000-0000-0000-000000000015', 'course-asm-test', date '2026-01-05', date '2026-12-18', 'G5');
+select set_config('rto.carry_over_planning', 'on', true);
+insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values ('f5000000-0000-0000-0000-000000000015', 'e5000000-0000-0000-0000-000000000021', '01');
+select set_config('rto.carry_over_planning', '', true);
+select ok(not exists (select 1 from public.asm_assignments where assessment_id = pg_temp.v('assessment') and only_student_id = 'e5000000-0000-0000-0000-000000000021' and from_qualification), 'QUAL no unit or master dates: no row (waiting, not open)');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select is((select r->>'source' || '|' || coalesce(r->>'assignmentId', 'none') from jsonb_array_elements(public.asm_qual_list(pg_temp.v('assessment'))) r where r->>'studentId' = 'e5000000-0000-0000-0000-000000000021'), 'none|none', 'QUAL the Assignments tab lists the waiting student');
+select is((select (r->>'override') || '|' || (r->>'source') from jsonb_array_elements(public.asm_qual_list(pg_temp.v('assessment'))) r where r->>'studentId' = 'e5000000-0000-0000-0000-000000000020'), 'true|master', 'QUAL the Assignments tab shows the override and where the dates come from');
+select pg_temp.as_postgres();
+select ok(jsonb_typeof(public.asm_qual_convert(false)->'assignments') = 'array', 'QUAL the conversion dry run lists the batch-era assignments without changing them');
+-- QUAL + CLASS-DELIVERY (20261202270000): a Qualification-assigned student's unit completes only when the RTO hours are delivered AND the result is Competent
+update public.unit_delivery_settings set active_from = now() - interval '1 day';
+update public.cms_course_units set slit_hours = 8, theory_hours = 6, practical_hours = 2, assessment_hours = 0 where id = (select unit_id from public.asm_assessments where id = pg_temp.v('assessment'));
+do $q$ declare v uuid; begin
+  insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
+   values ('e5000000-0000-0000-0000-000000000020', (select unit_id from public.asm_assessments where id = pg_temp.v('assessment')), 'C', 'a5000000-0000-0000-0000-000000000001', 'admin', 'ZZ Admin', 'f5000000-0000-0000-0000-000000000011') returning id into v;
+  update public.asm_office_use set status = 'done', done_at = now() where outcome_id = v;
+  perform pg_temp.put('qo', v::text);
+end $q$;
+select is(public.asm_outcome_apply(pg_temp.v('qo'), true), 'waiting_hours', 'QUAL+DELIVERY Competent with office use done but RTO hours not delivered: the unit waits');
+select ok(not exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000020' and unit_id = (select unit_id from public.asm_assessments where id = pg_temp.v('assessment')) and outcome_code in ('20', '30'))
+  and exists (select 1 from public.unit_delivery_waits where outcome_id = pg_temp.v('qo') and released_at is null), 'QUAL+DELIVERY no AVETMISS final outcome until the hours are delivered (and so no "Already competent" elsewhere)');
+update public.unit_delivery_settings set active_from = 'infinity';
+select set_config('asm.qual_sync', 'off', true);
 select * from finish();
 rollback;

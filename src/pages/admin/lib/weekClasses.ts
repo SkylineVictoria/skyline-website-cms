@@ -4,7 +4,7 @@
 // PreReq master calendars (owner, 2026-12-01).
 import { useEffect, useState } from "react";
 import { roomAvailability, trainerAvailability, type AvailabilityRow, type RoomUse } from "@/lib/bookingApi";
-import { onRules, ruleObject, weekdayIndex } from "@/lib/businessRules";
+import { onRules, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 
@@ -126,45 +126,57 @@ export const weekHours = (week: WeekRow[]) => week.reduce((n, w) => n + (w.start
 
 /**
  * AUTO-WEEK (owner, 2026-12-01: "let it help pick the timing, room and trainer based on availability"): a week of classes for `hours` a week,
- * Monday to Friday, in 4-hour blocks (morning first, then afternoon, then evening), each with the first room and trainer free then in Bookings
- * (one trainer kept for the week where possible). Returns fewer hours when not enough is free.
+ * the preferred days first (then the other days for what is left), in 4-hour blocks and shorter ones for the gaps, each with the first room
+ * and trainer free then in Bookings (one trainer kept for the week where possible). Returns fewer hours when not enough is free.
  */
 export function autoWeek(av: WeekAvailability, hours: number): WeekRow[] {
   // AUTO-WEEK-ANY-TIME (owner 2026-12-01: "AI is not picking data properly"): the week is searched in 30-minute steps across the day
-  // (Business Rule lms.class_suggestion_hours), not only 9-1 / 2-6 / 6-10: trainers free 9 am - 5 pm had only 9-1, which the CoE / VoE
-  // batches already use, so nothing was found though 1-5 pm was free. 4-hour classes first, then 3 and 2 hours for what is left;
-  // each class in a room and with a trainer that are open then (Bookings availability, other cohorts' weeks, classes on these dates).
+  // (Business Rule lms.class_suggestion_hours), 4-hour classes first, then 3, 2 and 1 hour for what is left; each class in a room and with a
+  // trainer that are open then (Bookings availability, other cohorts' weeks, classes on these dates).
+  // FREE-HOURS (owner 2026-12-02: "use free hours properly"): a day takes classes up to lms.class_suggested_day_cap hours (not one class a
+  // day), the preferred days (lms.class_suggestion_preferred_days) are filled first, the day with fewest hours first, and only the hours
+  // that still do not fit go on the other days of the week whose trainers and rooms are free.
   // rule-policy: technical auto-week Auto-fill picks a week of classes from what Bookings show as free.
-  const perDay = Math.max(1, Math.ceil(hours / 4 / 5));
+  const cap = Math.max(1, ruleNumber("lms.class_suggested_day_cap", 8)) * 60;
+  const preferred = Math.min(7, Math.max(1, Math.round(ruleNumber("lms.class_suggestion_preferred_days", 5))));
+  const pools = [Array.from({ length: preferred }, (_, k) => k + 1), Array.from({ length: 7 - preferred }, (_, k) => preferred + k + 1)];
   const out: WeekRow[] = [];
   let lead: string | undefined;
   const grid = CLASS_TIMES.map(toMin);
   const lastEnd = grid[grid.length - 1];
   const overlaps = (o: WeekRow, wd: number, s: number, e: number) => o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s;
-  const perDayCount = (wd: number) => out.filter((o) => o.weekday === wd).length;
-  for (const dur of [240, 180, 120]) {
-    for (let wd = 1; wd <= 5; wd++) {
-  // rule-policy: technical auto-week 2026-12-01 owner (AUTO-WEEK-ANY-TIME): class lengths tried in order; fixed, no configurable value.
-      while (perDayCount(wd) < perDay && weekHours(out) < hours) {
-        const left = (hours - weekHours(out)) * 60;
-        const len = Math.min(dur, Math.max(60, Math.ceil(left / 30) * 30));
-        let placed = false;
-        for (const s of grid) {
-          const e = s + len;
-          if (e > lastEnd) break;
-          if (out.some((o) => overlaps(o, wd, s, e))) continue; // one class of this batch at a time
-          const room = av.rooms.find((r) => av.roomOpen(r.id, wd, s, e));
-          if (!room) continue;
-          const order = lead ? [...av.staff.filter((x) => x.id === lead), ...av.staff.filter((x) => x.id !== lead)] : av.staff;
-          const trainer = order.find((x) => av.trainerOpen(x.id, wd, s, e));
-          if (!trainer) continue;
-          lead = lead ?? trainer.id;
-          out.push({ weekday: wd, start: hhmm(s), end: hhmm(e), type: "theory", roomId: room.id, trainerId: trainer.id });
-          placed = true;
-          break;
+  // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+  const dayMin = (wd: number) => weekHours(out.filter((o) => o.weekday === wd)) * 60;
+  const tryDay = (wd: number, len: number) => {
+    for (const s of grid) {
+      const e = s + len;
+      if (e > lastEnd) break;
+      if (out.some((o) => overlaps(o, wd, s, e))) continue; // one class of this batch at a time
+      const room = av.rooms.find((r) => av.roomOpen(r.id, wd, s, e));
+      if (!room) continue;
+      const order = lead ? [...av.staff.filter((x) => x.id === lead), ...av.staff.filter((x) => x.id !== lead)] : av.staff;
+      const trainer = order.find((x) => av.trainerOpen(x.id, wd, s, e));
+      if (!trainer) continue;
+      lead = lead ?? trainer.id;
+      out.push({ weekday: wd, start: hhmm(s), end: hhmm(e), type: "theory", roomId: room.id, trainerId: trainer.id });
+      return true;
+    }
+    return false;
+  };
+  for (const days of pools) {
+  // rule-policy: technical auto-week 2026-12-02 owner (FREE-HOURS): class lengths tried in order; fixed, no configurable value.
+    for (const dur of [240, 180, 120, 60]) {
+      let placed = true;
+      while (placed && weekHours(out) < hours) {
+        placed = false;
+        // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+        const len = Math.min(dur, Math.max(60, Math.ceil(((hours - weekHours(out)) * 60) / 30) * 30));
+        for (const wd of [...days].sort((a, b) => dayMin(a) - dayMin(b) || a - b)) {
+          if (dayMin(wd) + len > cap) continue;
+          if (tryDay(wd, len)) { placed = true; break; }
         }
-        if (!placed) break;
       }
+      if (weekHours(out) >= hours) break;
     }
     if (weekHours(out) >= hours) break;
   }

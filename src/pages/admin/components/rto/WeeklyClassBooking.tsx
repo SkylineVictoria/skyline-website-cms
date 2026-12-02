@@ -266,6 +266,10 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     const cap = ruleNumber("lms.class_suggested_day_cap", 8);
     const dayCount = Math.min(7, Math.max(1, Math.round(ruleNumber("lms.class_suggestion_preferred_days", 5))));
     const workDays = Array.from({ length: dayCount }, (_, i) => i + 1);
+    // FREE-HOURS (owner 2026-12-02: "use free hours properly"): when the preferred days cannot take all the hours (their trainers are
+    // teaching elsewhere), the rest goes on the other days of the week whose trainers and rooms are free in Bookings.
+    // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): the days after the preferred ones take the hours left; fixed, no configurable value.
+    const extraDays = [1, 2, 3, 4, 5, 6, 7].filter(d => !workDays.includes(d));
     const starts = [...new Set([...PREF_STARTS, ...TIMES.slice(0, -1)])];
     const built: Row[] = [];
     const lastRoom: Partial<Record<SessionType, string>> = {};
@@ -275,10 +279,12 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     const kinds: SessionType[] = ["theory", "practical", "assessment"];
     const usable = (t: SessionType) => roomsFor(t).length > 0;
     const place = (kind: SessionType, hours: number): number => {
-      for (const len of [BLOCK_HOURS, ...[3, 2, 1].filter(x => x < BLOCK_HOURS)]) {
+      // Preferred days first, in every free window (shorter classes too); only then the other days.
+      // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+      for (const pool of [workDays, extraDays]) for (const len of [BLOCK_HOURS, ...[3, 2, 1].filter(x => x < BLOCK_HOURS)]) {
         if (len > hours) continue;
         const L = len;
-        const days = workDays.filter(d => dayHours(d) + L <= cap).sort((x, y) => dayHours(x) - dayHours(y) || x - y);
+        const days = pool.filter(d => dayHours(d) + L <= cap).sort((x, y) => dayHours(x) - dayHours(y) || x - y);
         for (const weekday of days) for (const start of starts) {
           if (toMin(start) + L * 60 > LATEST) continue;
           const end = minTime(toMin(start) + L * 60);
@@ -297,7 +303,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
       return 0;
     };
     let guard = 0;
-    while (guard++ < 40) {
+    while (guard++ < 100) {
       const next = kinds.filter(k => left[k] >= 1 && usable(k)).sort((a, b) => left[b] - left[a])[0];
       if (!next) break;
       const placed = place(next, left[next]);
@@ -313,18 +319,27 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     const testUsed = built.filter(r => isTestAccount(staff.find(x => x.id === r.trainerId)?.email)).length;
     // Why hours are left: for each day with less than its share, who is busy and why (the first free hour of the morning and the afternoon).
     const why: string[] = [];
+    // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+    const weekendHours = built.filter(r => extraDays.includes(r.weekday)).reduce((x, r) => x + hoursOf(r), 0);
     if (got < target0) {
-      const share = target0 / dayCount;
-      for (const d of workDays.filter(x => dayHours(x) < share)) {
-        const lines = staff.map(t => {
-          const reason = [PREF_STARTS[0] ?? "09:00", PREF_STARTS[1] ?? "14:00"].map(st => trainerBusy(t.id, { key: "p", weekday: d, type: "theory", roomId: "", trainerId: t.id, start: st, end: minTime(toMin(st) + BLOCK_HOURS * 60) }, toMin(st), toMin(st) + BLOCK_HOURS * 60, built)).find(Boolean);
-          return reason ? `${t.name} ${reason}` : null;
-        }).filter(Boolean);
-        why.push(`${DAY_NAMES[d - 1]}: ${lines.length ? lines.join("; ") : "no free room"}`);
+      // For each day not full: the hours a trainer and a room are still free (30-minute steps), so the reason is what is really left.
+      for (const d of [...workDays, ...extraDays].filter(x => dayHours(x) < cap)) {
+        let freeMin = 0;
+        for (const st of TIMES.slice(0, -1)) {
+          const s0 = toMin(st), e0 = s0 + 30;
+          // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+          const probe: Row = { key: "p", weekday: d, type: "theory", roomId: "", trainerId: "", start: st, end: minTime(e0) };
+          if (built.some(o => o.weekday === d && toMin(o.start) < e0 && toMin(o.end) > s0)) continue;
+          if (!rooms.some(x => !roomBusy(x.id, probe, built))) continue;
+          if (!staff.some(t => !trainerBusy(t.id, probe, s0, e0, built))) continue;
+          freeMin += 30;
+        }
+        why.push(`${DAY_NAMES[d - 1]}: ${freeMin ? `only ${freeMin / 60} h more free, in pieces shorter than a class` : "no trainer and room free at any other time"}`);
       }
     }
     setAutoNote(got >= target0
-      ? `Filled in for you: ${got} of ${target0} h, every class on a time when its room and trainer are free (rules: Administration › Business Rules).${testUsed ? ` ${testUsed} class${testUsed === 1 ? "" : "es"} use a test account as trainer because no real trainer was free then: pick a real trainer when one is available.` : ""} Change anything you like, then book the week.`
+      // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
+      ? `Filled in for you: ${got} of ${target0} h, every class on a time when its room and trainer are free (rules: Administration › Business Rules).${weekendHours ? ` ${weekendHours} h are on ${extraDays.map(d => DAY_NAMES[d - 1]).join(" / ")} because the weekdays' trainers are teaching elsewhere the rest of the time.` : ""}${testUsed ? ` ${testUsed} class${testUsed === 1 ? "" : "es"} use a test account as trainer because no real trainer was free then: pick a real trainer when one is available.` : ""} Change anything you like, then book the week.`
       : `Filled in ${got} of ${target0} h. For the other ${target0 - got} h no free time, room and trainer exist. ${why.join(" · ")}. Free a trainer (move or cancel that class, or add the trainer's hours in Bookings › Availability) or add a trainer, then press Auto-fill again; nothing was guessed.`);
     return built;
   };

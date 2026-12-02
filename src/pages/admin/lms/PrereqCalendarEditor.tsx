@@ -90,7 +90,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const [autoNote, setAutoNote] = useState("");
   const fillWeek = () => {
     const w = autoWeek(av, target);
-    if (!w.length) { setAutoNote("No room and trainer are free for a 4-hour class on a weekday: add rooms or trainer availability in Bookings, or set the week by hand."); return; }
+    if (!w.length) { setAutoNote("No room and trainer are free at any time this week (Bookings): add rooms or trainer availability in Bookings, or set the week by hand."); return; }
     setWeek(w); setDirty(true);
     const h = weekHours(w);
     // rule-policy: technical prereq-pace Says how much of the weekly study load the auto-filled week reaches.

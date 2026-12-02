@@ -48,7 +48,8 @@ const AGENT_LINK: Record<string, string> = {
   moved: 'The student moved to this agent and business.', linked: 'The student is linked to this agent.',
   kept: 'The student keeps their current business (they already have applications there).', unchanged: '',
 };
-const QUAL_LABEL: Record<string, string> = { created: 'imported', linked: 'matched to the Qualification already in Skyline', unchanged: 'already up to date', updated: 'updated', skipped: 'skipped (deleted in Skyline)', error: 'not imported' };
+// rule-policy: technical axcelerate-draft-applications 2026-12-02 owner (AXCELERATE-DRAFT-APPLICATIONS): a student the import cannot enrol keeps a draft application with the course; fixed, no configurable value.
+const QUAL_LABEL: Record<string, string> = { created: 'imported', linked: 'matched to the Qualification already in Skyline', unchanged: 'already up to date', updated: 'updated', skipped: 'skipped (deleted in Skyline)', draft: 'kept as a draft application with the course (not enrolled yet)', error: 'not imported' };
 
 const money = (cents: number) => (cents / 100).toLocaleString('en-AU', { style: 'currency', currency: 'AUD' });
 /** AVETMISS outcome codes as staff read them (NAT00120). */

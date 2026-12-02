@@ -432,18 +432,29 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
     setBusy(false);
     if (e) { setError(e.message); return; }
     const p = data as ReturnPlan; setPlan(p);
-    setStayUnits({}); setOneSlot(undefined);
+    setStayUnits({}); setCuStart(date);
     setRejoin(p.nextUnit?.batchId ?? "");
     setStep(2);
   };
   // a change of start, hours or class time moves the end date so the catch-up covers the hours (the end can still be changed by hand)
   // CATCH-UP-CONSOLIDATE (owner, 2026-12-01): each missed unit stays in Regular or goes into ONE catch-up batch with the others kept for catch-up
   const [stayUnits, setStayUnits] = useState<Record<string, boolean>>({});
-  const [oneSlot, setOneSlot] = useState<SlotChoice | undefined>();
+  // RETURN-WEEK (owner, 2026-12-02: "always give the same view as when we create a batch"): the catch-up batch's start date and a Monday to
+  // Friday week of classes (times, kind, room, trainer; only free ones offered), as in the catch-up batch popup.
+  // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): a starting week offered; every value is changed by the admin. No configurable value.
+  const [cuWeek, setCuWeek] = useState<WeekRow[]>(() => [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "09:00", end: "13:00", type: "theory" as const, roomId: "", trainerId: "" })));
+  const [cuStart, setCuStart] = useState(date);
   const toCatchUp = missed.filter((u) => !stayUnits[u.unitId]);
   const catchUpHours = toCatchUp.reduce((t, u) => t + Number(u.missedHours ?? 0), 0);
+  // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): the availability window and weeks needed, shown only; no configurable value.
+  const cuPerWeek = weekHours(cuWeek);
+  const cuWeeks = cuPerWeek > 0 ? Math.ceil(catchUpHours / cuPerWeek) : 0;
+  // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): the week sent and the catch-up hours shown; the database checks it. No configurable value.
+  const cuUntil = (() => { const d = new Date(`${cuStart}T00:00:00`); d.setDate(d.getDate() + Math.max(cuWeeks, 1) * 7 + 42); return d.toISOString().slice(0, 10); })();
+  const cuAv = useWeekAvailability(cuWeek, cuStart, cuUntil);
+  const cuProblems = weekProblems(cuWeek, cuAv);
   const problems = !toCatchUp.length ? [] : !plan?.catchUpCohort ? ["The student has no intake to make the catch-up batch in: let the units stay in Regular, or place the student in an intake first."]
-    : !oneSlot || oneSlot.join || !slotReady(oneSlot) ? ["Choose the weekly class, its trainer and its room for the catch-up batch."] : [];
+    : !cuWeek.length ? ["Add the catch-up batch's classes for the week."] : cuProblems;
   const complete = async () => {
     setBusy(true); setError("");
     // every missed unit stays where it is at the return; the ones kept for catch-up then go together into one catch-up batch
@@ -453,10 +464,11 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
     if (e) { setError(e.message); return; }
     const r = data as { catchUpJoined: number; arrangeLater: number; rejoinPlaces: number; expectedEnd: string | null };
     let extra = "";
-    if (toCatchUp.length && plan?.catchUpCohort && oneSlot?.slot) {
+    if (toCatchUp.length && plan?.catchUpCohort && cuWeek.length) {
       setBusy(true);
-      const c = await supabase.rpc("catch_up_consolidate", { p_group: plan.catchUpCohort.groupId, p_enrolment: enrolmentId, p_units: toCatchUp.map((u) => u.unitId),
-        p_start: oneSlot.slot.start, p_weekday: oneSlot.slot.weekday, p_from: oneSlot.slot.from, p_to: oneSlot.slot.to, p_room: oneSlot.roomId, p_trainer: oneSlot.trainerId });
+      // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): the week sent and the catch-up hours shown; the database checks it. No configurable value.
+      const c = await supabase.rpc("catch_up_week_create", { p_group: plan.catchUpCohort.groupId, p_enrolment: enrolmentId, p_units: toCatchUp.map((u) => u.unitId), p_start: cuStart,
+        p_week: cuWeek.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId, trainerId: w.trainerId })) });
       setBusy(false);
       if (c.error) { onDone(`${studentName} returns on ${fmt(date)}, but the catch-up batch was not made: ${c.error.message} Make it from the Full calendar (Missed while deferred).`); return; }
       const k = c.data as { name: string; start: string; end: string; classes: number };
@@ -498,7 +510,13 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
                 </tr>)}</tbody></table>
               {toCatchUp.length && plan.catchUpCohort ? <div className="space-y-2 rounded-lg border border-background-200 p-3">
                 <p className="font-semibold">One catch-up batch: {toCatchUp.map((u) => u.code).join(", ")} · {hrs(catchUpHours)}</p>
-                <SlotPicker groupId={plan.catchUpCohort.groupId} enrolmentId={enrolmentId} unitId={toCatchUp[0].unitId} start={date} hours={catchUpHours} value={oneSlot} onChange={setOneSlot} allowJoin={false} />
+                <div className="flex flex-wrap items-end gap-4">
+                  <label className="text-xs font-semibold text-foreground-800">Starts
+                    <input type="date" value={cuStart} min={date} onChange={(e) => setCuStart(e.target.value)} className="mt-0.5 block rounded-md border border-background-300 px-2 py-1 text-sm" /></label>
+                  {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours shown only; no configurable value. */}
+                  <p className="text-xs text-foreground-700"><b>{hrs(catchUpHours)}</b> to make up · <b>{hrs(cuPerWeek)}</b> a week{cuWeeks ? <> · about <b>{cuWeeks}</b> week{cuWeeks === 1 ? "" : "s"}</> : null}</p>
+                </div>
+                <WeekClassesTable week={cuWeek} onChange={setCuWeek} av={cuAv} disabled={busy} />
               </div> : toCatchUp.length ? null : <p className="rounded-lg bg-background-100 p-2 text-sm">Every missed unit stays in Regular: no catch-up batch is made.</p>}
             </>}
             {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}

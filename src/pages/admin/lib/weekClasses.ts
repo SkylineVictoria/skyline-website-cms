@@ -33,7 +33,8 @@ const trainerFallback = (): AvailabilityRow[] => {
 
 export type WeekAvailability = ReturnType<typeof useWeekAvailability>;
 /** Rooms, trainers and what is free for the week's classes between `from` and `to` (yyyy-mm-dd). */
-export function useWeekAvailability(week: WeekRow[], from: string, to: string, reserved: Reserved[] = []) {
+/** `own`: the batch's own booked week while it is being changed (BATCH-WEEK-EDIT): its own classes do not count as busy. */
+export function useWeekAvailability(week: WeekRow[], from: string, to: string, reserved: Reserved[] = [], own: Reserved[] = []) {
   const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   useEffect(() => {
@@ -60,8 +61,14 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   }, [from]);
   const end = to || from;
   const inRange = (u: RoomUse) => (!u.endDate || u.endDate >= from) && u.startDate <= end;
-  const overlapsUse = (uses: RoomUse[], wd: number, s: number, e: number) => uses.some((u) => u.weekday === wd % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s && inRange(u));
-  const overlapsBusy = (list: BusyWindow[] | undefined, wd: number, s: number, e: number) => (list ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= end);
+  const isOwn = (key: "roomId" | "trainerId", id: string, wd: number, a: string, b: string) =>
+    own.some((x) => x[key] === id && x.weekday % 7 === wd % 7 && toMin(x.start) === toMin(a) && toMin(x.end) === toMin(b));
+  // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): the batch's own booked classes are not counted as busy while its week is changed; no configurable value.
+  const overlapsUse = (uses: RoomUse[], wd: number, s: number, e: number, mine: (a: string, b: string) => boolean = () => false) =>
+    uses.some((u) => u.weekday === wd % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s && inRange(u) && !mine(u.startTime, u.endTime));
+  // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): the batch's own booked classes are not counted as busy while its week is changed; no configurable value.
+  const overlapsBusy = (list: BusyWindow[] | undefined, wd: number, s: number, e: number, mine: (a: string, b: string) => boolean = () => false) =>
+    (list ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= end && !mine(b.start, b.end));
   const covers = (rows: AvailabilityRow[], wd: number, s: number, e: number) => rows.some((r) => r.weekday === wd % 7 && toMin(r.start) <= s && toMin(r.end) >= e);
   /** Open and not booked elsewhere (Bookings, other cohorts' weeks, classes on these dates), whatever this week holds. */
   const heldBy = (key: "roomId" | "trainerId", id: string, wd: number, s: number, e: number) =>
@@ -71,15 +78,19 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
     const h = roomHours[id];
     // AVAILABILITY-ONLY (owner, 2026-12-01): a room with no availability in Bookings is not offered.
     if (h && (!h.avail.length || !covers(h.avail, wd, s, e))) return false;
-    if (h && overlapsUse(h.uses, wd, s, e)) return false;
-    return !overlapsBusy(busyWin?.rooms[id], wd, s, e);
+    // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): own classes are not busy; no configurable value.
+    const mine = (a: string, b: string) => isOwn("roomId", id, wd, a, b);
+    if (h && overlapsUse(h.uses, wd, s, e, mine)) return false;
+    return !overlapsBusy(busyWin?.rooms[id], wd, s, e, mine);
   };
   const trainerOpen = (id: string, wd: number, s: number, e: number) => {
     if (heldBy("trainerId", id, wd, s, e)) return false;
     const h = trainerHours[id];
     if (h && (!h.avail.length || !covers(h.avail, wd, s, e))) return false;
-    if (h && overlapsUse(h.uses, wd, s, e)) return false;
-    return !overlapsBusy(busyWin?.trainers[id], wd, s, e);
+    // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): own classes are not busy; no configurable value.
+    const mine = (a: string, b: string) => isOwn("trainerId", id, wd, a, b);
+    if (h && overlapsUse(h.uses, wd, s, e, mine)) return false;
+    return !overlapsBusy(busyWin?.trainers[id], wd, s, e, mine);
   };
   const roomFree = (id: string, i: number, wd: number, s: number, e: number) =>
     !week.some((o, k) => k !== i && o.roomId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s) && roomOpen(id, wd, s, e);

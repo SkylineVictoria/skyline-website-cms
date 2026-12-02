@@ -7,7 +7,7 @@ import { useWeekAvailability, weekProblems, type WeekRow } from "@/pages/admin/l
 import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
-import { WeeklyClassBooking } from "@/pages/admin/components/rto/WeeklyClassBooking";
+import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
@@ -80,9 +80,6 @@ export default function CohortsPage() {
   // BATCH-DETAIL-BELOW (owner, 2026-12-02: "show the full detail of Regular or Catch-up properly"): the chosen batch (Regular first) or the
   // full calendar shows in full width under the Intakes and Batches columns.
   const [pickItem, setPickItem] = useState<Record<string, string>>({});
-  // BATCH-WEEK-DETAIL (owner, 2026-12-02: "remove that summary; show the batch's week view for the chosen CoE / VoE Regular or Catch-up"): each
-  // batch's week (days, kind, room, trainer, times) is read from its own week record.
-  const [weekOf, setWeekOf] = useState<Record<string, string>>({});
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
   // PREREQ-BATCH-AUTO (owner, 2026-11-30): a Prerequisite batch only for a course with prerequisite units.
   const [hasPrereq, setHasPrereq] = useState<Record<string, boolean>>({});
@@ -407,11 +404,8 @@ export default function CohortsPage() {
                 <button type="button" className={act} onClick={() => setSelected(c.id)} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
               </span>
             </div>
-            {/* Only a Regular batch shows the intake's booked week: PreReq and Catch-up batches can share that intake record, and their
-                classes are set per unit (Units & students). */}
-            {c.type === "regular" && weekOf[c.id] ? <WeeklyClassBooking key={weekOf[c.id]} intakeId={weekOf[c.id]} courseId={courseId} load={cal} canEdit={false} view />
-              : <p className="rounded-lg border border-dashed border-background-300 p-4 text-sm text-foreground-500">{c.type === "regular" ? "No weekly classes for this batch yet."
-                : <>This batch&rsquo;s classes are set per unit. <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setSelected(c.id)}>Open Units &amp; students</button></>}</p>}
+            {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). */}
+            <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} />
           </>;
         })()}
       </div> : null}
@@ -457,8 +451,7 @@ export default function CohortsPage() {
   useEffect(() => {
     if (!rowIds) { setInactive({}); return; }
     let live = true;
-    void supabase.from("intake_batches").select("id,is_active,intake_id").in("id", rowIds.split(",")).then(({ data }) => {
-      if (live) setWeekOf(Object.fromEntries(((data ?? []) as { id: string; intake_id: string | null }[]).filter((x) => x.intake_id).map((x) => [x.id, x.intake_id as string])));
+    void supabase.from("intake_batches").select("id,is_active").in("id", rowIds.split(",")).then(({ data }) => {
       if (live) setInactive(Object.fromEntries(((data ?? []) as { id: string; is_active: boolean | null }[]).filter((x) => x.is_active === false).map((x) => [x.id, true])));
     });
     void supabase.rpc("batch_activity", { p_batches: rowIds.split(",") }).then(({ data }) => { if (live && data) setActivity(data as typeof activity); });

@@ -8,6 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
+import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
@@ -18,7 +19,9 @@ interface Cohort {
 }
 /** COHORT CONTAINERS (owner, 2026-11-30): a cohort holds one Regular, one Prerequisite and one Catch-up batch; the cohort and its Regular batch start the same day. */
 interface CohortGroup { id: string; courseId: string; calendar: "coe" | "voe"; name: string; start: string; capacity: number | null; batches: Partial<Record<CohortType, string>>;
-  imported?: boolean; homeStudents?: number; unitsFinished?: number; unitsTotal?: number; catchUp?: number; catchUps?: string[] }
+  imported?: boolean; homeStudents?: number; unitsFinished?: number; unitsTotal?: number; catchUp?: number; catchUps?: string[];
+  /** PARALLEL-BATCHES (owner, 2026-12-02): more Regular / PreReq batches of this intake side (own room and times, same days and units). */
+  parallels?: { id: string; type: CohortType }[] }
 interface Exceptions {
   exempt: { enrolmentId: string; student: string; unit: string; unitName: string | null; outcome: string | null }[];
   ourAddOns: { enrolmentId: string; student: string; unit: string | null; batchId: string; cohort: string; cohortType: string | null; start: string | null; end: string | null; slot: string | null; progress: string }[];
@@ -80,17 +83,26 @@ export default function CohortsPage() {
   // BATCH-DETAIL-BELOW (owner, 2026-12-02: "show the full detail of Regular or Catch-up properly"): the chosen batch (Regular first) or the
   // full calendar shows in full width under the Intakes and Batches columns.
   const [pickItem, setPickItem] = useState<Record<string, string>>({});
+  // ADD-STUDENT (owner, 2026-12-02: "allow me to add a student in the Regular and Catch-up batch with + Add student, showing who is waiting").
+  const [openTab, setOpenTab] = useState<"units" | "students">("units");
   // ADD-BATCH-POPUP (owner, 2026-12-02: "+ Batch opens a popup to create a batch: Regular, PreReq or Catch-up, select it and give it a name").
-  type NewBatch = { g: CohortGroup; code: string; cal: "coe" | "voe"; canRegular: boolean; showPre: boolean; canPre: boolean; catchUps: number };
+  type NewBatch = { g: CohortGroup; code: string; cal: "coe" | "voe"; canRegular: boolean; showPre: boolean; canPre: boolean; catchUps: number;
+    regularId?: string; prereqId?: string; end?: string | null; parallelCount?: number };
   const [newBatch, setNewBatch] = useState<NewBatch | null>(null);
   const [nb, setNb] = useState<{ type: "regular" | "prerequisite" | "catch_up"; name: string; busy: boolean; error: string }>({ type: "catch_up", name: "", busy: false, error: "" });
+  // PARALLEL-BATCHES: another Regular / PreReq batch: its week (the first batch's days) and seats
+  const [pWeek, setPWeek] = useState<WeekRow[] | null>(null);
+  const [pProblems, setPProblems] = useState<string[]>([]);
+  const [pSeats, setPSeats] = useState("");
+  const isParallel = !!newBatch && ((nb.type === "regular" && !newBatch.canRegular) || (nb.type === "prerequisite" && !newBatch.canPre));
   const [pendingName, setPendingName] = useState<{ group: string; name: string } | null>(null);
   // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the suggested name only; the admin can change it. No configurable value.
-  const nbDefault =(x: NewBatch, type: string) => `${x.code} ${x.cal === "coe" ? "CoE" : "VoE"} ${type === "regular" ? "batch" : type === "prerequisite" ? "Prerequisite batch" : `Catch-up ${x.catchUps + 1}`}`;
+  const nbDefault = (x: NewBatch, type: string) => `${x.code} ${x.cal === "coe" ? "CoE" : "VoE"} ${type === "regular" ? "batch" : type === "prerequisite" ? "Prerequisite batch" : `Catch-up ${x.catchUps + 1}`}`
+    + ((type === "regular" && !x.canRegular) || (type === "prerequisite" && !x.canPre) ? ` ${(x.parallelCount ?? 0) + 2}` : "");
   const openNewBatch = (x: NewBatch) => {
     const type = x.canRegular ? "regular" : x.showPre && x.canPre ? "prerequisite" : "catch_up";
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
-    setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setNewBatch(x);
+    setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setPWeek(null); setPProblems([]); setPSeats(""); setNewBatch(x);
   };
   /** The batch of that type the step just made in the intake side gets the typed name. */
   const nameNew = async (group: string, type: string, name: string) => {
@@ -106,6 +118,16 @@ export default function CohortsPage() {
     const x = newBatch, name = nb.name.trim();
     if (!name) { setNb((s) => ({ ...s, error: "Give the batch a name." })); return; }
     setNb((s) => ({ ...s, busy: true, error: "" }));
+    if (isParallel) {
+      // PARALLEL-BATCHES: another Regular / PreReq batch with its own week and seats
+      const seats = pSeats.trim() ? Number(pSeats) : null;
+      const { data, error: e } = await supabase.rpc("parallel_batch_add", { p_group: x.g.id, p_type: nb.type, p_name: name, p_seats: seats,
+        p_week: (pWeek ?? []).map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: w.roomId, trainerId: w.trainerId })) });
+      if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
+      const made = data as { name: string; classes: number };
+      setNewBatch(null); setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.`);
+      await load(); return;
+    }
     if (nb.type === "prerequisite") {
       // its start date and weekly classes are set in the PreReq form; the name is given when it is made
       setPendingName({ group: x.g.id, name }); setNewBatch(null);
@@ -389,9 +411,12 @@ export default function CohortsPage() {
     const g = cal === "coe" ? coe : voe;
     const name = cal === "coe" ? "CoE" : "VoE";
     const catchUps = g ? (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x) : [];
+    const parallelOf = (x: CohortGroup, t: CohortType) => (x.parallels ?? []).filter((p) => p.type === t).map((p) => rows.find((r) => r.id === p.id)).filter((r): r is Cohort => !!r);
     const lines: { c: Cohort | undefined; kind: string; follows: string }[] = g ? [
       { c: batchOf(g, "regular"), kind: "Regular", follows: `Master ${name} calendar` },
+      ...parallelOf(g, "regular").map((c) => ({ c, kind: "Regular", follows: `Master ${name} calendar · own room and times` })),
       ...(hasPrereq[courseId] ? [{ c: batchOf(g, "prerequisite"), kind: "PreReq", follows: `Master ${name} PreReq calendar` }] : []),
+      ...parallelOf(g, "prerequisite").map((c) => ({ c, kind: "PreReq", follows: `Master ${name} PreReq calendar · own room and times` })),
       ...catchUps.map((c) => ({ c, kind: "Catch-up", follows: "Its own dates" })),
     ] : [];
     const item = g ? (pickItem[g.id] && (pickItem[g.id] === "calendar" || lines.some((l) => l.c?.id === pickItem[g.id])) ? pickItem[g.id] : lines.find((l) => l.c)?.c?.id ?? "calendar") : "";
@@ -413,10 +438,14 @@ export default function CohortsPage() {
           const x = side === "coe" ? coe : voe;
           // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): student count shown on the intake; no configurable value.
           const n = x?.homeStudents ?? 0;
-          return <li key={side}><button type="button" aria-current={side === cal ? "true" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={on(side === cal, side)}>
+          return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={on(side === cal, side)}>
             <span className="flex items-center gap-1.5">{tag(side)}<span className="text-sm font-semibold text-foreground-950">Intake</span></span>
             <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
-          </button></li>;
+          </button>
+            {/* MASTER-CALENDAR-ICON (owner, 2026-12-02: "a calendar icon that takes you to the master calendar"). */}
+            <Link to={`/admin/lms/master-calendar?course=${encodeURIComponent(courseId)}&load=${side}`} title={`Open the master ${side === "coe" ? "CoE" : "VoE"} calendar`}
+              aria-label={`Open the master ${side === "coe" ? "CoE" : "VoE"} calendar`}
+              className="absolute right-1.5 top-1.5 rounded p-0.5 text-foreground-500 hover:bg-background-100 hover:text-primary-700"><i className="ri-calendar-line" aria-hidden="true" /></Link></li>;
         })}</ul>
         {canManage ? <div className="flex flex-col items-start gap-1 border-t border-background-200 px-2 py-2 text-[11px]">
           <button type="button" disabled={!!rolling} onClick={() => void rollAll()} title="Add the next cycles of the master calendars to the Regular and Prerequisite batches (18 months ahead)"
@@ -428,7 +457,8 @@ export default function CohortsPage() {
       {shrunk.batches ? strip(`${name} batches`, () => shrink("batches", false)) : <div className={col}>
         <div className={head}><span className="flex items-center gap-1.5">{tag(cal)} Batches</span>
           <span className="flex items-center gap-1">
-            {canManage && g ? <button type="button" onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length })}
+            {canManage && g ? <button type="button" onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length,
+                regularId: batchOf(g, "regular")?.id, prereqId: batchOf(g, "prerequisite")?.id, end: batchOf(g, "regular")?.end ?? null, parallelCount: (g.parallels ?? []).length })}
               className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100">+ Batch</button> : null}
             {foldBtn("batches")}</span></div>
         {!g ? <div className="p-2">{missing(cal)}</div> : <ul className="p-2">
@@ -438,10 +468,21 @@ export default function CohortsPage() {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                   <StatusChip students={studentsOf(c)} held={!!inactive[c.id]} /></span>
-                <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"} · {c.members} student{c.members === 1 ? "" : "s"}</span>
+                <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
+                {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
+                <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>{c.type === "catch_up" ? `${c.members} student${c.members === 1 ? "" : "s"}` : seatText(c.id, c.members)}</span>
+                {c.name ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
                 <span className="block text-[11px] text-foreground-400">{follows === "Its own dates" ? "Its own dates" : `Follows ${follows}`}</span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
-            </button></li>)}
+            </button>
+            {canManage && kind === "Catch-up" ? (() => {
+              // rule-policy: technical add-student 2026-12-02 owner (ADD-STUDENT): who is waiting, shown under the batch; the server places them. No configurable value.
+              // ASSIGN-FROM-COURSE (owner, 2026-12-02): students for the Regular batch are assigned from the course's "to assign" badge.
+              const waitingN = (catchNeed[g.id] ?? []).length;
+              return <button type="button" onClick={() => { setOpenTab("students"); setSelected(c.id); }}
+                className="mb-1 ml-3 inline-flex items-center gap-1 text-[11px] font-semibold text-primary-700 hover:underline">
+                <i className="ri-user-add-line" aria-hidden="true" />Add student{waitingN ? <span className="rounded-full bg-amber-100 px-1.5 text-amber-900">{waitingN} waiting</span> : <span className="font-normal text-foreground-500">· nobody waiting</span>}</button>;
+            })() : null}</li>)}
           <li className="mt-1 border-t border-background-200 pt-1"><button type="button" aria-current={item === "calendar" ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: "calendar" }))}
             className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === "calendar" ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"}`}>
             <i className="ri-calendar-line text-foreground-600" aria-hidden="true" /><span className="flex-1 text-sm font-semibold text-foreground-950">Full calendar</span>
@@ -470,13 +511,27 @@ export default function CohortsPage() {
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {tag(cal)}<span className="font-semibold text-foreground-950">{l.kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
               <StatusChip students={studentsOf(c)} held={held} />
-              <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"} · {c.members} student{c.members === 1 ? "" : "s"}</span>
+              <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
+              {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
+              {/* PARALLEL-BATCHES (owner, 2026-12-02): Allowed / Filled, and the batch's seats (blank: its room's capacity) */}
+              {c.type !== "catch_up" ? (seatEdit?.id === c.id
+                ? <span className="inline-flex items-center gap-1 text-xs">Seats
+                    <input type="number" min={1} max={1000} autoFocus value={seatEdit.value} onChange={(e) => setSeatEdit({ id: c.id, value: e.target.value })}
+                      /* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */
+                      placeholder={seats[c.id]?.room ? `room ${seats[c.id]?.room}` : "no limit"} className="w-20 rounded border border-background-300 px-1.5 py-0.5" />
+                    <button type="button" onClick={() => void saveSeats()} className="font-semibold text-primary-700 hover:underline">Save</button>
+                    <button type="button" onClick={() => setSeatEdit(null)} className="text-foreground-600 hover:underline">Cancel</button></span>
+                // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value.
+                : <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "bg-red-100 text-red-800" : "bg-background-100 text-foreground-800"}`}>
+                    {seatText(c.id, c.members)}{canManage ? <button type="button" onClick={() => setSeatEdit({ id: c.id, value: seats[c.id]?.seats ? String(seats[c.id]?.seats) : "" })}
+                      className="ml-1.5 font-semibold text-primary-700 hover:underline">Set seats</button> : null}</span>)
+                : <span className="text-xs text-foreground-500">{c.members} student{c.members === 1 ? "" : "s"}</span>}
               <span className="ml-auto flex flex-wrap gap-1.5">
                 {canManage && c.type === "catch_up" ? <button type="button" className={act} onClick={() => { setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); }}>
                   <i className="ri-add-line" aria-hidden="true" />Add a unit</button> : null}
                 {canManage && c.type === "prerequisite" && !c.units ? <button type="button" className={act} onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}>
                   <i className="ri-add-line" aria-hidden="true" />Add units</button> : null}
-                <button type="button" className={act} onClick={() => setSelected(c.id)} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
+                <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
               </span>
             </div>
             {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). */}
@@ -508,7 +563,7 @@ export default function CohortsPage() {
             <i className="ri-delete-bin-line" aria-hidden="true" />Remove</button> : null}
         </span>
       </div>
-      <CohortDetail key={c.id} cohort={c} canManage={canManage} inIntake={grouped.has(c.id)} onChanged={load}
+      <CohortDetail key={c.id} cohort={c} canManage={canManage} inIntake={grouped.has(c.id)} onChanged={load} startTab={inWindow ? openTab : "units"}
         needs={g ? catchNeed[g.id] ?? [] : []}
         onAddUnit={g && c.type === "catch_up" ? () => { leave(); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); } : undefined}
         // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
@@ -522,6 +577,24 @@ export default function CohortsPage() {
   // BATCH-ACTIVE-BY-STUDENTS (owner 2026-12-02: "a batch is active only when some student comes in; till then inactive"): read, never set by hand.
   const [activity, setActivity] = useState<Record<string, { students: number; runs: number; activeRuns: number }>>({});
   const [toggling, setToggling] = useState("");
+  // PARALLEL-BATCHES (owner, 2026-12-02: "always show Allowed / Filled"): seats per batch (its own, else its room's capacity) and students in it
+  const [seats, setSeats] = useState<Record<string, { allowed: number | null; filled: number; seats: number | null; room: number | null }>>({});
+  const [seatEdit, setSeatEdit] = useState<{ id: string; value: string } | null>(null);
+  const loadSeats = useCallback(async (ids: string[]) => {
+    if (!ids.length) { setSeats({}); return; }
+    const { data } = await supabase.rpc("batch_seats", { p_batches: ids });
+    if (data) setSeats(data as typeof seats);
+  }, []);
+  // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): Allowed / Filled shown; the server checks seats when placing. No configurable value.
+  const seatText = (id: string, members: number) => { const s = seats[id]; const f = s?.filled ?? members;
+    return s?.allowed ? `${f} / ${s.allowed} seats${f >= s.allowed ? " · full" : ""}` : `${f} student${f === 1 ? "" : "s"} · no seat limit`; };
+  const saveSeats = async () => {
+    if (!seatEdit) return;
+    const v = seatEdit.value.trim();
+    const { error: e } = await supabase.rpc("batch_set_seats", { p_batch: seatEdit.id, p_seats: v ? Number(v) : null });
+    if (e) { setError(e.message); return; }
+    setSeatEdit(null); setNotice("Seats saved."); await loadSeats(rows.map((r) => r.id));
+  };
   const rowIds = rows.map((r) => r.id).join(",");
   useEffect(() => {
     if (!rowIds) { setInactive({}); return; }
@@ -530,8 +603,9 @@ export default function CohortsPage() {
       if (live) setInactive(Object.fromEntries(((data ?? []) as { id: string; is_active: boolean | null }[]).filter((x) => x.is_active === false).map((x) => [x.id, true])));
     });
     void supabase.rpc("batch_activity", { p_batches: rowIds.split(",") }).then(({ data }) => { if (live && data) setActivity(data as typeof activity); });
+    void loadSeats(rowIds.split(","));
     return () => { live = false; };
-  }, [rowIds]);
+  }, [rowIds, loadSeats]);
   const setActive = async (c: Cohort, active: boolean) => {
     setToggling(c.id); setError(""); setNotice("");
     const { data, error: e } = await supabase.rpc("batch_set_active", { p_batch: c.id, p_active: active });
@@ -673,7 +747,10 @@ export default function CohortsPage() {
                     <span className="block text-xs text-foreground-700">{c.name}</span>
                     <span className="mt-0.5 block text-[11px] text-foreground-500">{countsOf(c.id)}</span>
                   </span>
-                  {n ? <span className="shrink-0 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">{n} to assign</span> : null}
+                  {/* ASSIGN-FROM-COURSE (owner, 2026-12-02: "clicking 1 to assign opens the popup to pick the batch"). */}
+                  {n ? <span role="button" tabIndex={0} title="Assign batch" onClick={(e) => { e.stopPropagation(); setPickCourse(c.id); openAssign(c.id); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); setPickCourse(c.id); openAssign(c.id); } }}
+                    className="shrink-0 cursor-pointer rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-amber-600">{n} to assign</span> : null}
                 </button></li>;
               })}
               {!listed.length ? <li className="p-3 text-sm text-foreground-500">No course matches.</li> : null}
@@ -732,16 +809,20 @@ export default function CohortsPage() {
             onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
         </Modal>;
       })()}
-      <Modal open={!!newBatch} width="max-w-md" onClose={() => { if (!nb.busy) setNewBatch(null); }} title={newBatch ? `New batch · ${newBatch.code} ${newBatch.cal === "coe" ? "CoE" : "VoE"}` : ""}>
+      <Modal open={!!newBatch} width={isParallel ? "max-w-4xl" : "max-w-md"} onClose={() => { if (!nb.busy) setNewBatch(null); }} title={newBatch ? `New batch · ${newBatch.code} ${newBatch.cal === "coe" ? "CoE" : "VoE"}` : ""}>
         {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
         {newBatch ? <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void createBatch(); }}>
           <fieldset className="space-y-2"><legend className="mb-1 text-sm font-semibold text-foreground-900">Kind of batch</legend>
-            {([["regular", "Regular", "Follows the master calendar; keeps running cycle after cycle.", newBatch.canRegular, "This intake already has its Regular batch."],
-              ...(newBatch.showPre ? [["prerequisite", "PreReq", "The prerequisite units, with their own weekly classes (set next).", newBatch.canPre, "This intake already has its PreReq batch."]] : []),
+            {([["regular", newBatch.canRegular ? "Regular" : "Another Regular batch", newBatch.canRegular ? "Follows the master calendar; keeps running cycle after cycle."
+                // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value.
+                : "When the first one is full: same days and units as it, in its own room and times.", newBatch.canRegular || !!newBatch.regularId, ""],
+              ...(newBatch.showPre ? [["prerequisite", newBatch.canPre ? "PreReq" : "Another PreReq batch", newBatch.canPre ? "The prerequisite units, with their own weekly classes (set next)."
+                // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value.
+                : "When the first one is full: same days and units as it, in its own room and times.", newBatch.canPre || !!newBatch.prereqId, ""]] : []),
               ["catch_up", "Catch-up", "Its own dates and units, for students who need them.", true, ""]] as [typeof nb.type, string, string, boolean, string][]).map(([v, label, help, ok, why]) =>
               <label key={v} className={`flex items-start gap-2 rounded-lg border p-2.5 text-sm ${nb.type === v ? "border-primary-400 bg-primary-50" : "border-background-200"} ${ok ? "cursor-pointer" : "opacity-50"}`}>
                 {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
-                <input type="radio" name="batch-kind" className="mt-1" disabled={!ok || nb.busy} checked={nb.type === v} onChange={() => setNb((s) => ({ ...s, type: v, name: nbDefault(newBatch, v), error: "" }))} />
+                <input type="radio" name="batch-kind" className="mt-1" disabled={!ok || nb.busy} checked={nb.type === v} onChange={() => { setNb((s) => ({ ...s, type: v, name: nbDefault(newBatch, v), error: "" })); setPWeek(null); setPProblems([]); }} />
                 <span><b>{label}</b><span className="block text-xs text-foreground-600">{ok ? help : why}</span></span>
               </label>)}
           </fieldset>
@@ -749,10 +830,18 @@ export default function CohortsPage() {
             {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
             <input value={nb.name} maxLength={120} disabled={nb.busy} onChange={(e) => setNb((s) => ({ ...s, name: e.target.value, error: "" }))}
               className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
+          {isParallel ? <>
+            {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
+            <label className="block text-sm font-semibold text-foreground-900">Seats <span className="font-normal text-foreground-500">(blank: its room&rsquo;s capacity)</span>
+              <input type="number" min={1} max={1000} value={pSeats} disabled={nb.busy} onChange={(e) => setPSeats(e.target.value)}
+                className="mt-1 w-32 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
+            <ParallelWeekForm key={nb.type} sourceId={(nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string} end={newBatch.end ?? null}
+              week={pWeek} onChange={setPWeek} onProblems={setPProblems} />
+          </> : null}
           {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={nb.busy} onClick={() => setNewBatch(null)} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold">Cancel</button>
-            <button type="submit" disabled={nb.busy || !nb.name.trim()} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+            <button type="submit" disabled={nb.busy || !nb.name.trim() || (isParallel && (!pWeek?.length || pProblems.length > 0))} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
               {nb.busy ? "Creating…" : nb.type === "prerequisite" ? "Next: its classes" : "Create batch"}</button>
           </div>
         </form> : null}
@@ -771,7 +860,7 @@ export default function CohortsPage() {
  * there; when details are missing it becomes Complete details (opens the student) with what is missing in one line. */
 function NotAssigned({ courseId, code, students, options, onEnrolled, onError }: { courseId: string; code: string; students: EnrolStudent[]; options: EnrolOptions;
   onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void }) {
-  const [pick, setPick] = useState<Record<string, { cal?: "coe" | "voe"; pre?: string; reg?: string }>>({});
+  const [pick, setPick] = useState<Record<string, { pre?: string; reg?: string }>>({});
   const [busy, setBusy] = useState("");
   const sideOf = (cal: "coe" | "voe") => options.sides.find((x) => x.courseId === courseId && x.calendar === cal);
   const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -787,7 +876,6 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
     await onEnrolled(`${st.name} is in the ${code} ${side.calendar === "coe" ? "CoE" : "VoE"} batches: ${r.prerequisite ?? 0} PreReq and ${n} Regular unit${n === 1 ? "" : "s"}${r.waiting ? `, ${r.waiting} waiting for a later cycle` : ""}.`);
   };
   const sel = "mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
-  const twoMonths = (() => { const d = new Date(); d.setMonth(d.getMonth() + 2); return d.toISOString().slice(0, 10); })();
   return <section className="border-b border-amber-200 bg-amber-50/50 px-3 py-3" data-testid="not-assigned">
     <p className="text-sm font-bold text-amber-900">Students to assign · {students.length}</p>
     <p className="mb-2 text-xs text-foreground-600">Check the start dates, then Assign batch.</p>
@@ -797,26 +885,30 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // start date the student chose on the application are preselected when they are still offered.
       // rule-policy: technical assign-prefill 2026-12-02 owner (ASSIGN-PREFILL): the application's choices preselected; fixed, no configurable value.
       const ch = st.chosen?.[courseId];
-      const cal = p.cal ?? ch?.calendar ?? st.calendar;
-      const fromForm = !p.cal || p.cal === ch?.calendar;
+      // ASSIGN-NEXT-3 (owner, 2026-12-02: "no choice of CoE / VoE: we know it when the student is activated; preselect the upcoming batch and
+      // show the next 3 unit dates to pick one: PreReq first when needed, then Regular").
+      const cal = ch?.calendar ?? st.calendar;
+      const fromForm = true;
       const side = sideOf(cal);
       // PREREQ-TWO-MONTHS (owner 2026-12-01: "prereq should display the upcoming 2 months' batches at the time of assignment"): the PreReq runs
       // starting in the next 2 months (the next one when none does).
       // rule-policy: technical prereq-two-months 2026-12-01 owner (PREREQ-TWO-MONTHS): two months of PreReq runs offered; no configurable value.
       const allPres = side?.hasPrereq ? side.prereqStarts : [];
-      const soon = allPres.filter((x) => x.date <= twoMonths);
       const formPre = fromForm && ch?.prereq ? allPres.find((x) => x.date === ch.prereq) : undefined;
-      const pres0 = soon.length ? soon : allPres.slice(0, 1);
+      const pres0 = allPres.slice(0, 3);
       const pres = formPre && !pres0.includes(formPre) ? [formPre, ...pres0].sort((a, b) => a.date.localeCompare(b.date)) : pres0;
       const pre = pres.find((x) => x.date === p.pre) ?? formPre ?? pres[0];
       // the Regular units start once the prerequisite units have ended
-      const regs = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
+      const regsAll = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
+      const formReg = ch?.start ? regsAll.find((x) => x.date === ch.start) : undefined;
+      const regs0 = regsAll.slice(0, 3);
+      const regs = formReg && !regs0.includes(formReg) ? [...regs0, formReg].sort((a, b) => a.date.localeCompare(b.date)) : regs0;
       const reg = regs.find((x) => x.date === p.reg) ?? (fromForm && ch?.start ? regs.find((x) => x.date === ch.start) : undefined) ?? regs[0];
       const formNote = ch && (ch.start || ch.prereq || ch.calendar) ? [
         ch.calendar ? ch.calendar.toUpperCase() : "",
         ch.prereq ? `PreReq ${day(ch.prereq)}${fromForm && !formPre ? " (no longer offered)" : ""}` : "",
         ch.start ? `start ${day(ch.start)}${fromForm && !regs.some((x) => x.date === ch.start) ? " (no longer offered)" : ""}` : ""].filter(Boolean).join(" · ") : "";
-      const set = (v: Partial<{ cal: "coe" | "voe"; pre: string; reg: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
+      const set = (v: Partial<{ pre: string; reg: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
       // the owner (2026-12-01: "no need to put study reason here"): every missing detail, the study reason included, is completed on the student page
       const otherMissing = st.missing;
       const noApp = !st.applications.includes(courseId) && !options.canDirect;
@@ -829,22 +921,20 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       return <li key={st.studentId} className="rounded-lg border border-background-200 bg-white p-3 shadow-sm">
         <div className="flex items-start gap-2">
           <Link to={`/admin/students/${st.studentId}`} className="min-w-0 flex-1 font-semibold leading-tight text-foreground-950 hover:text-primary-700">{st.name}
-            <span className="block text-xs font-normal text-foreground-500">{st.number ?? ""}
-              {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): the course the student chose in aXcelerate, shown for staff; no configurable value. */}
-              {(st.fromAxcelerate ?? []).map((a) => <span key={a.code} className="block">aXcelerate: {a.code}{a.status ? ` · ${a.status}` : ""}{a.start ? ` · started ${day(a.start)}` : ""}</span>)}</span></Link>
-          <div role="group" aria-label={`${st.name}: calendar`} className="inline-flex shrink-0 overflow-hidden rounded-md border border-background-300 text-xs font-bold">
-            {(["coe", "voe"] as const).map((c) => <button key={c} type="button" aria-pressed={cal === c} onClick={() => set({ cal: c, pre: undefined, reg: undefined })}
-              className={`px-2.5 py-1 ${cal === c ? (c === "coe" ? "bg-primary-600 text-white" : "bg-sky-700 text-white") : "bg-white text-foreground-700"}`}>{c === "coe" ? "CoE" : "VoE"}</button>)}
-          </div>
+            <span className="block text-xs font-normal text-foreground-500">{st.number ?? ""}</span></Link>
+          <span className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-bold text-white ${cal === "coe" ? "bg-primary-600" : "bg-sky-700"}`} title="The student's calendar">{cal === "coe" ? "CoE" : "VoE"}</span>
         </div>
         {formNote ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
-        <div className={`mt-2 grid gap-2 ${pres.length ? "sm:grid-cols-2" : ""}`}>
-          {pres.length ? <label className="text-xs font-semibold text-foreground-700">PreReq batch starts
-            <select aria-label={`${st.name}: PreReq start`} value={pre?.date ?? ""} onChange={(e) => set({ pre: e.target.value, reg: undefined })} className={sel}>
-              {pres.map((x) => <option key={x.date} value={x.date}>{day(x.date)}{x.end ? ` – ${day(x.end)}` : ""} · {x.units}</option>)}</select></label> : null}
-          <label className="text-xs font-semibold text-foreground-700">Regular batch starts{pre?.end ? <span className="font-normal text-foreground-500"> (after the PreReq ends {day(pre.end)})</span> : null}
-            <select aria-label={`${st.name}: Regular start`} value={reg?.date ?? ""} disabled={!regs.length} onChange={(e) => set({ reg: e.target.value })} className={sel}>
-              {regs.length ? regs.map((x) => <option key={x.date} value={x.date}>{day(x.date)} · {x.units}</option>) : <option value="">No start ahead</option>}</select></label>
+        <div className="mt-2 space-y-2">
+          {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the next 3 starts offered, the first preselected; the server checks the order. No configurable value. */}
+          {pres.length ? <fieldset><legend className="text-xs font-semibold text-foreground-700">1. PreReq batch starts</legend>
+            <div className="mt-1 grid gap-1">{pres.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${pre?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
+              <input type="radio" name={`pre-${st.studentId}`} checked={pre?.date === x.date} onChange={() => set({ pre: x.date, reg: undefined })} className="mt-0.5" />
+              <span><b>{day(x.date)}</b>{x.end ? ` – ${day(x.end)}` : ""}<span className="block text-foreground-600">{x.units}</span></span></label>)}</div></fieldset> : null}
+          <fieldset><legend className="text-xs font-semibold text-foreground-700">{pres.length ? "2. " : ""}Regular batch starts{pre?.end ? <span className="font-normal text-foreground-500"> (after the PreReq ends {day(pre.end)})</span> : null}</legend>
+            <div className="mt-1 grid gap-1">{regs.length ? regs.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${reg?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
+              <input type="radio" name={`reg-${st.studentId}`} checked={reg?.date === x.date} onChange={() => set({ reg: x.date })} className="mt-0.5" />
+              <span><b>{day(x.date)}</b><span className="block text-foreground-600">{x.units}</span></span></label>) : <p className="text-xs text-foreground-500">No start ahead.</p>}</div></fieldset>
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {action}
@@ -1145,11 +1235,11 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
 
 /** CATCH-UP-DETAIL (owner, 2026-12-01: "allow me to create a catch-up batch and assign students to it, also those who are sitting"): a catch-up
  *  batch adds its units here, and lists the intake's students waiting for a catch-up to place them in one click. */
-function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUnit, needs = [], onAssignNeed }: { cohort: Cohort; canManage: boolean; inIntake?: boolean; onChanged: () => Promise<void>;
-  onAddUnit?: () => void; needs?: CatchUpNeed[]; onAssignNeed?: (n: CatchUpNeed) => void }) {
+function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUnit, needs = [], onAssignNeed, startTab = "units" }: { cohort: Cohort; canManage: boolean; inIntake?: boolean; onChanged: () => Promise<void>;
+  onAddUnit?: () => void; needs?: CatchUpNeed[]; onAssignNeed?: (n: CatchUpNeed) => void; startTab?: "units" | "students" | "exceptions" }) {
   // REGULAR-MASTER-ONLY (owner, 2026-12-01): an intake's Regular batch follows the master calendar only; changes go to a Catch-up batch
   const masterOnly = inIntake && cohort.type === "regular";
-  const [tab, setTab] = useState<"units" | "students" | "exceptions">("units");
+  const [tab, setTab] = useState<"units" | "students" | "exceptions">(startTab);
   const [ex, setEx] = useState<Exceptions | null>(null);
   const [move, setMove] = useState<{ start: string; reason: string; clash: boolean } | null>(null);
   const [d, setD] = useState<Detail | null>(null);

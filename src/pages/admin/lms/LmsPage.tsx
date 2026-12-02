@@ -11,7 +11,6 @@ import LmsResultsPage from "./LmsResultsPage";
 import AvetmissUnitsReportPage from "./AvetmissUnitsReportPage";
 import HoursDeliveredPage from "./HoursDeliveredPage";
 import LmsUnitBatchesPage from "./LmsUnitBatchesPage";
-import EnrolmentsWorkspacePage from "./EnrolmentsWorkspacePage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
 import LmsCoursesPage from "./LmsCoursesPage";
 import LmsUnitsPage from "./LmsUnitsPage";
@@ -115,7 +114,9 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   // An intake is the class group; the old batch screens redirect to Intakes.
   if (area === "master-timetable") return <Navigate to="/admin/lms/master-calendar" replace />;
   if (area === "unit-batches") return <LmsUnitBatchesPage />;
-  if (area === "enrolments") return <EnrolmentsWorkspacePage />;
+  // STUDENTS-ONE-SCREEN (owner, 2026-12-02): Qualification / Enrolment is a tab of Students; old links (?enrolment=, ?status=, ...) keep their filters.
+  // rule-policy: technical students-one-screen 2026-12-02 owner (STUDENTS-ONE-SCREEN): Students and Qualification / Enrolment as two tabs of one menu item; fixed layout, no configurable value.
+  if (area === "enrolments") { const next = new URLSearchParams(window.location.search); next.set("view", "enrolments"); return <Navigate to={`/admin/students?${next}`} replace />; }
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;
   // Timetable settings removed (owner, 2026-11-30: the same as Holidays and Rooms); old links open those pages.

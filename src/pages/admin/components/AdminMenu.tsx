@@ -68,7 +68,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
 const LATER = new Set(["/admin/settings/application-statuses"]);
 /** Not in the sidebar on purpose (see SIMPLE-MENU above); never listed under "Other". */
 const HIDDEN = new Set(["/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
-  "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications"]);
+  "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
 function groupedModules(configured: Entry[], counts: Counts | null = null): Entry[] {
   const byRoute = leaves(configured);
@@ -109,7 +109,11 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
       if (typeof slot === "string") {
         // The Communication Hub is shown wherever the configured menu shows Communications.
         if (slot === "/admin/communication") return configured.some((item) => item.id === "communications") ? [{ id: "shortcut-communication", label: "Communication Hub", icon: "ri-chat-3-line", route: slot }] : [];
-        const e = take(slot); return e ? [e] : [];
+        const e = take(slot);
+        // STUDENTS-ONE-SCREEN (owner, 2026-12-02): Students holds the Qualification / Enrolment tab, so it carries that badge (pending enrolments).
+        // rule-policy: technical students-one-screen 2026-12-02 owner (STUDENTS-ONE-SCREEN): Students and Qualification / Enrolment as two tabs of one menu item; fixed layout, no configurable value.
+        if (e && slot === "/admin/students" && counts?.pendingEnrolments) return [{ ...e, badge: counts.pendingEnrolments }];
+        return e ? [e] : [];
       }
       if ("id" in slot) return configured.length ? [slot] : [];
       const e = take(slot.route, slot.label); return e ? [e] : [];

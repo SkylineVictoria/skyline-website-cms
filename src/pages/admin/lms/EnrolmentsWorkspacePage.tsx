@@ -86,7 +86,9 @@ function mergeEnrolmentRows(enrolments: Row[], qualifications: QualificationRow[
   return [...rows.values()].sort((a, b) => (a.studentName ?? "").localeCompare(b.studentName ?? ""));
 }
 
-export default function EnrolmentsWorkspacePage() {
+/** embedded: inside Students (STUDENTS-ONE-SCREEN), which shows the title; the workspace keeps only its count line. */
+// rule-policy: technical students-one-screen 2026-12-02 owner (STUDENTS-ONE-SCREEN): Students and Qualification / Enrolment as two tabs of one menu item; fixed layout, no configurable value.
+export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded?: boolean } = {}) {
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [tasks, setTasks] = useState<Partial<Record<OpenQualificationTask["kind"], OpenQualificationTask[] | null>>>({});
@@ -175,8 +177,10 @@ export default function EnrolmentsWorkspacePage() {
     <div className="mx-auto max-w-[1440px] space-y-4 pb-12">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
+          {embedded ? null : <>
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Qualification / Enrolment</h1>
+          </>}
           <p className="mt-1 text-sm text-foreground-600">{rows ? `${total} enrolment${total === 1 ? "" : "s"}` : "Loading…"} · every student's course, status, units and next step in one place.</p>
         </div>
       </header>

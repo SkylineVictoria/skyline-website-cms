@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(724);
+select plan(764);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -680,12 +680,16 @@ select throws_ok(format($$select public.asm_admin('attempt_reopen', '{"id": "%s"
 select lives_ok(format($$select public.asm_admin('assessment_update', '{"id": "%s", "settingsOverride": {"max_attempts": 6}}')$$, pg_temp.v('assessment')), 'T4 the assessment allows six attempts');
 select pg_temp.as_postgres();
 select is(public.asm_max_attempts(pg_temp.v('assignment')), 6, 'T4 the override is effective for its assignments');
--- void and reopen by the assessor, audited
+-- ASM-VOID-RESET-REASONS (owner 2026-12-02): only an Admin / RTO Manager voids, always with a reason kept on the attempt; the assessor reopens
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
-select is((public.asm_trainer('attempt_void', jsonb_build_object('id', pg_temp.v('s3d'), 'reason', 'opened in error')))->>'ok', 'true', 'T4 the assessor voids the draft');
-select is((select state || '|' || void_reason from public.asm_attempts where id = pg_temp.v('s3d')), 'void|opened in error', 'T4 the void keeps its reason');
+select throws_ok(format($$select public.asm_trainer('attempt_void', '{"id": "%s", "reason": "opened in error"}')$$, pg_temp.v('s3d')), '42501', 'Only an Admin or an RTO Manager can void an attempt.', 'T4 the assessor cannot void (Admin / RTO Manager only)');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_admin('attempt_void', '{"id": "%s"}')$$, pg_temp.v('s3d')), '23514', null, 'T4 a void needs a reason');
+select throws_ok(format($$select public.asm_admin('attempt_void', '{"id": "%s", "reason": "  "}')$$, pg_temp.v('s3d')), '23514', null, 'T4 a blank reason is no reason');
+select is((public.asm_admin('attempt_void', jsonb_build_object('id', pg_temp.v('s3d'), 'reason', 'technical fault')))->>'ok', 'true', 'T4 the Admin voids the draft');
 select pg_temp.as_postgres();
-select is((select count(*)::int from public.asm_audit_log where action = 'attempt_void' and target_id = pg_temp.s('s3d') and actor_role = 'trainer'), 1, 'T4 the void is audited');
+select is((select state || '|' || void_reason || '|' || voided_by::text from public.asm_attempts where id = pg_temp.v('s3d')), 'void|technical fault|a5000000-0000-0000-0000-000000000001', 'T4 the void keeps its reason and who voided it');
+select is((select count(*)::int from public.asm_audit_log where action = 'attempt_void' and target_id = pg_temp.s('s3d') and detail->>'reason' = 'technical fault'), 1, 'T4 the void is audited with its reason');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select pg_temp.put('s3e', (public.asm_trainer('attempt_reopen', jsonb_build_object('id', pg_temp.v('s3c'), 'reason', 'resubmission agreed')))->>'attemptId');
 select is((select attempt_no || '|' || state from public.asm_attempts where id = pg_temp.v('s3e')), '6|draft', 'T4 under the raised limit the assessor reopens: attempt 6');
@@ -702,8 +706,8 @@ select throws_ok(format($$select public.asm_trainer('attempt_void', '{"id": "%s"
 -- a closed assignment opens nothing
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.asm_admin('assignment_update', '{"id": "%s", "status": "closed"}')$$, pg_temp.v('assignment')), 'T4 fixture: the assignment is closed');
+select is((public.asm_admin('attempt_void', jsonb_build_object('id', pg_temp.v('s3e'), 'reason', 'assignment closed')))->>'ok', 'true', 'T4 fixture: the draft is voided');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
-select is((public.asm_trainer('attempt_void', jsonb_build_object('id', pg_temp.v('s3e'))))->>'ok', 'true', 'T4 fixture: the draft is voided');
 select throws_ok(format($$select public.asm_trainer('attempt_reopen', '{"id": "%s"}')$$, pg_temp.v('s3c')), '42501', null, 'T4 a closed assignment opens no attempt');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.asm_admin('assignment_update', '{"id": "%s", "status": "open"}')$$, pg_temp.v('assignment')), 'T4 fixture: reopened');
@@ -837,8 +841,18 @@ select throws_like(format($$select public.asm_admin('assignment_attempt_reset', 
 select is(pg_temp.decide(pg_temp.v('r5b1'), 'S')->>'outcome', 'S', 'RESET fixture: Rae''s attempt is Satisfactory');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select throws_like(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000015', 'mode', 'keep', 'reason', 'again'))$$, pg_temp.v('ra')), '%Satisfactory%', 'RESET refused on a Satisfactory final attempt');
+select is((public.asm_admin('attempt_void', jsonb_build_object('id', pg_temp.v('r4c1'), 'reason', 'opened in error')))->>'ok', 'true', 'RESET fixture: ZZ Test Four''s new draft is voided');
+-- ASM-VOID-RESET-REASONS: the full history stays with staff: voided and pre-reset attempts, with their reasons, counted or not
+select pg_temp.as_postgres();
+select is((select (h->>'counted') || '|' || (h->>'voidReason') from jsonb_array_elements(public.asm_attempt_full_history('e5000000-0000-0000-0000-000000000014', pg_temp.v('assessment'))) h where h->>'id' = pg_temp.s('r4c1')), 'false|opened in error', 'HISTORY a voided attempt is listed, not counted, with its reason');
+select ok(exists (select 1 from jsonb_array_elements(public.asm_attempt_full_history('e5000000-0000-0000-0000-000000000015', pg_temp.v('assessment'))) h where h->'reset'->>'reason' = 'Wrong workbook used' and h->>'counted' = 'false'), 'HISTORY an attempt before a Reset (Remove, real student) is still listed, not counted, with the reset''s reason');
+select ok((select bool_and(h->>'counted' = 'false') from jsonb_array_elements(public.asm_attempt_full_history('e5000000-0000-0000-0000-000000000015', pg_temp.v('assessment'))) h where jsonb_typeof(h->'reset') = 'object'), 'HISTORY no attempt before a Reset counts');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select ok(exists (select 1 from jsonb_array_elements(public.asm_admin('assignment_students', jsonb_build_object('id', pg_temp.v('ra')))) s cross join jsonb_array_elements(s->'attempts') t where t->>'id' = pg_temp.s('r4c1') and t->>'voidReason' = 'opened in error' and t->>'counted' = 'false'), 'HISTORY the Students list shows the void reason on the attempt');
+select is(public.asm_admin('attempt_get', jsonb_build_object('id', pg_temp.v('r4c1')))->>'voidReason', 'opened in error', 'HISTORY the attempt drawer shows the void reason');
+select pg_temp.as_postgres();
+select is(public.asm_attempt_json(pg_temp.v('r4c1'), 'student')->>'voidReason', null, 'HISTORY the student''s view carries no void reason');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
-select is((public.asm_trainer('attempt_void', jsonb_build_object('id', pg_temp.v('r4c1'), 'reason', 'opened in error')))->>'ok', 'true', 'RESET fixture: ZZ Test Four''s new draft is voided');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select throws_like(format($$select public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', '%s', 'studentId', 'e5000000-0000-0000-0000-000000000014', 'mode', 'keep', 'reason', 'again'))$$, pg_temp.v('ra')), '%no attempt since the last reset%', 'RESET refused when there is no attempt since the last reset');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
@@ -971,26 +985,26 @@ select pg_temp.as_postgres();
 select is((select count(*)::int from public.asm_attempt_carry where attempt_id = pg_temp.v('c4')) + (select count(*)::int from public.asm_results where attempt_id = pg_temp.v('c4')), 0, 'CARRY a reset round starts fresh: nothing carried or locked');
 select lives_ok(format($$update public.asm_attempts set responses = jsonb_set(responses, '{pdf,s11}', '"New round answer"') where id = '%s'$$, pg_temp.v('c4')), 'CARRY in the new round every answer is editable');
 
--- ---------------------------------------------------------------- hardening T5 (20261113480000): acknowledgment and idempotent submit
--- Student 3's attempts 2..4 are returned / final; attempt 6 was voided and the assignment is open again.
+-- ---------------------------------------------------------------- hardening T5 (20261113480000): idempotent submit
+-- ASM-RESULT-NOTICE (owner 2026-12-02): no acknowledgement any more; a returned result is sent as a notice (result, feedback, appeal rights)
+-- and the time it was sent is kept on the attempt. Student 3's attempts 2..4 are returned / final; attempt 6 was voided.
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
-select is((select count(*)::int from jsonb_array_elements(public.asm_student('my_assessments')) a, jsonb_array_elements(a->'attempts') t where t->>'state' in ('returned', 'final') and t->>'acknowledgedAt' is null), 3, 'T5 three results wait for the student''s acknowledgment');
-select is((public.asm_student('result_acknowledge', jsonb_build_object('attemptId', pg_temp.v('s3a'))))->>'ok', 'true', 'T5 the student acknowledges attempt 2');
-select is((select acknowledged_at is not null from public.asm_attempts where id = pg_temp.v('s3a')), true, 'T5 the acknowledgment is stored on the attempt');
-select is((public.asm_student('results', jsonb_build_object('attemptId', pg_temp.v('s3a'))))->>'acknowledgedAt' is not null, true, 'T5 and shown with the result');
-select pg_temp.put('ack1', (select acknowledged_at::text from public.asm_attempts where id = pg_temp.v('s3a')));
-select is(((public.asm_student('result_acknowledge', jsonb_build_object('attemptId', pg_temp.v('s3a'))))->>'acknowledgedAt')::timestamptz, pg_temp.s('ack1')::timestamptz, 'T5 acknowledging again keeps the first time');
+select throws_ok(format($$select public.asm_student('result_acknowledge', '{"attemptId": "%s"}')$$, pg_temp.v('s3a')), '22023', null, 'NOTICE the student can no longer acknowledge a result');
+select throws_ok(format($$select public.asm_sign('%s', 'student_acknowledgement', 'typed', null, '')$$, pg_temp.v('s3a')), '22023', null, 'NOTICE nor sign an acknowledgement');
+select pg_temp.as_postgres();
+select is((select result_notified_at is not null and acknowledged_at is null from public.asm_attempts where id = pg_temp.v('s3a')), true, 'NOTICE the returned attempt records when its result notice was sent (no acknowledgement)');
+select is((select count(*)::int from public.asm_notifications n where n.event = 'reassessment' and n.attempt_id = pg_temp.v('s3a') and n.body like '%Not Yet Satisfactory%' and n.body like '%not your final result%' and n.body like '%appeal rights%'), 1,
+  'NOTICE the returned result notice names the result, that it is not final, and the appeal rights (it opens that attempt)');
+select is((select count(*)::int from public.notification_deliveries d join public.asm_notifications n on n.id = d.assessment_event_id where n.attempt_id = pg_temp.v('s3a') and n.event = 'reassessment'), 1, 'NOTICE and it is emailed (a delivery row; testing mode / holds apply at delivery)');
+select is((select count(*)::int from public.asm_audit_log where action = 'result_notice' and target_id = pg_temp.s('s3a') and actor_role = 'trainer'), 1, 'NOTICE the notice is audited on the returned attempt');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select pg_temp.put('s3f', (public.asm_trainer('attempt_reopen', jsonb_build_object('id', pg_temp.v('s3c'), 'reason', 'T5 fixture')))->>'attemptId');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
 select is((public.asm_student('assessment_open', jsonb_build_object('assignmentId', pg_temp.v('assignment'))))->'attempt'->>'id', pg_temp.s('s3f'), 'T5 the reopened attempt 7 is the student''s current attempt');
-select throws_ok(format($$select public.asm_student('result_acknowledge', '{"attemptId": "%s"}')$$, pg_temp.v('s3f')), 'P0002', null, 'T5 a draft has no result to acknowledge');
-select pg_temp.as_user('a5000000-0000-0000-0000-000000000012');
-select throws_ok(format($$select public.asm_student('result_acknowledge', '{"attemptId": "%s"}')$$, pg_temp.v('s3b')), 'P0002', null, 'T5 another student cannot acknowledge it');
 select pg_temp.as_postgres();
-select is((select count(*)::int from public.asm_audit_log where action = 'result_acknowledge' and target_id = pg_temp.s('s3a') and actor_role = 'student'), 1, 'T5 the acknowledgment is audited');
+select is((select result_notified_at is null from public.asm_attempts where id = pg_temp.v('s3f')), true, 'NOTICE a draft has no result notice');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
-select is((public.asm_trainer('attempt_get', jsonb_build_object('id', pg_temp.v('s3a'))))->>'acknowledgedAt' is not null, true, 'T5 the assessor sees when the student acknowledged');
+select is((public.asm_trainer('attempt_get', jsonb_build_object('id', pg_temp.v('s3a'))))->>'acknowledgedAt' is null, true, 'NOTICE the assessor sees no acknowledgement on a new result');
 -- idempotent submit: attempt 7 (s3f) submitted with a request id; the same request again returns the same receipt and sends nothing twice
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
 select pg_temp.put('sub7', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3f'), 'responses', pg_temp.responses(), 'requestId', 'req-7-abc', 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))::text);
@@ -1347,7 +1361,12 @@ select throws_ok(format($$update public.asm_attempt_outputs set marking = '{}' w
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000012');
 select throws_ok(format($$insert into storage.objects(bucket_id, name) values ('assessment-output', '%s/acknowledged-%s.pdf')$$, pg_temp.v('r2'), repeat('a', 64)), '42501', null, 'ACK the student cannot store the acknowledged copy before acknowledging');
 select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/acknowledged-%s.pdf', '%s', 'acknowledged')$$, pg_temp.v('r2'), pg_temp.v('r2'), repeat('a', 64), repeat('a', 64)), '22023', 'The student has not acknowledged the result yet', 'ACK no acknowledged copy before the acknowledgement');
-select is((public.asm_sign(pg_temp.v('r2')::uuid, 'student_acknowledgement', 'typed', null, 'I declare that I have been assessed in this unit, and I have been advised of my result. I also am aware of my appeal rights.'))->>'kind', 'student_acknowledgement', 'ACK the student acknowledges the result');
+select throws_ok(format($$select public.asm_sign('%s', 'student_acknowledgement', 'typed', null, '')$$, pg_temp.v('r2')), '22023', null, 'ACK a new acknowledgement cannot be signed (ASM-RESULT-NOTICE)');
+-- an acknowledgement signed before ASM-RESULT-NOTICE (kept as recorded): its acknowledged copy is still stored and shown
+select pg_temp.as_postgres();
+insert into public.asm_attempt_signatures(attempt_id, kind, signer_user, signer_role, signer_name, method, statement, signed_at)
+  values (pg_temp.v('r2')::uuid, 'student_acknowledgement', 'a5000000-0000-0000-0000-000000000012', 'student', 'Rae Student', 'typed', 'I declare that I have been assessed in this unit, and I have been advised of my result. I also am aware of my appeal rights.', now());
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000012');
 select throws_ok(format($$insert into storage.objects(bucket_id, name) values ('assessment-output', '%s/final-%s.pdf')$$, pg_temp.v('r2'), repeat('b', 64)), '42501', null, 'ACK the student still cannot store a sign-off copy');
 select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/final-%s.pdf', '%s', 'final')$$, pg_temp.v('r2'), pg_temp.v('r2'), repeat('b', 64), repeat('b', 64)), '42501', null, 'ACK the student cannot record a sign-off copy');
 select lives_ok(format($$insert into storage.objects(bucket_id, name) values ('assessment-output', '%s/acknowledged-%s.pdf')$$, pg_temp.v('r2'), repeat('a', 64)), 'ACK the student''s browser uploads the acknowledged copy');
@@ -1367,6 +1386,14 @@ select throws_ok(format($$delete from public.asm_attempt_outputs where attempt_i
 -- ---------------------------------------------------------------- ASM-NOTIFY-HOLD + ASM-NOTIFY-ONCE (owner 2026-12-01)
 select pg_temp.as_postgres();
 update public.comms_testing_mode set hold_events = array['assessment_*'] where id;
+-- ASM-RESULT-NOTICE: a result notice held for review is not evidence the student was informed until an admin releases it
+update public.asm_attempts set result_notified_at = null where id = pg_temp.v('r2')::uuid;
+select is(public.asm_result_notice(pg_temp.v('r2')::uuid, 'admin') is null and (select result_notified_at is null from public.asm_attempts where id = pg_temp.v('r2')::uuid), true, 'NOTICE a result notice held for review does not stamp the attempt');
+select pg_temp.put('heldnotice', (select id::text from public.asm_held_notifications where attempt_id = pg_temp.v('r2')::uuid and event = 'outcome' and status = 'held' order by created_at desc limit 1));
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.comms_hold_admin('release', jsonb_build_object('reason', 'NOTICE test', 'ids', jsonb_build_array('%s')))$$, pg_temp.s('heldnotice')), 'NOTICE an admin releases the held result notice');
+select pg_temp.as_postgres();
+select is((select result_notified_at is not null from public.asm_attempts where id = pg_temp.v('r2')::uuid), true, 'NOTICE releasing it stamps the attempt (the student is informed now)');
 select public.asm_notify_student('e5000000-0000-0000-0000-000000000011', 'marked', 'HD marked', 'b', null, pg_temp.v('assignment'), null);
 select is((select count(*)::int from public.asm_notifications where title = 'HD marked'), 0, 'HOLD a held assessment notification creates no in-app notification yet');
 select is((select count(*)::int from public.notification_deliveries where subject = 'HD marked'), 0, 'HOLD ...and queues no email');
@@ -1531,8 +1558,12 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select ok(public.asm_office_use_queue('{}')->'rows' @> jsonb_build_array(jsonb_build_object('id', pg_temp.s('ou'))), 'OFFICE the queue lists the waiting result');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), repeat('A', 300)), '23514', null, 'OFFICE initials are required');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": ""}')$$, pg_temp.v('ou')), '23514', null, 'OFFICE a signature is required');
-select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s", "dates": [{"attemptId": "%s", "attemptOn": "%s"}]}')$$,
-  pg_temp.v('ou'), repeat('A', 300), pg_temp.v('ou_att'), (select marked_on + 1 from public.asm_attempts where id = pg_temp.v('ou_att'))), '23514', null, 'OFFICE an attempt dated after its marking is refused (admins too)');
+-- ASM-OFFICE-IN-PERSON (owner 2026-12-02): the in-person confirmation is required, office use changes no dates, its date is server-checked
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date, repeat('A', 300)), '23514', 'Confirm that the student was shown their result and advised of their appeal rights in person.', 'OFFICE the in-person confirmation is required');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s", "dates": [{"attemptId": "%s", "attemptOn": "%s"}]}')$$,
+  pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date, repeat('A', 300), pg_temp.v('ou_att'), (select marked_on from public.asm_attempts where id = pg_temp.v('ou_att'))), '22023', null, 'OFFICE office use changes no attempt or marking dates');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date + 1, repeat('A', 300)), '23514', 'The office-use date cannot be after today.', 'OFFICE the office-use date is not after today (Melbourne)');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), (select max(marked_on) - 1 from public.asm_attempts where id = pg_temp.v('ou_att')), repeat('A', 300)), '23514', null, 'OFFICE the office-use date is not before the final marking date');
 select pg_temp.as_postgres();
 select ok((select status from public.asm_office_use where id = pg_temp.v('ou')) = 'awaiting', 'OFFICE ...and nothing was saved');
 select pg_temp.put('ou_final', (select t.id::text from public.asm_office_use u join public.asm_assignments a on a.assessment_id = u.assessment_id join public.asm_attempts t on t.assignment_id = a.id and t.student_id = u.student_id where u.id = pg_temp.v('ou') and t.state = 'final' order by t.attempt_no desc limit 1));
@@ -1542,12 +1573,13 @@ select ok(public.asm_pdf_attempt(pg_temp.v('ou_final'))->'officeUse' = 'null'::j
 select pg_temp.as_postgres();
 select pg_temp.put('ou_mark', (select marked_on::text from public.asm_attempts where id = pg_temp.v('ou_att')));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
-select pg_temp.put('ou_res', public.asm_office_use_confirm(jsonb_build_object('officeUseId', pg_temp.v('ou'), 'initials', 'ab', 'officeDate', '2026-12-01', 'signature', 'data:image/png;base64,' || repeat('A', 300),
-  'dates', jsonb_build_array(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', (pg_temp.s('ou_mark')::date - 1)::text, 'markedOn', (pg_temp.s('ou_mark')::date - 1)::text))))::text);
+select pg_temp.put('ou_res', public.asm_office_use_confirm(jsonb_build_object('officeUseId', pg_temp.v('ou'), 'initials', 'ab', 'officeDate', (now() at time zone 'Australia/Melbourne')::date, 'inPersonConfirmed', true, 'signature', 'data:image/png;base64,' || repeat('A', 300)))::text);
 select pg_temp.as_postgres();
-select is((select status || '/' || initials || '/' || office_date::text from public.asm_office_use where id = pg_temp.v('ou')), 'done/AB/2026-12-01', 'OFFICE done: initials (upper case) and the office-use date are recorded');
-select ok(exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.field = 'attempt_on' and c.kind = 'office_use' and c.new_value = pg_temp.s('ou_mark')::date - 1 and c.changed_by = 'a5000000-0000-0000-0000-000000000001'),
-  'OFFICE the attempt and marking dates moved (marking equal to the attempt date is allowed), recorded old -> new with who');
+select is((select status || '/' || initials || '/' || office_date::text from public.asm_office_use where id = pg_temp.v('ou')), 'done/AB/' || (now() at time zone 'Australia/Melbourne')::date::text, 'OFFICE done: initials (upper case) and the office-use date are recorded');
+select is((select in_person_confirmed::text || '/' || in_person_confirmed_by::text || '/' || (in_person_confirmed_at is not null)::text || '/' || in_person_statement from public.asm_office_use where id = pg_temp.v('ou')),
+  'true/a5000000-0000-0000-0000-000000000001/true/I confirm the student was shown their result and advised of their appeal rights in person.', 'OFFICE the in-person confirmation is stored with who and when');
+select ok(exists (select 1 from public.asm_audit_log where action = 'office_use_confirm' and target_id = pg_temp.s('ou') and (detail->>'inPersonConfirmed')::boolean), 'OFFICE the in-person confirmation is in the audit log');
+select ok(not exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.kind = 'office_use'), 'OFFICE office use moved no attempt or marking date');
 select ok(pg_temp.s('ou_res')::jsonb->>'avetmiss' in ('20', '30', 'no_unit_enrolment', 'ambiguous_unit_enrolment'), 'OFFICE after office use the final outcome is applied (or parked without a unit enrolment)');
 select ok(not exists (select 1 from public.asm_office_use u join public.lms_unit_students l on l.student_id = u.student_id and l.unit_id = u.unit_id
   where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30') and l.actual_end_date <> (select max(t.marked_on) from public.asm_attempts t join public.asm_assignments a on a.id = t.assignment_id where t.student_id = u.student_id and a.assessment_id = u.assessment_id and t.state <> 'void')), 'OFFICE the AVETMISS end date is the final marking date');
@@ -1557,6 +1589,41 @@ select is(public.asm_pdf_attempt(pg_temp.v('ou_final'))->'officeUse'->>'initials
 select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), 'P0002', null, 'PDF an Admin may store the office-use copy (here: refused only because no file was uploaded)');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
 select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), '42501', null, 'PDF only an Admin stores the office-use copy');
+-- OFFICE-USE-IN-BOX (owner 2026-12-02): office use goes into the workbook's own box (placed fields, confirmed by an Admin); stored copies are never overwritten
+select pg_temp.as_postgres();
+select pg_temp.put('ou_ver', (select t.version_id::text from public.asm_attempts t where t.id = pg_temp.v('ou_final')));
+select pg_temp.put('ou_fields', '[{"id":"o1","key":"initial_tick","page":1,"x":0.5,"y":0.9,"w":0.014,"h":0.01},{"id":"o2","key":"initials","page":1,"x":0.52,"y":0.9,"w":0.04,"h":0.012},{"id":"o3","key":"updated_tick","page":1,"x":0.57,"y":0.9,"w":0.014,"h":0.01},{"id":"o4","key":"date","page":1,"x":0.59,"y":0.9,"w":0.09,"h":0.012}]');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
+select throws_ok(format($$select public.asm_office_layout_save('%s', '%s', true, true, 'auto')$$, pg_temp.v('ou_ver'), pg_temp.s('ou_fields')), '42501', null, 'OFFICE-BOX only an Admin places the office-use fields');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_office_layout_save('%s', '[{"key":"signature","page":1,"x":0.1,"y":0.1,"w":0.1,"h":0.1}]', true)$$, pg_temp.v('ou_ver')), '22023', 'Unknown office-use field.', 'OFFICE-BOX only Initial / Updated ticks, initials and the date are placed');
+select throws_ok(format($$select public.asm_office_layout_save('%s', '[{"key":"date","page":1,"x":1.4,"y":0.1,"w":0.1,"h":0.1}]', true)$$, pg_temp.v('ou_ver')), '22023', 'An office-use field is off the page.', 'OFFICE-BOX a field must sit on the page');
+select is(public.asm_office_layout_save(pg_temp.v('ou_ver'), pg_temp.s('ou_fields')::jsonb, true, false, 'auto')->>'confirmedAt', null, 'OFFICE-BOX auto-placed fields wait for the Admin to confirm');
+select isnt(public.asm_office_layout_save(pg_temp.v('ou_ver'), pg_temp.s('ou_fields')::jsonb, true, true, 'admin')->>'confirmedAt', null, 'OFFICE-BOX the Admin confirms the placement');
+select is(jsonb_array_length(public.asm_pdf_attempt(pg_temp.v('ou_final'))->'officeLayout'->'fields'), 4, 'OFFICE-BOX the attempt bundle carries the placed fields (stamped into the box, not on an extra page)');
+select ok(pg_get_functiondef('public.asm_pdf_attempt(uuid)'::regprocedure) ~ 'from public.asm_office_layouts l where l.version_id = v.id' and position('asm_office_layout(v.id)' in pg_get_functiondef('public.asm_pdf_attempt(uuid)'::regprocedure)) = 0, 'OFFICE-BOX the placement travels with the bundle for whoever may read it (the student too), not only staff');
+select pg_temp.as_postgres();
+select ok(exists (select 1 from public.asm_audit_log where action = 'office_layout_confirm' and target_id = pg_temp.s('ou_ver')), 'OFFICE-BOX confirming the placement is audited');
+-- a stored office-use copy, then a new one: a new file and a logged revision; the first stays
+insert into storage.objects(bucket_id, name) values ('assessment-output', pg_temp.s('ou_final') || '/office_use-' || repeat('e', 64) || '.pdf'), ('assessment-output', pg_temp.s('ou_final') || '/office_use-' || repeat('9', 64) || '.pdf');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.asm_pdf_output_reissue('%s', '%s/office_use-%s.pdf', '%s', 'boxes placed')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('9', 64), repeat('9', 64)), '22023', 'Store the first office-use copy first.', 'OFFICE-BOX a new copy follows a stored one');
+select is(public.asm_pdf_output_record(pg_temp.v('ou_final')::uuid, pg_temp.s('ou_final') || '/office_use-' || repeat('e', 64) || '.pdf', repeat('e', 64), 'office_use')->>'pdf_sha256', repeat('e', 64), 'OFFICE-BOX the first office-use copy is stored');
+select throws_ok(format($$select public.asm_pdf_output_reissue('%s', '%s/office_use-%s.pdf', '%s', '')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('9', 64), repeat('9', 64)), '23514', null, 'OFFICE-BOX a new copy needs a reason');
+select throws_ok(format($$select public.asm_pdf_output_reissue('%s', '%s/office_use-x.pdf', '%s', 'boxes placed')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('9', 64)), '22023', null, 'OFFICE-BOX the new file is named by its SHA-256');
+select throws_ok(format($$select public.asm_pdf_output_reissue('%s', '%s/office_use-%s.pdf', '%s', 'boxes placed')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('8', 64), repeat('8', 64)), 'P0002', null, 'OFFICE-BOX the new file is uploaded first');
+select is(public.asm_pdf_output_reissue(pg_temp.v('ou_final')::uuid, pg_temp.s('ou_final') || '/office_use-' || repeat('9', 64) || '.pdf', repeat('9', 64), 'boxes placed')->>'revision', '2', 'OFFICE-BOX the new copy is revision 2');
+select throws_ok(format($$select public.asm_pdf_output_reissue('%s', '%s/office_use-%s.pdf', '%s', 'again')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('9', 64), repeat('9', 64)), '23505', null, 'OFFICE-BOX the same copy is not recorded twice');
+select is((select left(a->'output'->>'pdfSha256', 1) || ' / ' || (select string_agg((o->>'revision') || ':' || left(o->>'pdfSha256', 1), ',' order by (o->>'revision')::int) from jsonb_array_elements(a->'outputs') o where o->>'kind' = 'office_use')
+    from jsonb_array_elements(public.asm_pdf_attempt(pg_temp.v('ou_final'))->'attempts') a where a->>'id' = pg_temp.s('ou_final')),
+  '9 / 1:e,2:9', 'OFFICE-BOX the newest office-use copy is the official one and the first is kept');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
+select throws_ok(format($$select public.asm_pdf_output_reissue('%s', '%s/office_use-%s.pdf', '%s', 'boxes placed')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('7', 64), repeat('7', 64)), '42501', null, 'OFFICE-BOX only an Admin makes a new office-use copy');
+select pg_temp.as_postgres();
+select throws_ok(format($$update public.asm_attempt_output_reissues set reason = 'x' where attempt_id = '%s'$$, pg_temp.v('ou_final')), null, null, 'OFFICE-BOX a stored new copy cannot be changed');
+select throws_ok(format($$delete from public.asm_attempt_output_reissues where attempt_id = '%s'$$, pg_temp.v('ou_final')), null, null, 'OFFICE-BOX a stored new copy cannot be deleted');
+select ok(exists (select 1 from public.asm_audit_log where action = 'office_use_pdf_reissue' and target_id = pg_temp.s('ou_final') and detail->>'replacesSha256' = repeat('e', 64)), 'OFFICE-BOX the new copy is audited with the copy it follows');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
 select pg_temp.as_postgres();
 select ok(exists (select 1 from public.asm_office_use u cross join lateral public.rto_unit_outcome(u.student_id, u.unit_id) r where u.id = pg_temp.v('ou') and r.outcome = u.outcome), 'OFFICE after office use the result counts for prerequisites and completion');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
@@ -1584,5 +1651,15 @@ update public.asm_assignments set notes = 'written in switch view' where id = pg
 select is((select admin_name || '/' || table_name || '/' || op from public.admin_view_writes where row_id = pg_temp.s('assignment') order by id desc limit 1), 'Asm Admin/public.asm_assignments/UPDATE',
   'VIEW any write in Switch view records the real admin');
 select set_config('request.jwt.claims', '', true);
+-- ASM-ACK-CATCH-UP: results released before the result notice: listed with what happens to each; sent only on request, by the release
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.asm_result_notice_catch_up(false)$$, '42501', null, 'CATCH-UP not callable from the app');
+select pg_temp.as_postgres();
+select pg_temp.put('cu_before', (select count(*)::text from public.asm_attempts where result_notified_at is not null));
+select ok(jsonb_typeof(public.asm_result_notice_catch_up(false)) = 'array', 'CATCH-UP the dry run lists the waiting results');
+select is((select count(*)::text from public.asm_attempts where result_notified_at is not null), pg_temp.s('cu_before'), 'CATCH-UP the dry run sends nothing');
+select ok(not exists (select 1 from jsonb_array_elements(public.asm_result_notice_catch_up(false)) e where e->>'action' not in ('notice_now', 'notice_after_office_use', 'superseded')
+  or (e->>'action' = 'superseded' and not exists (select 1 from public.asm_attempts l join public.asm_attempts t on t.id = (e->>'attemptId')::uuid where l.assignment_id = t.assignment_id and l.student_id = t.student_id and l.attempt_no > t.attempt_no and l.submitted_at is not null))
+  or (e->>'action' = 'notice_after_office_use' and not public.asm_office_pending((e->>'attemptId')::uuid))), 'CATCH-UP each waiting result moves on: notice now, after office use, or superseded by a later attempt');
 select * from finish();
 rollback;

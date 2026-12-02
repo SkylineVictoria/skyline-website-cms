@@ -503,6 +503,63 @@ begin
    left(public.course_prereq_options(cB)::text, 200));
   perform pg_temp.chk('prereq-rolling', 'anyone filling in the form can read the PreReq choices', has_function_privilege('anon', 'public.course_prereq_options(text)', 'execute'));
  end;
+ -- ATTENDANCE-VIEWS (20261202010000): attendance follows the intake side, its batches and unit batches; the trainer sees their day and what is
+ -- left to finish; the student sees their own marks.
+ declare ga uuid; ia uuid; pa uuid; ua uuid; sa uuid; ea uuid; d1 uuid; d2 uuid; v_tr uuid := gen_random_uuid(); v_board jsonb; v_unit jsonb; v_home jsonb; v_me jsonb; v_pu uuid; begin
+  insert into public.course_intakes(course_id, start_date, study_load) values (cB, v_today - 20, 'voe') returning id into ia;
+  select id into ga from public.cohort_groups where course_id = cB and calendar = 'voe' and archived_at is null;
+  if ga is null then insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'voe', 'ZZ CE att', v_today - 20) returning id into ga; end if;
+  select id into pa from public.intake_batches where group_id = ga and cohort_type = 'prerequisite';
+  if pa is null then insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (ia, 'ZZAT', 'ZZ CE att PreReq', cB, 'prerequisite', 'voe', ga, 'planned', v_today - 20) returning id into pa; end if;
+  select intake_id into ia from public.intake_batches where id = pa;
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (pa, bp, 'prerequisite', cB, v_today - 3, v_today + 3) returning id into ua;
+  sa := pg_temp.mk_student(v_agency, 'ZZ CE Attend');
+  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+   values (sa, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into ea;
+  perform set_config('rto.carry_over_planning', 'on', true);
+  -- the scheduler placed the new enrolment; put its PreReq unit in the test's unit batch
+  update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ea and allocation_status = 'active';
+  insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (ea, bp, ua, 'attendance test');
+  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000b1', 'zz.ce.trainer@example.test', now(), '{}', 'authenticated', 'authenticated');
+  insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, status) values (v_tr, 'ce000000-0000-0000-0000-0000000000b1', 'ZZ', 'Trainer', 'active');
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+   values (v_today - 2, '09:00', '13:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa) returning id into d1;
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+   values (v_today + 1, '09:00', '13:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa) returning id into d2;
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  v_board := public.attendance_board(cB, 'voe');
+  perform pg_temp.chk('attendance-views', 'the board follows the intake side: the VoE PreReq batch with its unit batch, the past class day to mark',
+   exists (select 1 from jsonb_array_elements(v_board->'batches') b, jsonb_array_elements(b->'runs') rr where b->>'type' = 'prerequisite' and (rr->>'id')::uuid = ua
+     and (rr->>'toMark')::int = 1 and (rr->>'students')::int = 1 and rr->>'state' = 'to_mark') and (v_board->'queue'->>'overdue')::int >= 1
+   and not exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'coe')->'batches') b where (b->>'id')::uuid = pa), left(v_board::text, 300));
+  v_unit := public.attendance_unit_batch(ua);
+  perform pg_temp.chk('attendance-views', 'a unit batch lists its class days (past to mark, future) with the trainer',
+   jsonb_array_length(v_unit->'days') = 2 and v_unit->'days'->0->>'when' = 'past' and v_unit->'days'->0->>'state' = 'new' and v_unit->'days'->1->>'when' = 'future'
+   and v_unit->>'trainer' = 'ZZ Trainer', left(v_unit::text, 300));
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+  v_home := public.trainer_attendance_home();
+  perform pg_temp.chk('attendance-views', 'the trainer sees the earlier class not finished, with its student',
+   (select count(*) from jsonb_array_elements(v_home->'due') x where (x->>'sessionId')::uuid = d1 and (x->>'students')::int = 1) = 1, left(v_home::text, 300));
+  perform public.trainer_session_attendance_save(d1, jsonb_build_array(jsonb_build_object('enrolmentId', ea, 'status', 'late')), 'final');
+  perform pg_temp.chk('attendance-views', 'after Finish the class is no longer due', not exists (select 1 from jsonb_array_elements(public.trainer_attendance_home()->'due') x where (x->>'sessionId')::uuid = d1));
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  perform pg_temp.chk('attendance-views', 'the board counts the class as finished', exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'voe')->'batches') b,
+   jsonb_array_elements(b->'runs') rr where (rr->>'id')::uuid = ua and (rr->>'finished')::int = 1 and (rr->>'toMark')::int = 0));
+  perform pg_temp.chk('attendance-views', 'staff who are not trainers have no trainer day', (public.trainer_attendance_home()->>'trainer')::boolean = false);
+  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000c1', 'zz.ce.student@example.test', now(), '{}', 'authenticated', 'authenticated');
+  insert into public.portal_profiles(auth_user_id, status) values ('ce000000-0000-0000-0000-0000000000c1', 'Active') returning id into v_pu;
+  insert into public.agency_memberships(user_id, agency_id, student_id, role, status) values (v_pu, v_agency, sa, 'student', 'Active');
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000c1', 'role', 'authenticated')::text, true);
+  v_me := public.student_my_attendance();
+  perform pg_temp.chk('attendance-views', 'the student sees their own mark (late counts as attended), the next class and the PreReq unit',
+   (v_me->'counts'->>'late')::int = 1 and (v_me->'counts'->>'classes')::int = 1 and (v_me->'next'->>'date')::date = v_today + 1
+   and v_me->'units'->0->>'type' = 'prerequisite' and (v_me->'units'->0->>'attended')::int = 1 and v_me->'units'->0->'classes'->0->>'mark' = 'late', left(v_me::text, 300));
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('attendance-views', 'the attendance reads are not open to anonymous callers',
+   not has_function_privilege('anon', 'public.attendance_board(text, text)', 'execute') and not has_function_privilege('anon', 'public.student_my_attendance()', 'execute')
+   and not has_function_privilege('anon', 'public.trainer_attendance_home()', 'execute') and not has_function_privilege('anon', 'public.attendance_unit_batch(uuid)', 'execute'));
+ end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

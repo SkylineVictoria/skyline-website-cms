@@ -5,6 +5,9 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-02
+- NO-TRAINER-WORKSPACE (owner: "remove it", 6780f01a): Trainer workspace removed from the admin LMS menu (lmsConfig.ts); trainers keep My workspace (/staff/workspace); /admin/lms/trainer-workspace still opens by address. Frontend only; no migration.
+
+## 2026-12-02
 
 - PREREQ-FIRST-IN-FORM (owner: "in the student wizard, when the student picks the course, the PreReq comes first if that course has one; otherwise the current view is fine"). IntakeSelect asks "PreReq batch starts" right after the course, before CoE / VoE; before CoE / VoE is chosen it lists both kinds' runs (marked CoE / VoE; only the student's kind when it is fixed) and picking one sets CoE or VoE; switching CoE / VoE clears the PreReq choice. Courses without a PreReq batch are unchanged. Lab (component on ZZUI101): PreReq first, the pick set VoE, only starts after the PreReq end offered. Frontend only. Checks PASS.
 

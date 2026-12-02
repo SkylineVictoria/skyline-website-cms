@@ -279,64 +279,23 @@ begin
   v_ans := public.comms_send_check('email', 'zz.ce.tm2@gmail.com', 'ce_suite');
   perform pg_temp.chk('TM', 'on: the Edge check answers not allowed and enabled = true (functions fail closed)', v_ans = '{"allowed": false, "enabled": true}'::jsonb, v_ans::text);
  end;
- -- AA (ASM-AUTO-ASSIGN / ASM-ASSIGN-SIMPLE / ASM-COMPLETED-ELIGIBLE, 2026-12-01): auto-assign per assessment, the window and late-until
- -- follow the batch, cancelled / live-again batches, completed allocations stay eligible
- declare v_asm uuid; v_ver uuid; v_x public.asm_assignments; v_bn uuid; c0 int; v_s uuid; v_e uuid; begin
-  insert into public.asm_assessments(course_id, unit_id, title, settings_override) values (cC, c1, 'ZZ CE auto assessment', '{"late_submission": "allow"}') returning id into v_asm;
+ -- AA (ASM-QUAL-ASSIGN, client decision 2026-12-02; replaces ASM-AUTO-ASSIGN): assessments come from each student's Qualification, never through
+ -- batches: publishing gives every student of a Qualification with the unit their own row; batches (new, moved) get nothing
+ declare v_asm uuid; v_ver uuid; v_bn uuid; c0 int; c1n int; begin
+  insert into public.asm_assessments(course_id, unit_id, title, settings_override) values (cC, c1, 'ZZ CE qualification assessment', '{}') returning id into v_asm;
   insert into public.asm_versions(assessment_id, version_no, status, checksum, published_at) values (v_asm, 1, 'published', repeat('a', 64), now()) returning id into v_ver;
   update public.asm_assessments set current_version_id = v_ver where id = v_asm;
-  select count(*) into c0 from public.asm_assignments where assessment_id = v_asm;
-  perform pg_temp.chk('AA', 'auto-assign is off by default: publishing alone assigns nothing', c0 = 0 and not (select auto_assign from public.asm_assessments where id = v_asm), c0::text);
-  update public.asm_assessments set auto_assign = true where id = v_asm;
-  perform public.asm_auto_assign(v_asm);
-  select * into v_x from public.asm_assignments where assessment_id = v_asm and unit_batch_id = b_c1;
-  perform pg_temp.chk('AA', 'switched on, every live batch of the unit gets the current version, auto-created', v_x.id is not null and v_x.auto_created and v_x.version_id = v_ver
-    and (select count(*) from public.asm_assignments where assessment_id = v_asm) = (select count(*) from public.intake_batch_units where unit_id = c1 and status <> 'cancelled'));
-  perform pg_temp.chk('AA', 'its window is the batch (first day 00:00 to last day 23:59) and follows it', v_x.window_from_master
-    and v_x.due_at = (((base + 20)::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz()), v_x.due_at::text);
-  perform pg_temp.chk('AA', 'late work allowed: late-until = the batch''s last day + the rule''s days (7 by default)', v_x.late_until_from_rule
-    and v_x.late_until = (((base + 20 + public.rule_int('lms.assessment_late_days_after_batch_end', 7))::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz()), v_x.late_until::text);
-  update public.intake_batch_units set end_date = base + 27 where id = b_c1;
-  select * into v_x from public.asm_assignments where id = v_x.id;
-  perform pg_temp.chk('AA', 'the batch ends a week later: due date, late-until and the due calendar entry move with it', v_x.due_at = (((base + 27)::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz())
-    and v_x.late_until = (((base + 27 + public.rule_int('lms.assessment_late_days_after_batch_end', 7))::timestamp + interval '23 hours 59 minutes') at time zone public.institution_tz())
-    and (select starts_at from public.asm_schedule_events where assignment_id = v_x.id and kind = 'due') = v_x.due_at);
+  select count(*) into c0 from public.asm_assignments where assessment_id = v_asm and from_qualification and only_student_id is not null;
+  select count(*) into c1n from public.asm_qual_students(v_asm) q where q.start_date is not null and q.competent_elsewhere is null;
+  perform pg_temp.chk('AA', 'publishing gives every student of a Qualification with the unit (dates known) their own assignment', c0 = c1n, c0 || ' of ' || c1n);
+  perform pg_temp.chk('AA', 'no batch assignment is created', not exists (select 1 from public.asm_assignments where assessment_id = v_asm and (unit_batch_id is not null or not from_qualification)));
+  -- business rule lms.assessment_late_days_after_batch_end applied to batch rows only; a Qualification row is late until due + the assessment's grace days (default 0)
+  perform pg_temp.chk('AA', 'lms.assessment_late_days_after_batch_end no longer sets late until: Qualification rows use due + grace days (0 by default)',
+   not exists (select 1 from public.asm_assignments where assessment_id = v_asm and from_qualification and (late_until is distinct from due_at or coalesce(late_until_from_rule, false))));
   insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (c1, 'catchup', cC, base + 40, base + 60, 5) returning id into v_bn;
-  perform pg_temp.chk('AA', 'a new batch of the unit gets the assessment automatically', exists (select 1 from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn and auto_created and status = 'open'));
-  update public.intake_batch_units set status = 'cancelled' where id = v_bn;
-  perform pg_temp.chk('AA', 'a cancelled batch with no submitted work cancels its assignment', (select status from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn) = 'cancelled');
-  update public.intake_batch_units set status = 'planned' where id = v_bn;
-  perform pg_temp.chk('AA', 'the batch live again reopens it', (select status from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn) = 'open');
-  update public.asm_assessments set auto_assign = false where id = v_asm;
-  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (c1, 'catchup', cC, base + 70, base + 90, 5) returning id into v_bn;
-  perform pg_temp.chk('AA', 'switched off: a new batch gets nothing', not exists (select 1 from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn));
-  -- completed allocation: the signed-off student still sees the assessment
-  v_s := pg_temp.mk_student(v_agency, 'ZZ CE Signed Off');
-  insert into public.intake_enrolments(intake_id, student_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (iC, v_s, cC, 'active', 'CoE', '01', base) returning id into v_e;
-  if not exists (select 1 from public.batch_allocations where enrolment_id = v_e and batch_id = b_c1) then
-    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (v_e, c1, b_c1, 'manual');
-  end if;
-  perform pg_temp.chk('AA', 'an allocated student is eligible', v_s in (select public.asm_assignment_eligible(v_x.id)));
-  update public.batch_allocations set allocation_status = 'completed' where enrolment_id = v_e and batch_id = b_c1;
-  perform pg_temp.chk('AA', 'after the unit is signed off (allocation completed) the student is still eligible', v_s in (select public.asm_assignment_eligible(v_x.id)));
-  -- ASM-EXTENSION-LATER (owner 2026-12-01): an extended student's draft takes the later of the extension and the batch's new due date
-  insert into public.asm_attempts(assignment_id, version_id, student_id, attempt_no, state, due_at) values (v_x.id, v_ver, v_s, 1, 'draft', v_x.due_at);
-  insert into public.asm_assignment_students(assignment_id, student_id, due_at) values (v_x.id, v_s, v_x.due_at + interval '3 days');
-  update public.intake_batch_units set end_date = base + 40 where id = b_c1;
-  select * into v_x from public.asm_assignments where id = v_x.id;
-  perform pg_temp.chk('AA', 'the batch moves past an extension: the student''s due date and draft move to the later date', public.asm_due_for(v_x.id, v_s) = v_x.due_at
-    and (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft') = v_x.due_at, (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft')::text);
-  update public.asm_assignment_students set due_at = v_x.due_at + interval '30 days' where assignment_id = v_x.id and student_id = v_s;
-  update public.intake_batch_units set end_date = base + 41 where id = b_c1;
-  perform pg_temp.chk('AA', 'an extension later than the batch''s new date is kept, for the draft too', (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft')
-    = (select due_at from public.asm_assignment_students where assignment_id = v_x.id and student_id = v_s), 'draft not at the extension');
-  -- ASM-DATES-OVERRIDE (owner 2026-12-01): a student's manual override (even earlier than the class) never follows the batch
-  update public.asm_assignment_students set dates_override = true, available_from = v_x.available_from, due_at = v_x.due_at - interval '2 days' where assignment_id = v_x.id and student_id = v_s;
-  update public.asm_attempts set due_at = public.asm_due_for(v_x.id, v_s) where assignment_id = v_x.id and student_id = v_s and state = 'draft';
-  update public.intake_batch_units set end_date = base + 50 where id = b_c1;
-  select * into v_x from public.asm_assignments where id = v_x.id;
-  perform pg_temp.chk('AA', 'a dates override stays exact when the batch moves (student and draft)', public.asm_due_for(v_x.id, v_s) < v_x.due_at
-    and (select due_at from public.asm_attempts where assignment_id = v_x.id and student_id = v_s and state = 'draft') = public.asm_due_for(v_x.id, v_s), public.asm_due_for(v_x.id, v_s)::text);
+  perform pg_temp.chk('AA', 'a new batch of the unit gets nothing (assessments are not assigned through batches)', not exists (select 1 from public.asm_assignments where assessment_id = v_asm and unit_batch_id = v_bn));
+  update public.intake_batch_units set end_date = base + 27 where id = b_c1;
+  perform pg_temp.chk('AA', 'a batch date change creates no batch assignment', not exists (select 1 from public.asm_assignments where assessment_id = v_asm and unit_batch_id is not null));
  end;
  -- COURSE-GO-LIVE-REPORT (20261201120000): the wizard's last screen gets what a course still needs; not open to anonymous callers.
  perform pg_temp.chk('go-live', 'course_go_live is not open to anonymous callers', not has_function_privilege('anon', 'public.course_go_live(text)', 'execute'));

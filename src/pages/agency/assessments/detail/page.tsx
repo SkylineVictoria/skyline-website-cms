@@ -6,7 +6,7 @@
  *                     stored official PDF; earlier attempts open from the list (?results=<attempt>).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { loginUrl } from "@/lib/loginRouting";
 import { supabase } from "@/pages/admin/lib/supabase";
 import UnsavedGuard from "@/components/assessment/UnsavedGuard";
@@ -32,6 +32,14 @@ interface Opened {
 
 export default function StudentAssessmentPage() {
   const { id = "" } = useParams();
+  // ASM-QUAL-ASSIGN (owner 2026-12-02): an old batch-assignment link (converted to per-student assignments) opens the student's own one
+  const navigate = useNavigate();
+  useEffect(() => {
+    let live = true;
+    if (id) void supabase.rpc("asm_student_assignment_for", { p_assignment: id }).then(({ data }) => { if (live && typeof data === "string" && data !== id) navigate(`/agency/assessments/${data}${location.search}`, { replace: true }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the search part is kept as it was when the link opened
+  }, [id, navigate]);
   const [params] = useSearchParams();
   const shownParam = params.get("results");
   const location = useLocation();

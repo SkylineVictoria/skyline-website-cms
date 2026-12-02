@@ -1,6 +1,7 @@
 /** Assessment Management in the CMS: shapes the `asm_admin` RPC returns (camelCase) and small helpers. */
 import { asmAdmin } from "@/lib/assessment/api";
 import type { UnitMapping } from "@/lib/assessment/types";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleObject } from "@/lib/businessRules";
 
 export { asmAdmin };
@@ -87,3 +88,28 @@ export function attemptsRange(): { minimum: number; maximum: number } {
   const minimum = Math.min(10, Math.max(1, Number(r.minimum) || 1));
   return { minimum, maximum: Math.max(minimum, Math.min(10, Number(r.maximum) || 10)) };
 }
+
+/* ------------------------------------------------------------------ ASM-QUAL-ASSIGN (owner, client decision 2026-12-02) */
+/** A student whose Qualification includes the assessment's unit, with their dates and where the dates come from. */
+export interface QualRow {
+  studentId: string; name: string; email: string | null; intake: string | null; studyLoad: "coe" | "voe" | string | null;
+  unitStart: string | null; unitEnd: string | null; source: "unit" | "master" | "none"; inQualification: boolean;
+  competentElsewhere: { qualificationId: string | null; intakeId: string | null; intake: string | null; outcome: string; endDate: string | null; attemptId: string | null } | null;
+  assignmentId: string | null; opensAt: string | null; dueAt: string | null; lateUntil: string | null;
+  override: boolean; overrideReason: string | null; excluded: boolean; excludedReason: string | null;
+  assessors: string[]; namedAssessors: string[]; detail: AssignmentStudent | null;
+}
+/** The intakes a unit's students come from, with the dates they would get (the new-assessment review step). */
+export interface QualPreviewRow { intakeId: string; intake: string; studyLoad: string | null; students: number; ownDates: number; masterDates: number; waiting: number; firstStart: string | null; lastEnd: string | null }
+const rpc = async <T,>(fn: string, args: Record<string, unknown>): Promise<T> => {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+};
+export const qualList = (assessmentId: string) => rpc<QualRow[]>("asm_qual_list", { p_assessment: assessmentId });
+// rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value.
+export const qualOverride = (d: { assessmentId: string; studentId: string; availableFrom: string; dueAt: string; reason: string }) => rpc<unknown>("asm_qual_override", { p_data: d });
+export const qualExclude = (d: { assessmentId: string; studentId: string; excluded: boolean; reason?: string }) => rpc<unknown>("asm_qual_exclude", { p_data: d });
+export const qualPreview = (unitId: string) => rpc<QualPreviewRow[]>("asm_qual_preview", { p_unit: unitId });
+export const qualAssessors = (assessmentId: string) => rpc<{ staffId: string; name: string }[]>("asm_qual_assessors", { p_assessment: assessmentId });
+export const qualAssessorsSet = (assessmentId: string, staffIds: string[]) => rpc<{ assessors: { staffId: string; name: string }[] }>("asm_qual_assessors_set", { p_assessment: assessmentId, p_staff: staffIds });

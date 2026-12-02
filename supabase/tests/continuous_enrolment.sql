@@ -505,7 +505,7 @@ begin
  end;
  -- ATTENDANCE-VIEWS (20261202010000): attendance follows the intake side, its batches and unit batches; the trainer sees their day and what is
  -- left to finish; the student sees their own marks.
- declare ga uuid; ia uuid; pa uuid; ua uuid; sa uuid; ea uuid; d1 uuid; d2 uuid; v_tr uuid := gen_random_uuid(); v_board jsonb; v_unit jsonb; v_home jsonb; v_me jsonb; v_pu uuid; begin
+ declare ga uuid; ia uuid; pa uuid; ua uuid; sa uuid; ea uuid; d1 uuid; d2 uuid; v_tr uuid := gen_random_uuid(); v_board jsonb; v_unit jsonb; v_home jsonb; v_me jsonb; v_pu uuid; ub uuid; d3 uuid; begin
   insert into public.course_intakes(course_id, start_date, study_load) values (cB, v_today - 20, 'voe') returning id into ia;
   select id into ga from public.cohort_groups where course_id = cB and calendar = 'voe' and archived_at is null;
   if ga is null then insert into public.cohort_groups(course_id, calendar, name, start_date) values (cB, 'voe', 'ZZ CE att', v_today - 20) returning id into ga; end if;
@@ -541,11 +541,32 @@ begin
   v_home := public.trainer_attendance_home();
   perform pg_temp.chk('attendance-views', 'the trainer sees the earlier class not finished, with its student',
    (select count(*) from jsonb_array_elements(v_home->'due') x where (x->>'sessionId')::uuid = d1 and (x->>'students')::int = 1) = 1, left(v_home::text, 300));
+  -- BATCH-ACTIVE-BY-STUDENTS (20261202020000): a unit batch nobody is in is Inactive: its class stays booked but the trainer does not see it.
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, cycle) values (pa, bp, 'prerequisite', cB, v_today, v_today + 2, 901) returning id into ub;
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+   values (v_today, '14:00', '16:00', 'theory', bp, 'scheduled', v_tr, ub, ia, pa) returning id into d3;
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+  perform pg_temp.chk('batch-active', 'a unit batch with a student is Active, one nobody is in is Inactive', public.unit_batch_has_students(ua) and not public.unit_batch_has_students(ub));
+  perform pg_temp.chk('batch-active', 'the trainer does not see the Inactive unit batch''s class (My classes, timetable)',
+   not exists (select 1 from jsonb_array_elements(public.trainer_attendance_home()->'today') x where (x->>'sessionId')::uuid = d3)
+   and not exists (select 1 from jsonb_array_elements(public.my_class_schedule(v_today - 3, v_today + 3)->'sessions') x where (x->>'id')::uuid = d3)
+   and exists (select 1 from jsonb_array_elements(public.my_class_schedule(v_today - 3, v_today + 3)->'sessions') x where (x->>'id')::uuid = d1));
+  perform pg_temp.chk('batch-active', 'the Inactive unit batch''s class stays booked', exists (select 1 from public.class_sessions where id = d3 and status = 'scheduled'));
   perform public.trainer_session_attendance_save(d1, jsonb_build_array(jsonb_build_object('enrolmentId', ea, 'status', 'late')), 'final');
   perform pg_temp.chk('attendance-views', 'after Finish the class is no longer due', not exists (select 1 from jsonb_array_elements(public.trainer_attendance_home()->'due') x where (x->>'sessionId')::uuid = d1));
   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
   perform pg_temp.chk('attendance-views', 'the board counts the class as finished', exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'voe')->'batches') b,
    jsonb_array_elements(b->'runs') rr where (rr->>'id')::uuid = ua and (rr->>'finished')::int = 1 and (rr->>'toMark')::int = 0));
+  perform pg_temp.chk('batch-active', 'LMS › Attendance lists only Active unit batches and counts the Inactive ones',
+   not exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'voe')->'batches') b, jsonb_array_elements(b->'runs') rr where (rr->>'id')::uuid = ub)
+   and (public.attendance_board(cB, 'voe')->>'inactive')::int >= 1
+   and (public.batch_activity(array[pa])->pa::text->>'activeRuns')::int >= 1);
+  -- the first student assigned makes it Active: the trainer sees the class
+  perform set_config('rto.carry_over_planning', 'on', true);
+  update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ea and batch_id = ua;
+  insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (ea, bp, ub, 'attendance test 2');
+  perform pg_temp.chk('batch-active', 'the first student makes it Active', public.unit_batch_has_students(ub) and not public.unit_batch_has_students(ua));
   perform pg_temp.chk('attendance-views', 'staff who are not trainers have no trainer day', (public.trainer_attendance_home()->>'trainer')::boolean = false);
   insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000c1', 'zz.ce.student@example.test', now(), '{}', 'authenticated', 'authenticated');
   insert into public.portal_profiles(auth_user_id, status) values ('ce000000-0000-0000-0000-0000000000c1', 'Active') returning id into v_pu;
@@ -553,7 +574,7 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000c1', 'role', 'authenticated')::text, true);
   v_me := public.student_my_attendance();
   perform pg_temp.chk('attendance-views', 'the student sees their own mark (late counts as attended), the next class and the PreReq unit',
-   (v_me->'counts'->>'late')::int = 1 and (v_me->'counts'->>'classes')::int = 1 and (v_me->'next'->>'date')::date = v_today + 1
+   (v_me->'counts'->>'late')::int = 1 and (v_me->'counts'->>'classes')::int = 1 and (v_me->'next'->>'date')::date between v_today and v_today + 1
    and v_me->'units'->0->>'type' = 'prerequisite' and (v_me->'units'->0->>'attended')::int = 1 and v_me->'units'->0->'classes'->0->>'mark' = 'late', left(v_me::text, 300));
   perform set_config('request.jwt.claims', '', true);
   perform pg_temp.chk('attendance-views', 'the attendance reads are not open to anonymous callers',

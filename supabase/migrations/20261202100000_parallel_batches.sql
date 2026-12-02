@@ -36,6 +36,7 @@ comment on table public.batch_week_times is 'PARALLEL-BATCHES: a parallel batch'
 alter table public.batch_week_times enable row level security;
 create policy batch_week_times_staff_read on public.batch_week_times for select to authenticated using (coalesce(public.cms_is_admin(), false) or coalesce(public.cms_is_rto_manager(), false));
 grant select on public.batch_week_times to authenticated;
+select public.admin_view_attach('public.batch_week_times'); -- VIEW-AS-GUARD: writes made in Switch view are logged
 
 -- (4) seats
 create or replace function public.batch_allowed(p_batch uuid) returns integer

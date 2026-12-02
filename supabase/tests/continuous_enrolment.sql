@@ -365,8 +365,14 @@ begin
   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sx2;
   insert into public.enrollment_applications(agency_id, student_id) values (v_agency, sx2) returning id into av;
   insert into public.enrollment_application_courses(application_id, course_id) values (av, cB);
+  -- ASSIGN-PREFILL (20261202030000): the start dates chosen on the form
+  update public.enrollment_applications set data = coalesce(data, '{}'::jsonb) || jsonb_build_object('values', coalesce(data->'values', '{}'::jsonb)
+    || jsonb_build_object('intake_join_date', (v_today + 30)::text, 'prereq_join_date', (v_today + 7)::text)) where id = av;
   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
   opts := public.intake_enrol_options();
+  perform pg_temp.chk('assign-prefill', 'the Assign batch popup gets the start dates chosen on the application',
+   (select (x->'chosen'->cB->>'start')::date = v_today + 30 and (x->'chosen'->cB->>'prereq')::date = v_today + 7 from jsonb_array_elements(opts->'students') x where (x->>'studentId')::uuid = sx2),
+   (select (x->'chosen')::text from jsonb_array_elements(opts->'students') x where (x->>'studentId')::uuid = sx2));
   perform pg_temp.chk('intake-enrol', 'a student with an application shows as not assigned for that course, on the VoE calendar',
    exists (select 1 from jsonb_array_elements(opts->'students') x where x->>'studentId' = sv::text and x->'courses' ? cB and x->>'calendar' = 'voe'));
   perform pg_temp.chk('intake-enrol', 'a student with no course yet shows as not assigned with no course',

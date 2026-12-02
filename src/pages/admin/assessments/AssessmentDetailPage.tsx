@@ -6,7 +6,7 @@ import { Empty, MoreMenu, SkeletonLines } from "@/pages/admin/components/rto/ove
 import { ErrorNote } from "@/pages/admin/components/rto/shared";
 import { fmtDateTime } from "@/lib/assessment/api";
 import type { UnitMapping } from "@/lib/assessment/types";
-import { asmAdmin, attemptsRange, type AssessmentDetail } from "@/pages/admin/lib/assessments";
+import { asmAdmin, attemptsRange, qualAssessors, qualAssessorsSet, type AssessmentDetail, type StaffOption } from "@/pages/admin/lib/assessments";
 import { rto, type CourseDetail } from "@/pages/admin/lib/rto";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { loadTemplate } from "@/lib/assessment/pdfTemplate/api";
@@ -189,11 +189,14 @@ function SettingsPanel({ detail, units, onChanged }: { detail: AssessmentDetail;
   const [maxAttempts, setMaxAttempts] = useState(ov.max_attempts !== undefined ? String(ov.max_attempts) : "");
   const [days, setDays] = useState(ov.reassessment_days !== undefined ? String(ov.reassessment_days) : "");
   const [late, setLate] = useState(String(ov.late_submission ?? ""));
+  // ASM-QUAL-ASSIGN (owner 2026-12-02): late until = the student's due date (their unit end date) + these days; 0 by default
+  const [grace, setGrace] = useState(ov.late_grace_days !== undefined ? String(ov.late_grace_days) : "");
   const [error, setError] = useState("");
   const save = async () => {
     try {
       const settingsOverride: Record<string, unknown> = {};
-      if (maxAttempts) settingsOverride.max_attempts = Number(maxAttempts); if (days) settingsOverride.reassessment_days = Number(days); if (late) settingsOverride.late_submission = late;
+      // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value.
+      if (maxAttempts) settingsOverride.max_attempts = Number(maxAttempts); if (days) settingsOverride.reassessment_days = Number(days); if (late) settingsOverride.late_submission = late; if (grace !== "") settingsOverride.late_grace_days = Math.max(0, Math.min(90, Number(grace) || 0));
       await asmAdmin("assessment_update", { id: detail.id, title, code: code || null, description, unitId: unitId || null, isTemplate, settingsOverride }); push("Saved."); onChanged();
     } catch (e) { setError(e instanceof Error ? e.message : "Not saved."); }
   };
@@ -218,11 +221,40 @@ function SettingsPanel({ detail, units, onChanged }: { detail: AssessmentDetail;
           <Field label={`Maximum attempts (default ${String(eff.max_attempts)})`}><TextInput type="number" min={attemptsRange().minimum} max={attemptsRange().maximum} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} /></Field>
           <Field label={`Reassessment window, days (default ${String(eff.reassessment_days)})`}><TextInput type="number" min={1} max={90} value={days} onChange={(e) => setDays(e.target.value)} /></Field>
           <Field label={`Late submissions (default ${String(eff.late_submission)})`}><Select value={late} onChange={(e) => setLate(e.target.value)}><option value="">(default)</option><option value="allow">Allow (flagged late)</option><option value="block">Block after the late date</option></Select></Field>
+          {/* // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): the grace after a student's unit end date; 0 by default, 0-90 days. */}
+          <Field label="Late grace, days (default 0)" hint="Late until = each student's due date (their unit end date) plus these days."><TextInput type="number" min={0} max={90} value={grace} onChange={(e) => setGrace(e.target.value)} data-testid="settings-grace-days" /></Field>
         </div>
       </section>
+      <NamedAssessors assessmentId={detail.id} />
       <div className="flex flex-wrap gap-2"><Button icon="ri-save-line" onClick={() => void save()}>Save</Button>{!detail.archivedAt ? <Button variant="outline" icon="ri-archive-line" onClick={() => window.confirm("Archive this assessment? Open assignments must be closed first.") && void archive()}>Archive</Button> : null}</div>
       <p className="text-xs text-foreground-500"><Link className="underline" to="/admin/assessments?tab=settings">Institution settings</Link> hold the evidence limits and the attempt rules.</p>
     </div>
   );
 }
 export { Empty };
+
+/**
+ * ASM-QUAL-ASSIGN (owner, client decision 2026-12-02): the assessor of a student is the trainer of their class for the unit; the named
+ * assessors assess a student who has none, and may always mark (an active staff profile is required to mark, as before).
+ */
+function NamedAssessors({ assessmentId }: { assessmentId: string }) {
+  const { push } = useToast();
+  const [staff, setStaff] = useState<StaffOption[] | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    void Promise.all([asmAdmin<StaffOption[]>("staff_list"), qualAssessors(assessmentId)]).then(([s, a]) => { if (live) { setStaff(s); setChosen(a.map((x) => x.staffId)); } }, (e) => { if (live) setError(e instanceof Error ? e.message : "Not loaded."); });
+    return () => { live = false; };
+  }, [assessmentId]);
+  const save = async () => { try { await qualAssessorsSet(assessmentId, chosen); push("Named assessors saved."); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Not saved."); } };
+  return <section className={CARD} data-testid="named-assessors">
+    <p className={CARD_HEAD}>Named assessors <span className="font-normal text-foreground-500">· assess students who have no class trainer for this unit</span></p>
+    <div className="space-y-2 p-4 text-sm">
+      {error ? <ErrorNote text={error} /> : null}
+      {staff === null ? <p className="text-foreground-600">Loading…</p> : <div className="flex flex-wrap gap-2">{staff.map((p) => <label key={p.id} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${chosen.includes(p.id) ? "border-primary-500 bg-primary-50" : "border-background-300"}`}>
+        <input type="checkbox" checked={chosen.includes(p.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />{p.name}{p.isTrainer ? "" : " (no trainer role)"}</label>)}</div>}
+      <Button size="sm" icon="ri-save-line" onClick={() => void save()} data-testid="named-assessors-save">Save named assessors</Button>
+    </div>
+  </section>;
+}

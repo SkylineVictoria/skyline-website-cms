@@ -1,3 +1,4 @@
+import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { officeUseForEnrolment, awaitingLabel, doneLabel, exceptionBadges, type OfficeUseRow, type UnitException } from "@/pages/admin/lib/officeUse";
 import { Link, useSearchParams } from "react-router-dom";
@@ -780,14 +781,28 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // QUAL-ATTEMPTS (owner 2026-12-02): the Attempts column counts the unit's submitted assessment attempts (all rounds, not drafts or voids)
   const attemptsOf = (unitId: string): number | null => { const list = unitAttempts[unitId]; return list && list.length ? list.reduce((n, x) => n + (x.attempts ?? 0), 0) : null; };
   const studentId = qualification?.studentId;
-  // ENROLMENT-UNIT-STATUS (owner, 2026-12-02): each unit's assessment status, days delivered and AVETMISS status (read only)
-  const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean }>>({});
+  // ENROLMENT-UNIT-STATUS (owner, 2026-12-02): each unit's assessment status, days delivered and its status (an Admin changes it in the drop-down)
+  const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean; intakeId: string | null }>>({});
   useEffect(() => {
     let live = true;
     /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */
     void supabase.rpc("enrolment_unit_status", { p_enrolment: enrolmentId }).then(({ data, error: e }) => { if (live && !e) setUnitStatus((data ?? {}) as typeof unitStatus); });
     return () => { live = false; };
   }, [enrolmentId, cal]);
+  // ENROLMENT-UNIT-STATUS-EDIT (owner, 2026-12-02: "a status drop-down with every possible status, editable by an admin"): saved through
+  // avetmiss_unit_results_save (Admin / RTO Manager); the database checks the code, dates and evidence and its message is shown as it is.
+  const { codes } = useAvetmissCodes();
+  const [statusBusy, setStatusBusy] = useState("");
+  const saveStatus = async (unitId: string, code: string) => {
+    const s = unitStatus[unitId]; if (!s?.intakeId || !studentId) return;
+    setStatusBusy(unitId); setError("");
+    const { error: e } = await supabase.rpc("avetmiss_unit_results_save", { p_rows: [{ intakeId: s.intakeId, unitId, studentId, outcome: code }] });
+    setStatusBusy("");
+    if (e) { setError(e.message); return; }
+    /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */
+    const { data } = await supabase.rpc("enrolment_unit_status", { p_enrolment: enrolmentId });
+    if (data) setUnitStatus(data as typeof unitStatus);
+  };
   useEffect(() => {
     if (!studentId) return;
     let live = true;
@@ -938,7 +953,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
       {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
-      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /><th className="px-3 py-1.5">Assessment</th><th className="px-3 py-1.5">Days delivered</th><th className="px-3 py-1.5">AVETMISS</th></tr></thead>
+      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /><th className="px-3 py-1.5">Assessment</th><th className="px-3 py-1.5">Days delivered</th><th className="px-3 py-1.5">Unit status</th></tr></thead>
       <tbody>{ordered.map((u, i) => <Fragment key={u.unitId}>
         {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={11} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
         {byBatch ? (i >= finished.length && (i === finished.length || keyOf(ordered[i - 1]) !== keyOf(u)) ? groupHead(keyOf(u)) : null)
@@ -971,10 +986,15 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums" data-testid="unit-days-delivered">{unitStatus[u.unitId] ? <>{unitStatus[u.unitId].deliveredDays} day{unitStatus[u.unitId].deliveredDays === 1 ? "" : "s"}
           <div className="text-foreground-500">{hrs(unitStatus[u.unitId].deliveredHours)}{unitStatus[u.unitId].neededHours ? ` of ${hrs(unitStatus[u.unitId].neededHours)}` : ""}</div></> : "—"}</td>
         {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): AVETMISS status shown only, read from the database; no configurable value. */}
-        <td className="px-3 py-2 text-xs" data-testid="unit-avetmiss-status">{!unitStatus[u.unitId] ? "—" : unitStatus[u.unitId].avetmiss
-          ? <><b>{unitStatus[u.unitId].avetmiss}</b>{unitStatus[u.unitId].avetmissLabel ? <div className="text-foreground-500">{unitStatus[u.unitId].avetmissLabel}</div> : null}</>
-          /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */
-          : <span className="text-foreground-500">{unitStatus[u.unitId].unitRow ? "No result yet" : "No unit row"}</span>}</td>
+        <td className="px-3 py-2 text-xs" data-testid="unit-avetmiss-status">{!unitStatus[u.unitId] ? "—" : !unitStatus[u.unitId].unitRow || !unitStatus[u.unitId].intakeId
+          ? <span className="text-foreground-500">No unit row yet</span>
+          /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */
+          : <select aria-label={`Status of ${u.code}`} disabled={statusBusy === u.unitId} value={unitStatus[u.unitId].avetmiss ?? ""} onChange={(e) => void saveStatus(u.unitId, e.target.value)}
+              className="w-44 rounded-md border border-background-300 bg-white px-1.5 py-1 text-xs disabled:opacity-50">
+              <option value="">No status yet</option>
+              {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */}
+              {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).map((c) => <option key={c.code} value={c.code}>{c.code} · {c.label}</option>)}
+            </select>}</td>
       </tr>
       {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={11} className="px-3 py-3 text-sm">
         <div className="flex flex-wrap items-end gap-3">

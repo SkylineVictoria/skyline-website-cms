@@ -14,6 +14,12 @@
 //                      course (scope "all", from /course/enrolments per course; with `since`, only enrolments changed since then)
 // The run's cursor is saved after every step, so a long import continues on the next call ("continue") and can be cancelled.
 
+/**
+ * aXcelerate's course list returns only public, current courses unless asked otherwise (GET /courses: public and current default to true).
+ * AXCELERATE-ALL-COURSES (owner 2026-12-02: "not able to import all courses"): every accredited course, public or not, current or not.
+ */
+export const ALL_COURSES = { type: 'p', public: 'false', current: 'false' } as const;
+
 export type ImportEntity = 'locations' | 'courses' | 'trainers' | 'classes' | 'breaks' | 'agents' | 'students';
 /** In dependency order: what a record needs is imported before it ("Import everything" runs them all). */
 export const IMPORT_ENTITIES: readonly ImportEntity[] = ['locations', 'courses', 'trainers', 'classes', 'breaks', 'agents', 'students'];
@@ -447,7 +453,7 @@ async function ensureClass(deps: ImportDeps, c: Cursor, e: Row): Promise<string>
   if (courseAx === instId) courseAx = '';
   const code = text(detail, 'CODE') || text(e, 'CODE');
   if (!courseAx && code) {
-    const all = await deps.client.getAll('/courses', { type: 'p' });
+    const all = await deps.client.getAll('/courses', ALL_COURSES);
     courseAx = text(all.find((r) => text(r, 'CODE').toUpperCase() === code.toUpperCase()), 'ID');
   }
   if (!courseAx) throw new Error(`aXcelerate gave no course for class ${instId}${code ? ` (${code})` : ''}.`);
@@ -485,6 +491,16 @@ export function attendanceRows(rows: Row[], contactId: string): Row[] {
     } else if (text(r, 'CONTACTID', 'LEARNERCONTACTID') === contactId) out.push(r);
   }
   return out;
+}
+
+/** AXCELERATE-DRAFT-APPLICATIONS: a draft application (with the course when it is in Skyline) for a student the import gave no Qualification. */
+async function draftApplication(deps: ImportDeps, studentId: string, courseCode: string, label: string): Promise<string | null> {
+  const r = await deps.rpc('axcelerate_draft_application', { p_connection: deps.connection, p_run: deps.run, p_actor: deps.actor, p_student: studentId, p_course_code: courseCode || null, p_label: label || null });
+  if (r.error) return `No draft application: ${r.error.message ?? 'it could not be made'}.`;
+  const a = (r.data ?? {}) as { action?: string; reference?: string; course?: string | null };
+  if (a.action !== 'draft') return null;
+  bump(deps.counts, 'application', 'draft');
+  return `Draft application ${a.reference ?? ''} made${a.course ? ` with ${a.course}` : ' (no course: add it on the application)'}: complete it and submit it.`;
 }
 
 async function importStudentQualifications(deps: ImportDeps, c: Cursor, studentId: string, enrolments: Row[], unitRows: Row[] = [], contactId = ''): Promise<NonNullable<StudentResult['qualifications']>> {
@@ -540,12 +556,16 @@ async function importStudentQualifications(deps: ImportDeps, c: Cursor, studentI
           q.warnings = [...(q.warnings ?? []), ...(v.warnings ?? [])];
         }
       }
-      out.push({ name, action: q.action ?? 'done', status: q.status, warnings: q.warnings ?? [], ...(units?.length ? { units } : {}), ...(attendance ? { attendance } : {}) });
+      const qd = q as { message?: string; reference?: string };
+      // rule-policy: technical axcelerate-draft-applications 2026-12-02 owner (AXCELERATE-DRAFT-APPLICATIONS): a student the import cannot enrol keeps a draft application with the course; fixed, no configurable value.
+      out.push({ name, action: q.action ?? 'done', status: q.status, ...(q.action === 'draft' ? { message: `${qd.reference ? `${qd.reference}: ` : ''}${qd.message ?? ''}` } : {}), warnings: q.warnings ?? [], ...(units?.length ? { units } : {}), ...(attendance ? { attendance } : {}) });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Qualification import failed';
       bump(deps.counts, 'qualification', 'error');
       await deps.rpc('axcelerate_import_error', { p_run: deps.run, p_entity: 'qualification', p_ax: text(e, 'ENROLID', 'INSTANCEID') || null, p_label: name, p_message: message, p_raw: e });
-      out.push({ name, action: 'error', message });
+      // AXCELERATE-DRAFT-APPLICATIONS: the student still gets a draft application with the course (when it is in Skyline) to complete.
+      const draft = await draftApplication(deps, studentId, text(e, 'CODE'), name);
+      out.push({ name, action: 'error', message, ...(draft ? { warnings: [draft] } : {}) });
     }
   }
   return out;
@@ -613,7 +633,7 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
     }
 
     if (c.stage === 'courses') {
-      const rows = (await deps.client.getAll('/courses', { type: 'p' })).filter((r) => !c.onlyCourse || text(r, 'ID') === c.onlyCourse);
+      const rows = (await deps.client.getAll('/courses', ALL_COURSES)).filter((r) => !c.onlyCourse || text(r, 'ID') === c.onlyCourse);
       if (c.onlyCourse && !rows.length) c.notes!.push(`aXcelerate has no course ${c.onlyCourse}.`);
       c.courses = [];
       for (const course of rows) {
@@ -659,7 +679,7 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
         // The courses to read enrolments from: the ones this run already listed, else aXcelerate's course list.
         if (!c.studentCourses) {
           c.studentCourses = (c.courses ?? []).map((x) => x.ax);
-          if (!c.studentCourses.length) c.studentCourses = (await deps.client.getAll('/courses', { type: 'p' })).map((r) => text(r, 'ID')).filter(Boolean);
+          if (!c.studentCourses.length) c.studentCourses = (await deps.client.getAll('/courses', ALL_COURSES)).map((r) => text(r, 'ID')).filter(Boolean);
           c.studentCourseIndex = 0; c.contacts = [];
         }
         const windows = c.since ? updatedWindows(c.since, now()) : [];
@@ -724,6 +744,11 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
               if (quals.length) result.qualifications = await importStudentQualifications(deps, c, out.id, quals, enrolments, id);
               else if (enrolments.some((e) => text(e, 'TYPE').toLowerCase() === 's')) {
                 result.warnings = [...(result.warnings ?? []), 'aXcelerate lists unit enrolments for this student but no qualification enrolment (course enrolments, type p): no Qualification was imported.'];
+              }
+              // AXCELERATE-DRAFT-APPLICATIONS: no qualification enrolment in aXcelerate: an empty draft application when the student has none.
+              if (!quals.length) {
+                const draft = await draftApplication(deps, out.id, '', result.name ?? '');
+                if (draft) result.warnings = [...(result.warnings ?? []), draft];
               }
               // Invoices and payments (after the Qualifications, so each invoice finds its Qualification).
               result.fees = await importStudentInvoices(deps, id, out.id);

@@ -632,6 +632,19 @@ test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled stude
  gets.length=0;
  r=await runImport({client,rpc,connection:'c',run:'r',actor:'a',entities:['students'],cursor:{scope:'all',since:'2026-11-01T00:00:00Z'},counts:{},deadline:Date.now()+60000,save:async()=>true});
  assert.ok(gets.filter(g=>g[0]==='/course/enrolments'&&g[1].ID).every(g=>typeof g[1].lastUpdated_min==='string'&&typeof g[1].lastUpdated_max==='string'));
+ // AXCELERATE-ALL-COURSES: the course list asks for every course (aXcelerate's defaults return public, current courses only).
+ assert.ok(gets.some(g=>g[0]==='/courses')&&gets.filter(g=>g[0]==='/courses').every(g=>g[1].public==='false'&&g[1].current==='false'&&g[1].type==='p'));
+ // AXCELERATE-DRAFT-APPLICATIONS: a Qualification that cannot be imported still leaves the student a draft application with the course.
+ const drafts:Array<Record<string,unknown>>=[];
+ const rpcFail=async(name:string,args:Record<string,unknown>)=>{
+  if(name==='axcelerate_import_qualification')return{data:null,error:{message:'The class could not be placed'}};
+  if(name==='axcelerate_draft_application'){drafts.push(args);return{data:{action:'draft',id:'app1',reference:'SLIT-2026-0100',course:'BSB80120'},error:null};}
+  return rpc(name,args);};
+ r=await runImport({client,rpc:rpcFail,connection:'c',run:'r',actor:'a',entities:['students'],cursor:{scope:'one',contactId:'11'},counts:{},deadline:Date.now()+60000,save:async()=>true});
+ assert.equal(drafts.length,1);assert.equal(drafts[0].p_student,'s11');
+ const q0=r.cursor.results?.[0].qualifications?.[0];
+ assert.equal(q0?.action,'error');assert.ok(q0?.warnings?.[0].startsWith('Draft application SLIT-2026-0100 made with BSB80120'));
+ assert.deepEqual(r.counts.application,{draft:1});
  // Only GETs on the read-only list (the engine has no other way to reach aXcelerate).
  const {axcelerateAllowed}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
  assert.ok(['/contact/11','/course/enrolments','/courses','/contacts/search'].every(axcelerateAllowed));

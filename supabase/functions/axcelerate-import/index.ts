@@ -15,7 +15,7 @@
 // The tokens are read here from Vault with the service role and never returned, logged or put in an answer.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { axcelerateClient, axcelerateFields } from '../_shared/integrations/axcelerate.ts';
-import { IMPORT_ENTITIES, runImport, type Counts, type Cursor, type ImportEntity } from '../_shared/integrations/axcelerate-import.ts';
+import { ALL_COURSES, IMPORT_ENTITIES, runImport, type Counts, type Cursor, type ImportEntity } from '../_shared/integrations/axcelerate-import.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-tenant-domain', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -91,12 +91,12 @@ Deno.serve(async (req: Request) => {
       const counted = async (path: string, params: Record<string, unknown>) => {
         try { return (await client.getAll(path, params, { maxRows: 50000 })).length; } catch { return null; }
       };
-      const courses = await client.getAll('/courses', { type: 'p' }).catch(() => [] as Record<string, unknown>[]);
+      const courses = await client.getAll('/courses', ALL_COURSES).catch(() => [] as Record<string, unknown>[]);
       const custom = await client.get('/customFields', {}).catch(() => null);
       const survey = {
         at: new Date().toISOString(),
         courses: courses.length,
-        workshops: await counted('/courses', { type: 'w' }),
+        workshops: await counted('/courses', { type: 'w', public: 'false', current: 'false' }),
         deliveryLocations: await counted('/course/deliveryLocations', {}),
         customFields: custom && custom.status < 300 && Array.isArray(custom.data)
           ? (custom.data as Record<string, unknown>[]).map((f) => ({ label: f.LABEL ?? f.VARIABLENAME, variable: f.VARIABLENAME, type: f.TYPE, linkTo: f.LINKTO })) : null,
@@ -109,7 +109,7 @@ Deno.serve(async (req: Request) => {
       // A course in aXcelerate by code or name (the courses page's "Import one course"). Read only.
       const query = typeof body.query === 'string' ? body.query.trim().toLowerCase().slice(0, 100) : '';
       if (query.length < 2) return json({ error: 'Type at least 2 letters.' }, 400);
-      const rows = await client.getAll('/courses', { type: 'p' }).catch(() => null);
+      const rows = await client.getAll('/courses', ALL_COURSES).catch(() => null);
       if (!rows) return json({ error: 'aXcelerate could not be read. Check the connection.' }, 502);
       const str = (r: Record<string, unknown>, k: string) => (r[k] === null || r[k] === undefined ? '' : String(r[k]).trim());
       const results = rows.map((r) => ({ courseId: str(r, 'ID'), code: str(r, 'CODE'), name: str(r, 'NAME') }))

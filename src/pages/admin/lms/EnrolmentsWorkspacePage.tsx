@@ -61,9 +61,11 @@ const TASK_FILTERS = [
 
 const TILES = [
   { id: "tentative", label: "Pending" }, { id: "active", label: "In progress" }, { id: "deferred", label: "Deferred" }, { id: "suspended", label: "Suspended" },
-  { id: "withdrawn", label: "Withdrawn" }, { id: "completed", label: "Completed" }, { id: "problems", label: "Needs attention" },
+  { id: "withdrawn", label: "Cancelled" }, { id: "completed", label: "Completed" }, { id: "problems", label: "Needs attention" },
 ] as const;
-const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", deferred: "Defer", suspended: "Suspend", withdrawn: "Withdraw", completed: "Mark completed" };
+const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", deferred: "Defer", suspended: "Suspend", withdrawn: "Cancel", completed: "Mark completed" };
+// STUDENT-STATUS-LABELS (owner, 2026-12-02: aXcelerate's list Tentative, In Progress, Deferred, Suspended, Cancelled, Completed): the stored
+// "withdrawn" status is shown as Cancelled everywhere (as qualification_label and src/lib/qualification.ts already do).
 const fmt = formatQualificationDate;
 const hrs = (n: number | string | null | undefined) => `${Math.round(Number(n ?? 0) * 10) / 10} h`;
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");

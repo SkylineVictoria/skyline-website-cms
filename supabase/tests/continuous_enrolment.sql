@@ -702,6 +702,31 @@ begin
    not has_function_privilege('anon', 'public.attendance_board(text, text)', 'execute') and not has_function_privilege('anon', 'public.student_my_attendance()', 'execute')
    and not has_function_privilege('anon', 'public.trainer_attendance_home()', 'execute') and not has_function_privilege('anon', 'public.attendance_unit_batch(uuid)', 'execute'));
  end;
+ -- VIEW-AS-ALL-PEOPLE (owner 2026-12-02): Sign in as lists every student and active staff member; a login made on their email is
+ -- linked, switched off at Back to admin and on again at the next switch
+ declare v_admin uuid; vs uuid; vst uuid; u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); v_e text; begin
+  select auth_user_id into v_admin from public.cms_users where status = 'Active' and role = 'Admin' and auth_user_id is not null limit 1;
+  if v_admin is null then perform pg_temp.chk('view-as-all-people', 'an Admin CMS user exists in this database', false, 'none'); else
+  insert into public.enrollment_students(agency_id, full_name, email, details) values (v_agency, 'ZZ View Student', 'zz.ce.view.student@example.test', '{}'::jsonb) returning id into vs;
+  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'View Staff', 'zz.ce.view.staff@example.test', 'active') returning id into vst;
+  perform pg_temp.chk('view-as-all-people', 'students and staff without a login are listed',
+   public.admin_view_as_people('student', 'zz view', v_admin) @> jsonb_build_array(jsonb_build_object('personId', vs, 'hasLogin', false))
+   and public.admin_view_as_people('staff', 'zz', v_admin) @> jsonb_build_array(jsonb_build_object('personId', vst, 'hasLogin', false)));
+  insert into auth.users(id, email, aud, role, email_confirmed_at, raw_user_meta_data) values (u1, 'zz.ce.view.student@example.test', 'authenticated', 'authenticated', now(), '{}'),
+   (u2, 'zz.ce.view.staff@example.test', 'authenticated', 'authenticated', now(), '{}');
+  perform public.admin_view_as_person_link('student', vs, u1, v_admin);
+  perform public.admin_view_as_person_start('student', vs, v_admin);
+  perform pg_temp.chk('view-as-all-people', 'the student login is linked and active during the switch', exists (select 1 from public.agency_memberships where student_id = vs and status = 'Active'));
+  perform public.admin_view_as_end(v_admin);
+  perform pg_temp.chk('view-as-all-people', 'Back to admin switches the made login off', exists (select 1 from public.agency_memberships where student_id = vs and status = 'Inactive'));
+  perform public.admin_view_as_person_link('staff', vst, u2, v_admin);
+  perform public.admin_view_as_person_start('staff', vst, v_admin);
+  perform public.admin_view_as_end(v_admin);
+  perform pg_temp.chk('view-as-all-people', 'a staff login made by Sign in as is unlinked at Back to admin', (select auth_user_id from hr.staff_profiles where id = vst) is null);
+  begin perform public.admin_view_as_person_link('staff', vst, u1, v_admin); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('view-as-all-people', 'a login on another email is refused', v_e like '%not this staff member%', v_e);
+  end if;
+ end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

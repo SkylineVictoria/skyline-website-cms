@@ -81,6 +81,33 @@ Deno.serve(async (req: Request) => {
       const started = await admin.rpc('admin_view_as_agent_start', { p_agent: agentId, p_admin: who.user.id });
       if (started.error || !started.data) return fail(started.error, 'The switch could not be recorded.');
       email = (started.data as { email: string }).email;
+    } else if ((kind === 'student' || kind === 'staff') && body.personId !== undefined && body.personId !== null && body.personId !== '') {
+      // VIEW-AS-ALL-PEOPLE (owner 2026-12-02): any student / active staff member; one without a login gets one on their own email with no
+      // password (nothing is emailed), switched off again at Back to admin (admin_view_as_end).
+      const personId = String(body.personId);
+      if (!uuid.test(personId)) return json({ error: 'Choose a person.' }, 400);
+      const fail = (e: { code?: string; message?: string } | null, fallback: string) =>
+        json({ error: e?.code === '42501' ? String(e.message ?? 'You cannot sign in as this person.') : e?.code === '22023' || e?.code === 'P0002' ? String(e.message) : fallback },
+          e?.code === '42501' ? 403 : e?.code === 'P0002' ? 404 : e?.code === '22023' ? 400 : 500);
+      // rule-policy: technical view-as-all-people 2026-12-02 owner (VIEW-AS-ALL-PEOPLE): Sign in as any student / staff member (a passwordless login on their email, switched off at Back to admin); fixed, no configurable value.
+      const target = await admin.rpc('admin_view_as_person_target', { p_kind: kind, p_person: personId, p_admin: who.user.id });
+      if (target.error || !target.data) return fail(target.error, 'The person could not be checked.');
+      const t = target.data as { email: string; name: string; authUserId: string | null; existingAuthUserId: string | null };
+      if (!t.authUserId) {
+        let authUserId = t.existingAuthUserId;
+        if (!authUserId) {
+          const created = await admin.auth.admin.createUser({ email: t.email, email_confirm: true, user_metadata: { full_name: t.name, view_as_created: true } });
+          if (created.error || !created.data.user) return json({ error: 'A login for this person could not be made.' }, 500);
+          authUserId = created.data.user.id;
+        }
+        // rule-policy: technical view-as-all-people 2026-12-02 owner (VIEW-AS-ALL-PEOPLE): Sign in as any student / staff member (a passwordless login on their email, switched off at Back to admin); fixed, no configurable value.
+        const linked = await admin.rpc('admin_view_as_person_link', { p_kind: kind, p_person: personId, p_auth_user: authUserId, p_admin: who.user.id });
+        if (linked.error) return fail(linked.error, 'The login could not be linked to this person.');
+      }
+      // rule-policy: technical view-as-all-people 2026-12-02 owner (VIEW-AS-ALL-PEOPLE): Sign in as any student / staff member (a passwordless login on their email, switched off at Back to admin); fixed, no configurable value.
+      const started = await admin.rpc('admin_view_as_person_start', { p_kind: kind, p_person: personId, p_admin: who.user.id });
+      if (started.error || !started.data) return fail(started.error, 'The switch could not be recorded.');
+      email = (started.data as { email: string }).email;
     } else if (body.userId !== undefined && body.userId !== null && body.userId !== '') {
       const target = String(body.userId);
       if (!uuid.test(target)) return json({ error: 'Choose a person.' }, 400);

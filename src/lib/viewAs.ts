@@ -15,7 +15,8 @@ const maxAgeMs = () => Math.max(1, ruleNumber("admin.view_as_hours", 12)) * 60 *
 
 export interface ViewAsState { kind: ViewKind; adminEmail: string; testUserId: string | null; at: number; access: string; refresh: string; personName?: string }
 /** Someone an admin can sign in as. */
-export interface ViewPerson { userId: string; name: string; email: string; detail: string }
+// VIEW-AS-ALL-PEOPLE (owner 2026-12-02): every student / active staff member is listed; personId is used when they have no login yet.
+export interface ViewPerson { userId: string | null; personId?: string; hasLogin?: boolean; name: string; email: string; detail: string }
 
 /** VIEW-AS-ALL-AGENTS: an agent in the grouped list (every agent of Master Data, with or without a login). */
 export interface ViewAgent { id: string; name: string; email: string; status: string; hasLogin: boolean }
@@ -96,7 +97,7 @@ export function clearViewAs(): void { try { localStorage.removeItem(KEY); } catc
 function save(v: ViewAsState): void { localStorage.setItem(KEY, JSON.stringify(v)); }
 
 /** Opens a workspace as its test account, or as the given person. Navigates on success; throws with a readable message otherwise. */
-export async function switchView(kind: ViewKind, person?: { userId?: string; agentId?: string; name: string }): Promise<void> {
+export async function switchView(kind: ViewKind, person?: { userId?: string | null; personId?: string; agentId?: string; name: string }): Promise<void> {
   // Already looking at a test account: go back to the admin session first (only an admin may ask for a switch).
   const current = readViewAs();
   if (current) {
@@ -110,7 +111,7 @@ export async function switchView(kind: ViewKind, person?: { userId?: string; age
   if (person?.agentId && !(await agentSwitchReady())) {
     throw new Error("Signing in as an agent needs the admin-view-as update to be deployed (Deploy Edge Functions on GitHub). The list is ready; ask an administrator to run the deploy.");
   }
-  const { data, error } = await supabase.functions.invoke("admin-view-as", { body: person?.agentId ? { kind, agentId: person.agentId } : person ? { kind, userId: person.userId } : { kind } });
+  const { data, error } = await supabase.functions.invoke("admin-view-as", { body: person?.agentId ? { kind, agentId: person.agentId } : person?.personId ? { kind, personId: person.personId } : person ? { kind, userId: person.userId } : { kind } });
   if (error || !data?.tokenHash) {
     let message = "Switch view is not available yet.";
     if (error && "context" in error && error.context instanceof Response) { try { message = (await error.context.clone().json()).error || message; } catch { /* keep default */ } }

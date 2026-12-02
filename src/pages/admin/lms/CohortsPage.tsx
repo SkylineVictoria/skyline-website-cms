@@ -80,6 +80,75 @@ export default function CohortsPage() {
   // BATCH-DETAIL-BELOW (owner, 2026-12-02: "show the full detail of Regular or Catch-up properly"): the chosen batch (Regular first) or the
   // full calendar shows in full width under the Intakes and Batches columns.
   const [pickItem, setPickItem] = useState<Record<string, string>>({});
+  // ADD-BATCH-POPUP (owner, 2026-12-02: "+ Batch opens a popup to create a batch: Regular, PreReq or Catch-up, select it and give it a name").
+  type NewBatch = { g: CohortGroup; code: string; cal: "coe" | "voe"; canRegular: boolean; showPre: boolean; canPre: boolean; catchUps: number };
+  const [newBatch, setNewBatch] = useState<NewBatch | null>(null);
+  const [nb, setNb] = useState<{ type: "regular" | "prerequisite" | "catch_up"; name: string; busy: boolean; error: string }>({ type: "catch_up", name: "", busy: false, error: "" });
+  const [pendingName, setPendingName] = useState<{ group: string; name: string } | null>(null);
+  // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the suggested name only; the admin can change it. No configurable value.
+  const nbDefault =(x: NewBatch, type: string) => `${x.code} ${x.cal === "coe" ? "CoE" : "VoE"} ${type === "regular" ? "batch" : type === "prerequisite" ? "Prerequisite batch" : `Catch-up ${x.catchUps + 1}`}`;
+  const openNewBatch = (x: NewBatch) => {
+    const type = x.canRegular ? "regular" : x.showPre && x.canPre ? "prerequisite" : "catch_up";
+    // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
+    setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setNewBatch(x);
+  };
+  /** The batch of that type the step just made in the intake side gets the typed name. */
+  const nameNew = async (group: string, type: string, name: string) => {
+    // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
+    const { data } = await supabase.from("intake_batches").select("id,name").eq("group_id", group).eq("cohort_type", type).is("archived_at", null).order("created_at", { ascending: false }).limit(1);
+    const row = (data ?? [])[0] as { id: string; name: string | null } | undefined;
+    if (!row || !name.trim() || row.name === name.trim()) return null;
+    const { error: e } = await supabase.rpc("batch_rename", { p_batch: row.id, p_name: name.trim() });
+    return e ? e.message : null;
+  };
+  const createBatch = async () => {
+    if (!newBatch) return;
+    const x = newBatch, name = nb.name.trim();
+    if (!name) { setNb((s) => ({ ...s, error: "Give the batch a name." })); return; }
+    setNb((s) => ({ ...s, busy: true, error: "" }));
+    if (nb.type === "prerequisite") {
+      // its start date and weekly classes are set in the PreReq form; the name is given when it is made
+      setPendingName({ group: x.g.id, name }); setNewBatch(null);
+      setCreating({ type: "prerequisite", course: x.g.courseId, group: x.g }); setNotice("");
+      return;
+    }
+    if (nb.type === "catch_up") {
+      const { data, error: e } = await supabase.rpc("catch_up_batch_create", { p_group: x.g.id, p_name: name });
+      if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
+      const made = data as { name: string; reused?: boolean };
+      setNewBatch(null); setNotice(made.reused ? `${made.name}: the intake's empty catch-up batch is used for it.` : `${made.name} added to ${x.g.name}.`);
+      await load(); return;
+    }
+    const { data, error: e } = await supabase.rpc("intake_onboard", { p_course: x.g.courseId });
+    if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
+    const r = data as { skipped?: { calendar: string; reason: string }[] };
+    const renameError = await nameNew(x.g.id, "regular", name);
+    // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
+    const { data: made } = await supabase.from("intake_batches").select("id").eq("group_id", x.g.id).eq("cohort_type", "regular").is("archived_at", null).limit(1);
+    if (!(made ?? []).length) {
+      const why = (r.skipped ?? []).filter((s) => s.calendar === x.cal).map((s) => s.reason).join("; ");
+      setNb((s) => ({ ...s, busy: false, error: `The Regular batch was not made${why ? `: ${why}` : ""}.` })); return;
+    }
+    setNewBatch(null); setNotice(renameError ? `Regular batch made; its name was not changed: ${renameError}` : `${name} made.`);
+    await load();
+  };
+  // SHRINK-COLUMNS (owner, 2026-12-02: "allow me to shrink all verticals"): Courses, Intakes and Batches fold to a thin strip; remembered.
+  const [shrunk, setShrunk] = useState<{ courses?: boolean; intakes?: boolean; batches?: boolean }>(() => {
+    try { return JSON.parse(localStorage.getItem("cohort-columns") ?? "{}") as { courses?: boolean; intakes?: boolean; batches?: boolean }; } catch { return {}; }
+  });
+  // SHRINK-ALL (owner, 2026-12-02: "minimising one minimises its parent and grandparents too"): Batches folds Intakes and Courses with it.
+  const shrink = (k: "courses" | "intakes" | "batches", v: boolean) => setShrunk((m) => {
+    const up = !v ? [k] : k === "batches" ? ["batches", "intakes", "courses"] : k === "intakes" ? ["intakes", "courses"] : ["courses"];
+    const next = { ...m, ...Object.fromEntries(up.map((x) => [x, v])) };
+    try { localStorage.setItem("cohort-columns", JSON.stringify(next)); } catch { /* per-viewer convenience only */ }
+    return next;
+  });
+  const strip = (label: string, open: () => void) => <div className="flex flex-col items-center gap-2 rounded-xl border border-background-200 bg-background-50 py-2 shadow-sm lg:min-h-[12rem]">
+    <button type="button" onClick={open} title={`Show ${label}`} aria-label={`Show ${label}`} className="rounded-md p-1 text-foreground-600 hover:bg-background-100"><i className="ri-arrow-right-s-line text-lg" aria-hidden="true" /></button>
+    <span className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500 [writing-mode:vertical-rl]">{label}</span>
+  </div>;
+  const foldBtn = (k: "courses" | "intakes" | "batches") => <button type="button" onClick={() => shrink(k, true)} title="Shrink this column" aria-label={`Shrink ${k}`}
+    className="rounded p-0.5 text-foreground-400 hover:bg-background-100 hover:text-foreground-700"><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>;
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
   // PREREQ-BATCH-AUTO (owner, 2026-11-30): a Prerequisite batch only for a course with prerequisite units.
   const [hasPrereq, setHasPrereq] = useState<Record<string, boolean>>({});
@@ -333,9 +402,13 @@ export default function CohortsPage() {
     const tag = (side: "coe" | "voe") => <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${side === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{side === "coe" ? "CoE" : "VoE"}</span>;
     // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): column widths only; no configurable value.
     // DETAIL-RIGHT (owner, 2026-12-02: "intake a small vertical column, then batches, then the batch's detail: units plan, students").
-    return <div data-testid="cohort-group" className="grid gap-3 lg:grid-cols-[128px_minmax(200px,250px)_minmax(0,1fr)] lg:items-start">
-      <div className={col}>
-        <div className={head}><span>Intakes</span></div>
+    // rule-policy: technical shrink-columns 2026-12-02 owner (SHRINK-COLUMNS): column widths only; no configurable value.
+    const grid = shrunk.intakes ? (shrunk.batches ? "lg:grid-cols-[40px_40px_minmax(0,1fr)]" : "lg:grid-cols-[40px_minmax(200px,250px)_minmax(0,1fr)]")
+      : shrunk.batches ? "lg:grid-cols-[128px_40px_minmax(0,1fr)]" : "lg:grid-cols-[128px_minmax(200px,250px)_minmax(0,1fr)]";
+    const hasRegular = !!(g && batchOf(g, "regular")), hasPre = !!(g && batchOf(g, "prerequisite"));
+    return <div data-testid="cohort-group" className={`grid gap-3 ${grid} lg:items-start`}>
+      {shrunk.intakes ? strip(`Intakes · ${name}`, () => shrink("intakes", false)) : <div className={col}>
+        <div className={head}><span>Intakes</span>{foldBtn("intakes")}</div>
         <ul className="p-1.5">{(["coe", "voe"] as const).map((side) => {
           const x = side === "coe" ? coe : voe;
           // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): student count shown on the intake; no configurable value.
@@ -351,11 +424,13 @@ export default function CohortsPage() {
           {!members ? <button type="button" className="font-semibold text-red-700 hover:underline"
             onClick={() => { if (window.confirm(`Remove the ${code} intake with its CoE and VoE batches? Nobody is in it; their classes are removed with them.`)) void removeAll(); }}><i className="ri-delete-bin-line mr-1" aria-hidden="true" />Remove intake</button> : null}
         </div> : null}
-      </div>
-      <div className={col}>
+      </div>}
+      {shrunk.batches ? strip(`${name} batches`, () => shrink("batches", false)) : <div className={col}>
         <div className={head}><span className="flex items-center gap-1.5">{tag(cal)} Batches</span>
-          {canManage && g ? <button type="button" disabled={addingCatchUp === g.id} onClick={() => void addCatchUp(g)} title={`Add a ${name} catch-up batch`}
-            className="normal-case text-primary-700 hover:underline disabled:opacity-50">{addingCatchUp === g.id ? "Adding…" : "+ Catch-up"}</button> : null}</div>
+          <span className="flex items-center gap-1">
+            {canManage && g ? <button type="button" onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length })}
+              className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100">+ Batch</button> : null}
+            {foldBtn("batches")}</span></div>
         {!g ? <div className="p-2">{missing(cal)}</div> : <ul className="p-2">
           {lines.map(({ c, kind, follows }, i) => !c ? <li key={kind + i} className="px-3 py-2.5 text-sm text-foreground-500">{kind}: not made yet</li>
             : <li key={c.id}><button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
@@ -380,7 +455,7 @@ export default function CohortsPage() {
               onClick={() => { if (n.catchUpRow) void assignExisting(g, n); else { setCreating({ type: "catch_up", course: g.courseId, group: g, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } }}>
               {n.catchUpRow ? "Assign" : "Assign…"}</button> : null}
           </li>)}</ul></div> : null}
-      </div>
+      </div>}
       {g ? <div className={`${col} min-w-0 p-4`} aria-label="Batch detail">
         {item === "calendar" ? <>
           <p className="mb-1 flex items-center gap-1.5 font-semibold text-foreground-950">{tag(cal)} Full calendar</p>
@@ -517,7 +592,11 @@ export default function CohortsPage() {
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
         title={creating?.type === "regular" ? `New cohort / intake${(() => { const code = courses.find((x) => x.id === creating.course)?.code; return code ? ` · ${code}` : ""; })()}` : creating?.assign ? `Catch-up for ${creating.assign.student} · ${creating.assign.code}` : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
-        {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} assign={creating.assign} batchId={creating.batchId} onCreated={async (label) => { setCreating(null); setNotice(label); await load(); }} onCancel={() => setCreating(null)} /> : null}
+        {creating && creating.type !== "regular" ? <NewOnflyBatch type={creating.type} initialCourse={creating.course} group={creating.group} assign={creating.assign} batchId={creating.batchId} onCreated={async (label) => {
+          const pend = pendingName && creating.type === "prerequisite" && creating.group?.id === pendingName.group ? pendingName : null;
+          setCreating(null); setPendingName(null);
+          const renameError = pend ? await nameNew(pend.group, "prerequisite", pend.name) : null;
+          setNotice(renameError ? `${label} Its name was not changed: ${renameError}` : label); await load(); }} onCancel={() => setCreating(null)} /> : null}
       </Modal>
       {/* INTAKE-ONLY (owner, 2026-12-01: "a cohort only shows when the course's setup is finished and its intake with its batches is
           created"): courses without an intake are not listed; a finished one is offered here to create its intakes. */}
@@ -575,10 +654,11 @@ export default function CohortsPage() {
         if (!visible.length) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No intakes yet. A course's CoE and VoE intakes are created when its setup is finished (Courses).</p>;
         const toAssign = toAssignOf(g.id);
         // rule-policy: technical course-columns 2026-12-02 owner (COURSE-COLUMNS): layout widths only; no configurable value.
-        return <div className="grid gap-4 lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)] lg:items-start">
-          <aside className="rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4" aria-label="Courses">
+        // rule-policy: technical shrink-columns 2026-12-02 owner (SHRINK-COLUMNS): column widths only; no configurable value.
+        return <div className={`grid gap-4 ${shrunk.courses ? "lg:grid-cols-[40px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)]"} lg:items-start`}>
+          {shrunk.courses ? strip(`Courses · ${g.code}`, () => shrink("courses", false)) : <aside className="rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4" aria-label="Courses">
             <div className="space-y-2 border-b border-background-200 p-3">
-              <p className="text-sm font-semibold text-foreground-950">Courses <span className="font-normal text-foreground-500">({visible.length})</span></p>
+              <p className="flex items-center justify-between text-sm font-semibold text-foreground-950"><span>Courses <span className="font-normal text-foreground-500">({visible.length})</span></span>{foldBtn("courses")}</p>
               <input type="search" value={courseQuery} onChange={(e) => setCourseQuery(e.target.value)} placeholder="Search courses…" aria-label="Search courses"
                 className="w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm" />
             </div>
@@ -598,7 +678,7 @@ export default function CohortsPage() {
               })}
               {!listed.length ? <li className="p-3 text-sm text-foreground-500">No course matches.</li> : null}
             </ul>
-          </aside>
+          </aside>}
           <section className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-2.5 shadow-sm">
               <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
@@ -652,6 +732,31 @@ export default function CohortsPage() {
             onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
         </Modal>;
       })()}
+      <Modal open={!!newBatch} width="max-w-md" onClose={() => { if (!nb.busy) setNewBatch(null); }} title={newBatch ? `New batch · ${newBatch.code} ${newBatch.cal === "coe" ? "CoE" : "VoE"}` : ""}>
+        {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
+        {newBatch ? <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void createBatch(); }}>
+          <fieldset className="space-y-2"><legend className="mb-1 text-sm font-semibold text-foreground-900">Kind of batch</legend>
+            {([["regular", "Regular", "Follows the master calendar; keeps running cycle after cycle.", newBatch.canRegular, "This intake already has its Regular batch."],
+              ...(newBatch.showPre ? [["prerequisite", "PreReq", "The prerequisite units, with their own weekly classes (set next).", newBatch.canPre, "This intake already has its PreReq batch."]] : []),
+              ["catch_up", "Catch-up", "Its own dates and units, for students who need them.", true, ""]] as [typeof nb.type, string, string, boolean, string][]).map(([v, label, help, ok, why]) =>
+              <label key={v} className={`flex items-start gap-2 rounded-lg border p-2.5 text-sm ${nb.type === v ? "border-primary-400 bg-primary-50" : "border-background-200"} ${ok ? "cursor-pointer" : "opacity-50"}`}>
+                {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
+                <input type="radio" name="batch-kind" className="mt-1" disabled={!ok || nb.busy} checked={nb.type === v} onChange={() => setNb((s) => ({ ...s, type: v, name: nbDefault(newBatch, v), error: "" }))} />
+                <span><b>{label}</b><span className="block text-xs text-foreground-600">{ok ? help : why}</span></span>
+              </label>)}
+          </fieldset>
+          <label className="block text-sm font-semibold text-foreground-900">Name
+            {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
+            <input value={nb.name} maxLength={120} disabled={nb.busy} onChange={(e) => setNb((s) => ({ ...s, name: e.target.value, error: "" }))}
+              className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
+          {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={nb.busy} onClick={() => setNewBatch(null)} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold">Cancel</button>
+            <button type="submit" disabled={nb.busy || !nb.name.trim()} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+              {nb.busy ? "Creating…" : nb.type === "prerequisite" ? "Next: its classes" : "Create batch"}</button>
+          </div>
+        </form> : null}
+      </Modal>
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
         {current ? batchPanel(current, true) : null}
       </Modal>

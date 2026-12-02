@@ -798,7 +798,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const attemptsOf = (unitId: string): number | null => { const list = unitAttempts[unitId]; return list && list.length ? list.reduce((n, x) => n + (x.attempts ?? 0), 0) : null; };
   const studentId = qualification?.studentId;
   // ENROLMENT-UNIT-STATUS (owner, 2026-12-02): each unit's assessment status, days delivered and its status (an Admin changes it in the drop-down)
-  const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean; intakeId: string | null }>>({});
+  const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean; intakeId: string | null; manual?: boolean }>>({});
   useEffect(() => {
     let live = true;
     /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */
@@ -812,7 +812,11 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const saveStatus = async (unitId: string, code: string) => {
     const s = unitStatus[unitId]; if (!s?.intakeId || !studentId) return;
     setStatusBusy(unitId); setError("");
-    const { error: e } = await supabase.rpc("avetmiss_unit_results_save", { p_rows: [{ intakeId: s.intakeId, unitId, studentId, outcome: code }] });
+    // UNIT-STATUS-AUTO (owner, 2026-12-02): "Back to automatic" hands a hand-set status back to the automatic rules
+    const { error: e } = code === "__auto"
+      /* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */
+      ? await supabase.rpc("unit_status_back_to_auto", { p_intake: s.intakeId, p_unit: unitId, p_student: studentId })
+      : await supabase.rpc("avetmiss_unit_results_save", { p_rows: [{ intakeId: s.intakeId, unitId, studentId, outcome: code }] });
     setStatusBusy("");
     if (e) { setError(e.message); return; }
     /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */
@@ -991,13 +995,18 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */
           : <select aria-label={`Status of ${u.code}`} disabled={statusBusy === u.unitId} value={unitStatus[u.unitId].avetmiss ?? ""} onChange={(e) => void saveStatus(u.unitId, e.target.value)}
               className={`mt-1 block w-56 rounded-md border border-l-4 px-1.5 py-1 text-xs font-semibold disabled:opacity-50 ${STATUS_TONE[unitStatus[u.unitId].avetmiss ?? ""] ?? "border-background-300 border-l-background-300 bg-white text-foreground-700"}`}>
+              {/* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */}
+              {unitStatus[u.unitId].manual ? <option value="__auto">↺ Back to automatic</option> : null}
               <option value="">No status yet</option>
               {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */}
               {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}
               {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).some((c) => !c.is_active) ? <optgroup label="Deprecated">
                 {/* // rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display of the outcome list; the database checks every change; no configurable value. */}
                 {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}</optgroup> : null}
-            </select>}</div></td>
+            </select>}
+            {/* // rule-policy: technical unit-status-auto 2026-12-02 owner (UNIT-STATUS-AUTO): Auto / Manual and Back to automatic; the database decides; no configurable value. */}
+            {unitStatus[u.unitId]?.unitRow ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${unitStatus[u.unitId].manual ? "bg-violet-100 text-violet-900" : "bg-background-100 text-foreground-600"}`}
+              title={unitStatus[u.unitId].manual ? "Set by hand: the automatic rules leave it alone" : "Kept up to date by the automatic rules"}>{unitStatus[u.unitId].manual ? "Manual" : "Auto"}</span> : null}</div></td>
         <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
         <td className="px-3 py-2 tabular-nums">{attemptsOf(u.unitId) ?? sched.get(u.unitId)?.attempts ?? "—"}
           {(unitAttempts[u.unitId] ?? []).map((t) => <div key={t.id} className="mt-1" title={`${t.title} · attempt ${t.attemptNo}`}>

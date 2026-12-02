@@ -696,6 +696,46 @@ begin
    update public.lms_unit_students set outcome_code = '0', actual_end_date = null where student_id = sd and unit_id = bq;
    select count(*) into n2 from jsonb_array_elements(public.avetmiss_nat_build(v_today - 60, v_today + 60)->'NAT00120') x where x->>'subject_id' = 'ZZBQ';
    perform pg_temp.chk('catch-up-delivery', 'a unit set to N.R. (0) is kept but left out of the NAT unit file', n2 = n - 1 and n >= 1, n::text || ' -> ' || n2::text);
+   -- UNIT-STATUS-AUTO (owner 2026-12-02): the unit status follows delivery and the enrolment; a hand-set status is left alone
+   declare s2 uuid; e2x uuid; v_t jsonb; ub uuid; begin
+    update public.unit_delivery_settings set active_from = now() - interval '30 days';
+    s2 := pg_temp.mk_student(v_agency, 'ZZ CE Auto Status');
+    insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+     values (s2, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into e2x;
+    perform set_config('rto.carry_over_planning', 'on', true);
+    update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e2x and allocation_status = 'active';
+    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e2x, bq, ud, 'auto status test');
+    -- a later unit in a batch that starts in five days (not started when the enrolment is cancelled)
+    insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-ce-bz', cB, 'ZZBZ', 'Later Z', 20, '080301', true);
+    insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (kd, 'zz-ce-bz', 'catchup', cB, v_today + 5, v_today + 9) returning id into ub;
+    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e2x, 'zz-ce-bz', ub, 'auto status test');
+    update public.lms_unit_students set location_id = v_loc, location_is_auto = false, outcome_code = null, outcome_manual = false where student_id = s2;
+    v_t := public.unit_status_auto_apply(s2, null);
+    perform pg_temp.chk('unit-status-auto', 'a unit with a class delivered becomes CA (70); the start date is the first delivered class',
+     (select outcome_code from public.lms_unit_students where student_id = s2 and unit_id = bq) = '70'
+     and (select actual_start_date from public.lms_unit_students where student_id = s2 and unit_id = bq) is not null, v_t::text);
+    perform set_config('qualification.system', 'on', true);
+    perform set_config('qualification.reason', 'auto status test', true);
+    perform set_config('qualification.effective_on', to_char(v_today, 'YYYY-MM-DD'), true);
+    update public.intake_enrolments set status = 'withdrawn', withdrawn_on = v_today where id = e2x;
+    perform set_config('qualification.system', '', true);
+    perform pg_temp.chk('unit-status-auto', 'Cancelled: a started unit becomes W (40) ending on the cancellation date; an unstarted one N.R. (0)',
+     (select outcome_code || '|' || actual_end_date::text from public.lms_unit_students where student_id = s2 and unit_id = bq) = '40|' || v_today::text
+     and (select outcome_code from public.lms_unit_students where student_id = s2 and unit_id = 'zz-ce-bz') = '0',
+     (select string_agg(unit_id || '=' || coalesce(outcome_code, '-'), ',') from public.lms_unit_students where student_id = s2));
+    perform pg_temp.chk('unit-status-auto', 'every automatic change is logged (source auto)',
+     (select count(*) from public.unit_status_changes where student_id = s2 and source = 'auto') >= 3);
+    -- a hand-set status stays
+    update public.lms_unit_students set outcome_code = '85', outcome_manual = true where student_id = s2 and unit_id = 'zz-ce-bz';
+    update public.intake_enrolments set status = 'active', withdrawn_on = null where id = e2x;
+    perform public.unit_status_auto_apply(s2, null);
+    perform pg_temp.chk('unit-status-auto', 'a status set by hand (Manual) is never changed by the automation',
+     (select outcome_code from public.lms_unit_students where student_id = s2 and unit_id = 'zz-ce-bz') = '85');
+    update public.unit_delivery_settings set active_from = 'infinity';
+   exception when others then
+    perform pg_temp.chk('unit-status-auto', 'scenario ran', false, sqlerrm);
+    update public.unit_delivery_settings set active_from = 'infinity';
+   end;
    perform set_config('request.jwt.claims', '', true);
    update public.unit_delivery_settings set active_from = 'infinity';
   end;

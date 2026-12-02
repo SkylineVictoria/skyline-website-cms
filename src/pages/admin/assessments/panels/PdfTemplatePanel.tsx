@@ -12,6 +12,7 @@ import { checkUnit, unitDecisionError, type UnitCheck } from "@/lib/assessment/w
 import { takePendingWorkbook } from "@/lib/assessment/pdfTemplate/pending";
 import { asmAdmin } from "@/pages/admin/lib/assessments";
 import { supabase } from "@/pages/admin/lib/supabase";
+import OfficeUseSection from "./OfficeUseSection";
 
 /** ASM-PDF-TEMPLATE: who fills a field, in the editor's colours (blue student, amber trainer, green record). */
 const OWNERS: EditorOwner[] = [{ id: "student", label: "Student" }, { id: "trainer", label: "Trainer / assessor" }, { id: "auto", label: "Filled from the record" }];
@@ -72,6 +73,8 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
   // ASM-ANY-LAYOUT: the last detection (empty areas, the layout profile, what the AI did and cost)
   const [run, setRun] = useState<AnyLayoutRun | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // OFFICE-USE-IN-BOX: a new workbook finds its office-use box again
+  const [officeScan, setOfficeScan] = useState(0);
   // ASM-UNIT-CHECK: the unit the uploaded workbook names, against the assessment's unit; a mismatch waits for Switch or Keep (with a
   // reason) before the template can be saved, and the decision is audited (asm_import_unit_check)
   const [unitCheck, setUnitCheck] = useState<UnitCheck | null>(null);
@@ -143,7 +146,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
       // the unit the workbook names, read from its own copy before the page viewer takes the bytes
       const named = await unitInWorkbook(bytes.slice()).catch(() => ({ code: null, name: null }));
       setPdf(bytes); shownPath.current = where.path; setTemplate(found); setFields(found.fields.map(toEditor)); setDirty(true);
-      setUnitCheck(null); setWorkbookUnit(named);
+      setUnitCheck(null); setWorkbookUnit(named); setOfficeScan((n) => n + 1);
       toast.push(`${found.questions.length} questions and ${found.fields.length} fields found${found0.ai.added ? ` (${found0.ai.added} set by AI: accept or reject them)` : ""}. Check them, then save.`, "success");
       if (found0.ai.stopped) setError(found0.ai.stopped);
     } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
@@ -240,6 +243,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
       <p className="font-medium">Fix before saving ({problems.length}):</p>
       <ul className="ml-4 list-disc text-xs">{problems.slice(0, 8).map((p) => <li key={p}>{p}</li>)}</ul>
     </div> : null}
+    {template && pdf ? <OfficeUseSection versionId={state?.versionId ?? null} pdf={pdf} editable={editable} scanToken={officeScan} /> : null}
     {template && pdf ? <div className="flex h-[78vh] min-h-[520px] flex-col">
       <FieldEditor<FieldKind> source={pdf} owners={OWNERS} kinds={KINDS} presets={false} lazy ownerLabel="New fields are filled by"
         fields={fields} onChange={(next) => { if (!editable) return; setFields(normalise(next)); setDirty(true); }}

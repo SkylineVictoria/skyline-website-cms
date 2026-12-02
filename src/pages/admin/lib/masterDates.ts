@@ -11,7 +11,7 @@ export let COE_HOURS = 20;
 /** Weeks are rounded up to this step (lms.unit_duration_rounding_weeks) and kept at most this many (lms.unit_duration_ceiling). */
 export let WEEK_STEP = 0.5;
 export let MAX_WEEKS = 104;
-/** A unit's fixed weeks: its SLIT hours ÷ COE_HOURS, rounded up to WEEK_STEP (WEEK_STEP to MAX_WEEKS); without hours, the weeks it has. */
+/** A unit's fixed weeks: its RTO hours ÷ COE_HOURS, rounded up to WEEK_STEP (WEEK_STEP to MAX_WEEKS); without hours, the weeks it has. */
 export const fixedWeeks = (hours: number | null | undefined, current: number) =>
   (hours && hours > 0 ? Math.min(MAX_WEEKS, Math.max(WEEK_STEP, Math.ceil(hours / COE_HOURS / WEEK_STEP - 1e-9) * WEEK_STEP)) : current);
 /** The calendar is planned at most this many years ahead (lms.master_plan_max_years; owner, 2026-11-20: 10 years). */

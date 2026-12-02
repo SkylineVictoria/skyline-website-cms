@@ -82,16 +82,23 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/units", label: "Units" },
     { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
   ] },
+  // MASTER-CALENDARS-TOP (owner, 2026-12-02: "Master calendars on its own, under Courses and above Cohort / Intake").
+  { id: "calendars", label: "Master calendars", icon: "ri-calendar-2-line", route: "/admin/lms/master-calendar", links: [
+    { route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" },
+    { route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" },
+    { route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" },
+    { route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" },
+  ] },
   { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
     // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the batch pages sit straight under Cohort / Intake.
     // BATCH-CALENDARS (owner, 2026-12-01: "move calendars under batches so users know these batches inherit the calendar; Holidays separate;
     // remove Calendars"): each batch lists the master calendar it inherits under it.
-    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches", links: [{ route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" }] },
-    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches", links: [{ route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" }] },
-    { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches", links: [{ route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" }] },
-    { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches", links: [{ route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" }] },
+    // MASTER-CALENDARS-MENU (owner, 2026-12-02: "remove the 4 calendars under the batches; one Master calendars drop-down with them under it").
+    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches" },
+    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches" },
+    { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches" },
+    { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches" },
     { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches" },
-    { route: "/admin/lms/master-calendar", label: "Master calendars", hidden: true },
     { route: "/admin/lms/setup-slots", label: "Batches", hidden: true },
     { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
   ] },
@@ -102,7 +109,7 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // MENU-LMS (owner 2026-12-01: "remove Timetable fully; move Rooms, Availability and Holidays as separate items, plus a trainer workspace"):
   // the Timetable group is gone (its addresses still open, e.g. from the LMS Dashboard); Attendance, Rooms and Availability are items.
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
-  { id: "trainer-workspace", label: "Trainer workspace", icon: "ri-user-star-line", route: "/admin/lms/trainer-workspace" },
+  // NO-TRAINER-WORKSPACE (owner, 2026-12-02: "remove it"): Trainer workspace is out of the admin menu; trainers keep My workspace (/staff/workspace).
   { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
   { id: "rooms", label: "Rooms", icon: "ri-door-open-line", route: "/admin/lms/locations" },
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.

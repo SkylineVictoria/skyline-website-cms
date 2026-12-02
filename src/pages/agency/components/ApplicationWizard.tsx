@@ -61,6 +61,8 @@ import { GuardianRequestForm, RequestChangeButton, SignPasswordFields, StudentHa
 import { useHandoff } from "@/pages/agency/lib/handoff";
 import { declarationConsent, saveSignPassword } from "@/pages/agency/lib/handoff";
 import DrawSignature from "@/pages/agency/components/DrawSignature";
+import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
+import { inSwitchView } from "@/lib/viewAs";
 import { logAdminAccess } from "@/pages/agency/lib/applicationPdf";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
@@ -272,6 +274,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // declaration ticked on its own (a parent / guardian too when the student is under 18).
   const { handoff, reload: reloadHandoff } = useHandoff(applicationId);
   const signsHere = role === "student";
+  // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view as the student sees no signature pad and no Sign button.
+  const switchView = signsHere && inSwitchView();
   const studentLocked = signsHere && Boolean(handoff?.state);
   const declarationsRef = useRef<{ ticked: Record<string, string>; complete: boolean }>({ ticked: {}, complete: false });
   // A student who opened the application from the link alone creates the password at the signature (owner, 2026-11-26).
@@ -1405,7 +1409,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
               <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry}
                 studentRole={role === "student"} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 onDeclarations={(ticked, complete) => { declarationsRef.current = { ticked, complete }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
-                signExtras={signsHere ? <>
+                signExtras={switchView ? <SwitchViewSignStatus /> : signsHere ? <>
                   <DrawSignature onChange={(png) => { signatureRef.current = png; if (png) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }} />
                   <SignPasswordFields applicationId={applicationId} onChange={(value) => { signPasswordRef.current = value; }} />
                 </> : null}
@@ -1561,6 +1565,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
               <button type="button" onClick={() => void nextFromQuestion()} disabled={savingAnswers || avetmissPending} title={avetmissPending ? "Fix the answers marked in red first" : undefined} className={primaryClass}>
                 {savingAnswers ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Next <i className="ri-arrow-right-line" aria-hidden="true" /></>}
               </button>
+            ) : isLast && switchView ? (
+              <p className="text-sm font-semibold text-foreground-700" data-testid="switch-view-submit">Waiting for the student to sign and submit</p>
             ) : isLast ? (
               <>
                 {finishing ? (

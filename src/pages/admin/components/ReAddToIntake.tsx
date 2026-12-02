@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError, shortDate } from "@/pages/admin/lib/rto";
@@ -75,7 +76,15 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
         {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */}
         <p className="text-foreground-600">Enrol the student in a course from one of their applications: choose the course and study load (VoE or CoE) and the unit start they join on. The application is linked to that course.</p>
         {options === null && !error ? <p className="text-foreground-500">Loading…</p> : null}
-        {options ? <>
+        {/* ENROL-NEEDS-APPLICATION (owner 2026-12-02): without a submitted application the dialog says why and offers to create one,
+            instead of only a disabled Enrol button. The rule itself is unchanged (rto_readd_options lists submitted applications only). */}
+        {options && !options.applications.length ? <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900" data-testid="enrol-needs-application">
+          <p className="font-semibold">This student has no submitted application.</p>
+          <p className="mt-1">A student is enrolled from a submitted application. Create one for the course, have the student sign and submit it from their own portal, then come back here to enrol them.</p>
+          <Link to="/admin/applications/new" onClick={() => setOpen(false)} className="mt-2 inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700" data-testid="enrol-create-application">
+            <i className="ri-file-add-line" aria-hidden="true" />Create application</Link>
+        </div> : null}
+        {options && options.applications.length ? <>
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Application</span>
             <SearchableSelect className={field} value={application} disabled={busy || !!done} onChange={(e) => setApplication(e.target.value)}>
               {options.applications.length ? null : <option value="">No submitted application</option>}
@@ -84,7 +93,7 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Course and study load</span>
             <SearchableSelect className={field} value={intake} disabled={busy || !!done} onChange={(e) => setIntake(e.target.value)}>
               {options.intakes.length ? null : <option value="">No course open for enrolment</option>}
-              {options.intakes.map((i) => <option key={i.id} value={i.id}>{i.ongoing ? `${i.courseCode} ${i.courseName ?? ""} · ${i.load === "coe" ? "CoE (international)" : "VoE"}` : `${i.courseCode} · ${i.name} · ${i.load.toUpperCase()} · ${shortDate(i.startDate)}${i.endDate ? ` – shortDate(i.endDate)` : ""}`}</option>)}
+              {options.intakes.map((i) => <option key={i.id} value={i.id}>{i.ongoing ? `${i.courseCode} ${i.courseName ?? ""} · ${i.load === "coe" ? "CoE (international)" : "VoE"}` : `${i.courseCode} · ${i.name} · ${i.load.toUpperCase()} · ${shortDate(i.startDate)}${i.endDate ? ` – ${shortDate(i.endDate)}` : ""}`}</option>)}
             </SearchableSelect></label>
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Starts on</span>
             <SearchableSelect className={field} value={joinOn} disabled={busy || !!done || !chosen} onChange={(e) => setJoinOn(e.target.value)}>

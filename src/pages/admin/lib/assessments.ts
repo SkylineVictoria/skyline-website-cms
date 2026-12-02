@@ -32,7 +32,18 @@ export interface AssessmentDetail {
   versions: VersionSummary[]; elements: UnitElement[]; assignments: AssignmentRow[];
 }
 /** ASM-END-DATE-RESET: attemptNo is numbered within its round (1..max after each reset); absoluteAttemptNo is the stored number. */
-export interface AttemptChip { id: string; attemptNo: number; state: string; outcome: string | null; submittedAt: string | null; dueAt: string | null; receiptNo?: string | null; absoluteAttemptNo?: number; round?: number; removed?: boolean }
+export interface AttemptChip { id: string; attemptNo: number; state: string; outcome: string | null; submittedAt: string | null; dueAt: string | null; receiptNo?: string | null; absoluteAttemptNo?: number; round?: number; removed?: boolean;
+  /** ASM-VOID-RESET-REASONS: why a voided attempt was voided, the Reset that came after it, and whether it counts towards the limit. */
+  voidReason?: string | null; voidedAt?: string | null; reset?: AttemptResetInfo | null; counted?: boolean }
+export interface AttemptResetInfo { mode: "keep" | "remove"; reason: string; at: string; afterAttemptNo: number; by: string | null }
+// rule-policy: technical asm-void-reset-reasons ASM-VOID-RESET-REASONS (owner 2026-12-02): suggested wording for a void / Reset reason; any reason of 3+ characters is accepted.
+export const ATTEMPT_REASON_PRESETS = ["Technical fault", "Re-enrolment", "Appeal upheld"] as const;
+/** Why an attempt does not count towards the attempt limit, for staff screens (null when it counts). */
+export function notCountedLine(t: { state: string; voidReason?: string | null; reset?: AttemptResetInfo | null }): string | null {
+  if (t.state === "void") return `Voided${t.voidReason ? `: ${t.voidReason}` : ""} (does not count)`;
+  if (t.reset) return `Before the Reset${t.reset.by ? ` by ${t.reset.by}` : ""}: ${t.reset.reason} (does not count)`;
+  return null;
+}
 export interface AttemptReset { id: string; afterAttemptNo: number; mode: "keep" | "remove"; at: string; by: string | null; attempts: number; hardDeleted: boolean; reason?: string }
 // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
 export interface AssignmentStudent { studentId: string; name: string; email: string; dueAt: string; excluded: boolean; addedManually: boolean; note: string; attempts: AttemptChip[]; endAt?: string | null; extensionNeeded?: boolean; resets?: AttemptReset[]; availableFrom?: string | null; override?: boolean; overrideReason?: string | null; officeUse?: import("@/pages/admin/lib/officeUse").OfficeUseRow | null }

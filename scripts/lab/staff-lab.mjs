@@ -305,7 +305,11 @@ async function up() {
     // Files applied by hand in the SQL editor record their own version (20261119211500 and later); the CLI records it too.
     text = text.replace(/insert into supabase_migrations\.schema_migrations\s*\([^)]*\)\s*values\s*\([\s\S]*?\)\s*on conflict do nothing;/gi, "-- (lab) the file's own schema_migrations row is left to the CLI");
     // Every later file that makes a pg_temp helper too (20261118041529, ...): the same one-session clash, the same lab-only answer.
-    text = text.replaceAll("create function pg_temp.", "create or replace function pg_temp.");    fs.writeFileSync(path.join(migrations, HOSTED_LATER[file] ?? file), text);
+    text = text.replaceAll("create function pg_temp.", "create or replace function pg_temp.");
+    // "create or replace" cannot rename a helper's parameters (20261201095000 asm_patch p_old vs an earlier p_from): such files
+    // start from an empty pg_temp, as each file does on hosted (one session per file).
+    if (/function pg_temp\./.test(text)) text = "do $lab$ declare r record; begin for r in select p.oid::regprocedure s from pg_proc p where p.pronamespace = pg_my_temp_schema() loop execute 'drop function ' || r.s; end loop; end $lab$;\n" + text;
+    fs.writeFileSync(path.join(migrations, HOSTED_LATER[file] ?? file), text);
   }
   copyFunctions(path.join(REPO, "supabase", "functions"), path.join(WORK, "supabase", "functions"));
   fs.writeFileSync(path.join(WORK, "supabase", "functions", ".env"), Object.entries(LAB_SECRETS).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");

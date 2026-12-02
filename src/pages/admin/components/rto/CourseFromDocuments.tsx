@@ -4,7 +4,7 @@
 // mapped to its unit (the unit code in its file or folder name, else the one unit its text is about) and can be changed.
 // Sync: the draft course with its core units (tga-course-import create_core), the documents' electives (add_units, packaging
 // rules checked by the function), each mapped document saved to its unit's Learning content (staff only, not shown to
-// students), and the units' SLIT hours confirmed from the nominal hours (40 / 40 / 20). The course then needs only its
+// students), and the units' RTO hours confirmed from the nominal hours (40 / 40 / 20). The course then needs only its
 // weekly and daily calendars; units or hours open only when the documents could not settle them.
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -310,7 +310,7 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
     return out;
   }
 
-  /** Every active unit's SLIT hours confirmed from its nominal hours (as the hours step's suggestion), durations to match.
+  /** Every active unit's RTO hours confirmed from its nominal hours (as the hours step's suggestion), durations to match.
    *  False when a unit has no nominal hours: the hours step then opens for it. */
   async function confirmHours(courseId: string, detail: CourseDetail): Promise<boolean> {
     const active = detail.units.filter(u => u.isActive && u.id);

@@ -11,7 +11,7 @@ import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
  */
 type Mark = "present" | "late" | "absent" | "excused";
 // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
-type RunState = "to_mark" | "running" | "upcoming" | "done";
+type RunState = "to_mark" | "running" | "upcoming" | "done" | "empty";
 type Run = { id: string; unitCode: string; unitName: string; start: string; end: string; students: number; classes: number; finished: number; drafts: number; toMark: number; state: RunState };
 type Batch = { id: string; type: "prerequisite" | "regular" | "catch_up"; name: string; runs: Run[] };
 type Board = { side: string; inactive?: number; queue: { overdue: number; drafts: number; today: number; todayDone: number; atRisk: number }; batches: Batch[] };
@@ -25,13 +25,14 @@ const MARKS: Mark[] = ["present", "late", "absent", "excused"];
 const TONE: Record<Mark, string> = { present: "bg-green-100 text-green-800 ring-green-300", late: "bg-amber-100 text-amber-800 ring-amber-300", absent: "bg-red-100 text-red-700 ring-red-300", excused: "bg-background-200 text-foreground-800 ring-background-300" };
 const TYPE: Record<string, { label: string; tone: string }> = { prerequisite: { label: "PreReq", tone: "bg-purple-100 text-purple-800" }, regular: { label: "Regular", tone: "bg-primary-100 text-primary-800" }, catch_up: { label: "Catch-up", tone: "bg-background-200 text-foreground-700" } };
 // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
-const RUN_TAG: Record<RunState, string> = { to_mark: "bg-red-100 text-red-700", running: "bg-primary-100 text-primary-800", upcoming: "bg-background-200 text-foreground-600", done: "bg-green-100 text-green-800" };
+const RUN_TAG: Record<RunState, string> = { empty: "bg-background-100 text-foreground-400 ring-1 ring-background-300", to_mark: "bg-red-100 text-red-700", running: "bg-primary-100 text-primary-800", upcoming: "bg-background-200 text-foreground-600", done: "bg-green-100 text-green-800" };
 const DAY_TONE: Record<string, string> = { final: "border-green-300 bg-green-50", draft: "border-amber-300 bg-amber-50", new: "border-red-300 bg-red-50", future: "border-background-200 bg-background-50 opacity-60" };
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
 const short = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 const long = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the labels of a unit batch state; fixed, no configurable value.
-const runTag = (r: Run) => (r.state === "to_mark" ? `${r.toMark} to mark` : { running: "Running", upcoming: "Upcoming", done: "Done" }[r.state]);
+// ATTENDANCE-ALL-BATCHES (owner, 2026-12-02): unit batches with no students are listed too, as "No students yet".
+const runTag = (r: Run) => (r.state === "to_mark" ? `${r.toMark} to mark` : { running: "Running", upcoming: "Upcoming", done: "Done", empty: "No students yet" }[r.state]);
 
 export default function LmsAttendancePage() {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
@@ -44,6 +45,7 @@ export default function LmsAttendancePage() {
   const [date, setDate] = useState("");
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [marks, setMarks] = useState<Record<string, Mark>>({});
+  const marksOnScreen = marks;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -86,8 +88,9 @@ export default function LmsAttendancePage() {
     return () => { live = false; };
   }, [day?.sessionId, day?.when]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const save = async (next: "draft" | "final") => {
+  const save = async (next: "draft" | "final", given?: Record<string, Mark>) => {
     if (!sheet || !unit) return;
+    const marks = given ?? marksOnScreen;
     // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
     if (next === "final" && sheet.students.some((s) => !marks[s.enrolmentId])) { setError("Mark every student before finishing the class."); return; }
     setBusy(true); setError(""); setMessage("");
@@ -112,15 +115,8 @@ export default function LmsAttendancePage() {
     <header className="flex flex-wrap items-end justify-between gap-3">
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
       <div><h1 className="font-heading text-2xl font-bold text-foreground-950">Attendance</h1>
-        <p className="text-sm text-foreground-500">Course › CoE or VoE intake › PreReq or Regular batch › unit batch › class</p></div>
-      <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="Course" className="max-w-[22rem] rounded-lg border border-background-300 bg-white px-3 py-2 text-sm" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-          {courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
-        <div className="inline-flex overflow-hidden rounded-lg border border-background-300" role="group" aria-label="Intake">
-          {(["coe", "voe"] as const).map((s) => <button key={s} type="button" aria-pressed={side === s} onClick={() => setSide(s)}
-            className={`px-4 py-2 text-sm font-semibold ${side === s ? "bg-primary-600 text-white" : "bg-white text-foreground-600 hover:bg-background-100"}`}>{s.toUpperCase()}</button>)}</div>
-      </div>
-    </header>
+        <p className="text-sm text-foreground-500">Pick a course, its CoE or VoE intake, a unit batch and the class day.</p></div>
+        </header>
     <UnfinishedSetup courses={unfinished} />
     {error && <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}<button className="underline" onClick={() => setError("")}>Dismiss</button></div>}
     {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
@@ -132,18 +128,30 @@ export default function LmsAttendancePage() {
           <p className="text-2xl font-bold text-foreground-950">{n}</p><p className="text-xs text-foreground-500">{sub}</p></div>)}
     </div> : null}
     {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
-    <div className="grid items-start gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
+    {/* ATTENDANCE-COLUMNS (owner, 2026-12-02: "a vertical view like the other screens"): Courses | Intakes | Batches | Register. */}
+    <div className="grid items-start gap-3 lg:grid-cols-[190px_104px_300px_minmax(0,1fr)]">
+      <aside className={card + " p-2"} aria-label="Courses">
+        <p className="px-2 pb-1 text-xs font-semibold uppercase text-foreground-500">Courses</p>
+        <ul className="max-h-[70vh] overflow-y-auto">{courses.map((c) => <li key={c.id}><button type="button" aria-current={c.id === courseId ? "true" : undefined} onClick={() => setCourseId(c.id)}
+          className={`mb-1 w-full rounded-lg border-l-4 px-2 py-1.5 text-left text-xs ${c.id === courseId ? "border-primary-500 bg-primary-50 font-semibold text-foreground-950" : "border-transparent text-foreground-800 hover:bg-background-100"}`}>{c.label}</button></li>)}
+          {!courses.length ? <li className="px-2 py-1 text-xs text-foreground-500">No course has finished its setup yet.</li> : null}</ul>
+      </aside>
+      <aside className={card + " p-2"} aria-label="Intakes">
+        <p className="px-1 pb-1 text-xs font-semibold uppercase text-foreground-500">Intakes</p>
+        {(["coe", "voe"] as const).map((sd) => <button key={sd} type="button" aria-pressed={side === sd} onClick={() => setSide(sd)}
+          className={`mb-1 flex w-full items-center gap-1.5 rounded-lg border-l-4 px-2 py-2 text-left text-sm font-semibold ${side === sd ? (sd === "coe" ? "border-primary-500 bg-primary-50" : "border-sky-600 bg-sky-50") : "border-transparent hover:bg-background-100"}`}>
+          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${sd === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{sd === "coe" ? "CoE" : "VoE"}</span>Intake</button>)}
+      </aside>
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
-      <aside className={card + " p-3"} data-testid="attendance-batches">
+      <aside className={card + " max-h-[75vh] overflow-y-auto p-3"} data-testid="attendance-batches">
         {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): unit batches with no students are not listed; fixed. */}
-        {board?.inactive ? <p className="mb-2 rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-600">{board.inactive} unit batch{board.inactive === 1 ? " has" : "es have"} no students yet (Inactive) and {board.inactive === 1 ? "is" : "are"} not listed; {board.inactive === 1 ? "it shows" : "they show"} here once a student is assigned.</p> : null}
         {!courseId ? <p className="p-3 text-sm text-foreground-500">No course has finished its setup yet.</p> : board === null ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : !board.batches.length ? <p className="p-3 text-sm text-foreground-500">No {side.toUpperCase()} batches for this course yet.</p>
           : board.batches.map((b, i) => <section key={b.id} className={i ? "mt-3 border-t border-background-200 pt-3" : ""}>
             <p className="flex items-center gap-2 px-2 pb-1 text-sm font-bold text-foreground-900"><span className={`rounded-full px-2 py-0.5 text-2xs font-bold ${TYPE[b.type]?.tone ?? ""}`}>{TYPE[b.type]?.label ?? b.type}</span><span className="truncate">{b.name}</span></p>
             {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
             {!b.runs.length ? <p className="px-3 py-1 text-xs text-foreground-500">Nothing running in the last or next 8 weeks.</p> : b.runs.map((r) =>
               <button key={r.id} type="button" onClick={() => setRunId(r.id)} title={`${r.unitCode} ${r.unitName}`}
-                className={`flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2 text-left ${r.id === runId ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100"}`}>
+                className={`flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2 text-left ${r.state === "empty" ? "opacity-60 " : ""}${r.id === runId ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100"}`}>
                 <span className="min-w-0"><span className="block truncate text-sm font-semibold text-foreground-900">{r.unitCode} <span className="font-normal text-foreground-600">{r.unitName}</span></span>
                   <span className="block text-xs text-foreground-500">{short(r.start)} – {short(r.end)} · {r.students} student{r.students === 1 ? "" : "s"}</span></span>
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-2xs font-bold ${RUN_TAG[r.state]}`}>{runTag(r)}</span>
@@ -190,7 +198,13 @@ export default function LmsAttendancePage() {
                 {sheet.offRegister?.length ? <p className="mt-2 text-xs text-foreground-400">Not in class that day: {sheet.offRegister.map((o) => `${o.name} (${o.reason})`).join(", ")}</p> : null}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-foreground-500">{counts.map(([m, n]) => `${n} ${m}`).join(" · ")}{locked ? " · finished (an RTO Manager can change it)" : ""}</span>
-                  {!locked && !future ? <span className="flex gap-2">
+                  {!locked && !future ? <span className="flex flex-wrap gap-2">
+                    {/* // rule-policy: technical all-present 2026-12-02 owner (ALL-PRESENT): every student Present and the class finished; the attendance checks still apply. No configurable value. */}
+                    {/* ALL-PRESENT (owner, 2026-12-02: "with one click the trainer can mark attendance of all students"): everyone Present and the class finished. */}
+                    <button type="button" disabled={busy} data-testid="attendance-all-present" className="rounded-lg border border-green-600 bg-green-600 px-3 py-2 text-sm font-bold text-white hover:bg-green-700 disabled:opacity-50"
+                    /* // rule-policy: technical all-present 2026-12-02 owner (ALL-PRESENT): every student Present and the class finished; the attendance checks still apply. No configurable value. */
+                      onClick={() => { const all = Object.fromEntries(sheet.students.map((x) => [x.enrolmentId, "present" as Mark])); setMarks(all); void save("final", all); }}>
+                      <i className="ri-check-double-line mr-1" aria-hidden="true" />All present · finish class</button>
                     {sheet.state !== "final" ? <button type="button" disabled={busy} className="rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold disabled:opacity-50" onClick={() => void save("draft")}>Save draft</button> : null}
                     {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
                     <button type="button" disabled={busy} data-testid="attendance-finish" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-bold text-white hover:bg-primary-700 disabled:opacity-50" onClick={() => void save("final")}>

@@ -7,8 +7,11 @@ import { usePdf, type PdfHandle } from "@/components/assessment/pdf/pdfDoc";
 import { CARD, EYEBROW, FOCUS, PRIMARY, SECONDARY, STEP_IN, StickySlot, useAppHeaderOffset, useHeight } from "@/components/assessment/pdf/ui";
 import TaskProgress, { type ProgressTask } from "@/components/assessment/pdf/TaskProgress";
 import { questionName, type AutoKey, type PdfTemplate, type TemplateField } from "@/lib/assessment/pdfTemplate/model";
-import { fieldValue, missingItems, questionInputs, studentFields, wizardSteps, type FitBox, type Missing, type PdfAnswers, type Table, type WizardStep } from "@/lib/assessment/pdfTemplate/student";
+import { declarationTasks, fieldValue, missingItems, questionInputs, studentFields, wizardSteps, type FitBox, type Missing, type PdfAnswers, type Table, type WizardStep } from "@/lib/assessment/pdfTemplate/student";
+import { SUMMARY_DECLARATION_TEXT } from "@/lib/assessment/studentFlow";
 import { mySignature } from "@/lib/assessment/api";
+import { inSwitchView } from "@/lib/viewAs";
+import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
 import type { PdfSignature } from "@/lib/assessment/pdfTemplate/api";
 import type { Responses } from "@/lib/assessment/types";
 
@@ -87,7 +90,8 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
       const mine = missing.filter((m) => m.questionKey === s.key);
       return !mine.length ? "done" : mine.some((m) => m.code === "unanswered") ? "todo" : "partly";
     }
-    if (s.kind === "declaration") return signed.includes(`decl:${s.task}`) ? "done" : "todo";
+    // SIGN-ONCE: a declaration is signed with the submission (review page), not on its own step
+    if (s.kind === "declaration") return signed.includes(`decl:${s.task}`) ? "done" : "info";
     return "info";
   };
 
@@ -350,8 +354,11 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
         <p className="mt-1 text-base text-foreground-600">Read the declaration as printed, then sign it.</p></div>
       {decl ? <PdfCrop pdf={pdf} rect={decl.rect} label={`The Task ${step.task} declaration as printed on page ${step.page}`} /> : <PdfPageImage pdf={pdf} page={step.page} />}
       <div className={`${CARD} space-y-4`}>
-        <div className="grid gap-3 sm:grid-cols-2"><ReadOnly label="Student name" value={record.studentName} /><ReadOnly label="Date" value={mine ? fmtDay(mine.signedAt) : "The day you sign"} /></div>
-        <DeclSign slot={slot} signed={mine} onSign={(v) => onSign(slot, v, decl?.text ?? "")} where={`page ${step.page}`} />
+        <div className="grid gap-3 sm:grid-cols-2"><ReadOnly label="Student name" value={record.studentName} /><ReadOnly label="Date" value={mine ? fmtDay(mine.signedAt) : "Your submission date"} /></div>
+        {/* SIGN-ONCE (owner 2026-12-02): signed once, with the submission, on the last page */}
+        <p className="rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-700" data-testid="declaration-signed-at-submit">{mine
+          ? <><i className="ri-checkbox-circle-line mr-1 text-green-700" aria-hidden="true" />Signed with your submission on {fmtDay(mine.signedAt)}.</>
+          : <>You sign this declaration once, with all the others, on the last page when you submit.</>}</p>
       </div>
     </section>;
   }
@@ -364,6 +371,10 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
   const pack = studentFields(template).find((f) => f.kind === "signature" && f.slot === "pack");
   const packDecl = template.declarations?.find((d) => d.kind === "pack");
   const allAnswered = unanswered === 0 && !missing.some((m) => m.questionKey);
+  // SIGN-ONCE: the declarations are one item ("sign once below"), not one per declaration
+  const unsignedCount = missing.filter((m) => m.code === "declaration" || (m.code === "signature" && m.slot === "pack")).length;
+  const shownMissing = [...missing.filter((m) => !(m.code === "declaration" || (m.code === "signature" && m.slot === "pack"))),
+    ...(unsignedCount ? [{ code: "signature" as const, slot: "all", message: "Sign once below: your signature covers every declaration listed." }] : [])];
   const pct = total ? Math.round(((total - unanswered) / total) * 100) : 100;
   const taskRows = groups.filter((g) => g.task != null).map((g) => {
     const t = template.tasks.find((x) => Number(x.number) === g.task);
@@ -394,19 +405,16 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
           <i className="ri-arrow-right-s-line text-xl text-foreground-400" aria-hidden="true" />
         </button></li>)}</ul>
       {missing.length ? <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5" data-testid="review-missing">
-        <p className="text-sm font-semibold text-amber-900">Before you can submit ({missing.length}):</p>
-        <ul className="mt-2 space-y-1.5">{missing.map((m, i) => <li key={i} className="flex gap-2"><i className="ri-arrow-right-up-line mt-0.5 text-amber-600" aria-hidden="true" /><button type="button" className="cursor-pointer text-left text-sm text-amber-900 underline decoration-amber-300 underline-offset-2 hover:text-amber-950" onClick={() => goMissing(m)} data-testid="missing-item">{m.message}</button></li>)}</ul>
+        <p className="text-sm font-semibold text-amber-900">Before you can submit ({shownMissing.length}):</p>
+        <ul className="mt-2 space-y-1.5">{shownMissing.map((m, i) => <li key={i} className="flex gap-2"><i className="ri-arrow-right-up-line mt-0.5 text-amber-600" aria-hidden="true" /><button type="button" className="cursor-pointer text-left text-sm text-amber-900 underline decoration-amber-300 underline-offset-2 hover:text-amber-950" onClick={() => goMissing(m)} data-testid="missing-item">{m.message}</button></li>)}</ul>
       </div> : null}
-    {pack ? <div className="space-y-3 border-t border-background-200 pt-4" data-testid="pack-declaration">
-      <h2 className="font-heading text-lg font-semibold text-foreground-950">Student declaration</h2>
-      <p className="text-sm text-foreground-600">The declaration for the whole workbook, as printed on page{packDecl?.rects && packDecl.rects.length > 1 ? "s" : ""} {(packDecl?.rects ?? []).map((r) => r.page).join(" and ") || pack.page}. Sign it when you submit.</p>
-      {(packDecl?.rects ?? []).map((r) => <PdfCrop key={r.page} pdf={pdf} rect={r} label={`The student declaration on page ${r.page}`} />)}
-      <DeclSign slot="pack" signed={signatures.find((x) => x.slot === "pack") ?? null} onSign={(v) => onSign("pack", v, packDecl?.text ?? "")} where={`page ${pack.page}`} />
-    </div> : null}
+    <SignOnce template={template} signatures={signatures} onSign={onSign} />
     {serverErrors.length ? <ul role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{serverErrors.map((e) => <li key={e}>{e}</li>)}</ul> : null}
     <div className="flex flex-col-reverse items-stretch gap-3 border-t border-background-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm text-foreground-600">When you submit, your answers are locked and you get a receipt number. The learner evaluation is optional.</p>
-      <button type="button" className={`${PRIMARY} shrink-0`} disabled={busy || missing.length > 0} onClick={() => void onSubmit()} data-testid="submit"><i className="ri-send-plane-fill" aria-hidden="true" />{busy ? "Submitting…" : "Submit for marking"}</button>
+      {/* SWITCH-VIEW-READ-ONLY (owner 2026-12-02): submitting signs the student's declaration, so Switch view shows no Submit button. */}
+      {inSwitchView() ? <p className="shrink-0 text-sm font-semibold text-foreground-700" data-testid="switch-view-submit">Waiting for the student to submit</p>
+        : <button type="button" className={`${PRIMARY} shrink-0`} disabled={busy || missing.length > 0} onClick={() => void onSubmit()} data-testid="submit"><i className="ri-send-plane-fill" aria-hidden="true" />{busy ? "Submitting…" : "Submit for marking"}</button>}
     </div>
     </div>
   </section>;
@@ -430,18 +438,56 @@ const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day:
  * One declaration's signature: signed (who, when); else one tap with the student's saved signature; the first time, drawn once
  * (kept as their saved signature for the next declarations).
  */
+/**
+ * SIGN-ONCE (owner 2026-12-02): the student signs once, on the review & submit page. The page lists every statement the signature
+ * covers (each task declaration, the workbook declaration and the assessment summary sheet's declaration); signing records the one
+ * signature for each declaration slot, each with its own statement, and the workbook declaration's statement also carries the
+ * summary sheet's wording. The PDF prints this signature, dated with the submission, in every student signature box.
+ */
+function SignOnce({ template, signatures, onSign }: { template: PdfTemplate; signatures: PdfSignature[]; onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void> }) {
+  const pack = studentFields(template).find((f) => f.kind === "signature" && f.slot === "pack");
+  const packDecl = template.declarations?.find((d) => d.kind === "pack");
+  const tasks = declarationTasks(template);
+  const hasSummary = template.pages.some((p) => p.kind === "summary");
+  const items = [
+    ...tasks.map((n) => { const d = template.declarations?.find((x) => x.kind !== "pack" && x.task === n); return { slot: `decl:${n}`, title: `Task ${n} declaration${d?.page ? ` (page ${d.page})` : ""}`, text: d?.text ?? "" }; }),
+    ...(pack ? [{ slot: "pack", title: `Student declaration (page ${pack.page})`, text: packDecl?.text ?? "" }] : []),
+  ];
+  const summary = hasSummary ? { title: `Assessment summary sheet${template.pages.find((p) => p.kind === "summary") ? ` (page ${template.pages.findIndex((p) => p.kind === "summary") + 1})` : ""}`, text: SUMMARY_DECLARATION_TEXT } : null;
+  if (!items.length) return null;
+  const signedAll = items.every((i) => signatures.some((s) => s.slot === i.slot));
+  const first = signatures.find((s) => s.slot === items[items.length - 1].slot) ?? null;
+  // the last slot carries the summary sheet's wording too
+  const statementOf = (i: (typeof items)[number], last: boolean) => [i.text, last && summary ? `${summary.title}: ${summary.text}` : ""].filter(Boolean).join("\n\n");
+  const signAll = async (v: SignatureValue | null) => {
+    for (const [k, i] of items.entries()) if (!signatures.some((s) => s.slot === i.slot)) await onSign(i.slot, v, statementOf(i, k === items.length - 1));
+  };
+  return <div className="space-y-3 border-t border-background-200 pt-4" data-testid="sign-once">
+    <h2 className="font-heading text-lg font-semibold text-foreground-950">Sign once to submit</h2>
+    <p className="text-sm text-foreground-600">Your one signature, dated with your submission, covers every statement below and is printed in every student signature box of the workbook. You do not sign again after marking.</p>
+    <ol className="list-decimal space-y-2 pl-5 text-sm text-foreground-800" data-testid="sign-once-statements">
+      {items.map((i) => <li key={i.slot}><span className="font-semibold">{i.title}</span>{i.text ? <span className="mt-0.5 block whitespace-pre-line text-foreground-700">{i.text}</span> : null}</li>)}
+      {summary ? <li data-testid="sign-once-summary"><span className="font-semibold">{summary.title}</span><span className="mt-0.5 block text-foreground-700">{summary.text}</span></li> : null}
+    </ol>
+    <DeclSign slot="all" signed={signedAll ? first : null} onSign={signAll} where="every student signature line" />
+  </div>;
+}
+
 function DeclSign({ slot, signed, onSign, where }: { slot: string; signed: PdfSignature | null; onSign: (v: SignatureValue | null) => Promise<void>; where: string }) {
   const [saved, setSaved] = useState<string | null | undefined>(undefined);
   const [value, setValue] = useState<SignatureValue | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  useEffect(() => { let off = false; void mySignature().then((s) => { if (!off) setSaved(s.signaturePng); }); return () => { off = true; }; }, [signed]);
+  // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view sees whether the student signed, never a pad or a Sign button.
+  const viewing = inSwitchView();
+  useEffect(() => { if (viewing) return; let off = false; void mySignature().then((s) => { if (!off) setSaved(s.signaturePng); }); return () => { off = true; }; }, [signed, viewing]);
   const sign = (v: SignatureValue | null) => { setBusy(true); setErr(""); void onSign(v).catch((e) => setErr(e instanceof Error ? e.message : "Not signed.")).finally(() => setBusy(false)); };
   if (signed) return <div className="rounded-xl border border-green-200 bg-green-50 p-3" data-testid="signed" data-slot={slot}>
     <p className="text-sm font-semibold text-green-800"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />Signed by {signed.signerName} on {fmtDay(signed.signedAt)}</p>
     <SignatureImage png={signed.signaturePng} name={signed.signerName} className="mt-1" />
     <p className="mt-1 text-xs text-green-800">Printed on the signature line ({where}) with this date.</p>
   </div>;
+  if (viewing) return <SwitchViewSignStatus />;
   if (saved === undefined) return <p className="text-sm text-foreground-500">Loading your signature…</p>;
   return <div className="space-y-2" data-testid="sign-declaration" data-slot={slot}>
     <p className="text-sm text-foreground-700">By signing you agree with the declaration above.</p>

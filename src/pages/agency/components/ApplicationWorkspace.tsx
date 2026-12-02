@@ -1,4 +1,5 @@
 import { ruleBool } from "@/lib/businessRules";
+import { inSwitchView } from "@/lib/viewAs";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
 import { FormCountrySearch } from "@/components/shared/CountrySearch";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, useLayoutEffect } from "react";
@@ -2083,7 +2084,9 @@ export default function ApplicationWorkspace({
             onClick: () => { void flushSave().catch(() => undefined).then(() => onReviewDone()); } }
           : one && onePageView.kind === "grid" ? (canSubmitHere && !readOnly && (studentSigns || !sentToStudent) ? { label: studentSigns ? "Next: sign" : "Next: send to the student", icon: "ri-arrow-right-line", testId: "one-page-next", onClick: () => showOnePage("sign") } : null)
           : isReview
-            ? !readOnly && canSubmitHere
+            // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view as the student gets no Sign and submit button (the
+            // signing card says the student signs in their own account).
+            ? !readOnly && canSubmitHere && !(studentSigns && inSwitchView())
               ? {
                 label: !studentSigns ? "Send to student to review & sign" : resubmitHere ? "Sign and resubmit" : "Sign and submit",
                 icon: "ri-send-plane-line",

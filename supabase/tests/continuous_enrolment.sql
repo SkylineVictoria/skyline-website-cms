@@ -576,8 +576,9 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
   perform pg_temp.chk('attendance-views', 'the board counts the class as finished', exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'voe')->'batches') b,
    jsonb_array_elements(b->'runs') rr where (rr->>'id')::uuid = ua and (rr->>'finished')::int = 1 and (rr->>'toMark')::int = 0));
-  perform pg_temp.chk('batch-active', 'LMS › Attendance lists only Active unit batches and counts the Inactive ones',
-   not exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'voe')->'batches') b, jsonb_array_elements(b->'runs') rr where (rr->>'id')::uuid = ub)
+  -- ATTENDANCE-ALL-BATCHES (20261202180000, owner): a unit batch with no students is listed too, marked empty
+  perform pg_temp.chk('batch-active', 'LMS › Attendance lists an Inactive unit batch as empty and counts the Inactive ones',
+   exists (select 1 from jsonb_array_elements(public.attendance_board(cB, 'voe')->'batches') b, jsonb_array_elements(b->'runs') rr where (rr->>'id')::uuid = ub and rr->>'state' = 'empty')
    and (public.attendance_board(cB, 'voe')->>'inactive')::int >= 1
    and (public.batch_activity(array[pa])->pa::text->>'activeRuns')::int >= 1);
   -- the first student assigned makes it Active: the trainer sees the class

@@ -24,6 +24,8 @@ export interface BundleResult { questionId: string; criterionId?: string | null;
 export interface BundleTask { taskId: string; outcome: "S" | "NYS" | null; feedback?: string; signedAt?: string | null }
 export interface BundleAttempt {
   id: string; attemptNo: number; state: string; submittedAt?: string | null; returnedAt?: string | null; finalisedAt?: string | null;
+  /** ASM-END-DATE-RESET: the attempt's round (1 until the first Reset); SUMMARY-COLUMNS counts columns within the round. */
+  round?: number;
   /** ASM-DATES: the trainer's marking / result date (YYYY-MM-DD, institution time zone) */
   markedOn?: string | null;
   /** ASM-OFFICE-USE: the official attempt date an admin set (office use / correction); empty = the submission day. */
@@ -31,13 +33,17 @@ export interface BundleAttempt {
   outcome?: "S" | "NYS" | null; overallFeedback?: string; rowVersion?: number;
   results: BundleResult[]; taskResults: BundleTask[]; assessorResponses?: { pdf?: Record<string, string>; pdfChoice?: Record<string, string>; [k: string]: unknown };
   snapshot: Snapshot | null; signoff: PdfSig | null; acknowledgement: PdfSig | null;
+  /** ASM-RESULT-NOTICE: when the result notice (result, feedback, appeal rights) was sent; acknowledgement = only ones signed before. */
+  resultNotifiedAt?: string | null;
   /** The official stored PDF (the acknowledged copy when there is one, else the sign-off copy); outputs = every stored copy. */
   output: StoredPdf | null; outputs?: StoredPdf[];
   /** ASM-RESUBMISSION-CARRY: what this attempt carried forward, locked */
   carry?: { sourceAttemptId: string; sourceAttemptNo: number; evaluationLocked: boolean; questions: { questionId: string; attemptNo: number; markedBy: string | null; markedAt: string | null; feedback: string }[] } | null;
 }
-export interface StoredPdf { kind?: "final" | "acknowledged" | "office_use"; path: string; pdfSha256: string; snapshotHash: string; markingHash?: string; acknowledgementHash?: string; createdAt: string }
-export interface PdfBundle { attemptId: string; attemptNo: number; studentId?: string; unitId?: string | null; role: "trainer" | "student"; canAssess: boolean; template: PdfTemplate; attempts: BundleAttempt[]; officeUse?: import("./officeUsePage").OfficeUsePdf | null }
+export interface StoredPdf { kind?: "final" | "acknowledged" | "office_use"; revision?: number; path: string; pdfSha256: string; snapshotHash: string; markingHash?: string; acknowledgementHash?: string; createdAt: string }
+export interface PdfBundle { attemptId: string; attemptNo: number; studentId?: string; unitId?: string | null; role: "trainer" | "student"; canAssess: boolean; template: PdfTemplate; attempts: BundleAttempt[]; officeUse?: import("./officeUsePage").OfficeUsePdf | null; officeLayout?: OfficeLayout | null }
+/** OFFICE-USE-IN-BOX (owner 2026-12-02): the office-use fields of a workbook version (null until placed). */
+export interface OfficeLayout { versionId: string; fields: import("./stamp").OfficeField[]; found: boolean; source: "auto" | "admin"; scannedAt: string | null; confirmedAt: string | null; confirmedBy: string | null }
 
 export type StampValue = { kind: "text"; text: string; by: "student" | "trainer" | "record" } | { kind: "tick"; by: "student" | "trainer" | "record" } | { kind: "png"; png: string; name: string; by: "student" | "trainer" };
 
@@ -54,6 +60,12 @@ export const fmtDay = (v: string | null | undefined) => {
 };
 /** The attempt's submission date (its locked snapshot's, else the attempt's). */
 const submitted = (a: BundleAttempt | undefined) => (a?.attemptOn ? fmtDay(a.attemptOn) : fmtDate(a?.snapshot?.record?.submittedAt ?? a?.submittedAt));
+
+/** SIGN-ONCE (owner 2026-12-02): the attempt's submission signature: the workbook declaration signed at submit, else any it signed. */
+export const submissionSig = (a: BundleAttempt | undefined): PdfSig | null => {
+  const s = a?.snapshot?.signatures ?? {};
+  return s.pack ?? Object.keys(s).sort().map((k) => s[k]).find((x) => x?.signaturePng) ?? null;
+};
 
 const resultOf = (a: BundleAttempt | undefined, key: string | null | undefined) => key ? a?.results.find((r) => r.questionId === key && !r.criterionId)?.outcome ?? null : null;
 const taskOf = (a: BundleAttempt | undefined, task: number | null | undefined) => task == null ? undefined : a?.taskResults.find((t) => t.taskId === String(task));
@@ -135,8 +147,12 @@ export function stampValues(b: PdfBundle, opts: { attemptNo?: number; trainer?: 
   const t = b.template;
   const n = opts.attemptNo ?? b.attemptNo;
   const withTrainer = opts.trainer ?? true;
-  const byNo = (k: number | null | undefined) => b.attempts.find((a) => a.attemptNo === (k ?? n));
-  const cur = byNo(n);
+  const cur = b.attempts.find((a) => a.attemptNo === n);
+  // SUMMARY-COLUMNS (owner 2026-12-02): a field's attempt column (1st, 2nd, 3rd) is the counted attempt in that position: voided
+  // attempts and attempts before a Reset fill no column, the counted ones fill the columns in order (attempt 1 voided: attempt 2 is
+  // the 1st column). Without a column the field belongs to the drawn attempt.
+  const counted = b.attempts.filter((a) => a.state !== "void" && (a.round ?? 1) === (cur?.round ?? 1)).sort((x, y) => x.attemptNo - y.attemptNo);
+  const byNo = (k: number | null | undefined) => (k == null ? cur : counted[k - 1]);
   const snap = cur?.snapshot ?? null;
   const rec = snap?.record ?? {};
   const out = new Map<string, StampValue>();
@@ -144,9 +160,12 @@ export function stampValues(b: PdfBundle, opts: { attemptNo?: number; trainer?: 
   const decided = [...b.attempts].filter((a) => a.attemptNo <= n && (a.state === "returned" || a.state === "final")).pop();
   const sigOf = (slot: string | null | undefined, attempt: number | null | undefined): PdfSig | null => {
     if (!slot) return null;
-    if (slot === "ack") return byNo(attempt)?.acknowledgement ?? null;
     if (slot === "signoff") return withTrainer ? byNo(attempt)?.signoff ?? null : null;
-    return snap?.signatures?.[slot] ?? null;
+    // SIGN-ONCE (owner 2026-12-02): the student signs once, at submission; that signature is every student signature of the workbook:
+    // the summary sheet's student box of each counted attempt column (the old acknowledgement slot) and any declaration not signed on
+    // its own (earlier attempts keep the declarations they signed). No student box is left empty.
+    if (slot === "ack") return submissionSig(byNo(attempt));
+    return snap?.signatures?.[slot] ?? submissionSig(cur);
   };
   for (const f of t.fields) {
     let v: StampValue | null = null;
@@ -156,7 +175,8 @@ export function stampValues(b: PdfBundle, opts: { attemptNo?: number; trainer?: 
       const s = sigOf(f.slot ?? (by === "student" ? "pack" : "signoff"), f.attempt);
       v = s ? (s.signaturePng ? { kind: "png", png: s.signaturePng, name: s.signerName, by } : text(s.signerName, by)) : null;
     } else if (f.role === "student") {
-      if (f.step === "acknowledge") v = f.kind === "date" ? text(fmtDate(byNo(f.attempt)?.acknowledgement?.signedAt), "student") : null;
+      // SIGN-ONCE: the summary sheet's student date is that attempt's submission date
+      if (f.step === "acknowledge") v = f.kind === "date" ? text(submitted(byNo(f.attempt)), "student") : null;
       else if (f.kind === "date") v = text(submitted(cur), "student");
       else if ((f.kind === "yes_no" || f.kind === "rating") && f.group) v = snap?.answers.pdfChoice?.[f.group] === f.option ? tick("student") : null;
       else if (f.kind === "checkbox") v = snap?.answers.pdf?.[f.id] === "true" ? tick("student") : null;
@@ -186,9 +206,10 @@ function autoValue(f: TemplateField, rec: SnapshotRecord, cur: BundleAttempt | u
     case "start_date": return text(fmtDate(rec.startedAt), "record");
     case "end_date": case "submission_date": return text(submitted(cur), "record");
     case "signoff_date": return text(marked(cur), "record");
-    case "acknowledged_date": return text(fmtDate(cur?.acknowledgement?.signedAt), "record");
-    // the declarations are dated with the submission, the assessor's signature with the marking date, the acknowledgement when made
-    case "signed_date": return text(f.slot === "ack" ? fmtDate(byNo(f.attempt)?.acknowledgement?.signedAt) : f.slot === "signoff" ? marked(byNo(f.attempt)) : submitted(byNo(f.attempt)), "record");
+    // SIGN-ONCE (owner 2026-12-02): every student signature is dated with the submission (the summary sheet's student box too)
+    case "acknowledged_date": return text(submitted(cur), "record");
+    // the declarations and the student's summary box are dated with the submission, the assessor's signature with the marking date
+    case "signed_date": return text(f.slot === "signoff" ? marked(byNo(f.attempt)) : submitted(byNo(f.attempt)), "record");
     // a stored date, never the day the PDF is drawn: the marking date once there is one, else the submission date
     case "today": return text(marked(cur) || submitted(cur), "record");
     case "submission_method": return f.option === "lms" ? tick("record") : null;

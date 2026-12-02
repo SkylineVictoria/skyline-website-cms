@@ -1,5 +1,5 @@
 // Step 4 of the new course wizard (the CoE master calendar): the start date and the term breaks of a course, each in a table, and the master calendar
-// they give for one cycle: every unit's start and end date, one unit after another in its weeks (from its SLIT hours), prerequisites
+// they give for one cycle: every unit's start and end date, one unit after another in its weeks (from its RTO hours), prerequisites
 // first, term breaks left out. The server (public.rto_master_timetable) calculates the dates; Save keeps them as the master
 // timetable, which the Master calendar tab shows and edits afterwards. The course has no end: when its last unit ends the
 // units start again (the next cycle), so only the cycle has a last day.
@@ -51,7 +51,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
   /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
   later?: () => void;
   /** This calendar is CoE only (owner, 2026-11-20: "remove VoE fully"): 20 class hours a week, every unit's weeks fixed at its
-   * SLIT hours ÷ 20. The wizard is told so (its intake is CoE). */
+   * your RTO hours ÷ 20. The wizard is told so (its intake is CoE). */
   onStudyLoad?: (load: StudyLoad) => void;
   /** The CRICOS registered duration in weeks: the class hours a week are raised so one cycle fits in it (owner, 2026-11-20). */
   registeredWeeks?: number | null;
@@ -81,7 +81,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
       const first = data.startDate ?? initialStart ?? "";
       setMaster(data); setStart(first);
       setFilledFor(data.breaks.length ? data.startDate : null);
-      // Weeks are fixed: SLIT hours ÷ 20 (CoE), to the half week; a unit without hours keeps its weeks.
+      // Weeks are fixed: your RTO hours ÷ 20 (CoE), to the half week; a unit without hours keeps its weeks.
       const fixed = data.rows.map(r => ({ unitId: r.unitId, weeks: fixedWeeks(r.hours, Number(r.weeks)) }));
       setOrder(fixed);
       if (data.startDate && fixed.some((o, i) => o.weeks !== Number(data.rows[i].weeks))) void preview(data.startDate, fixed);
@@ -249,7 +249,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
           {notMonday ? <span role="alert" className="text-sm font-semibold text-red-700">The CoE master calendar starts on a Monday. Pick a Monday.</span> : null}
           <p className="text-sm text-foreground-700">One cycle: <b>{weeksLabel(totalWeeks)} teaching weeks</b>
             {start && master.endDate ? <> · {Math.round(((Date.parse(master.endDate) - Date.parse(start)) / 86400000 + 1) / 7)} weeks with breaks · ends <b>{shortDate(master.endDate)}</b></> : null}</p>
-          <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800" title={`Every unit's weeks are its SLIT hours ÷ ${COE_HOURS}`}>CoE · {COE_HOURS} h a week</span>
+          <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800" title={`Every unit's weeks are its RTO hours ÷ ${COE_HOURS}`}>CoE · {COE_HOURS} h a week</span>
         </div>
         <MasterCyclesPanel cycles={cycles} onCycles={value => { setCycles(value); setSaved(false); }} start={start} cycleEnd={master.endDate} plan={plan} canEdit={canEdit} busy={busy} />
       </section>
@@ -318,7 +318,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
         {!order.length ? <p className="rounded-lg border border-background-200 p-4 text-center text-sm text-foreground-500">This course has no active units. Add units first.</p>
           : <div className="max-h-[40vh] overflow-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[860px] text-sm">
-            <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>SLIT hours</th><th className={th + " text-right"}>Weeks</th><th className={th}>Pre-requisite</th><th className={th}>Start date</th><th className={th}>End date</th>{canEdit ? <th className={th}><span className="sr-only">Move</span></th> : null}</tr></thead>
+            <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>Your RTO hours</th><th className={th + " text-right"}>Weeks</th><th className={th}>Pre-requisite</th><th className={th}>Start date</th><th className={th}>End date</th>{canEdit ? <th className={th}><span className="sr-only">Move</span></th> : null}</tr></thead>
             <tbody>{lines.map(l => l.kind === "break"
               ? <tr key={"b:" + l.item.id} className="border-t border-background-100 bg-amber-100 text-amber-950">
                 <td className="px-2 py-1.5" /><td className="px-2 py-1.5 font-semibold" colSpan={2}>{l.item.label}</td>
@@ -345,7 +345,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
               </tr>)}</tbody>
           </table>
         </div>}
-        <p className="mt-1 text-xs text-foreground-500">Weeks are fixed (SLIT hours ÷ {COE_HOURS}). Change any unit's start or end date and the whole timetable moves with it; move a unit with the arrows. A unit cannot come before a unit it needs.</p>
+        <p className="mt-1 text-xs text-foreground-500">Weeks are fixed (Your RTO hours ÷ {COE_HOURS}). Change any unit's start or end date and the whole timetable moves with it; move a unit with the arrows. A unit cannot come before a unit it needs.</p>
       </section>
     </div> : null}
   </Modal>;

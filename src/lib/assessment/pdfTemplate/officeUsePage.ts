@@ -7,7 +7,6 @@ export interface OfficeUsePdf {
   initials: string | null; doneName: string | null; officeDate: string | null; doneAt: string | null; signaturePng: string | null; outcome: "C" | "NYC" | string;
   attempts: { attemptNo: number; outcome: string | null; attemptOn: string | null; markedOn: string | null; markedBy: string | null }[];
 }
-
 const day = (v: string | null | undefined) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v ?? "");
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";

@@ -123,6 +123,16 @@ TODO, IN_PROGRESS, BLOCKED, DONE (DONE needs verified acceptance). Local status 
 - Application answers (enrollment_applications.data values) are checked on every write by trigger avetmiss_application_values;
   the student record, enrolments, unit results and locations by their own triggers / constraints.
 
+## Assessment rules (owner, 2026-12-02; details docs/ASSESSMENTS.md)
+- Marking only from an active HR staff profile ("Mark this submission"; otherwise "You need an active staff profile to mark. Ask HR to add one.").
+- The student signs once, at submission: one signature on the submit page covers every listed statement (task declarations, workbook declaration, summary sheet: assessed, advised of result, aware of appeal rights) and is printed, dated with the submission, in every student box (declarations; summary sheet per counted attempt column). Never signs after marking.
+- Satisfactory (or NYS on the last counted attempt) -> office use -> done. Not Yet Satisfactory -> resubmit, 3 counted attempts: voided / pre-Reset attempts do not count and fill no summary column; only an Admin / RTO Manager voids or resets, with a reason kept on the attempt; the history stays on staff screens and in the audit log, never on a PDF. Trainer picks the marking date (not before the attempt, not future, locked once released).
+- Office use is done in person: required tick "I confirm the student was shown their result and advised of their appeal rights in person." (stored with who / when), initials, signature, office-use date (server: on or after the final marking date, not after today, Melbourne); the form changes no dates (corrections: Admin, with a reason).
+- Switch view signing is read-only (status lines, no Sign buttons). Unfinished courses stay wizard-only.
+- Office use is stamped into the workbook's own office-use box through auto-placed fields (confirmed in the assessment's PDF tab); the extra page only when no box is found.
+- Stored official copies are immutable: a new copy is a new SHA-256-named file and a logged revision, never an overwrite.
+- "Your RTO hours", never "SLIT hours".
+
 ## Standing facts
 Cron on hosted (all active): hr-holiday-sync, hr-pay-periods-topup, hr-retention-purge, notification-delivery-worker (every minute), portal-document-extraction-worker, public-assistant-index-worker, signing-notifications.
 15-minute recovery task `Skyline-xcpydisstlvtvcsqnjob-Recovery-15m`: DISABLED 2026-11-12 (pre-release mode, see Safety); its manifest hosted-refreshed.json lacks every hosted version after 20261113320000 (incl. sixteen 20261112* versions from other sessions) and must gain them before it is re-enabled.

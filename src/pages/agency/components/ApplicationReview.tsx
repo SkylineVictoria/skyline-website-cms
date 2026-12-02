@@ -10,6 +10,8 @@ import { EXPIRY_FIELDS, expiryLabel, expiryTone, expiryTooltip, getDocumentExpir
 import "@/pages/agency/lib/admissionsRules"; // Business Rules: expiry warning months, English result validity
 import { DeclarationTicks, SignPasswordFields, type SignPassword } from "@/pages/agency/components/ApplicationHandoff";
 import DrawSignature from "@/pages/agency/components/DrawSignature";
+import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
+import { inSwitchView } from "@/lib/viewAs";
 import { qualificationDetail, qualificationTitle, submittedQualifications, type Qualification } from "@/pages/agency/lib/qualifications";
 
 /** APPLICATION-STUDENT-SIGNS: the student's ticked declarations ({ key: hash of the exact text shown }); complete when all ticked. */
@@ -210,6 +212,10 @@ export default function ApplicationReview({
             </ul>
           )}
         </div>
+      ) : canSubmit && studentSigns && inSwitchView() ? (
+        // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): no declaration ticks, pad or password in Switch view; the Sign button stays disabled.
+        // rule-policy: technical view-as-guard SWITCH-VIEW-READ-ONLY (owner 2026-12-02): shows what the database refuses in Switch view; no value of its own.
+        <div className="mt-4"><SwitchViewSignStatus /></div>
       ) : canSubmit && studentSigns ? (
         <fieldset className="mt-4 space-y-2">
           <legend className="text-sm font-semibold text-foreground-900">Read and sign</legend>

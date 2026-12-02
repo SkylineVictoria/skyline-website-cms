@@ -90,14 +90,14 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
       if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.saved ? cyclePlan.cyclesPlanned : 10); }
       // A unit listed before one of its prerequisites is moved after it; staff save to keep the new order.
       const current = data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) }));
-      // The prerequisite units come first. Weeks start at SLIT hours ÷ 20 (CoE) for a unit without weeks yet; weeks staff set by
+      // The prerequisite units come first. Weeks start at your RTO hours ÷ 20 (CoE) for a unit without weeks yet; weeks staff set by
       // changing a unit's dates are kept (owner, 2026-11-30: start / end date pickers per unit).
       const sorted = prerequisitesFirst(data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) > 0 ? Number(row.weeks) : fixedWeeks(row.hours, Number(row.weeks)) })), new Map(data.rows.map(row => [row.unitId, row])));
       const moved = sorted.some((item, i) => item.unitId !== current[i].unitId);
       const reweeked = sorted.some(item => item.weeks !== current.find(row => row.unitId === item.unitId)?.weeks);
       if (moved || reweeked) {
         setOrder(sorted); setDirty(true);
-        setNotice([moved ? "Prerequisite units were moved to the start of the course." : "", reweeked ? `Units without weeks were given their SLIT hours ÷ ${COE_HOURS}.` : "", "Save to keep this."].filter(Boolean).join(" "));
+        setNotice([moved ? "Prerequisite units were moved to the start of the course." : "", reweeked ? `Units without weeks were given their RTO hours ÷ ${COE_HOURS}.` : "", "Save to keep this."].filter(Boolean).join(" "));
         if (sorted.every(row => row.weeks > 0)) void preview(data.startDate ?? "", sorted);
       }
     }
@@ -157,6 +157,21 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
     const to = index + by;
     if (moveBlocked(index, by)) return;
     const next = [...order]; [next[index], next[to]] = [next[to], next[index]];
+    change(start, next);
+  };
+  // DRAG-ORDER (owner, 2026-12-02: "drag and drop units up or down without the arrows, and a box to type where a unit goes"): a unit moves to
+  // any place; the order is refused when a unit would come before a unit it needs, or a prerequisite unit after an ordinary one.
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
+  const moveTo = (from: number, to: number) => {
+    if (busy || from === to || to < 0 || to >= order.length) return;
+    const next = [...order]; const [item] = next.splice(from, 1); next.splice(to, 0, item);
+    const rows = next.map(o => byId.get(o.unitId));
+    for (let i = 0; i < rows.length; i++) for (let j = i + 1; j < rows.length; j++) {
+      if (needs(rows[i], rows[j])) { setError(`${rows[i]?.code} needs ${rows[j]?.code} first: it can't go there.`); return; }
+      if (isPrereq(rows[j], byId.values()) && !isPrereq(rows[i], byId.values())) { setError(`${rows[j]?.code} is a prerequisite unit: prerequisite units are taught first.`); return; }
+    }
+    setError("");
     change(start, next);
   };
 
@@ -268,8 +283,22 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
           <td className="whitespace-nowrap px-2 py-2">{shortDate(line.item.startDate)}</td><td className="whitespace-nowrap px-2 py-2">{shortDate(line.item.endDate)}</td>
           {canEdit ? <td className="px-2 py-2 text-right">{line.item.courseId ? <button type="button" disabled={busy} onClick={() => void removeBreak(line.item)} aria-label={`Remove ${line.item.label}`}
             className="rounded p-1 text-red-700 hover:bg-amber-200 disabled:opacity-50"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}</td> : null}
-        </tr> : <tr key={line.row.unitId} className={"border-b border-background-100 align-top hover:bg-background-100/60 " + (line.row.inMaster || !master.saved ? "" : "bg-amber-50")}>
-          <td className="px-2 py-2.5 text-foreground-500 tabular-nums">{line.index + 1}</td>
+        </tr> : <tr key={line.row.unitId} className={"border-b border-background-100 align-top hover:bg-background-100/60 " + (line.row.inMaster || !master.saved ? "" : "bg-amber-50")
+            + (dropAt === line.index && dragFrom !== null && dragFrom !== line.index ? (dragFrom > line.index ? " border-t-2 border-t-primary-500" : " border-b-2 border-b-primary-500") : "")
+            + (dragFrom === line.index ? " opacity-50" : "")}
+          /* // rule-policy: technical drag-order 2026-12-02 owner (DRAG-ORDER): the unit order changed by drag or typed place; prerequisite rules checked. No configurable value. */
+          draggable={canEdit && !busy} onDragStart={e => { setDragFrom(line.index); e.dataTransfer.effectAllowed = "move"; }}
+          onDragOver={e => { if (dragFrom === null) return; e.preventDefault(); setDropAt(line.index); }}
+          onDrop={e => { e.preventDefault(); if (dragFrom !== null) moveTo(dragFrom, line.index); setDragFrom(null); setDropAt(null); }}
+          onDragEnd={() => { setDragFrom(null); setDropAt(null); }}>
+          <td className="px-2 py-2.5 text-foreground-500 tabular-nums">{canEdit ? <span className="inline-flex items-center gap-1">
+            <i className="ri-draggable cursor-grab text-foreground-400" aria-hidden="true" title="Drag to move" />
+            {/* // rule-policy: technical drag-order 2026-12-02 owner (DRAG-ORDER): the unit order changed by drag or typed place; prerequisite rules checked. No configurable value. */}
+            <input type="number" min={1} max={order.length} key={`${line.row.unitId}-${line.index}`} defaultValue={line.index + 1} disabled={busy}
+              aria-label={`${line.row.code}: place in the order`} title="Type where this unit goes, then Enter"
+              onKeyDown={e => { if (e.key === "Enter") { const v = Number((e.target as HTMLInputElement).value); if (v >= 1) moveTo(line.index, Math.min(v, order.length) - 1); } }}
+              onBlur={e => { const v = Number(e.target.value); if (v >= 1 && v - 1 !== line.index) moveTo(line.index, Math.min(v, order.length) - 1); else e.target.value = String(line.index + 1); }}
+              className="w-12 rounded border border-background-300 bg-white px-1 py-0.5 text-center text-xs" /></span> : line.index + 1}</td>
           <td className="px-2 py-2.5">
             <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="font-semibold text-foreground-950">{line.row.code}</span>

@@ -71,8 +71,10 @@ export interface DraftWeek { sessions: { weekday: number; startTime: string; end
 /** Draft mode: there is no intake yet. The week is only handed back (onDraft); `others` is another draft week (CoE for the VoE screen) whose rooms and trainers are taken. */
 export interface DraftMode { startDate: string; initial?: DraftWeek | null; others?: DraftWeek | null; onDraft: (week: DraftWeek) => void | Promise<void> }
 
-export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditProp, onSaved, saveLabel = "Book the week", footerStart, draft, later }: {
+export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditProp, onSaved, saveLabel = "Book the week", footerStart, draft, later, view = false }: {
   intakeId: string | null; courseId: string; load: StudyLoad; canEdit: boolean;
+  /** BATCH-WEEK-DETAIL (owner 2026-12-02): only shows the week (Cohort / Intake), without the booking note, buttons or hints. */
+  view?: boolean;
   onSaved?: (made: GenerateResult) => void; saveLabel?: string; footerStart?: ReactNode; draft?: DraftMode;
   /** SAVE-LATER (owner 2026-12-02): leaves the wizard, handing back the week on screen (kept, not booked) in draft mode. */
   later?: (week: DraftWeek | null) => void;
@@ -425,13 +427,33 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
       {unsetNote ? <span className="basis-full text-xs font-semibold text-amber-800">{unsetNote}</span> : null}
     </div> : null}
     {/* // rule-policy: technical booked-read-only 2026-12-02 owner (BOOKED-READ-ONLY): a booked Regular week is shown read-only; fixed, no configurable value. */}
-    {alreadyBooked ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">This batch's week is already booked and its classes are made; they follow the master calendar, so nothing here needs saving. To give students a different plan, use a Catch-up batch.</p> : null}
+    {alreadyBooked && !view ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">This batch's week is already booked and its classes are made; they follow the master calendar, so nothing here needs saving. To give students a different plan, use a Catch-up batch.</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {autoNote ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"><i className="ri-magic-line mr-1" aria-hidden="true" />{autoNote}</p> : null}
     {clashLines.length ? <ul role="alert" className="list-disc rounded-lg border border-red-200 bg-red-50 py-2 pl-8 pr-3 text-sm text-red-700">{clashLines.map(c => <li key={c}>{c}</li>)}</ul> : null}
     {done ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Week booked: rooms, trainers and class times saved, and the dated classes made.</p> : null}
 
-    <div className="overflow-x-auto rounded-lg border border-background-200">
+    {/* BATCH-WEEK-DETAIL (owner 2026-12-02: "make it fit the screen"): the view-only week is plain text that wraps, no drop-downs. */}
+    {view ? <div className="overflow-hidden rounded-lg border border-background-200">
+      <table className="w-full table-fixed text-sm">
+        <thead className="bg-background-100"><tr><th className={th + " w-[16%]"}>Day</th><th className={th + " w-[14%]"}>Kind</th><th className={th}>Room</th><th className={th + " w-[20%]"}>Trainer</th><th className={th + " w-[18%]"}>Time</th><th className={th + " w-[8%] text-right"}>h</th></tr></thead>
+        <tbody>{vis.filter(r => filled(r)).map((r, i, list) => {
+          const first = i === 0 || list[i - 1].weekday !== r.weekday;
+          const msg = problem(r);
+          return <tr key={r.key} className={(first ? "border-t border-background-200 " : "") + "align-top"}>
+            <td className="px-2 py-1.5 font-semibold text-foreground-900">{first ? DAY_NAMES[r.weekday - 1] : ""}</td>
+            <td className="px-2 py-1.5">{TYPES.find(x => x.id === r.type)?.label ?? r.type}</td>
+            <td className="break-words px-2 py-1.5">{roomsFor(r.type).find(x => x.id === r.roomId)?.label ?? "—"}
+              {msg ? <span role="alert" className="mt-0.5 block text-xs font-semibold text-red-700">{msg}</span> : null}</td>
+            <td className="break-words px-2 py-1.5">{staff.find(x => x.id === r.trainerId)?.name ?? "—"}</td>
+            <td className="px-2 py-1.5">{r.start ? clock(r.start) : "—"} – {r.end ? clock(r.end) : "—"}</td>
+            {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the class's hours, shown only; no configurable value. */}
+            <td className="px-2 py-1.5 text-right tabular-nums">{hoursOf(r) || ""}</td>
+          </tr>;
+        })}
+        {!vis.some(r => filled(r)) ? <tr><td colSpan={6} className="px-2 py-4 text-center text-sm text-foreground-500">No classes in this week.</td></tr> : null}</tbody>
+      </table>
+    </div> : <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[900px] text-sm">
         <thead className="bg-background-100"><tr><th className={th}>Day</th><th className={th}>Kind</th><th className={th}>Room</th><th className={th}>Trainer</th><th className={th}>Start</th><th className={th}>End</th><th className={th + " text-right"}>Hours</th><th className={th}><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{vis.map((r, i) => {
@@ -464,9 +486,9 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
           </tr>;
         })}</tbody>
       </table>
-    </div>
+    </div>}
     {canEdit && !showWeekend && !rows.some(r => r.weekday > 5 && filled(r)) ? <button type="button" onClick={() => setShowWeekend(true)} className="text-xs font-semibold text-primary-700 hover:underline">+ Add Saturday or Sunday classes</button> : null}
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    {view ? null : <><div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2">{footerStart}
         {/* // rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value. */}
         {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => later(draft && sessions.length ? { sessions, capacity: "", trainerIds: [...new Set(sessions.map(x => x.trainerId))] } : null)}>Save and finish later</Button> : null}</div>
@@ -477,7 +499,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
             <Button icon="ri-calendar-check-line" disabled={!!why || busy} onClick={() => void book()}>{busy ? "Booking…" : saveLabel}</Button></>}
       </div>
     </div>
-    <p className="text-xs text-foreground-500">Leave a day empty for no class. Theory and assessment classes go in theory rooms; practical classes in practical rooms.</p>
+    <p className="text-xs text-foreground-500">Leave a day empty for no class. Theory and assessment classes go in theory rooms; practical classes in practical rooms.</p></>}
   </div>;
 }
 

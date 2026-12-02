@@ -28,6 +28,8 @@ export interface Attempt {
   id: string; assignmentId: string; versionId: string; studentId: string; attemptNo: number; state: AttemptState;
   /** ASM-END-DATE-RESET: attemptNo counts within the round (1..max after each reset); round 1 until the first reset. */
   absoluteAttemptNo?: number; round?: number;
+  /** ASM-VOID-RESET-REASONS: staff only: the void reason and the Reset that came after the attempt (not sent to the student). */
+  voidReason?: string | null; voidedAt?: string | null; reset?: { mode: "keep" | "remove"; reason: string; at: string; afterAttemptNo: number; by: string | null } | null;
   responses: Responses; assessorResponses: Responses; responsesHash: string | null; declaration: Record<string, unknown> | null; receiptNo: string | null;
   dueAt: string | null; outcome: Outcome | null; overallFeedback: string; startedAt: string; submittedAt: string | null; returnedAt: string | null; finalisedAt: string | null; acknowledgedAt?: string | null; rowVersion: number;
   evidence: EvidenceFile[]; results: ResultRow[]; taskResults: TaskResultRow[]; feedback: FeedbackRow[]; reassessments: ReassessmentRow[];

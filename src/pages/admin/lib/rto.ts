@@ -329,12 +329,12 @@ export function suggestHours(slitHours: number): HoursSplit {
   const practicalHours = Math.round(total * Number(split.practicalPercent) / 100);
   return { slitHours: total, theoryHours, practicalHours, assessmentHours: total - theoryHours - practicalHours };
 }
-/** A unit's duration from its SLIT hours: 20 hours is one week, rounded up to the half week (0.5 to 104 weeks, as stored). */
+/** A unit's duration from its RTO hours: 20 hours is one week, rounded up to the half week (0.5 to 104 weeks, as stored). */
 export let HOURS_PER_WEEK = 20;
 onRules(() => { HOURS_PER_WEEK = ruleNumber("lms.unit_duration_weekly_hours", 20); });
 export const roundWeeks = (w: number) => { const step = ruleNumber("lms.unit_duration_rounding_weeks", 0.5) || 0.5; return Math.ceil(w / step - 1e-9) * step; };
 export const weeksForHours = (hours: number) => Math.min(ruleNumber("lms.unit_duration_ceiling", 104), Math.max(ruleNumber("lms.unit_duration_rounding_weeks", 0.5), roundWeeks(hours / HOURS_PER_WEEK)));
-/** A course's duration from its units' total SLIT hours: 20 hours a week, rounded up to the half week ("13.5 weeks"). */
+/** A course's duration from its units' total RTO hours: 20 hours a week, rounded up to the half week ("13.5 weeks"). */
 export const courseWeeksLabel = (hours: number) => {
   const weeks = roundWeeks(hours / HOURS_PER_WEEK);
   return `${weeks} week${weeks === 1 ? "" : "s"}`;

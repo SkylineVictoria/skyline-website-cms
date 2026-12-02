@@ -70,6 +70,9 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
   const [officeDate, setOfficeDate] = useState(today());
   const [note, setNote] = useState("");
   const [reason, setReason] = useState("");
+  // UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02): the unit start date and delivery location when the unit has none (no batch, or no dates)
+  const [startDate, setStartDate] = useState("");
+  const [locationId, setLocationId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -79,6 +82,8 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
       if (x.status === "done") void storeOfficeCopy(x).catch(() => undefined);
       setD(x);
       setDates(Object.fromEntries(x.attempts.map((t) => [t.id, { attemptOn: t.attemptOn ?? "", markedOn: t.markedOn ?? "" }])));
+      setStartDate(x.activity?.firstAttemptDate ?? "");
+      setLocationId(x.activity?.suggestedLocationId ?? "");
     }).catch((e) => setError(fail(e)));
   }, [id]);
   if (!d) return <Modal open title="Office use" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}><p className="text-sm text-foreground-600">{error || "Loading…"}</p></Modal>;
@@ -97,13 +102,21 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
     }
     return "";
   })();
-  const ready = awaiting ? /^[A-Za-z]{1,5}$/.test(initials.trim()) && !!signature && !!officeDate && !orderError : changed.length > 0 && reason.trim().length >= 3 && !orderError;
+  const act = awaiting ? d.activity ?? null : null;
+  const fillsRow = !!act && act.missing.length > 0 && !(act.missing.includes("unit_row") && act.axcelerateLinked);
+  // the unit start: not after the first attempt date (the attempt dates on screen count)
+  const firstOnScreen = d.attempts.map((t) => dates[t.id]?.attemptOn ?? "").filter(Boolean).sort()[0] ?? act?.firstAttemptDate ?? "";
+  // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the unit start date order shown before saving, also checked by the database; no value of its own.
+  const startError = fillsRow && act!.needsStart ? (!startDate ? "Enter the unit start date." : firstOnScreen && startDate > firstOnScreen ? `The unit start date cannot be after the first attempt date (${dayText(firstOnScreen)}).` : "") : "";
+  const activityOk = !fillsRow || (!startError && (!act!.needsLocation || !!locationId));
+  const ready = awaiting ? /^[A-Za-z]{1,5}$/.test(initials.trim()) && !!signature && !!officeDate && !orderError && activityOk : changed.length > 0 && reason.trim().length >= 3 && !orderError;
   const save = async () => {
     setBusy(true); setError("");
     try {
       if (awaiting) {
         const out = await officeUseConfirm({ officeUseId: d.id, initials: initials.trim(), signature: `data:image/png;base64,${signature}`, officeDate, note: note.trim() || undefined,
-          dates: d.attempts.map((t) => ({ attemptId: t.id, attemptOn: dates[t.id]?.attemptOn ?? "", markedOn: dates[t.id]?.markedOn ?? "" })) });
+          dates: d.attempts.map((t) => ({ attemptId: t.id, attemptOn: dates[t.id]?.attemptOn ?? "", markedOn: dates[t.id]?.markedOn ?? "" })),
+          activity: fillsRow ? { startDate: act!.needsStart ? startDate : undefined, locationId: act!.needsLocation ? locationId : undefined } : undefined });
         push(`Office use done for ${d.student?.name} · ${d.unit?.code}${out.datesChanged ? ` (${out.datesChanged} date${out.datesChanged === 1 ? "" : "s"} changed)` : ""}.`);
         try { await storeOfficeCopy(d); push("The office-use copy of the final PDF is stored."); } catch (e) { push(`Office use is done, but its PDF copy was not stored: ${fail(e)} Open it again to retry.`); }
       } else {
@@ -130,6 +143,28 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
             </tr>))}</tbody>
         </table></div>
         {orderError ? <p className="text-primary-700" role="alert" data-testid="office-order-error">{orderError}</p> : null}
+        {act && (act.kinds.length > 0) ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3" data-testid="office-use-activity">
+          {/* // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): explains the exception recorded at office use; no value of its own. */}
+          <p className="font-semibold text-amber-900">This unit finishes as an exception</p>
+          <ul className="mt-1 list-disc pl-5 text-xs text-amber-900">
+            {/* // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own. */}
+            {act.paused ? <li>The enrolment {act.paused === "deferred" ? "is (or was) deferred" : "is (or was) suspended"} {act.enrolmentStatus === act.paused ? "now" : "on the final marking date"}: recorded as &ldquo;finished while {act.paused}&rdquo;.</li> : null}
+            {act.missing.includes("unit_row") ? <li>{act.axcelerateLinked ? "The unit has no unit row; this student's unit rows come from the aXcelerate import, so the result waits for it." : "The unit has no batch and no unit row: it is recorded now with the start date and location below."}</li>
+              /* // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own. */
+              : act.missing.length ? <li>The unit has no {[act.needsStart ? "scheduled dates" : "", act.needsLocation ? "delivery location" : ""].filter(Boolean).join(" and ")}: add {act.needsStart && act.needsLocation ? "them" : "it"} below.</li> : null}
+            <li>The end date is the final marking date{act.finalMarkingDate ? ` (${dayText(act.finalMarkingDate)})` : ""}; who confirmed it and when are recorded.</li>
+          </ul>
+          {fillsRow ? <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            {/* // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own. */}
+            {act.needsStart ? <Field label="Unit start date" required hint={`Not after the first attempt date${firstOnScreen ? ` (${dayText(firstOnScreen)})` : ""}; not in a term break.`}>
+              <TextInput type="date" value={startDate} max={firstOnScreen || undefined} onChange={(e) => setStartDate(e.target.value)} data-testid="office-unit-start" /></Field> : null}
+            {/* // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own. */}
+            {act.needsLocation ? <Field label="Delivery location" required hint="Suggested: the course's campus.">
+              <Select value={locationId} onChange={(e) => setLocationId(e.target.value)} data-testid="office-unit-location"><option value="">Choose…</option>
+                {act.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</Select></Field> : null}
+          </div> : null}
+          {startError ? <p className="mt-1 text-xs text-primary-700" role="alert">{startError}</p> : null}
+        </div> : null}
         {awaiting ? <>
           <div className="grid gap-3 sm:grid-cols-2">
             {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}

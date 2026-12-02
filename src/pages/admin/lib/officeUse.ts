@@ -17,7 +17,22 @@ export interface OfficeUseAttempt {
   id: string; attemptNo: number; state: string; outcome: string | null; submittedAt: string | null;
   attemptOn: string | null; attemptOnSet: boolean; markedOn: string | null; markedBy: string | null; changes: OfficeUseChange[];
 }
-export interface OfficeUseDetail extends OfficeUseRow { attempts: OfficeUseAttempt[] }
+/** UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02): what the unit needs before it can finish, and the exception that will be recorded. */
+export type ExceptionKind = "finished_while_deferred" | "finished_while_suspended" | "finished_with_missing_dates";
+export interface OfficeUseActivity {
+  // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own.
+  enrolmentId: string | null; enrolmentStatus: string | null; rowExists: boolean; missing: ("unit_row" | "start_date" | "location")[];
+  needsStart: boolean; needsLocation: boolean; axcelerateLinked: boolean; paused: "deferred" | "suspended" | null; kinds: ExceptionKind[];
+  firstAttemptDate: string | null; finalMarkingDate: string | null; suggestedLocationId: string | null; locations: { id: string; name: string }[];
+}
+export interface UnitException { kinds: ExceptionKind[]; missing: string[]; startDate: string | null; endDate: string | null; location: string | null; axcelerateWaiting: boolean; by: string | null; at: string; note: string | null }
+export interface OfficeUseDetail extends OfficeUseRow { attempts: OfficeUseAttempt[]; activity?: OfficeUseActivity | null }
+// rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): badge wording for a unit finished as an exception; no value of its own.
+export const exceptionBadges = (x: Pick<UnitException, "kinds" | "axcelerateWaiting"> | null | undefined): string[] => !x ? [] : [
+  ...(x.kinds.includes("finished_while_deferred") ? ["Finished · was deferred"] : []),
+  ...(x.kinds.includes("finished_while_suspended") ? ["Finished · was suspended"] : []),
+  ...(x.kinds.includes("finished_with_missing_dates") ? [x.axcelerateWaiting ? "Waiting for the aXcelerate unit row" : "Finished · dates added at office use"] : []),
+];
 export interface OfficeUseFilters { status?: string; q?: string; courseId?: string; unitId?: string; intakeId?: string; trainer?: string; from?: string; to?: string }
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
@@ -28,8 +43,9 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 export const officeUseQueue = (filters: OfficeUseFilters) => rpc<{ awaiting: number; rows: OfficeUseRow[] }>("asm_office_use_queue", { p_filters: filters });
 export const officeUseGet = (id: string) => rpc<OfficeUseDetail>("asm_office_use_get", { p_id: id });
 // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
-export const officeUseForEnrolment = (enrolmentId: string) => rpc<Record<string, OfficeUseRow>>("asm_office_use_for_enrolment", { p_enrolment: enrolmentId });
-export const officeUseConfirm = (data: { officeUseId: string; initials: string; signature: string; officeDate: string; note?: string; dates: { attemptId: string; attemptOn: string; markedOn: string }[] }) =>
+export const officeUseForEnrolment = (enrolmentId: string) => rpc<Record<string, OfficeUseRow & { exception?: UnitException | null }>>("asm_office_use_for_enrolment", { p_enrolment: enrolmentId });
+export const officeUseConfirm = (data: { officeUseId: string; initials: string; signature: string; officeDate: string; note?: string; dates: { attemptId: string; attemptOn: string; markedOn: string }[];
+  activity?: { startDate?: string; locationId?: string } }) =>
   rpc<{ ok: boolean; avetmiss: string; datesChanged: number }>("asm_office_use_confirm", { p_data: data });
 export const attemptDatesCorrect = (data: { attemptId: string; attemptOn: string; markedOn: string; reason: string }) =>
   rpc<{ ok: boolean; changes: number }>("asm_attempt_dates_correct", { p_data: data });
@@ -38,3 +54,13 @@ export const attemptDatesCorrect = (data: { attemptId: string; attemptOn: string
 export const awaitingLabel = (r: Pick<OfficeUseRow, "outcome">) => `${r.outcome === "C" ? "Competent" : "Not Yet Competent"} – awaiting office use`;
 export const doneLabel = (r: Pick<OfficeUseRow, "initials" | "doneName" | "officeDate">) =>
   `Office use: ${r.initials ?? ""}, ${r.doneName ?? ""}, ${r.officeDate ? new Date(`${r.officeDate}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : ""}`;
+
+/** UNIT-COMPLETION-EXCEPTIONS: every student's every unit with its AVETMISS status and the problems that would fail NAT validation. */
+export interface AvetmissUnitRow {
+  studentId: string; name: string; number: string | null; courseCode: string | null; unitId: string; unitCode: string | null; unitName: string | null; hasRow: boolean;
+  outcome: string | null; outcomeLabel: string | null; status: string | null; assignedStart: string | null; assignedEnd: string | null; start: string | null; end: string | null;
+  location: string | null; funding: string | null; officeUse: string | null; kinds: ExceptionKind[] | null; problems: string[];
+}
+export interface AvetmissUnitsReport { total: number; counts: Record<string, number>; withProblems: number; exceptions: number; rows: AvetmissUnitRow[] }
+export const avetmissUnitsReport = (filters: { courseId?: string; outcome?: string; search?: string; problemsOnly?: boolean; exceptionsOnly?: boolean; limit?: number }) =>
+  rpc<AvetmissUnitsReport>("avetmiss_units_report", { p_filters: filters });

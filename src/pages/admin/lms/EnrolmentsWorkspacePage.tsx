@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { officeUseForEnrolment, awaitingLabel, doneLabel, type OfficeUseRow } from "@/pages/admin/lib/officeUse";
+import { officeUseForEnrolment, awaitingLabel, doneLabel, exceptionBadges, type OfficeUseRow, type UnitException } from "@/pages/admin/lib/officeUse";
 import { Link, useSearchParams } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
@@ -926,8 +926,18 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
 }
 
 /** ASM-OFFICE-USE (owner 2026-12-01): a unit's office use on the Units tab: awaiting (links to the queue) or "Office use: initials, name, date". */
-function OfficeUseLine({ row }: { row?: OfficeUseRow }) {
+function OfficeUseLine({ row }: { row?: OfficeUseRow & { exception?: UnitException | null } }) {
   if (!row) return null;
+  // UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02): a unit finished as an exception carries its badge (who, when, the dates entered)
+  const x = row.exception;
+  const badges = exceptionBadges(x);
+  const fmtD = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
+  const tip = x ? [`Confirmed by ${x.by ?? "—"} on ${fmtD(x.at)}`, x.startDate ? `start ${fmtD(x.startDate)}` : "", x.endDate ? `end ${fmtD(x.endDate)}` : "", x.location ? `location ${x.location}` : "", x.note ?? ""].filter(Boolean).join(" · ") : "";
+  // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): exception badges on the Units tab; no value of its own.
+  if (row.status !== "awaiting" && badges.length) return <div className="mt-1 space-y-0.5" data-testid="unit-office-done">
+    <div className="text-[11px] text-foreground-600">{doneLabel(row)}</div>
+    {badges.map((b) => <span key={b} title={tip} className="mr-1 inline-block whitespace-nowrap rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-900" data-testid="unit-exception-badge">{b}</span>)}
+  </div>;
   // rule-policy: technical asm-office-use ASM-OFFICE-USE (owner 2026-12-01): the unit's office-use status; no value of its own.
   return row.status === "awaiting"
     ? <a href={`/admin/assessments?tab=office-use&officeUse=${row.id}`} className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:underline" data-testid="unit-office-awaiting">{awaitingLabel(row)}</a>

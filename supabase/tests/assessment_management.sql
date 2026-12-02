@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(724);
+select plan(736);
 
 -- ---------------------------------------------------------------- fixtures
 create temp table t(k text primary key, v text);
@@ -1533,8 +1533,21 @@ select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": 
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": ""}')$$, pg_temp.v('ou')), '23514', null, 'OFFICE a signature is required');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s", "dates": [{"attemptId": "%s", "attemptOn": "%s"}]}')$$,
   pg_temp.v('ou'), repeat('A', 300), pg_temp.v('ou_att'), (select marked_on + 1 from public.asm_attempts where id = pg_temp.v('ou_att'))), '23514', null, 'OFFICE an attempt dated after its marking is refused (admins too)');
+-- UNIT-COMPLETION-EXCEPTIONS (20261202060000): this student's unit has no unit row (no batch): office use asks for the unit start date and location
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), repeat('A', 300)),
+  '23514', 'Enter the unit start date: this unit has no class dates.', 'EXCEPTION a unit without dates needs the start date at office use');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s", "activity": {"startDate": "%s"}}')$$, pg_temp.v('ou'), repeat('A', 300),
+  (select (public.unit_completion_needs(pg_temp.v('ou'))->>'firstAttemptDate')::date)::text), '23514', 'Choose the delivery location: this unit has none.', 'EXCEPTION ...and the delivery location');
+select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s", "activity": {"startDate": "%s", "locationId": "%s"}}')$$, pg_temp.v('ou'), repeat('A', 300),
+  (select (public.unit_completion_needs(pg_temp.v('ou'))->>'firstAttemptDate')::date + 1)::text, public.unit_completion_needs(pg_temp.v('ou'))->>'suggestedLocationId'),
+  '23514', null, 'EXCEPTION a unit start after the first attempt date is refused');
 select pg_temp.as_postgres();
 select ok((select status from public.asm_office_use where id = pg_temp.v('ou')) = 'awaiting', 'OFFICE ...and nothing was saved');
+-- the unit's AVETMISS details for its unit row; a deferral that covers the final marking date
+update public.cms_course_units set field_of_education_code = '040301', vet_flag = true where id = 'unit-asm-1';
+insert into public.enrolment_pauses(enrolment_id, kind, start_date, reason)
+ select (public.unit_completion_needs(pg_temp.v('ou'))->>'enrolmentId')::uuid, 'deferral', (public.unit_completion_needs(pg_temp.v('ou'))->>'finalMarkingDate')::date - 30, 'test deferral';
+select is(public.unit_completion_needs(pg_temp.v('ou'))->'kinds', '["finished_while_deferred", "finished_with_missing_dates"]'::jsonb, 'EXCEPTION office use knows the unit is finished while deferred and with missing dates');
 select pg_temp.put('ou_final', (select t.id::text from public.asm_office_use u join public.asm_assignments a on a.assessment_id = u.assessment_id join public.asm_attempts t on t.assignment_id = a.id and t.student_id = u.student_id where u.id = pg_temp.v('ou') and t.state = 'final' order by t.attempt_no desc limit 1));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), '42501', null, 'PDF no office-use copy before office use is done');
@@ -1543,7 +1556,8 @@ select pg_temp.as_postgres();
 select pg_temp.put('ou_mark', (select marked_on::text from public.asm_attempts where id = pg_temp.v('ou_att')));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select pg_temp.put('ou_res', public.asm_office_use_confirm(jsonb_build_object('officeUseId', pg_temp.v('ou'), 'initials', 'ab', 'officeDate', '2026-12-01', 'signature', 'data:image/png;base64,' || repeat('A', 300),
-  'dates', jsonb_build_array(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', (pg_temp.s('ou_mark')::date - 1)::text, 'markedOn', (pg_temp.s('ou_mark')::date - 1)::text))))::text);
+  'dates', jsonb_build_array(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', (pg_temp.s('ou_mark')::date - 1)::text, 'markedOn', (pg_temp.s('ou_mark')::date - 1)::text)),
+  'activity', jsonb_build_object('startDate', (pg_temp.s('ou_mark')::date - 1)::text, 'locationId', public.unit_completion_needs(pg_temp.v('ou'))->>'suggestedLocationId'), 'note', 'no batch for this unit'))::text);
 select pg_temp.as_postgres();
 select is((select status || '/' || initials || '/' || office_date::text from public.asm_office_use where id = pg_temp.v('ou')), 'done/AB/2026-12-01', 'OFFICE done: initials (upper case) and the office-use date are recorded');
 select ok(exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.field = 'attempt_on' and c.kind = 'office_use' and c.new_value = pg_temp.s('ou_mark')::date - 1 and c.changed_by = 'a5000000-0000-0000-0000-000000000001'),
@@ -1552,6 +1566,26 @@ select ok(pg_temp.s('ou_res')::jsonb->>'avetmiss' in ('20', '30', 'no_unit_enrol
 select ok(not exists (select 1 from public.asm_office_use u join public.lms_unit_students l on l.student_id = u.student_id and l.unit_id = u.unit_id
   where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30') and l.actual_end_date <> (select max(t.marked_on) from public.asm_attempts t join public.asm_assignments a on a.id = t.assignment_id where t.student_id = u.student_id and a.assessment_id = u.assessment_id and t.state <> 'void')), 'OFFICE the AVETMISS end date is the final marking date');
 select ok(not public.asm_office_pending(pg_temp.v('ou_att')), 'OFFICE the student sees the result once office use is done');
+select ok(exists (select 1 from public.asm_office_use u join public.lms_unit_students l on l.student_id = u.student_id and l.unit_id = u.unit_id
+  where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30') and l.actual_start_date = pg_temp.s('ou_mark')::date - 1 and l.location_id is not null and l.actual_end_date >= l.actual_start_date),
+  'EXCEPTION the unit row was made at office use: outcome, the start date entered, the location, the end date (final marking date)');
+select ok(exists (select 1 from public.unit_completion_exceptions k where k.office_use_id = pg_temp.v('ou') and k.kinds = array['finished_while_deferred', 'finished_with_missing_dates']
+  and k.missing @> array['unit_row'] and k.confirmed_by = 'a5000000-0000-0000-0000-000000000001' and k.start_date = pg_temp.s('ou_mark')::date - 1 and k.avetmiss_result in ('20', '30') and k.note = 'no batch for this unit'),
+  'EXCEPTION recorded: both kinds, what was missing, who, the dates, the AVETMISS result, the note');
+select ok(exists (select 1 from public.asm_audit_log where action = 'unit_completion_exception' and target_id = pg_temp.s('ou')), 'EXCEPTION audited');
+select ok(exists (select 1 from public.student_units su join public.intake_enrolments e on e.id = su.enrolment_id where e.student_id = 'e5000000-0000-0000-0000-000000000011' and su.unit_id = 'unit-asm-1' and su.internal_status in ('completed', 'not_yet_competent')),
+  'EXCEPTION the unit is Finished (so the return-from-deferral plan skips it)');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select ok(public.asm_office_use_for_enrolment((select e.id from public.intake_enrolments e where e.student_id = 'e5000000-0000-0000-0000-000000000011' and e.course_id = 'course-asm-test' limit 1))->'unit-asm-1'->'exception'->'kinds' ? 'finished_while_deferred',
+  'EXCEPTION the Units tab gets the exception (badge)');
+select ok(exists (select 1 from jsonb_array_elements(public.avetmiss_units_report('{"exceptionsOnly": true}')->'rows') x where x->>'unitId' = 'unit-asm-1' and x->>'studentId' = 'e5000000-0000-0000-0000-000000000011' and x->'kinds' ? 'finished_with_missing_dates'),
+  'REPORT the AVETMISS units report lists the exception');
+select ok(exists (select 1 from jsonb_array_elements(public.avetmiss_units_report('{"courseId": "course-asm-test"}')->'rows') x where x->>'unitId' = 'unit-asm-2' and x->'problems' ? 'No unit row (NAT00120): the unit is not reported')
+  or not exists (select 1 from public.student_units su where su.unit_id = 'unit-asm-2'),
+  'REPORT a unit with no unit row is flagged');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
+select throws_ok($$select public.avetmiss_units_report('{}')$$, '42501', null, 'REPORT only an Admin or RTO Manager');
+select pg_temp.as_postgres();
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select is(public.asm_pdf_attempt(pg_temp.v('ou_final'))->'officeUse'->>'initials', 'AB', 'PDF after office use the workbook carries the office-use page data (initials, name, date, signature, final dates)');
 select throws_ok(format($$select public.asm_pdf_output_record('%s', '%s/office_use-%s.pdf', '%s', 'office_use')$$, pg_temp.v('ou_final'), pg_temp.v('ou_final'), repeat('b', 64), repeat('b', 64)), 'P0002', null, 'PDF an Admin may store the office-use copy (here: refused only because no file was uploaded)');

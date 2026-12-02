@@ -1658,3 +1658,6 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 - `asm_attempts.voided_by`; `asm_admin` attempt_void needs a reason (23514) and records who; `asm_trainer` attempt_void is Admin / RTO Manager only (42501). Reset was already Admin-only with a reason (`asm_attempt_resets`).
 - `asm_attempt_reset_info(attempt)` (the Reset covering an attempt) and `asm_attempt_full_history(student, assessment)` (every submitted or voided attempt, `counted`, void / Reset reasons); both internal (no grant to authenticated).
 - `asm_admin` assignment_students attempts and `asm_attempt_json` (staff roles only) carry `voidReason`, `voidedAt`, `reset` (and `counted` on the list); `asm_office_use_pdf` carries `history` for the "Attempt history" page.
+
+
+CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, unit_delivery_settings(active_from); class_done(session), class_done_undo(session, reason); delivery_hours / delivery_short / delivery_release; asm_outcome_apply returns 'waiting_hours' for a final result while the unit's RTO hours are not delivered; reads delivery_overview(), delivery_batch(batch), delivery_unit(unit batch). Page /admin/lms/hours-delivered.

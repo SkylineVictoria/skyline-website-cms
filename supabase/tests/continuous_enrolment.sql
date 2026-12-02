@@ -32,6 +32,8 @@ declare
 begin
  base := v_today + 30;
  perform set_config('rto.carry_over_planning', 'on', true); -- the app places students through its own paths; the suite inserts enrolments directly
+ -- CLASS-DELIVERY: the scenarios below were written before the delivered-hours rule; it is switched on only in its own block (catch-up-delivery)
+ update public.unit_delivery_settings set active_from = 'infinity';
  insert into public.agencies(code) values ('ZZCE') returning id into v_agency;
  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cA, cA, 'YNN', 'I'), (cB, cB, 'YNN', 'I'), (cC, cC, 'YNN', 'I');
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (a1, cA, 'ZZA1', 'A one', 20, '080301', true), (a2, cA, 'ZZA2', 'A two', 20, '080301', true), (a3, cA, 'ZZA3', 'A three', 20, '080301', true), (bp, cB, 'ZZBP', 'Prerequisite P', 20, '080301', true), (bq, cB, 'ZZBQ', 'Dependent Q', 20, '080301', true), (c1, cC, 'ZZC1', 'C one', 20, '080301', true);
@@ -626,6 +628,62 @@ begin
    perform set_config('request.jwt.claims', '', true);
    begin perform public.catch_up_unit_edit(uc, v_today - 1, v_today + 20, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
    perform pg_temp.chk('catch-up-edit', 'only an Admin or RTO Manager edits', v_e like 'Only an Admin or RTO Manager%', v_e);
+  end;
+  -- CLASS-DELIVERY (owner 2026-12-02): a final result waits until SLIT has delivered the unit's hours (Class done); student attendance does not matter
+  declare kd uuid; ud uuid; sd uuid; ed uuid; c1 uuid; c2 uuid; c3 uuid; od uuid; v_e text; begin
+   update public.unit_delivery_settings set active_from = now() - interval '30 days';
+   update public.cms_course_units set slit_hours = 8 where id = bq;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+    values (ia, 'ZZCD', 'ZZ CE delivery', cB, 'catch_up', 'voe', ga, 'running', v_today - 2) returning id into kd;
+   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (kd, bq, 'catchup', cB, v_today - 2, v_today + 3) returning id into ud;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today - 2, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c1;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today - 1, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c2;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 3, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c3;
+   sd := pg_temp.mk_student(v_agency, 'ZZ CE Delivery');
+   insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
+    values (sd, ia, cB, 'active', 'Domestic', '01', v_today - 10, v_today - 10) returning id into ed;
+   perform set_config('rto.carry_over_planning', 'on', true);
+   update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ed and unit_id = bq and allocation_status = 'active';
+   insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (ed, bq, ud, 'delivery test');
+   update public.lms_unit_students set location_id = v_loc, location_is_auto = false where student_id = sd and unit_id = bq;
+   perform pg_temp.chk('catch-up-delivery', 'nothing is delivered until a class is marked done (past classes since the rule started)',
+    public.delivery_hours(sd, bq) = 0 and public.delivery_short(sd, bq), public.delivery_hours(sd, bq)::text);
+   -- a Competent with office use done waits for the hours
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
+    values (sd, bq, 'C', 'ce000000-0000-0000-0000-0000000000a1', 'admin', 'ZZ Admin', ia) returning id into od;
+   update public.asm_office_use set status = 'done', done_at = now() where outcome_id = od;
+   t := public.asm_outcome_apply(od, true);
+   perform pg_temp.chk('catch-up-delivery', 'office use done but hours short: the result waits (AVETMISS not final)',
+    t = 'waiting_hours' and exists (select 1 from public.unit_delivery_waits where outcome_id = od and released_at is null)
+    and coalesce((select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1), '') not in ('20', '30'), t);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+   begin perform public.class_done(c3); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'a class can''t be marked done before it starts', v_e = 'This class has not started yet.', v_e);
+   r := public.class_done(c1);
+   perform pg_temp.chk('catch-up-delivery', 'the trainer clicks Class done: its planned hours count; still short', (r->>'hours')::numeric = 4 and (r->>'completed')::int = 0
+    and public.delivery_hours(sd, bq) = 4, r::text);
+   begin perform public.class_done_undo(c1, 'mistake'); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'only an Admin or RTO Manager can undo Class done', v_e like 'Only an Admin or RTO Manager%', v_e);
+   r := public.class_done(c2);
+   perform pg_temp.chk('catch-up-delivery', 'the class that reaches the RTO hours completes the waiting unit (outcome 20)', (r->>'completed')::int = 1
+    and (select released_at is not null and result = '20' from public.unit_delivery_waits where outcome_id = od)
+    and (select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1) = '20', r::text);
+   perform pg_temp.chk('catch-up-delivery', 'the trainer sees the unit''s class days and the student''s delivered hours',
+    (public.delivery_unit(ud)->>'delivered')::numeric = 8 and jsonb_array_length(public.delivery_unit(ud)->'classes') = 3
+    and (public.delivery_unit(ud)->'students'->0->>'delivered')::numeric = 8 and exists (select 1 from jsonb_array_elements(public.delivery_overview()) c, jsonb_array_elements(c->'batches') b where (b->>'id')::uuid = kd), left(public.delivery_unit(ud)::text, 300));
+   perform set_config('request.jwt.claims', '', true);
+   -- a deferral: classes in the pause are not delivered to the student
+   insert into public.enrolment_pauses(enrolment_id, kind, start_date, actual_return, ended_as, reason) values (ed, 'deferral', v_today - 2, v_today - 1, 'returned', 'delivery test');
+   perform pg_temp.chk('catch-up-delivery', 'classes while deferred don''t count for the student (catch-up must give them)', public.delivery_hours(sd, bq) = 4, public.delivery_hours(sd, bq)::text);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   r := public.class_done_undo(c2, 'marked by mistake');
+   perform pg_temp.chk('catch-up-delivery', 'an Admin undoes Class done with a reason', (select undone_at is not null and undo_reason = 'marked by mistake' from public.class_session_delivery where session_id = c2));
+   perform set_config('request.jwt.claims', '', true);
+   update public.unit_delivery_settings set active_from = 'infinity';
   end;
   perform pg_temp.chk('attendance-views', 'the attendance reads are not open to anonymous callers',
    not has_function_privilege('anon', 'public.attendance_board(text, text)', 'execute') and not has_function_privilege('anon', 'public.student_my_attendance()', 'execute')

@@ -434,19 +434,19 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
     setBusy(false);
     if (e) { setError(e.message); return; }
     const p = data as ReturnPlan; setPlan(p);
-    setStayUnits({}); setCuStart(date);
+    setCuStart(date);
     setRejoin(p.nextUnit?.batchId ?? "");
     setStep(2);
   };
   // a change of start, hours or class time moves the end date so the catch-up covers the hours (the end can still be changed by hand)
   // CATCH-UP-CONSOLIDATE (owner, 2026-12-01): each missed unit stays in Regular or goes into ONE catch-up batch with the others kept for catch-up
-  const [stayUnits, setStayUnits] = useState<Record<string, boolean>>({});
+  // CLASS-DELIVERY (owner, 2026-12-02: "a deferred student's missed classes all need to be given to him in a catch-up batch"): no "Stay in Regular" for missed hours.
   // RETURN-WEEK (owner, 2026-12-02: "always give the same view as when we create a batch"): the catch-up batch's start date and a Monday to
   // Friday week of classes (times, kind, room, trainer; only free ones offered), as in the catch-up batch popup.
   // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): a starting week offered; every value is changed by the admin. No configurable value.
   const [cuWeek, setCuWeek] = useState<WeekRow[]>(() => [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "09:00", end: "13:00", type: "theory" as const, roomId: "", trainerId: "" })));
   const [cuStart, setCuStart] = useState(date);
-  const toCatchUp = missed.filter((u) => !stayUnits[u.unitId]);
+  const toCatchUp = missed;
   const catchUpHours = toCatchUp.reduce((t, u) => t + Number(u.missedHours ?? 0), 0);
   // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): the availability window and weeks needed, shown only; no configurable value.
   const cuPerWeek = weekHours(cuWeek);
@@ -455,7 +455,7 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
   const cuUntil = (() => { const d = new Date(`${cuStart}T00:00:00`); d.setDate(d.getDate() + Math.max(cuWeeks, 1) * 7 + 42); return d.toISOString().slice(0, 10); })();
   const cuAv = useWeekAvailability(cuWeek, cuStart, cuUntil);
   const cuProblems = weekProblems(cuWeek, cuAv);
-  const problems = !toCatchUp.length ? [] : !plan?.catchUpCohort ? ["The student has no intake to make the catch-up batch in: let the units stay in Regular, or place the student in an intake first."]
+  const problems = !toCatchUp.length ? [] : !plan?.catchUpCohort ? ["The student has no intake to make the catch-up batch in: place the student in an intake first (every missed hour goes into a catch-up batch)."]
     : !cuWeek.length ? ["Add the catch-up batch's classes for the week."] : cuProblems;
   const complete = async () => {
     setBusy(true); setError("");
@@ -507,8 +507,7 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
                 <tbody>{missed.map((u) => <tr key={u.unitId} className="border-t border-background-100 align-top">
                   <td className="py-2 pr-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
                   <td className="py-2 pr-2"><b className="text-red-700">{hrs(u.missedHours)}</b><div className="text-xs text-foreground-500">{u.missed} of {u.sessions} classes</div></td>
-                  <td className="py-2"><select aria-label={`Missed classes of ${u.code}`} className={input} value={stayUnits[u.unitId] ? "stay" : "catchup"} onChange={(e) => setStayUnits((x) => ({ ...x, [u.unitId]: e.target.value === "stay" }))}>
-                    <option value="catchup">Include in the catch-up batch</option><option value="stay">Stay in Regular</option></select></td>
+                  <td className="py-2"><span className="rounded-full bg-primary-100 px-2 py-0.5 text-xs font-semibold text-primary-900">In the catch-up batch</span></td>
                 </tr>)}</tbody></table>
               {toCatchUp.length && plan.catchUpCohort ? <div className="space-y-2 rounded-lg border border-background-200 p-3">
                 <p className="font-semibold">One catch-up batch: {toCatchUp.map((u) => u.code).join(", ")} · {hrs(catchUpHours)}</p>

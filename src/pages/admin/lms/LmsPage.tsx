@@ -9,6 +9,7 @@ import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
 import LmsResultsPage from "./LmsResultsPage";
 import AvetmissUnitsReportPage from "./AvetmissUnitsReportPage";
+import HoursDeliveredPage from "./HoursDeliveredPage";
 import LmsUnitBatchesPage from "./LmsUnitBatchesPage";
 import EnrolmentsWorkspacePage from "./EnrolmentsWorkspacePage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
@@ -132,6 +133,8 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "completion") return <LmsCompletionPage />;
   if (area === "results") return <LmsResultsPage />;
   if (area === "avetmiss-units") return <AvetmissUnitsReportPage />;
+  // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
+  if (area === "hours-delivered") return <HoursDeliveredPage />;
   const actions: Record<string, { label: string; to: string; note: string }[]> = {
     attendance: [{ label: "Open an intake and its students", to: "/admin/intakes", note: "Student attendance requires a dedicated dated-session register before marking can be enabled." }],
   };

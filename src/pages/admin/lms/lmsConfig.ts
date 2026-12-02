@@ -3,7 +3,7 @@
  * All references resolve through existing authoritative APIs.
  */
 // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own.
-export type LmsArea = "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units"
+export type LmsArea = "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "hours-delivered"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -47,6 +47,9 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "completion", label: "Completion", route: "/admin/lms/completion", icon: "ri-award-line", dependencies: ["course", "intake"] },
   // UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02): every unit's AVETMISS status and NAT problems.
   { id: "avetmiss-units", label: "AVETMISS units", route: "/admin/lms/avetmiss-units", icon: "ri-file-shield-2-line", dependencies: [] },
+  // CLASS-DELIVERY (owner 2026-12-02): hours SLIT delivered per batch and unit (Class done) against the units' RTO hours.
+  // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
+  { id: "hours-delivered", label: "Hours delivered", route: "/admin/lms/hours-delivered", icon: "ri-timer-line", dependencies: [] },
   { id: "assessments", label: "Assessments", route: "/admin/lms/assessments", icon: "ri-file-list-3-line", dependencies: ["course", "intake", "unit"], primaryAction: "Add Assessment" },
 ] as const;
 /** A selected child must resolve all ancestor IDs without additional user selections.
@@ -111,6 +114,8 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
   // NO-TRAINER-WORKSPACE (owner, 2026-12-02: "remove it"): Trainer workspace is out of the admin menu; trainers keep My workspace (/staff/workspace).
   { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
+  // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): menu link to Hours delivered; fixed, no configurable value.
+  { id: "hours-delivered", label: "Hours delivered", icon: "ri-timer-line", route: "/admin/lms/hours-delivered" },
   { id: "rooms", label: "Rooms", icon: "ri-door-open-line", route: "/admin/lms/locations" },
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
   { id: "availability", label: "Availability", icon: "ri-time-line", route: "/admin/bookings?tab=availability" },

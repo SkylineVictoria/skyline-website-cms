@@ -79,6 +79,13 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/units", label: "Units" },
     { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
   ] },
+  // MASTER-CALENDARS-TOP (owner, 2026-12-02: "Master calendars on its own, under Courses and above Cohort / Intake").
+  { id: "calendars", label: "Master calendars", icon: "ri-calendar-2-line", route: "/admin/lms/master-calendar", links: [
+    { route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" },
+    { route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" },
+    { route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" },
+    { route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" },
+  ] },
   { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
     // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the batch pages sit straight under Cohort / Intake.
     // BATCH-CALENDARS (owner, 2026-12-01: "move calendars under batches so users know these batches inherit the calendar; Holidays separate;
@@ -89,12 +96,6 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches" },
     { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches" },
     { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches" },
-    { route: "/admin/lms/master-calendar", label: "Master calendars", links: [
-      { route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" },
-      { route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" },
-      { route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" },
-      { route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" },
-    ] },
     { route: "/admin/lms/setup-slots", label: "Batches", hidden: true },
     { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
   ] },

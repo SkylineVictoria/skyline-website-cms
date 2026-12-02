@@ -499,7 +499,6 @@ export default function CohortsPage() {
       </div>}
       {g ? <div className={`${col} min-w-0 p-4`} aria-label="Batch detail">
         {item === "calendar" ? <>
-          <p className="mb-1 flex items-center gap-1.5 font-semibold text-foreground-950">{tag(cal)} Full calendar</p>
           {calendarBlock(g, name, true) ?? <p className="text-sm text-foreground-500">Loading the calendar…</p>}
         </> : (() => {
           const l = lines.find((x) => x.c?.id === item);
@@ -654,6 +653,44 @@ export default function CohortsPage() {
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohort / Intake</h1>
           <p className="mt-1 text-sm text-foreground-600">Pick a course to see its CoE and VoE intakes and their batches.</p></div>
+        {/* WARNINGS-SIGN (owner, 2026-12-02: "make a warning sign that opens all warnings; don't waste space"): one button with the count;
+            it opens every warning (students waiting, setups to finish, intakes to create) in one panel. */}
+        {(() => {
+          // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students waiting, setups to finish and intakes to create; no configurable value.
+          const hasIntake = (id: string) => cohortGroups.some((x) => x.courseId === id);
+          const students = enrolOpts?.students ?? [];
+          const waiting = students.filter((x) => x.courses.some(hasIntake));
+          const noIntake = students.filter((x) => x.courses.length && !x.courses.some(hasIntake));
+          const noCourse = students.filter((x) => !x.courses.length);
+          const codeOf = (id: string) => courses.find((c) => c.id === id)?.code ?? "";
+          const unfinished = ready ? groups.filter((g) => ready[g.id] === false) : [];
+          const toCreate = groups.filter((g) => !hasIntake(g.id) && ready?.[g.id]);
+          const total = waiting.length + noIntake.length + noCourse.length + unfinished.length + toCreate.length;
+          if (!canManage || !total) return null;
+          const who = (list: typeof students) => <ul className="mt-1 space-y-0.5">{list.map((x) => <li key={x.studentId}>
+            <Link to={`/admin/students/${x.studentId}`} className="font-semibold text-primary-700 hover:underline">{x.name}</Link>
+            {x.courses.length ? <span className="text-foreground-500"> · {x.courses.map(codeOf).join(", ")}</span> : null}</li>)}</ul>;
+          const section = "border-t border-background-200 py-2 first:border-t-0";
+          return <details className="relative" data-testid="assign-queue">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1.5 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+              title="Open every warning"><i className="ri-error-warning-line text-base" aria-hidden="true" />{total} warning{total === 1 ? "" : "s"}<i className="ri-arrow-down-s-line" aria-hidden="true" /></summary>
+            <div className="absolute right-0 z-30 mt-1 max-h-[70vh] w-[22rem] overflow-y-auto rounded-xl border border-background-200 bg-white px-3 py-1 text-xs shadow-xl">
+              {waiting.length ? <div className={section}><p className="font-semibold text-amber-900"><i className="ri-user-add-line mr-1" aria-hidden="true" />{waiting.length} waiting for a batch</p>
+                {who(waiting)}<p className="mt-1 text-foreground-500">Click the course&rsquo;s &ldquo;to assign&rdquo;, then Assign batch.</p></div> : null}
+              {noIntake.length ? <div className={section}><p className="font-semibold text-amber-900"><i className="ri-time-line mr-1" aria-hidden="true" />{noIntake.length} waiting for course setup</p>
+                {who(noIntake)}<p className="mt-1 text-foreground-500">Finish that course&rsquo;s setup; they then show in its intake.</p></div> : null}
+              {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): guidance wording only; no configurable value. */}
+              {noCourse.length ? <div className={section}><p className="font-semibold text-amber-900"><i className="ri-question-line mr-1" aria-hidden="true" />{noCourse.length} without a course</p>
+                {who(noCourse)}<p className="mt-1 text-foreground-500">Open the student and use Enrol in course.</p></div> : null}
+              {unfinished.length ? <div className={section}><p className="font-semibold text-foreground-900"><i className="ri-settings-3-line mr-1" aria-hidden="true" />Setup not finished</p>
+                <div className="mt-1 flex flex-wrap gap-1.5">{unfinished.map((g) => <Link key={g.id} to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`}
+                  className="rounded-md bg-primary-50 px-2 py-0.5 font-semibold text-primary-800 hover:bg-primary-100">Finish {g.code} <i className="ri-arrow-right-line" aria-hidden="true" /></Link>)}</div></div> : null}
+              {toCreate.length ? <div className={section}><p className="font-semibold text-foreground-900"><i className="ri-add-circle-line mr-1" aria-hidden="true" />Setup finished, no intake yet</p>
+                <div className="mt-1 flex flex-wrap gap-1.5">{toCreate.map((g) => <button key={g.id} type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
+                  className="rounded-md bg-primary-600 px-2 py-0.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{onboarding === g.id ? "Creating…" : `Create ${g.code} intakes`}</button>)}</div></div> : null}
+            </div>
+          </details>;
+        })()}
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
@@ -676,40 +713,6 @@ export default function CohortsPage() {
           created"): courses without an intake are not listed; a finished one is offered here to create its intakes. */}
       {/* WIZARD-ONLY (owner 2026-12-01: "if setup is not finished we must bring the user to the wizard only, nothing else"): an
           unfinished course shows nothing here but the way into its setup wizard. */}
-      {/* CLEAN-TOP (owner, 2026-12-02: "make it look clean"): what needs doing is one row of small chips; a chip with names opens its list. */}
-      {(() => {
-        // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students waiting, setups to finish and intakes to create, as chips; no configurable value.
-        const hasIntake = (id: string) => cohortGroups.some((x) => x.courseId === id);
-        const students = enrolOpts?.students ?? [];
-        const n = students.filter((x) => x.courses.some(hasIntake)).length;
-        const noIntake = students.filter((x) => x.courses.length && !x.courses.some(hasIntake));
-        const noCourse = students.filter((x) => !x.courses.length);
-        const codeOf = (id: string) => courses.find((c) => c.id === id)?.code ?? "";
-        const unfinished = ready ? groups.filter((g) => ready[g.id] === false) : [];
-        const toCreate = groups.filter((g) => !hasIntake(g.id) && ready?.[g.id]);
-        const chip = "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold";
-        const amber = `${chip} border-amber-300 bg-amber-50 text-amber-900`;
-        const names = (label: string, list: typeof students, note: string) => <details className="relative">
-          <summary className={`${amber} cursor-pointer list-none hover:bg-amber-100`}>{label} <i className="ri-arrow-down-s-line" aria-hidden="true" /></summary>
-          <div className="absolute left-0 z-20 mt-1 w-72 rounded-lg border border-background-200 bg-white p-2 text-xs shadow-lg">
-            <ul className="space-y-1">{list.map((x) => <li key={x.studentId}><Link to={`/admin/students/${x.studentId}`} className="font-semibold text-primary-700 hover:underline">{x.name}</Link>
-              {x.courses.length ? <span className="text-foreground-500"> · {x.courses.map(codeOf).join(", ")}</span> : null}</li>)}</ul>
-            <p className="mt-1.5 text-foreground-500">{note}</p>
-          </div>
-        </details>;
-        if (!canManage || !(n || noIntake.length || noCourse.length || unfinished.length || toCreate.length)) return null;
-        return <div className="flex flex-wrap items-center gap-2" data-testid="assign-queue">
-          {n ? <span className={amber} title="Pick a course marked 'to assign', then Assign batch"><i className="ri-user-add-line" aria-hidden="true" />{n} waiting for a batch</span> : null}
-          {noIntake.length ? names(`${noIntake.length} waiting for course setup`, noIntake, "Finish that course's setup; they then show in its intake.") : null}
-          {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): guidance wording only; no configurable value. */}
-          {noCourse.length ? names(`${noCourse.length} without a course`, noCourse, "Open the student and use Enrol in course.") : null}
-          {unfinished.map((g) => <Link key={g.id} to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className={`${chip} border-primary-200 bg-primary-50 text-primary-800 hover:bg-primary-100`}
-            title="Setup not finished: continue the course setup wizard">Finish {g.code} setup <i className="ri-arrow-right-line" aria-hidden="true" /></Link>)}
-          {toCreate.map((g) => <button key={g.id} type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
-            title="Creates the CoE and VoE intakes from their master calendars: Regular, Prerequisite (when the course has prerequisite units) and Catch-up batches"
-            className={`${chip} border-primary-600 bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-60`}>{onboarding === g.id ? "Creating…" : `Create ${g.code} intakes`}</button>)}
-        </div>;
-      })()}
       {/* COURSE-COLUMNS (owner, 2026-12-02: "make it vertical columns like the rest of the application pages"): courses in a column on the
           left (as on Units), the chosen course's intakes on the right. */}
       {(() => {
@@ -895,13 +898,18 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // rule-policy: technical prereq-two-months 2026-12-01 owner (PREREQ-TWO-MONTHS): two months of PreReq runs offered; no configurable value.
       const allPres = side?.hasPrereq ? side.prereqStarts : [];
       const formPre = fromForm && ch?.prereq ? allPres.find((x) => x.date === ch.prereq) : undefined;
-      const pres0 = allPres.slice(0, 3);
+      // ASSIGN-3-MONTHS (owner, 2026-12-02: "give me the upcoming 3 months' options"): every start in the next 3 months (the next one when none).
+      const in3 = (from: string) => { const d = new Date(`${from}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 3); return d.toISOString().slice(0, 10); };
+      const today = new Date().toISOString().slice(0, 10);
+      const presIn = allPres.filter((x) => x.date <= in3(today));
+      const pres0 = presIn.length ? presIn : allPres.slice(0, 1);
       const pres = formPre && !pres0.includes(formPre) ? [formPre, ...pres0].sort((a, b) => a.date.localeCompare(b.date)) : pres0;
       const pre = pres.find((x) => x.date === p.pre) ?? formPre ?? pres[0];
       // the Regular units start once the prerequisite units have ended
       const regsAll = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
       const formReg = ch?.start ? regsAll.find((x) => x.date === ch.start) : undefined;
-      const regs0 = regsAll.slice(0, 3);
+      const regsIn = regsAll.filter((x) => x.date <= in3(pre?.end && pre.end > today ? pre.end : today));
+      const regs0 = regsIn.length ? regsIn : regsAll.slice(0, 1);
       const regs = formReg && !regs0.includes(formReg) ? [...regs0, formReg].sort((a, b) => a.date.localeCompare(b.date)) : regs0;
       const reg = regs.find((x) => x.date === p.reg) ?? (fromForm && ch?.start ? regs.find((x) => x.date === ch.start) : undefined) ?? regs[0];
       const formNote = ch && (ch.start || ch.prereq || ch.calendar) ? [
@@ -926,7 +934,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
         </div>
         {formNote ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
         <div className="mt-2 space-y-2">
-          {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the next 3 starts offered, the first preselected; the server checks the order. No configurable value. */}
+          {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the starts of the next 3 months offered, the first preselected; the server checks the order. No configurable value. */}
           {pres.length ? <fieldset><legend className="text-xs font-semibold text-foreground-700">1. PreReq batch starts</legend>
             <div className="mt-1 grid gap-1">{pres.map((x) => <label key={x.date} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${pre?.date === x.date ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
               <input type="radio" name={`pre-${st.studentId}`} checked={pre?.date === x.date} onChange={() => set({ pre: x.date, reg: undefined })} className="mt-0.5" />

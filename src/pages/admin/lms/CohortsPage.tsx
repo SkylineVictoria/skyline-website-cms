@@ -34,7 +34,9 @@ type AssignTarget = { enrolmentId: string; unitId: string; student: string; code
 // INTAKE-ENROL (owner 2026-12-01): students not in an intake, shown inside each intake as Not assigned; Enrol with the PreReq and Regular start.
 // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
 interface EnrolStudent { studentId: string; name: string; number: string | null; calendar: "coe" | "voe"; courses: string[]; applications: string[]; missing: string[];
-  fromAxcelerate?: { code: string; status: string | null; start: string | null }[] }
+  fromAxcelerate?: { code: string; status: string | null; start: string | null }[];
+  /** ASSIGN-PREFILL (owner 2026-12-02): what the student chose on their application, per course. */
+  chosen?: Record<string, { calendar: "coe" | "voe" | null; start: string | null; prereq: string | null }> }
 interface EnrolStart { date: string; end?: string; units: string }
 // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): data shapes of intake_enrol_options; no configurable value.
 interface EnrolSide { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: EnrolStart[]; prereqStarts: EnrolStart[]; hasPrereq: boolean }
@@ -642,18 +644,29 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
     <p className="mb-2 text-xs text-foreground-600">Check the start dates, then Assign batch.</p>
     <ul className="grid gap-2 lg:grid-cols-2">{students.map((st) => {
       const p = pick[st.studentId] ?? {};
-      const cal = p.cal ?? st.calendar;
+      // ASSIGN-PREFILL (owner 2026-12-02: "prefill the assign batch popup with dates from the form"): CoE / VoE, the PreReq start and the
+      // start date the student chose on the application are preselected when they are still offered.
+      // rule-policy: technical assign-prefill 2026-12-02 owner (ASSIGN-PREFILL): the application's choices preselected; fixed, no configurable value.
+      const ch = st.chosen?.[courseId];
+      const cal = p.cal ?? ch?.calendar ?? st.calendar;
+      const fromForm = !p.cal || p.cal === ch?.calendar;
       const side = sideOf(cal);
       // PREREQ-TWO-MONTHS (owner 2026-12-01: "prereq should display the upcoming 2 months' batches at the time of assignment"): the PreReq runs
       // starting in the next 2 months (the next one when none does).
       // rule-policy: technical prereq-two-months 2026-12-01 owner (PREREQ-TWO-MONTHS): two months of PreReq runs offered; no configurable value.
       const allPres = side?.hasPrereq ? side.prereqStarts : [];
       const soon = allPres.filter((x) => x.date <= twoMonths);
-      const pres = soon.length ? soon : allPres.slice(0, 1);
-      const pre = pres.find((x) => x.date === p.pre) ?? pres[0];
+      const formPre = fromForm && ch?.prereq ? allPres.find((x) => x.date === ch.prereq) : undefined;
+      const pres0 = soon.length ? soon : allPres.slice(0, 1);
+      const pres = formPre && !pres0.includes(formPre) ? [formPre, ...pres0].sort((a, b) => a.date.localeCompare(b.date)) : pres0;
+      const pre = pres.find((x) => x.date === p.pre) ?? formPre ?? pres[0];
       // the Regular units start once the prerequisite units have ended
       const regs = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
-      const reg = regs.find((x) => x.date === p.reg) ?? regs[0];
+      const reg = regs.find((x) => x.date === p.reg) ?? (fromForm && ch?.start ? regs.find((x) => x.date === ch.start) : undefined) ?? regs[0];
+      const formNote = ch && (ch.start || ch.prereq || ch.calendar) ? [
+        ch.calendar ? ch.calendar.toUpperCase() : "",
+        ch.prereq ? `PreReq ${day(ch.prereq)}${fromForm && !formPre ? " (no longer offered)" : ""}` : "",
+        ch.start ? `start ${day(ch.start)}${fromForm && !regs.some((x) => x.date === ch.start) ? " (no longer offered)" : ""}` : ""].filter(Boolean).join(" · ") : "";
       const set = (v: Partial<{ cal: "coe" | "voe"; pre: string; reg: string }>) => setPick((m) => ({ ...m, [st.studentId]: { ...p, ...v } }));
       // the owner (2026-12-01: "no need to put study reason here"): every missing detail, the study reason included, is completed on the student page
       const otherMissing = st.missing;
@@ -675,6 +688,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
               className={`px-2.5 py-1 ${cal === c ? (c === "coe" ? "bg-primary-600 text-white" : "bg-sky-700 text-white") : "bg-white text-foreground-700"}`}>{c === "coe" ? "CoE" : "VoE"}</button>)}
           </div>
         </div>
+        {formNote ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
         <div className={`mt-2 grid gap-2 ${pres.length ? "sm:grid-cols-2" : ""}`}>
           {pres.length ? <label className="text-xs font-semibold text-foreground-700">PreReq batch starts
             <select aria-label={`${st.name}: PreReq start`} value={pre?.date ?? ""} onChange={(e) => set({ pre: e.target.value, reg: undefined })} className={sel}>

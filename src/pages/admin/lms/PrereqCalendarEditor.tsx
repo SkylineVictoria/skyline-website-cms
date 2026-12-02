@@ -37,10 +37,13 @@ interface Props {
   mode?: "calendar" | "batch";
   /** Classes already planned elsewhere in the wizard (the CoE and VoE batch weeks, not booked yet): their rooms and trainers are taken. */
   reserved?: Reserved[];
+  /** WIZARD-TEMP (owner 2026-12-02: "don't create intake or batch before the wizard is finished; make all temp"): in the setup wizard the week is
+   *  only handed back (onDraft) and saved at Finish; `initial` is the week kept from an earlier visit. */
+  draft?: { initial?: WeekRow[] | null; onDraft: (week: WeekRow[]) => void };
 }
 
 // rule-policy: technical prereq-batch-page The editor opens as the batch page (week of classes) unless a page asks for the read-only calendar view.
-export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose, mode = "batch", reserved = NONE }: Props) {
+export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose, mode = "batch", reserved = NONE, draft }: Props) {
   const asBatch = mode === "batch";
   const look = LOOK[calendar];
   const [units, setUnits] = useState<{ unitId: string; code: string; name: string }[] | null>(null);
@@ -69,10 +72,12 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       const s = d[calendar];
       if (s) { setStart(s.startDate ?? ""); setEnd(s.endDate ?? ""); setCycles(s.cycles ?? 0); setRows(s.rows ?? []); }
       if (s?.saved) { setWeek(s.week?.length ? s.week : blankWeek()); setSavedAt(true); }
+      if (draft?.initial?.length) { setWeek(draft.initial); setAutoDone(true); }
       // The other PreReq batch's saved week (not booked as classes yet): its rooms and trainers are taken too.
       setOtherWeek((d[calendar === "coe" ? "voe" : "coe"]?.week ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId })));
     });
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the kept week is read once, when the step opens
   }, [course.id, calendar]);
 
   const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
@@ -130,6 +135,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       {asBatch ? <InheritsFrom courseId={course.id} calendar={calendar} prereq /> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
+      {draft ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-xs text-foreground-700">Nothing is saved yet: this week is kept with the course setup and saved with the intakes and batches when you finish.</p> : null}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${look.chip}`}>{calendar === "coe" ? "CoE" : "VoE"} PreReq</span>
         <span className="text-sm text-foreground-800">Starts <b>{start ? shortDate(start) : "—"}</b> <span className="text-xs text-foreground-500">(the intake's start)</span></span>
@@ -173,7 +179,11 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
     {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
     {nextStep && !asBatch ? <Button icon="ri-arrow-right-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
       : nextStep
-      ? <Button icon="ri-save-line" disabled={busy || (units !== null && units.length > 0 && (blocked && (dirty || !savedAt)))}
+      ? draft
+        // rule-policy: technical wizard-temp 2026-12-02 owner (WIZARD-TEMP): in the wizard the week is kept, not saved, until Finish; fixed.
+        ? <Button icon="ri-arrow-right-line" disabled={busy || (units !== null && units.length > 0 && problems.length > 0)}
+            onClick={() => { if (units?.length) draft.onDraft(week); nextStep.onClick(); }}>{nextStep.label}</Button>
+      : <Button icon="ri-save-line" disabled={busy || (units !== null && units.length > 0 && (blocked && (dirty || !savedAt)))}
           onClick={() => { if (!units?.length || (savedAt && !dirty)) nextStep.onClick(); else void save().then((ok) => { if (ok) nextStep.onClick(); }); }}>{busy ? "Saving…" : nextStep.label}</Button>
       : asBatch ? <Button icon="ri-save-line" disabled={blocked || (!dirty && savedAt)} onClick={() => void save()}>{busy ? "Saving…" : `Save the ${calendar === "coe" ? "CoE" : "VoE"} PreReq batch week`}</Button> : null}
   </div>;

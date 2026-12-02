@@ -87,8 +87,6 @@ export default function CohortsPage() {
   const [pickItem, setPickItem] = useState<Record<string, string>>({});
   // ADD-STUDENT (owner, 2026-12-02: "allow me to add a student in the Regular and Catch-up batch with + Add student, showing who is waiting").
   const [openTab, setOpenTab] = useState<"units" | "students">("units");
-  // CLASS-DELIVERY (owner, 2026-12-02: "add this view to the last screen so the admin can switch"): the batch's week, or its classes delivered
-  const [batchView, setBatchView] = useState<"week" | "delivered">("week");
   // BATCH-FILTER (owner, 2026-12-02: "once the student is finished with a catch-up batch, take it off this view; show it under All only; allow
   // searching batch names").
   const [showAllBatches, setShowAllBatches] = useState(false);
@@ -554,12 +552,11 @@ export default function CohortsPage() {
                 <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
               </span>
             </div>
-            <div className="flex gap-1" role="tablist" aria-label="Batch view">
-              {([["week", "Week"], ["delivered", "Classes delivered"]] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={batchView === k} onClick={() => setBatchView(k)}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold ${batchView === k ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{l}</button>)}
-            </div>
-            {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). CLASS-DELIVERY: or its classes delivered (Punch in). */}
-            {batchView === "delivered" ? <BatchDelivery key={c.id} batchId={c.id} /> : <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} />}
+            {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). */}
+            <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} />
+            {/* CLASS-DELIVERY (owner, 2026-12-02: "add this view also in the last column"): the batch's classes delivered, day by day, with Punch in. */}
+            <section className="rounded-lg border border-background-200 p-3" aria-label="Classes delivered"><h3 className="mb-2 text-sm font-semibold text-foreground-900">Classes delivered</h3>
+              <BatchDelivery key={`d-${c.id}`} batchId={c.id} /></section>
           </>;
         })()}
       </div> : null}

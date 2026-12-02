@@ -17,6 +17,7 @@ import { STAFF_DOC_LABEL, type StaffDocCategory } from "@/lib/staffStatus";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import MySigningDocuments from "@/components/signing/MySigningDocuments";
 import TodayClasses from "@/components/timetable/TodayClasses";
+import TrainerDeliveryDay from "@/components/timetable/TrainerDeliveryDay";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 /**
@@ -159,6 +160,8 @@ export default function StaffHomePage() {
         {me && me.status === "active" && p ? (
           <>
             <TodayClasses className="mt-6" />
+            {/* TRAINER-DELIVERY-DAY (owner, 2026-12-02): the trainer's classes day by day with Punch in */}
+            <TrainerDeliveryDay className="mt-6" />
             {team && (team.isManager || team.isAdmin) ? (
               <p className="mt-4 flex flex-wrap gap-3 text-sm" data-testid="my-hr-team-links">
                 <Link to="/staff/team/timesheets" className="font-semibold text-primary-700 hover:underline">Team timesheets</Link>

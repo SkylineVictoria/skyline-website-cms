@@ -675,6 +675,9 @@ begin
    perform pg_temp.chk('catch-up-delivery', 'the trainer sees the unit''s class days and the student''s delivered hours',
     (public.delivery_unit(ud)->>'delivered')::numeric = 8 and jsonb_array_length(public.delivery_unit(ud)->'classes') = 3
     and (public.delivery_unit(ud)->'students'->0->>'delivered')::numeric = 8 and exists (select 1 from jsonb_array_elements(public.delivery_overview()) c, jsonb_array_elements(c->'batches') b where (b->>'id')::uuid = kd), left(public.delivery_unit(ud)::text, 300));
+   perform pg_temp.chk('catch-up-delivery', 'the trainer''s daily list shows their classes delivered (today and the last 14 days), not future ones',
+    (select count(*) from jsonb_array_elements(public.trainer_delivery_day()->'classes') x where (x->>'id')::uuid in (c1, c2) and (x->>'done')::boolean) = 2
+    and not exists (select 1 from jsonb_array_elements(public.trainer_delivery_day()->'classes') x where (x->>'id')::uuid = c3));
    perform set_config('request.jwt.claims', '', true);
    -- a deferral: classes in the pause are not delivered to the student
    insert into public.enrolment_pauses(enrolment_id, kind, start_date, actual_return, ended_as, reason) values (ed, 'deferral', v_today - 2, v_today - 1, 'returned', 'delivery test');

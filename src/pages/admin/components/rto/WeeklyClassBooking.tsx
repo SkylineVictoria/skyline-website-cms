@@ -339,7 +339,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     }
     setAutoNote(got >= target0
       // rule-policy: technical free-hours 2026-12-02 owner (FREE-HOURS): auto-fill uses every free hour of the week; fixed, no configurable value.
-      ? `Filled in for you: ${got} of ${target0} h, every class on a time when its room and trainer are free (rules: Administration › Business Rules).${weekendHours ? ` ${weekendHours} h are on ${extraDays.map(d => DAY_NAMES[d - 1]).join(" / ")} because the weekdays' trainers are teaching elsewhere the rest of the time.` : ""}${testUsed ? ` ${testUsed} class${testUsed === 1 ? "" : "es"} use a test account as trainer because no real trainer was free then: pick a real trainer when one is available.` : ""} Change anything you like, then book the week.`
+      ? `Filled in for you: ${got} of ${target0} h, every class on a time when its room and trainer are free (rules: Administration › Business Rules).${weekendHours ? ` ${weekendHours} h are on ${extraDays.map(d => DAY_NAMES[d - 1]).join(" / ")} because the weekdays' trainers are teaching elsewhere the rest of the time.` : ""}${testUsed ? ` ${testUsed} class${testUsed === 1 ? "" : "es"} use a test account as trainer because no real trainer was free then: pick a real trainer when one is available.` : ""} Nothing is saved yet: check it, then press ${saveLabel}.`
       : `Filled in ${got} of ${target0} h. For the other ${target0 - got} h no free time, room and trainer exist. ${why.join(" · ")}. Free a trainer (move or cancel that class, or add the trainer's hours in Bookings › Availability) or add a trainer, then press Auto-fill again; nothing was guessed.`);
     return built;
   };
@@ -406,14 +406,12 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
       <span className={"ml-auto font-semibold " + (total === target ? "text-green-800" : total > target ? "text-red-700" : "text-foreground-900")}>Total {total} / {target} h</span>
     </div>
     {canEdit ? <div className="flex flex-wrap items-center justify-end gap-2 text-xs">
-      <button type="button" disabled={busy || !hoursReady} onClick={() => {
-        // The AI takes over the whole week: it fills every class and, when all the hours fit, books it (nothing to click after).
-        const built = autoFill();
-        const list = built.map(r => ({ weekday: r.weekday, startTime: r.start, endTime: r.end, type: r.type, roomId: r.roomId, trainerId: r.trainerId }));
-        if (built.length && total0(built) >= target && !built.some(r => problem(r, built))) void book(list);
-      }}
-        className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50" title="Fills the whole week and books it when every hour fits">
-        <i className="ri-magic-line" aria-hidden="true" />Auto-fill and book the week</button>
+      {/* AUTO-FILL-SCREEN-ONLY (owner 2026-12-02: "the AI button tries to finish everything and create the intake; make it work only on this
+          screen"): it only fills the week's rows here; nothing is saved or created until the screen's own save button is pressed. */}
+      {/* // rule-policy: technical auto-fill-screen-only 2026-12-02 owner (AUTO-FILL-SCREEN-ONLY): the button only fills this screen; fixed, no configurable value. */}
+      <button type="button" disabled={busy || !hoursReady} onClick={() => { setError(""); autoFill(); }}
+        className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50" title="Fills the week's classes on this screen; check them, then save">
+        <i className="ri-magic-line" aria-hidden="true" />Auto-fill the week</button>
       <button type="button" disabled={busy} onClick={() => { setRows([1, 2, 3, 4, 5, 6, 7].map(blank)); setAutoNote(""); setDone(null); }}
         className="inline-flex items-center gap-1 rounded-md border border-background-300 px-2 py-1 font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Clear the week</button>
       {unsetNote ? <span className="basis-full text-xs font-semibold text-amber-800">{unsetNote}</span> : null}

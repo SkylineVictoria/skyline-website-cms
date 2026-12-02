@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { categoryLabel, downloadResource, listResources, type Resource } from "@/pages/admin/lib/bulkResources";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Badge, Button, SectionTabs } from "@/pages/admin/components/ui";
@@ -19,7 +19,9 @@ export default function StaffAssessmentsPage() {
   const navigate = useNavigate();
   const [signedOut, setSignedOut] = useState(false);
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [tab, setTab] = useState("marking");
+  const [params] = useSearchParams();
+  // STAFF-PORTAL: the header bell opens ?tab=notifications
+  const [tab, setTab] = useState(() => TABS.some((t) => t.id === params.get("tab")) ? params.get("tab")! : "marking");
   const [pending, setPending] = useState<PendingRow[] | null>(null);
   const [assignments, setAssignments] = useState<AssignmentRow[] | null>(null);
   const [students, setStudents] = useState<MyStudent[] | null>(null);
@@ -39,11 +41,10 @@ export default function StaffAssessmentsPage() {
   if (signedOut) return <Navigate to="/login?next=%2Fstaff%2Fassessments" replace />;
   const showProgress = async (studentId: string) => { if (progress[studentId]) { setProgress((p) => { const n = { ...p }; delete n[studentId]; return n; }); return; } try { const pr = await asmTrainer<Progress>("student_progress", { studentId }); setProgress((p) => ({ ...p, [studentId]: pr })); } catch (e) { setError(e instanceof Error ? e.message : "Not loaded."); } };
   return (
-    <div className="min-h-screen bg-background-100 px-4 py-8 sm:px-6">
+    <div>
       <div className="mx-auto max-w-5xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-heading text-2xl font-bold text-foreground-950">Assessments</h1>
-          <div className="flex gap-2"><Link to="/staff" className="inline-flex items-center gap-1.5 rounded-md border border-background-300 px-4 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-arrow-left-line" aria-hidden="true" />My HR</Link></div>
         </div>
         <div className="mt-4"><SavedSignatureCard /></div>
         {error ? <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}

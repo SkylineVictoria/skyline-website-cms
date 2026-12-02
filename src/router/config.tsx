@@ -94,7 +94,7 @@ import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
 import { LegacyCandidateRedirect, LegacyEmployeeRedirect, LegacyStaffDetailRedirect } from "@/pages/admin/staffRoutes";
 import CandidatesPage, { CandidateDetailPage } from "@/pages/admin/CandidatesPage";
-import StaffHomePage from "@/pages/staff/StaffHomePage";
+import StaffPortalLayout, { StaffBookingsPage, StaffDashboardPage, StaffDocumentsPage, StaffLeavePage, StaffProfilePage, StaffTimesheetPage } from "@/pages/staff/StaffPortal";
 import StaffAssessmentsPage from "@/pages/staff/AssessmentsPage";
 import MarkingPage from "@/pages/staff/MarkingPage";
 import AssessmentsPage from "@/pages/admin/assessments/AssessmentsPage";
@@ -180,17 +180,31 @@ const routes: RouteObject[] = [
   { path: "/book/:handle/:type", element: <PublicBookingPage /> },
   { path: "/booking", element: <ManageBookingPage /> },
   { path: "/staff/welcome", element: <StaffWelcomePage /> },
-  { path: "/staff", element: <StaffHomePage /> },
-  // Assessment Management for trainers / assessors (ASM-01): pending marking, assigned assessments, students, calendar.
-  { path: "/staff/assessments", element: <StaffAssessmentsPage /> },
-  { path: "/staff/timetable", element: <StaffTimetablePage /> },
-  { path: "/staff/workspace", element: <StaffWorkspacePage /> },
+  // STAFF-PORTAL (owner 2026-12-02): an active staff member's pages in the sidebar workspace (like the Student / Agency portals);
+  // anyone not active yet sees the pre-active page at /staff (StaffHomePage) and nothing else.
+  {
+    path: "/staff",
+    element: <StaffPortalLayout />,
+    children: [
+      { index: true, element: <StaffDashboardPage /> },
+      // Assessment Management for trainers / assessors (ASM-01): pending marking, assigned assessments, students, calendar.
+      { path: "assessments", element: <StaffAssessmentsPage /> },
+      { path: "timetable", element: <StaffTimetablePage /> },
+      { path: "workspace", element: <StaffWorkspacePage /> },
+      { path: "timesheet", element: <StaffTimesheetPage /> },
+      { path: "leave", element: <StaffLeavePage /> },
+      { path: "documents", element: <StaffDocumentsPage /> },
+      { path: "profile", element: <StaffProfilePage /> },
+      { path: "bookings", element: <StaffBookingsPage /> },
+      // HRMS: a manager's view of their reports (outside the admin shell).
+      { path: "team/timesheets", element: <TeamTimesheetsPage /> },
+      { path: "team/leave", element: <TeamLeavePage /> },
+      { path: "team", element: <Navigate to="/staff/team/timesheets" replace /> },
+    ],
+  },
   { path: "/certificate/:id", element: <CertificatePage /> },
+  // Marking keeps the whole screen for the workbook (no menu).
   { path: "/staff/assessments/attempts/:id", element: <MarkingPage /> },
-  // HRMS: a manager's view of their reports (outside the admin shell).
-  { path: "/staff/team/timesheets", element: <TeamTimesheetsPage /> },
-  { path: "/staff/team/leave", element: <TeamLeavePage /> },
-  { path: "/staff/team", element: <Navigate to="/staff/team/timesheets" replace /> },
   {
     path: "/agency",
     element: <PortalProviders />,

@@ -25,13 +25,15 @@ async function rpc(client: SupabaseClient, name: string, args: Record<string, un
   if (error) throw new Error(`${name}: ${error.message}`);
   return data as Record<string, unknown>;
 }
-async function openMyHr(page: Page, email: string): Promise<void> {
+// STAFF-PORTAL (2026-12-02): My HR is split into menu pages; Timesheet holds the punch card and the timesheet, Leave the leave and holidays.
+const PAGE_MARK: Record<string, string> = { "/staff/timesheet": "my-hr-punch", "/staff/leave": "my-hr-leave", "/staff": "staff-dashboard" };
+async function openMyHr(page: Page, email: string, path = "/staff/timesheet"): Promise<void> {
   await signOutEverywhere(page);
   await signInThroughTheForm(page, email);
   // The sign-in page sends staff to their portal itself; leaving before that cancels the sign-in request.
   await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 20_000 });
-  await page.goto("/staff");
-  await expect(page.getByTestId("my-hr-punch")).toBeVisible();
+  await page.goto(path);
+  await expect(page.getByTestId(PAGE_MARK[path])).toBeVisible();
 }
 
 test.beforeAll(async () => {
@@ -84,8 +86,17 @@ test("the admin sidebar's HRMS group lists Timesheets, Leave, Pay Schedules, Pub
 
 test("an active employee sees the new My HR sections and punches in, takes a break and punches out with only the valid button offered", async ({ page }) => {
   await openMyHr(page, employee.email);
-  for (const id of ["my-hr-timesheet", "my-hr-leave", "my-hr-holidays", "my-hr-role", "my-hr-documents"]) await expect(page.getByTestId(id)).toBeVisible();
-  await expect(page.getByTestId("my-hr-team-links")).toHaveCount(0);
+  await expect(page.getByTestId("my-hr-timesheet")).toBeVisible();
+  // the Staff Portal menu: every page, and no team pages for someone with no reports
+  for (const name of ["Home", "My workspace", "My classes", "Assessments", "Timesheet", "Leave & holidays", "My documents", "Bookings", "My profile"]) await expect(page.getByRole("link", { name, exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Team timesheets" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Leave & holidays", exact: true }).first().click();
+  for (const id of ["my-hr-leave", "my-hr-holidays"]) await expect(page.getByTestId(id)).toBeVisible();
+  await page.getByRole("link", { name: "My profile", exact: true }).first().click();
+  await expect(page.getByTestId("my-hr-role")).toBeVisible();
+  await page.getByRole("link", { name: "My documents", exact: true }).first().click();
+  await expect(page.getByTestId("my-hr-documents")).toBeVisible();
+  await page.getByRole("link", { name: "Timesheet", exact: true }).first().click();
   await expect(page.getByTestId("punch-state")).toHaveText("Off the clock");
   await expect(page.getByTestId("punch-punch_in")).toBeVisible();
   await expect(page.getByTestId("punch-punch_out")).toHaveCount(0);
@@ -116,7 +127,7 @@ test("a leave request goes to the manager, who approves it from Leave approvals;
   const periodEnd = sql(`select end_date from hr.pay_periods where id = '${currentPeriodId}'`);
   const leaveDay = sql(`select min(d)::date::text from generate_series(hr.local_date(now()) + 1, date '${periodEnd}', interval '1 day') d where extract(isodow from d) between 1 and 5 and not hr.is_public_holiday(d::date)`);
   expect(leaveDay).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-  await openMyHr(page, employee.email);
+  await openMyHr(page, employee.email, "/staff/leave");
   await expect(page.getByTestId("my-leave-balance-annual")).toContainText("38.00 h");
   await choose(page.getByTestId("my-leave-type"), { label: "Annual leave" });
   await page.getByTestId("my-leave-start").fill(leaveDay);
@@ -126,8 +137,8 @@ test("a leave request goes to the manager, who approves it from Leave approvals;
   leaveRequestId = sql(`select id from hr.leave_requests where profile_id = '${employee.id}' and status = 'pending'`);
   await expect(page.getByTestId(`my-leave-status-${leaveRequestId}`)).toHaveText("Pending");
   // The manager sees the team links and approves it.
-  await openMyHr(page, manager.email);
-  await expect(page.getByTestId("my-hr-team-links")).toContainText("1 pending");
+  await openMyHr(page, manager.email, "/staff");
+  await expect(page.getByRole("link", { name: "Leave approvals (1)" })).toBeVisible();
   await page.goto("/staff/team/leave");
   await expect(page.getByTestId(`leave-row-${leaveRequestId}`)).toContainText("Annual leave");
   await page.getByTestId(`leave-approve-${leaveRequestId}`).click();
@@ -136,9 +147,10 @@ test("a leave request goes to the manager, who approves it from Leave approvals;
   await expect(page.getByTestId("leave-notice")).toContainText("approved");
   expect(sql(`select status from hr.leave_requests where id = '${leaveRequestId}'`)).toBe("approved");
   expect(sql(`select hr.leave_balance('${employee.id}', (select id from hr.leave_types where code = 'annual'))::text`)).toBe("30.40");
-  await openMyHr(page, employee.email);
+  await openMyHr(page, employee.email, "/staff/leave");
   await expect(page.getByTestId(`my-leave-status-${leaveRequestId}`)).toHaveText("Approved");
   await expect(page.getByTestId("my-leave-balance-annual")).toContainText("30.40 h");
+  await page.getByRole("link", { name: "Timesheet", exact: true }).first().click();
   await expect(page.getByTestId("my-timesheet-leave")).toHaveText("7.60 h");
   await expect(page.getByTestId("my-timesheet-leave-days")).toContainText("Annual leave 7.60 h");
 });
@@ -150,8 +162,9 @@ test("a confirmed public holiday appears in My HR and on the timesheet; a 'revie
   expect(holiday).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   sql(`delete from hr.public_holidays where name like 'E2E Review Day %'`); // rows left by an earlier run of this suite on the same lab
   sql(`insert into hr.public_holidays(holiday_date, name, status) values ('${holiday}', 'E2E Review Day ${RUN}', 'review')`);
-  await openMyHr(page, employee.email);
+  await openMyHr(page, employee.email, "/staff/leave");
   await expect(page.getByTestId(`my-holiday-${holiday}`)).toContainText("To be confirmed");
+  await page.getByRole("link", { name: "Timesheet", exact: true }).first().click();
   await expect(page.getByTestId("my-timesheet-holidays")).toHaveText("0.00 h");
   // HR confirms it on Public Holidays.
   await signOutEverywhere(page);
@@ -161,8 +174,9 @@ test("a confirmed public holiday appears in My HR and on the timesheet; a 'revie
   await page.getByTestId(`holiday-confirm-${holiday}`).click();
   await expect(page.getByTestId("holiday-notice")).toContainText("confirmed");
   await expect(page.getByTestId(`holiday-${holiday}`)).toContainText("Confirmed");
-  await openMyHr(page, employee.email);
+  await openMyHr(page, employee.email, "/staff/leave");
   await expect(page.getByTestId(`my-holiday-${holiday}`)).toContainText("Confirmed");
+  await page.getByRole("link", { name: "Timesheet", exact: true }).first().click();
   await expect(page.getByTestId("my-timesheet-holidays")).toHaveText("7.60 h");
   await expect(page.getByTestId("my-timesheet-holiday-days")).toContainText(`E2E Review Day ${RUN}`);
 });

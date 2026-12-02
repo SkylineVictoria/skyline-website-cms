@@ -510,7 +510,7 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await expect(visitor).toHaveURL(/\/staff$/);
   await expect(visitor.getByTestId("staff-preactive")).toBeVisible();
   await expect(visitor.getByTestId("staff-preactive-document")).toHaveCount(3);
-  await expect(visitor.getByRole("heading", { name: "My HR" })).toHaveCount(0);
+  await expect(visitor.getByTestId("staff-dashboard")).toHaveCount(0);
   await expect(visitor.getByTestId("my-hr-role")).toHaveCount(0);
   await expect(visitor.getByTestId("offer-open-pdf")).toHaveAttribute("target", "_blank");
   await shot(visitor, "person-own-offer-before-active");
@@ -553,14 +553,17 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
 
   // The person's page turns into My HR; a fresh sign-in lands there with the role, documents and the signed offer (and the job).
   await visitor.reload();
-  await expect(visitor.getByRole("heading", { name: "My HR" })).toBeVisible();
+  await expect(visitor.getByTestId("staff-dashboard")).toBeVisible();
   await signOutEverywhere(visitor);
   await signInThroughTheForm(visitor, who.email);
   await expect(visitor).toHaveURL(/\/staff$/);
-  await expect(visitor.getByRole("heading", { name: "My HR" })).toBeVisible();
+  // STAFF-PORTAL (2026-12-02): the Staff Portal home, then My profile and My documents from the menu.
+  await expect(visitor.getByTestId("staff-dashboard")).toBeVisible();
+  await visitor.getByRole("link", { name: "My profile", exact: true }).first().click();
   await expect(visitor.getByTestId("my-hr-role")).toContainText("Trainer");
+  if (who.jobTitle) await expect(visitor.getByTestId("my-hr-employment")).toContainText(who.jobTitle);
+  await visitor.getByRole("link", { name: "My documents", exact: true }).first().click();
   await expect(visitor.getByTestId("my-hr-document")).toHaveCount(3);
   await expect(visitor.getByRole("button", { name: "Open the signed offer" })).toBeVisible();
-  if (who.jobTitle) await expect(visitor.getByTestId("my-hr-employment")).toContainText(who.jobTitle);
   await shot(visitor, "person-my-hr");
 }

@@ -13,6 +13,7 @@ import MySigningDocuments from "@/components/signing/MySigningDocuments";
 import TodayClasses from "@/components/timetable/TodayClasses";
 import TrainerDeliveryDay from "@/components/timetable/TrainerDeliveryDay";
 import BookingsHub from "@/pages/bookings/BookingsHub";
+import HoursDeliveredPage from "@/pages/admin/lms/HoursDeliveredPage";
 import PunchCard from "./components/PunchCard";
 import MyTimesheet from "./components/MyTimesheet";
 import MyLeave from "./components/MyLeave";
@@ -40,7 +41,7 @@ const ROLE_LABEL: Record<string, string> = { admin: "Admin", trainer: "Trainer" 
 const DAY = 86_400_000;
 const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
 const CRUMBS: Record<string, string> = {
-  workspace: "My workspace", timetable: "My classes", assessments: "Assessments", timesheet: "Timesheet", leave: "Leave", documents: "Documents",
+  workspace: "My workspace", timetable: "My classes", cohorts: "Cohort / Intake", assessments: "Assessments", timesheet: "Timesheet", leave: "Leave", documents: "Documents",
   profile: "My profile", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
 };
 
@@ -114,6 +115,7 @@ export default function StaffPortalLayout() {
     { to: "/staff", label: "Home", icon: "ri-home-5-line", end: true },
     { to: "/staff/workspace", label: "My workspace", icon: "ri-briefcase-4-line" },
     { to: "/staff/timetable", label: "My classes", icon: "ri-calendar-2-line" },
+    { to: "/staff/cohorts", label: "Cohort / Intake", icon: "ri-group-2-line" },
     { to: "/staff/assessments", label: "Assessments", icon: "ri-edit-box-line" },
     { to: "/staff/timesheet", label: "Timesheet", icon: "ri-time-line" },
     { to: "/staff/leave", label: "Leave & holidays", icon: "ri-sun-line" },
@@ -146,7 +148,7 @@ export function StaffDashboardPage() {
   const cards = [
     { to: "/staff/workspace", icon: "ri-briefcase-4-line", title: "My workspace", text: "Your classes, attendance, marking to do and students' units." },
     { to: "/staff/assessments", icon: "ri-edit-box-line", title: "Assessments", text: "Pending marking, your assessments, unit resources and students." },
-    { to: "/staff/timetable", icon: "ri-calendar-2-line", title: "My classes", text: "The week's classes you teach." },
+    { to: "/staff/cohorts", icon: "ri-group-2-line", title: "Cohort / Intake", text: "Your batches: mark each class day delivered." },
     { to: "/staff/leave", icon: "ri-sun-line", title: "Leave & holidays", text: "Apply for leave and see the holidays." },
   ];
   return (
@@ -287,4 +289,11 @@ export function StaffProfilePage() {
 
 export function StaffBookingsPage() {
   return <div className="mx-auto max-w-6xl"><BookingsHub /></div>;
+}
+
+/** Cohort / Intake for a trainer: only the batches they teach (scoped in the database); each unit's class days with Class done. */
+export function StaffCohortsPage() {
+  // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
+  return <HoursDeliveredPage view={{ title: "Cohort / Intake", eyebrow: "Staff Portal",
+    intro: "Your batches only. Pick a batch and a unit, then click Class done after each class (or Mark delivered); the hours come from the timetable. A unit completes when its RTO hours are delivered and the assessment and office use are done." }} />;
 }

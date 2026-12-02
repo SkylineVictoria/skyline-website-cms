@@ -4,12 +4,12 @@ import type { RtoCourse } from "@/pages/admin/lib/rto";
 import { inputClass } from "./fourColumnKit";
 
 /** The compact four-column workspace used by Master Timetable, Batches and Enrolments (continuous enrolment, phase 4). Stacks on small screens. */
-export function FourColumn({ title, intro, children, actions, banner }: { title: string; intro: string; children: ReactNode; actions?: ReactNode; banner?: ReactNode }) {
+export function FourColumn({ title, intro, children, actions, banner, eyebrow = "Learning Management" }: { title: string; intro: string; children: ReactNode; actions?: ReactNode; banner?: ReactNode; eyebrow?: string }) {
   return (
     <div className="mx-auto max-w-[1500px] space-y-4 pb-10">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{eyebrow}</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">{title}</h1>
           <p className="mt-1 max-w-3xl text-sm text-foreground-600">{intro}</p>
         </div>

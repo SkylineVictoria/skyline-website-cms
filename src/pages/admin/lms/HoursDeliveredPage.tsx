@@ -38,7 +38,10 @@ function unitState(s: StudentRow): { label: string; cls: string; note?: string }
   return { label: "In progress", cls: "bg-primary-100 text-primary-900" };
 }
 
-export default function HoursDeliveredPage() {
+/** STAFF-PORTAL (owner 2026-12-02: "for a trainer show cohort / intake too so he can mark days; only his assigned batches"): the same screen in the
+ * Staff Portal with its own title. The batches are scoped in the database (delivery_overview / delivery_can_see: a trainer sees and marks
+ * only the batches whose classes they teach; Undo stays Admin / RTO Manager). */
+export default function HoursDeliveredPage({ view }: { view?: { title: string; eyebrow: string; intro: string } } = {}) {
   const [courses, setCourses] = useState<CourseRow[]>([]);
   const [search, setSearch] = useState("");
   const [courseId, setCourseId] = useState("");
@@ -103,7 +106,8 @@ export default function HoursDeliveredPage() {
 
   const short = unit && unit.needed ? Math.max(0, Number(unit.needed) - Number(unit.planned)) : 0;
   return (
-    <FourColumn title="Hours delivered" intro="A unit is complete only when SLIT has delivered its RTO hours to the student and the assessment and office use are done. The trainer clicks Class done after each class; the hours come from the timetable. Student attendance does not change the hours; classes while a student is deferred or suspended don't count for them (their catch-up does).">
+    // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
+    <FourColumn title={view?.title ?? "Hours delivered"} eyebrow={view?.eyebrow} intro={view?.intro ?? "A unit is complete only when SLIT has delivered its RTO hours to the student and the assessment and office use are done. The trainer clicks Class done after each class; the hours come from the timetable. Student attendance does not change the hours; classes while a student is deferred or suspended don't count for them (their catch-up does)."}>
       <Column n={1} title="Courses">
         <input aria-label="Search courses" placeholder="Search courses" className={`${inputClass} mb-1`} value={search} onChange={(e) => setSearch(e.target.value)} />
         {shownCourses.map((c) => <Pick key={c.id} active={c.id === courseId} onClick={() => { setCourseId(c.id); setNotice(""); setError(""); }}>
@@ -168,7 +172,7 @@ export default function HoursDeliveredPage() {
             </li>; })}
             {!unit.students.length ? <li className="p-3 text-center text-sm text-foreground-500">No students in this unit batch.</li> : null}
           </ul>}
-          <p className="text-xs text-foreground-500">Classes before {fmtDate(unit.ruleFrom)} count as delivered (Class done started then).</p>
+          {unit.ruleFrom && !Number.isNaN(new Date(unit.ruleFrom).getTime()) ? <p className="text-xs text-foreground-500">Classes before {fmtDate(unit.ruleFrom)} count as delivered (Class done started then).</p> : null}
         </div>}
       </Column>
     </FourColumn>

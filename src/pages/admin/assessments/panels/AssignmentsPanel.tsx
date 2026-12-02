@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { awaitingLabel, doneLabel } from "@/pages/admin/lib/officeUse";
+import AttemptPdfButton from "./AttemptPdfButton";
 import { Link } from "react-router-dom";
 import { Badge, Button, Field, Modal, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { Drawer } from "@/pages/admin/components/rto/shared";
@@ -34,7 +35,7 @@ function useLateAllowed(assessmentId: string): boolean | null {
 const lateHint = (allowed: boolean | null) => (allowed ? "Late work is allowed for this assessment: the last moment it is accepted, after the due date." : "Optional: late work is accepted until then.");
 
 const windowText = (w: MasterWindow | null | undefined) => (w ? `${fmtDateTime(w.opens_at)} – ${fmtDateTime(w.closes_at)} (${(w.master_kind ?? "coe").toUpperCase()} Master${w.master_cycle ? `, cycle ${w.master_cycle}` : ""})` : "No Master dates for this unit in the intake");
-import { asmAdmin, type AssignmentRow, type AssignmentStudent, type AttemptChip, type BatchOption, type ResetPreview, type StaffOption, type UnitBatchOption } from "@/pages/admin/lib/assessments";
+import { asmAdmin, ATTEMPT_REASON_PRESETS, notCountedLine, type AssignmentRow, type AssignmentStudent, type AttemptChip, type BatchOption, type ResetPreview, type StaffOption, type UnitBatchOption } from "@/pages/admin/lib/assessments";
 
 const dayText = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 const batchWindowText = (b: UnitBatchOption | undefined) => (b ? `${dayText(b.startDate)} 00:00 – ${dayText(b.endDate)} 23:59 (the batch's dates)` : "");
@@ -431,8 +432,11 @@ function AttemptChips({ student: s, onOpenAttempt }: { student: AssignmentStuden
           {reset ? <span className="text-2xs font-semibold uppercase text-foreground-500" title={reset.reason ?? ""}>Reset {fmtDateTime(reset.at)}{reset.by ? ` by ${reset.by}` : ""} · {reset.mode === "keep" ? "kept" : "removed"} ·</span> : null}
           {list.map((t) => <button key={t.id} type="button" data-testid="attempt-chip" data-removed={t.removed ? "true" : "false"}
             className={`rounded border px-2 py-0.5 text-xs hover:bg-background-100 ${t.removed ? "border-dashed border-background-300 text-foreground-500 line-through" : "border-background-300 text-foreground-800"}`}
-            title={t.removed ? "Removed by a reset: hidden from the student and the trainer (kept on record)" : undefined}
-            onClick={() => onOpenAttempt(t.id)}>Attempt {t.attemptNo}: {STATE_LABEL[t.state] ?? t.state}{t.outcome ? ` · ${t.outcome}` : ""}</button>)}
+            title={[t.removed ? "Removed by a reset: hidden from the student and the trainer (kept on record)" : null, notCountedLine(t)].filter(Boolean).join(" · ") || undefined}
+            onClick={() => onOpenAttempt(t.id)}>Attempt {t.attemptNo}: {STATE_LABEL[t.state] ?? t.state}{t.outcome ? ` · ${t.outcome}` : ""}{t.counted === false ? " · not counted" : ""}</button>)}
+          {/* OFFICIAL-PDF-DOWNLOAD (owner 2026-12-02): next to the chips, the official PDF of a Final attempt, the attempt PDF of a returned one */}
+          {list.filter((t) => !t.removed && (t.state === "final" || t.state === "returned")).map((t) =>
+            <AttemptPdfButton key={`pdf-${t.id}`} attemptId={t.id} state={t.state} compact fileStem={`${s.name.replace(/\W+/g, "-")}`} />)}
         </div>
       );
     })}</div>
@@ -504,7 +508,8 @@ function ResetDialog({ assignmentId, student, onClose, onDone }: { assignmentId:
               : "Earlier attempts are hidden from the student and the trainer. Their records and files are kept on record (only administrators see them, struck through). Attempt 1 starts blank.")}
           </div>
           {/* // rule-policy: technical asm-reset-reason ASM-END-DATE-RESET (owner 2026-11-30): a reset needs a reason (checked by the server too); no configurable value. */}
-          <Field label="Reason" required hint="Recorded in the audit with who and when."><TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="reset-reason" /></Field>
+          <Field label="Reason" required hint="Kept on the attempts it covers and in the audit, with who and when."><TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="reset-reason" /></Field>
+          <div className="flex flex-wrap gap-1.5 text-xs">{ATTEMPT_REASON_PRESETS.map((p) => <button key={p} type="button" className="rounded-full border border-background-300 px-2 py-0.5 hover:bg-background-100" onClick={() => setReason(p)}>{p}</button>)}</div>
           {/* // rule-policy: technical asm-reset-confirm-word ASM-END-DATE-RESET (owner 2026-11-30): typing RESET confirms a Remove; a UI safeguard, no configurable value. */}
           {mode === "remove" ? <Field label='Type RESET to confirm' required><TextInput value={word} onChange={(e) => setWord(e.target.value)} data-testid="reset-confirm-word" /></Field> : null}
         </> : null}

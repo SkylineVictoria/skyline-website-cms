@@ -33,7 +33,7 @@ async function pendingBulkFiles(): Promise<ImportFile[]> {
 const readOnlyClass = "w-full cursor-not-allowed rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm text-foreground-600";
 /** Hours SLIT enters by hand: white, outlined, bold, so they stand out from the greyed fields. */
 const hoursInputClass = "w-full rounded-lg border-2 border-primary-300 bg-background-50 px-3 py-2 text-base font-semibold text-foreground-950 focus:border-primary-600 focus:outline-none focus:ring-2 focus:ring-primary-200 disabled:border-background-200 disabled:bg-background-100";
-const HOUR_HEADS = ["Nominal", "SLIT hours", "Theory", "Practical", "Assessment", "Weeks"] as const;
+const HOUR_HEADS = ["Nominal", "Your RTO hours", "Theory", "Practical", "Assessment", "Weeks"] as const;
 const HOUR_PARTS = [["theoryHours", "Theory hrs", "theoryPercent"], ["practicalHours", "Practical hrs", "practicalPercent"], ["assessmentHours", "Assessment hrs", "assessmentPercent"]] as const;
 /** The suggested split (Business Rule lms.unit_hours_split, 40 / 40 / 20 today). */
 const hoursSplit = () => ruleObject("lms.unit_hours_split", { theoryPercent: 40, practicalPercent: 40, assessmentPercent: 20 });
@@ -103,8 +103,8 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
       setHoursError(/rto_unit_hours_list|function/i.test(message)
-        ? "SLIT hours need the database update (migration 20261116100000). Suggested hours are shown but cannot be saved yet."
-        : message || "Unable to load SLIT hours.");
+        ? "Your RTO hours need the database update (migration 20261116100000). Suggested hours are shown but cannot be saved yet."
+        : message || "Unable to load your RTO hours.");
     }
   }, []);
   useEffect(() => { void refreshHours(courseId); }, [courseId, refreshHours]);
@@ -180,8 +180,8 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     setHourEdits(all => ({ ...all, [u.id as string]: { slitHours: base.slitHours, theoryHours: base.theoryHours, practicalHours: base.practicalHours, assessmentHours: base.assessmentHours, ...patch } }));
     setHourSaveError("");
   };
-  /** A part changed: the next part takes up the difference so the three always add up to the SLIT hours (theory -> assessment,
-   *  practical -> assessment, assessment -> practical); a part never goes above what the SLIT hours leave for it. */
+  /** A part changed: the next part takes up the difference so the three always add up to your RTO hours (theory -> assessment,
+   *  practical -> assessment, assessment -> practical); a part never goes above what your RTO hours leave for it. */
   const editPart = (u: RtoUnit, key: "theoryHours" | "practicalHours" | "assessmentHours", value: number) => {
     const base = editedHours(u) ?? suggestHours(0);
     const other = key === "assessmentHours" ? "practicalHours" : "assessmentHours";
@@ -194,7 +194,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   const pendingHours = Object.entries(hourEdits);
   const saveTypedHours = async () => {
     if (hourSaving || !courseId || !pendingHours.length) return;
-    if (pendingHours.some(([, h]) => hourRowBad(h))) { setHourSaveError("Fix the red rows: SLIT hours above 0, and theory + practical + assessment equal to them."); return; }
+    if (pendingHours.some(([, h]) => hourRowBad(h))) { setHourSaveError("Fix the red rows: your RTO hours above 0, and theory + practical + assessment equal to them."); return; }
     setHourSaving(true); setHourSaveError("");
     try {
       const durations = new Map<string, number>();
@@ -203,7 +203,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         for (const { unitId, h, out } of done) durations.set(out.unitId ?? unitId, weeksForHours(out.slitHours ?? h.slitHours));
       }
       const course = details.find(d => d.course.id === courseId);
-      // Each unit's duration follows its SLIT hours, as the Unit hours editor saves it.
+      // Each unit's duration follows its RTO hours, as the Unit hours editor saves it.
       if (course && durations.size) await rto("units_save", { courseId, units: course.units.map(u => (u.id && durations.has(u.id) ? { ...u, defaultWeeks: durations.get(u.id) } : u)) });
       setHourEdits({});
       await refreshHours(courseId); await reloadCourse(courseId);
@@ -240,7 +240,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         setHours(old => ({ ...old, [saved.unitId]: saved }));
         weeks.set(saved.unitId, weeksForHours(saved.slitHours ?? 0));
       }
-      // Durations follow the accepted SLIT hours (HOURS_PER_WEEK, lms.unit_duration_weekly_hours).
+      // Durations follow the accepted RTO hours (HOURS_PER_WEEK, lms.unit_duration_weekly_hours).
       const courseDetail = details.find(d => d.course.id === courseId);
       if (courseDetail) {
         await rto("units_save", { courseId, units: courseDetail.units.map(u => u.id && weeks.has(u.id) ? { ...u, defaultWeeks: weeks.get(u.id) } : u) });
@@ -259,7 +259,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   const save = async () => {
     if ((!selected && !adding) || !draft || !canEdit || busy || !courseId) return;
     if (!draft.code.trim() || !draft.name.trim()) { setNotice("Code and name are required."); return; }
-    if (hoursDraft && !hoursValid) { setNotice("Theory, practical and assessment hours must be whole numbers that add up to the SLIT hours."); return; }
+    if (hoursDraft && !hoursValid) { setNotice("Theory, practical and assessment hours must be whole numbers that add up to your RTO hours."); return; }
     const unit = { ...draft, defaultWeeks: hoursDraft ? weeksForHours(hoursDraft.slitHours) : draft.defaultWeeks };
     const courseDetail = details.find(d => d.course.id === courseId);
     if (!courseDetail) return;
@@ -371,12 +371,12 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
                 : shown?.confirmed ? <span className="text-xs text-foreground-500">Accepted {new Date(hours[draft.id]?.confirmedAt ?? "").toLocaleDateString()}</span> : null; })()}
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <label className="block text-sm font-medium text-foreground-800">SLIT hours
+              <label className="block text-sm font-medium text-foreground-800">Your RTO hours
                 <input disabled={!canEdit} type="number" min="0" step="1" className={hoursInputClass + " mt-1"} value={hoursDraft?.slitHours ?? ""}
                   onChange={e => { const v = e.target.value; setHoursDraft(v === "" ? null : suggestHours(Number(v))); }} /></label>
               <div className="block text-xs font-medium text-foreground-500">Nominal hours (Training.gov.au)
                 <div className="mt-1 flex gap-2"><input readOnly tabIndex={-1} className={readOnlyClass} value={draft.nominalHours ?? "—"} />
-                  {canEdit && draft.nominalHours !== null ? <button type="button" title={`Set SLIT hours to the nominal hours and split them ${splitText(" / ")}`}
+                  {canEdit && draft.nominalHours !== null ? <button type="button" title={`Set your RTO hours to the nominal hours and split them ${splitText(" / ")}`}
                     onClick={() => setHoursDraft(suggestHours(draft.nominalHours as number))}
                     className="shrink-0 rounded-lg border border-background-300 px-2 text-xs font-semibold text-foreground-800 hover:bg-background-100">Use</button> : null}</div></div>
               <label className="block text-xs font-medium text-foreground-500">Duration ({HOURS_PER_WEEK} hrs a week)
@@ -388,9 +388,9 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
             </div>
             {hoursDraft ? <div className="flex flex-wrap items-center gap-3 text-sm">
               <span className={hoursSum === hoursDraft.slitHours ? "text-foreground-600" : "font-semibold text-red-700"}>
-                Theory + practical + assessment = {hoursSum} of {hoursDraft.slitHours} SLIT hours{hoursSum === hoursDraft.slitHours ? "" : ` (${hoursDraft.slitHours - hoursSum > 0 ? hoursDraft.slitHours - hoursSum + " left" : hoursSum - hoursDraft.slitHours + " over"})`}</span>
+                Theory + practical + assessment = {hoursSum} of {hoursDraft.slitHours} RTO hours{hoursSum === hoursDraft.slitHours ? "" : ` (${hoursDraft.slitHours - hoursSum > 0 ? hoursDraft.slitHours - hoursSum + " left" : hoursSum - hoursDraft.slitHours + " over"})`}</span>
               {canEdit ? <button type="button" className="underline" onClick={() => setHoursDraft(h => h ? suggestHours(h.slitHours) : h)}>Reset to 40 / 40 / 20</button> : null}
-            </div> : <p className="text-sm text-foreground-600">Enter the SLIT hours for this unit.</p>}
+            </div> : <p className="text-sm text-foreground-600">Enter your RTO hours for this unit.</p>}
           </div> : null}
           {drawerTab === "details" && <div className="border-t border-background-200 pt-5">
             <h3 className="font-heading text-sm font-bold uppercase tracking-wide text-foreground-500">Courses with this unit</h3>
@@ -486,10 +486,10 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
         return <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-sm text-foreground-700">{loading ? "Loading units…" : <>
             <b>{active.length}</b> active unit{active.length === 1 ? "" : "s"} · {active.filter(u => u.unitType === "core").length} core · {active.filter(u => u.unitType === "elective").length} elective
-            · {active.reduce((sum, u) => sum + (u.nominalHours ?? 0), 0).toLocaleString()} nominal hrs · {slit.toLocaleString()} SLIT hrs
+            · {active.reduce((sum, u) => sum + (u.nominalHours ?? 0), 0).toLocaleString()} nominal hrs · {slit.toLocaleString()} RTO hrs
             {review ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">hours to review</span> : null}</>}</p>
           {canEdit ? <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setEditingHours(true)} title="Edit the SLIT hours of every selected unit in one table"
+            <button type="button" onClick={() => setEditingHours(true)} title="Edit your RTO hours of every selected unit in one table"
               className="rounded-lg border border-background-300 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100">
               <i className="ri-time-line mr-1" aria-hidden="true" />Edit hours</button>
             <button type="button" onClick={add} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700">Add or change units</button></div> : null}
@@ -533,7 +533,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
               className={"w-16 rounded-md bg-background-50 px-2 py-1 text-right text-sm " + (main ? "border-2 border-primary-300 font-semibold" : "border border-background-300") + (wrong ? " border-red-400" : "")} />;
             return <>
               <td className={num + " text-foreground-500"}>{r.unit.nominalHours ?? "—"}</td>
-              <td className={num}>{editable && e ? input(e.slitHours, "SLIT hours", n => editHours(r.unit, suggestHours(n)), true)
+              <td className={num}>{editable && e ? input(e.slitHours, "Your RTO hours", n => editHours(r.unit, suggestHours(n)), true)
                 : h ? <span className={h.confirmed ? "font-semibold" : "italic text-foreground-500"} title={h.confirmed ? "Accepted" : "Suggested, not accepted yet"}>{h.slitHours}</span> : "—"}</td>
               {HOUR_PARTS.map(([key, label]) => <td key={key} className={num}>{editable && e ? input(e[key], label.replace(/ hrs$/i, ""), n => editPart(r.unit, key, n)) : h ? h[key] : "—"}</td>)}
               <td className={num + (wrong ? " font-semibold text-red-700" : " text-foreground-700")}>{wrong && e ? (e.slitHours <= 0 ? "Enter hours" : `${e.theoryHours + e.practicalHours + e.assessmentHours} of ${e.slitHours}`) : e && e.slitHours ? weeksForHours(e.slitHours) : "—"}</td>

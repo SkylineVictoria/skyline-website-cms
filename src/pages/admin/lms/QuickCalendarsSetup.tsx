@@ -1,7 +1,7 @@
 // QUICK-CALENDARS (owner, 2026-12-01: "after this screen in the wizard, or when creating the master calendar, show one screen telling the user
 // we are creating the master calendars for CoE and VoE and the PreReq CoE and VoE; we need a start date and how many cycles; the calendar then
 // repeats automatically, so the user only inputs 2 values"). One step: the start date (a Monday) and the cycles; it saves the CoE master
-// calendar (units in the course order, SLIT hours / 20 a week) with its cycles and the VoE master calendar (automatic allocation, same start,
+// calendar (units in the course order, your RTO hours / 20 a week) with its cycles and the VoE master calendar (automatic allocation, same start,
 // same cycles). The CoE and VoE PreReq calendars follow those cycles by themselves (a run of the prerequisite units at each cycle's start).
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";

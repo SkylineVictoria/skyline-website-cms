@@ -414,7 +414,7 @@ export default function LmsCoursesPage() {
       .finally(() => { if (current) setDetailLoading(false); });
     return () => { current = false; };
   }, [selectedId, reloadKey]);
-  // SLIT hours per unit (accepted, or the nominal hours until accepted) give the course duration.
+  // your RTO hours per unit (accepted, or the nominal hours until accepted) give the course duration.
   useEffect(() => {
     setUnitHours({});
     if (!selectedId) return;
@@ -562,7 +562,7 @@ export default function LmsCoursesPage() {
   const facts: [string, string][] = selected ? [
     ["Duration", detailLoading ? "…" : slitDuration || "—"], ["Delivery", selected.mode || "—"],
     ["Units", detail ? String(units.length) : "…"],
-    ["SLIT hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"],
+    ["Your RTO hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"],
   ] : [];
   /** The wizard is unfinished until both master calendars are saved and the weekly classes are booked. */
   const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone));

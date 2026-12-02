@@ -70,6 +70,26 @@ export function readViewAs(): ViewAsState | null {
     return v;
   } catch { return null; }
 }
+/**
+ * SWITCH-VIEW-READ-ONLY (owner 2026-12-02): true while an admin looks at another person's account. The database refuses signatures,
+ * marking, sign-off and unit results in Switch view (admin_view_block), so screens show their status instead of a button that only errors.
+ */
+export function inSwitchView(): boolean { return readViewAs() !== null; }
+
+/** MARK-FROM-ADMIN (owner 2026-12-02): the submitted attempt on screen in Switch view, so the banner can offer "Mark this submission". */
+let viewedAttempt: string | null = null;
+const VIEWED_EVENT = "skyline:viewed-attempt";
+export function setViewedAttempt(id: string | null): void {
+  if (viewedAttempt === id) return;
+  viewedAttempt = id;
+  window.dispatchEvent(new Event(VIEWED_EVENT));
+}
+export function onViewedAttempt(fn: (id: string | null) => void): () => void {
+  const h = () => fn(viewedAttempt);
+  window.addEventListener(VIEWED_EVENT, h);
+  h();
+  return () => window.removeEventListener(VIEWED_EVENT, h);
+}
 // Once the Business Rules values load, a kept session older than the rule allows is dropped.
 onRules(() => { if (rulesLoaded()) readViewAs(); });
 export function clearViewAs(): void { try { localStorage.removeItem(KEY); } catch { /* storage unavailable */ } }
@@ -109,13 +129,14 @@ export async function switchView(kind: ViewKind, person?: { userId?: string; age
   window.location.assign(VIEW_HOME[kind]);
 }
 
-/** Restores the administrator's own session and opens the admin area. */
-export async function returnToAdmin(): Promise<void> {
+/** Restores the administrator's own session and opens the admin area (or `next`, a path inside this site). */
+export async function returnToAdmin(next = "/admin"): Promise<void> {
+  const to = next.startsWith("/") && !next.startsWith("//") ? next : "/admin";
   const v = readViewAs();
   clearViewAs();
-  if (!v) { window.location.assign("/admin"); return; }
+  if (!v) { window.location.assign(to); return; }
   const { error } = await supabase.auth.setSession({ access_token: v.access, refresh_token: v.refresh });
   if (error) { await supabase.auth.signOut().catch(() => undefined); window.location.assign("/login"); return; }
   await endSwitch();
-  window.location.assign("/admin");
+  window.location.assign(to);
 }

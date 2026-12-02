@@ -15,11 +15,11 @@ import { autoWeek, useWeekAvailability, weekHours, weekProblems, type Reserved, 
 type Calendar = "coe" | "voe";
 type PlanRow = { cycle: number; unitId: string; code: string; name: string; hours: number | null; weeks: number; startDate: string; endDate: string };
 type Saved = { saved: boolean; startDate?: string | null; endDate?: string | null; cycles?: number; week?: WeekRow[]; rows?: PlanRow[] };
-// rule-policy: technical prereq-pace The PreReq calendars lay their units out as the master calendars do: SLIT hours over 20 (CoE) or 40 (VoE) a week.
+// rule-policy: technical prereq-pace The PreReq calendars lay their units out as the master calendars do: your RTO hours over 20 (CoE) or 40 (VoE) a week.
 const LOOK: Record<Calendar, { name: string; chip: string; pace: string }> = {
-  coe: { name: "CoE PreReq master calendar", chip: "bg-primary-600 text-white", pace: "SLIT hours ÷ 20 a week" },
+  coe: { name: "CoE PreReq master calendar", chip: "bg-primary-600 text-white", pace: "Your RTO hours ÷ 20 a week" },
   // rule-policy: technical prereq-pace VoE PreReq units run at the VoE weekly study hours (40), as the VoE master calendar does.
-  voe: { name: "VoE PreReq master calendar", chip: "bg-sky-700 text-white", pace: "SLIT hours ÷ 40 a week" },
+  voe: { name: "VoE PreReq master calendar", chip: "bg-sky-700 text-white", pace: "Your RTO hours ÷ 40 a week" },
 };
 const NONE: Reserved[] = [];
 const blankWeek = (): WeekRow[] => [{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }];
@@ -184,7 +184,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
         <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-background-100 text-xs uppercase text-foreground-500"><tr>
               {/* // rule-policy: technical prereq-dates-order 2026-12-02 owner (PREREQ-DATES-ORDER): editable PreReq unit dates and order; fixed, no configurable value. */}
-            <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">SLIT hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{canEdit ? <th /> : null}</tr></thead>
+            <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">Your RTO hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{canEdit ? <th /> : null}</tr></thead>
             <tbody>{(firstCycle.length ? firstCycle : units.map((u) => ({ ...u, hours: null, weeks: 0, startDate: "", endDate: "", cycle: 1 }))).map((r, i, all) => <tr key={r.unitId} className="border-t border-background-100">
               <td className="px-2 py-1.5 text-foreground-500">{i + 1}</td>
               <td className="px-2 py-1.5"><b>{r.code}</b> <span className="text-xs text-foreground-500">{r.name}</span></td>

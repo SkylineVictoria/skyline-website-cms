@@ -254,7 +254,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
       {start ? <div className="max-h-[42vh] overflow-auto rounded-lg border border-background-200">
         <table className="w-full min-w-[860px] text-sm">
             {/* // rule-policy: technical voe-like-coe 2026-12-02 owner (VOE-LIKE-COE): VoE unit order and dates edited like the CoE calendar; fixed, no configurable value. */}
-          <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>SLIT hours</th><th className={th}>Hours a week</th><th className={th + " text-right"}>Weeks</th><th className={th}>Starts</th><th className={th}>Ends</th><th className={th}>Runs with</th><th className={th} /></tr></thead>
+          <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>Your RTO hours</th><th className={th}>Hours a week</th><th className={th + " text-right"}>Weeks</th><th className={th}>Starts</th><th className={th}>Ends</th><th className={th}>Runs with</th><th className={th} /></tr></thead>
           <tbody>{rows.map(r => { const n = units.findIndex(u => u.unitId === r.unitId); return <tr key={r.unitId} className="border-t border-background-100">
             <td className="px-2 py-1.5 text-foreground-500">{n + 1}</td>
             <td className="px-2 py-1.5"><span className="font-semibold text-foreground-950">{r.code}</span><span className="block max-w-[260px] truncate text-xs text-foreground-600" title={names.get(r.unitId)}>{names.get(r.unitId)}</span>

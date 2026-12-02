@@ -1,4 +1,4 @@
-// Every selected unit's SLIT hours in one table: SLIT hours split into theory, practical and assessment (40 / 40 / 20 suggested
+// Every selected unit's RTO hours in one table: your RTO hours split into theory, practical and assessment (40 / 40 / 20 suggested
 // from the nominal hours), with the weeks they take. Saving accepts the hours of every row and sets each unit's duration.
 // Used from Courses > Units ("Edit all hours") and as step 3 of the new course wizard.
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
@@ -78,7 +78,7 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
         const done = await Promise.all(todo.slice(i, i + 6).map(async r => ({ r, out: await saveUnitHours(r.unit.id as string, { slitHours: r.slitHours, theoryHours: r.theoryHours, practicalHours: r.practicalHours, assessmentHours: r.assessmentHours }) })));
         for (const { r, out } of done) durations.set(out.unitId, weeksForHours(out.slitHours ?? r.slitHours));
       }
-      // Each unit's duration follows its SLIT hours (HOURS_PER_WEEK, lms.unit_duration_weekly_hours).
+      // Each unit's duration follows its RTO hours (HOURS_PER_WEEK, lms.unit_duration_weekly_hours).
       if (durations.size) await rto("units_save", { courseId: course.id, units: detail.units.map(u => (u.id && durations.has(u.id) ? { ...u, defaultWeeks: durations.get(u.id) } : u)) });
       setRows(list => list.map(r => ({ ...r, accepted: true, touched: false })));
       setSaved(true); onSaved();
@@ -90,7 +90,7 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
   const cell = "w-20 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-right text-sm";
   return <Frame inline={inline} open keepOpen={!!stepLabel} closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Unit hours · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy && !stepLabel) onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
-      <span className="text-sm text-foreground-700"><b>{total.toLocaleString()} SLIT hours</b> · about {weeks} weeks at {HOURS_PER_WEEK} hours a week (CoE)</span>
+      <span className="text-sm text-foreground-700"><b>{total.toLocaleString()} RTO hours</b> · about {weeks} weeks at {HOURS_PER_WEEK} hours a week (CoE)</span>
       <div className="flex gap-2">
         {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => void (async () => { if (!bad.length && rows.length && toAccept) await save(false); later(); })()}>Save and finish later</Button> : null}
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
@@ -100,18 +100,18 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
       </div>
     </div>}>
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-    {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Hours saved for every unit. Each unit's duration now follows its SLIT hours.</p> : null}
+    {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Hours saved for every unit. Each unit's duration now follows its RTO hours.</p> : null}
     {!detail && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : detail ? <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-foreground-600">{nextStep ? "Hours are required for every unit before the dates can be set. " : ""}Enter SLIT hours for each unit; theory, practical and assessment are suggested 40 / 40 / 20 and can be changed. They must add up to the SLIT hours.</p>
+        <p className="text-sm text-foreground-600">{nextStep ? "Hours are required for every unit before the dates can be set. " : ""}Enter your RTO hours for each unit; theory, practical and assessment are suggested 40 / 40 / 20 and can be changed. They must add up to your RTO hours.</p>
         <button type="button" disabled={busy} onClick={fillFromNominal} className="rounded-lg border border-primary-300 bg-primary-50 px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-100">
           Fill empty units from nominal hours</button>
       </div>
-      {bad.length ? <p role="alert" className="text-sm font-semibold text-red-700">{bad.length} unit{bad.length === 1 ? "" : "s"} need fixing: SLIT hours above 0, and theory + practical + assessment equal to them.</p> : null}
+      {bad.length ? <p role="alert" className="text-sm font-semibold text-red-700">{bad.length} unit{bad.length === 1 ? "" : "s"} need fixing: your RTO hours above 0, and theory + practical + assessment equal to them.</p> : null}
       <div className="max-h-[55vh] overflow-auto rounded-lg border border-background-200">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="sticky top-0 bg-background-100"><tr className="text-xs font-semibold uppercase tracking-wide text-foreground-500">
-            <th className="px-3 py-2">Unit</th><th className="px-2 py-2 text-right">Nominal</th><th className="px-2 py-2 text-right">SLIT hours</th>
+            <th className="px-3 py-2">Unit</th><th className="px-2 py-2 text-right">Nominal</th><th className="px-2 py-2 text-right">Your RTO hours</th>
             {PARTS.map(([, label]) => <th key={label} className="px-2 py-2 text-right">{label}</th>)}<th className="px-2 py-2 text-right">Weeks</th><th className="px-2 py-2" /></tr></thead>
           <tbody>{rows.map((r, i) => {
             const wrong = r.slitHours <= 0 || sumOf(r) !== r.slitHours;
@@ -119,7 +119,7 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
               <td className="px-3 py-1.5"><span className="font-semibold text-foreground-950">{r.unit.code}</span>
                 <span className="block max-w-[260px] truncate text-xs text-foreground-600" title={r.unit.name}>{r.unit.name}</span></td>
               <td className="px-2 py-1.5 text-right text-foreground-500">{r.unit.nominalHours ?? "—"}</td>
-              <td className="px-2 py-1.5 text-right"><input aria-label={`${r.unit.code} SLIT hours`} inputMode="numeric" className={cell + " border-2 border-primary-300 font-semibold"} value={r.slitHours || ""}
+              <td className="px-2 py-1.5 text-right"><input aria-label={`${r.unit.code} RTO hours`} inputMode="numeric" className={cell + " border-2 border-primary-300 font-semibold"} value={r.slitHours || ""}
                 onChange={e => set(i, suggestHours(num(e.target.value)))} /></td>
               {PARTS.map(([key, label]) => <td key={key} className="px-2 py-1.5 text-right"><input aria-label={`${r.unit.code} ${label}`} inputMode="numeric" className={cell}
                 value={r[key]} onChange={e => set(i, { [key]: num(e.target.value) } as Partial<Row>)} /></td>)}

@@ -1,20 +1,21 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PdfPages from "@/components/signing/PdfPages";
-import SignatureField, { SignatureImage, type SignatureValue } from "@/components/assessment/SignatureField";
-import { asmSign, keepSignature, mySignature } from "@/lib/assessment/api";
-import { ACKNOWLEDGEMENT_TEXT } from "@/lib/assessment/studentFlow";
-import { buildStampedPdf, downloadOutput, ensureAcknowledgedCopy, loadPdfAttempt } from "@/lib/assessment/pdfTemplate/api";
+import { SignatureImage } from "@/components/assessment/SignatureField";
+import { resultNoticeLine } from "@/lib/assessment/studentFlow";
+import { setViewedAttempt } from "@/lib/viewAs";
+import { ensureAcknowledgedCopy, loadPdfAttempt } from "@/lib/assessment/pdfTemplate/api";
+import { attemptPdf, savePdf } from "@/lib/assessment/officialPdf";
 import { reviewName } from "@/lib/assessment/pdfTemplate/student";
 import type { PdfBundle } from "@/lib/assessment/pdfTemplate/output";
 
 /**
  * ASM-PDF-TEMPLATE phase 3: the student's view of a submitted attempt on a workbook PDF (replaces the old results view for these
- * assessments): its state, once released the marks with the trainer's comments and the overall result, the acknowledgement signed
- * with the summary sheet's own wording, and the workbook with everything printed in place (drawn from the submission snapshot).
+ * assessments): its state, once released the marks with the trainer's comments and the overall result, when the result notice was sent
+ * (ASM-RESULT-NOTICE: no acknowledgement step since 2026-12-02; earlier acknowledgements still shown), and the workbook with everything
+ * printed in place (drawn from the submission snapshot).
  */
 const CARD = "rounded-2xl border border-background-200 bg-white p-4 sm:p-5";
-const PRIMARY = "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-primary-600 px-5 py-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50";
 const SECONDARY = "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-background-300 bg-white px-4 py-2.5 text-sm font-semibold text-foreground-800 hover:border-primary-300 disabled:opacity-50";
 
 export default function PdfResults({ attemptId, unit, receipt, otherAttempts, nextOpen }: {
@@ -26,6 +27,8 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
   const [drawing, setDrawing] = useState(false);
   const load = async () => { try { setBundle(await loadPdfAttempt(attemptId)); } catch (e) { setError(e instanceof Error ? e.message : "The result did not load."); } };
   useEffect(() => { setBundle(null); setPdf(null); void load(); }, [attemptId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // MARK-FROM-ADMIN (owner 2026-12-02): the Switch view banner offers "Mark this submission" for the attempt on screen.
+  useEffect(() => { setViewedAttempt(attemptId); return () => setViewedAttempt(null); }, [attemptId]);
   // acknowledged a final result: its acknowledged copy is stored (the sign-off copy stays), then shown as the official record
   useEffect(() => {
     if (!bundle) return;
@@ -41,12 +44,12 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
   const competent = a.outcome === "S";
   // ASM-OFFICE-USE (owner 2026-12-01 decision G): a final result shows once the office checks it (the database withholds the outcome until then)
   const finalising = a.state === "final" && !a.outcome;
-  const show = async () => { setDrawing(true); try { setPdf(await buildStampedPdf(bundle, { trainer: released })); } catch (e) { setError(e instanceof Error ? e.message : "The workbook could not be drawn."); } finally { setDrawing(false); } };
+  // ONE-RENDERER (owner 2026-12-02): "Show my workbook" and "Download the official PDF" are the same file as every staff screen shows
+  // (the newest stored official copy of a final attempt; a returned attempt drawn live)
+  const show = async () => { setDrawing(true); try { setPdf((await attemptPdf(bundle)).bytes); } catch (e) { setError(e instanceof Error ? e.message : "The workbook could not be drawn."); } finally { setDrawing(false); } };
   const download = async () => {
-    if (!a.output) return;
-    const bytes = await downloadOutput(a.output.path);
-    const url = URL.createObjectURL(new Blob([bytes.slice()], { type: "application/pdf" }));
-    const link = document.createElement("a"); link.href = url; link.download = `${unit.replace(/\W+/g, "-")}-attempt-${a.attemptNo}.pdf`; link.click();
+    try { savePdf((await attemptPdf(bundle)).bytes, `${unit.replace(/\W+/g, "-")}-attempt-${a.attemptNo}.pdf`); }
+    catch (e) { setError(e instanceof Error ? e.message : "The PDF could not be downloaded."); }
   };
 
   return <div className="mx-auto max-w-4xl space-y-4 pb-16" data-testid="pdf-results">
@@ -80,7 +83,9 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
       })}
     </div> : null}
 
-    {released && !finalising ? <Acknowledge attemptId={a.id} signed={a.acknowledgement} onDone={load} /> : null}
+    {/* ASM-RESULT-NOTICE (owner 2026-12-02): no acknowledgement step; the student is told when their result notice was sent, and an
+        acknowledgement signed before this change is still shown (read-only). */}
+    {released ? <ResultNotice state={a.state} notifiedAt={a.resultNotifiedAt} finalising={finalising} legacy={a.acknowledgement} /> : null}
 
     <div className={`${CARD} space-y-3`}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-heading text-base font-semibold text-foreground-950">Your workbook</h2>
@@ -97,25 +102,17 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
   </div>;
 }
 
-function Acknowledge({ attemptId, signed, onDone }: { attemptId: string; signed: PdfBundle["attempts"][number]["acknowledgement"]; onDone: () => Promise<void> }) {
-  const [saved, setSaved] = useState<string | null | undefined>(undefined);
-  const [value, setValue] = useState<SignatureValue | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  useEffect(() => { void mySignature().then((s) => setSaved(s.signaturePng)); }, []);
-  const sign = async (v: SignatureValue | null) => {
-    setBusy(true); setErr("");
-    try { await asmSign(attemptId, "student_acknowledgement", v ? v.method : "saved", v?.png ?? null, ACKNOWLEDGEMENT_TEXT); if (v) await keepSignature({ ...v, keep: true }); await onDone(); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Not signed."); } finally { setBusy(false); }
-  };
-  return <div className={`${CARD} space-y-3`} data-testid="acknowledge">
-    <h2 className="font-heading text-base font-semibold text-foreground-950">Acknowledge your result</h2>
-    <blockquote className="rounded-lg border-l-4 border-primary-300 bg-background-50 px-3 py-2 text-sm text-foreground-800">{ACKNOWLEDGEMENT_TEXT}</blockquote>
-    {signed ? <div className="rounded-xl border border-green-200 bg-green-50 p-3" data-testid="acknowledged"><p className="text-sm font-semibold text-green-800">Signed by {signed.signerName} on {new Date(signed.signedAt).toLocaleDateString("en-AU")}</p>
-      <SignatureImage png={signed.signaturePng} name={signed.signerName} className="mt-1" /><p className="mt-1 text-xs text-green-800">Printed on the summary sheet for this attempt.</p></div>
-      : saved ? <div className="flex flex-wrap items-center gap-3"><SignatureImage png={saved} className="rounded-lg border border-background-200 bg-white px-2" />
-          <button type="button" className={PRIMARY} disabled={busy} onClick={() => void sign(null)} data-testid="acknowledge-sign">{busy ? "Signing…" : "Sign"}</button></div>
-        : saved === null ? <><SignatureField value={value} onChange={setValue} label="Your signature" allowSave={false} /><button type="button" className={PRIMARY} disabled={!value || busy} onClick={() => void sign(value)} data-testid="acknowledge-sign">Sign</button></> : null}
-    {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
+/**
+ * ASM-RESULT-NOTICE (owner 2026-12-02): what replaced the acknowledgement. The student signs nothing after marking; this says when the
+ * result notice (result, feedback, appeal rights) was sent, or that it follows office use. An acknowledgement signed before the change is
+ * shown as it was recorded (read-only, also in Switch view: there is nothing to sign).
+ */
+function ResultNotice({ state, notifiedAt, finalising, legacy }: { state: string; notifiedAt?: string | null; finalising: boolean; legacy: PdfBundle["attempts"][number]["acknowledgement"] }) {
+  const line = resultNoticeLine(state, notifiedAt, finalising);
+  if (!line && !legacy) return null;
+  return <div className={`${CARD} space-y-2`} data-testid="result-notice">
+    {line ? <p className="text-sm text-foreground-800" data-testid={notifiedAt ? "result-notified" : "result-notice-pending"}><i className={`${notifiedAt ? "ri-mail-check-line" : "ri-time-line"} mr-1 text-primary-600`} aria-hidden="true" />{line}</p> : null}
+    {legacy ? <div className="rounded-xl border border-green-200 bg-green-50 p-3" data-testid="acknowledged"><p className="text-sm font-semibold text-green-800">Acknowledged by {legacy.signerName} on {new Date(legacy.signedAt).toLocaleDateString("en-AU")}</p>
+      <SignatureImage png={legacy.signaturePng} name={legacy.signerName} className="mt-1" /><p className="mt-1 text-xs text-green-800">Printed on the summary sheet for this attempt.</p></div> : null}
   </div>;
 }

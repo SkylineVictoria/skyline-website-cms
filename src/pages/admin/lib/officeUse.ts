@@ -29,7 +29,8 @@ export const officeUseQueue = (filters: OfficeUseFilters) => rpc<{ awaiting: num
 export const officeUseGet = (id: string) => rpc<OfficeUseDetail>("asm_office_use_get", { p_id: id });
 // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
 export const officeUseForEnrolment = (enrolmentId: string) => rpc<Record<string, OfficeUseRow>>("asm_office_use_for_enrolment", { p_enrolment: enrolmentId });
-export const officeUseConfirm = (data: { officeUseId: string; initials: string; signature: string; officeDate: string; note?: string; dates: { attemptId: string; attemptOn: string; markedOn: string }[] }) =>
+// ASM-OFFICE-IN-PERSON (owner 2026-12-02): the in-person confirmation is required; office use changes no dates (corrections: attemptDatesCorrect)
+export const officeUseConfirm = (data: { officeUseId: string; initials: string; signature: string; officeDate: string; note?: string; inPersonConfirmed: true }) =>
   rpc<{ ok: boolean; avetmiss: string; datesChanged: number }>("asm_office_use_confirm", { p_data: data });
 export const attemptDatesCorrect = (data: { attemptId: string; attemptOn: string; markedOn: string; reason: string }) =>
   rpc<{ ok: boolean; changes: number }>("asm_attempt_dates_correct", { p_data: data });

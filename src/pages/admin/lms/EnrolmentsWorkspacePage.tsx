@@ -5,6 +5,8 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { asmAdmin } from "@/pages/admin/lib/assessments";
+import AttemptPdfButton from "@/pages/admin/assessments/panels/AttemptPdfButton";
 import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import EnrolmentsEmptyState from "@/pages/admin/lms/EnrolmentsEmptyState";
@@ -774,6 +776,19 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // UNIT-RESULTS (owner, 2026-12-01: "no need for the second unit list; add result and attempts columns on the view above")
   const results = new Map((qualification?.units ?? []).map((x) => [x.unitId, x]));
   const sched = new Map((extra?.units ?? []).map((x) => [x.unitId, x]));
+  // OFFICIAL-PDF-DOWNLOAD (owner 2026-12-02): each unit's latest marked attempt per assessment, for its PDF download
+  const [unitAttempts, setUnitAttempts] = useState<Record<string, { id: string; attemptNo: number; state: string; title: string; attempts: number }[]>>({});
+  // QUAL-ATTEMPTS (owner 2026-12-02): the Attempts column counts the unit's submitted assessment attempts (all rounds, not drafts or voids)
+  const attemptsOf = (unitId: string): number | null => { const list = unitAttempts[unitId]; return list && list.length ? list.reduce((n, x) => n + (x.attempts ?? 0), 0) : null; };
+  const studentId = qualification?.studentId;
+  useEffect(() => {
+    if (!studentId) return;
+    let live = true;
+    void asmAdmin<{ units: { unitId: string; assessments: { title: string; attempts?: number; latest: { id: string; attemptNo: number; state: string } | null }[] }[] }>("student_progress", { studentId })
+      .then((p) => { if (live) setUnitAttempts(Object.fromEntries(p.units.map((u) => [u.unitId, u.assessments.filter((x) => x.latest).map((x) => ({ ...x.latest!, title: x.title, attempts: x.attempts ?? 0 }))]))); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [studentId]);
   const resultOf = (unitId: string, outcome?: string | null) => { const r = results.get(unitId);
     return [r?.assessment, r?.assessmentOn && fmt(r.assessmentOn), r?.avetmissOutcome ?? sched.get(unitId)?.outcome ?? outcome].filter(Boolean).join(" · ") || "—"; };
   // UNIT-BATCH-OPTIONS (owner, 2026-12-01): "Move to batch…" lists every batch still running the unit from a date (the return date for a paused
@@ -930,7 +945,9 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
             {u.state === "placed" ? <div className="mt-0.5 text-[11px] text-foreground-500">{u.label}</div> : null}</>}
           <OfficeUseLine row={office[u.unitId]} /></td>
         <td className="px-3 py-2 text-xs">{resultOf(u.unitId, u.outcomeCode)}</td>
-        <td className="px-3 py-2 tabular-nums">{sched.get(u.unitId)?.attempts ?? "—"}</td>
+        <td className="px-3 py-2 tabular-nums">{attemptsOf(u.unitId) ?? sched.get(u.unitId)?.attempts ?? "—"}
+          {(unitAttempts[u.unitId] ?? []).map((t) => <div key={t.id} className="mt-1" title={`${t.title} · attempt ${t.attemptNo}`}>
+            <AttemptPdfButton attemptId={t.id} state={t.state} compact fileStem={u.code} /></div>)}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}
             <button type="button" className="ml-1 font-semibold text-primary-700 hover:underline" onClick={() => { setError(""); setFixing(fixing?.unitId === u.unitId ? null : { unitId: u.unitId, code: u.code, start: "", end: (u.resultDate ?? "").slice(0, 10), reason: "" }); }}>Edit dates</button></>
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>

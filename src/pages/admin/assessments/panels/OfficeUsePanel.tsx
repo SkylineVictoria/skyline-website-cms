@@ -68,6 +68,7 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
   const [initials, setInitials] = useState("");
   const [signature, setSignature] = useState<string | null>(null);
   const [officeDate, setOfficeDate] = useState(today());
+  const [inPerson, setInPerson] = useState(false);
   const [note, setNote] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -97,14 +98,16 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
     }
     return "";
   })();
-  const ready = awaiting ? /^[A-Za-z]{1,5}$/.test(initials.trim()) && !!signature && !!officeDate && !orderError : changed.length > 0 && reason.trim().length >= 3 && !orderError;
+  // ASM-OFFICE-IN-PERSON (owner 2026-12-02): the office-use date runs from the final marking date to today (Melbourne); the server checks it too
+  const finalMark = d.attempts.map((t) => t.markedOn ?? "").filter(Boolean).sort().pop() ?? "";
+  const dateError = awaiting && officeDate ? (officeDate > today() ? "The office-use date cannot be after today." : finalMark && officeDate < finalMark ? `The office-use date cannot be before the final marking date (${dayText(finalMark)}).` : "") : "";
+  const ready = awaiting ? /^[A-Za-z]{1,5}$/.test(initials.trim()) && !!signature && !!officeDate && !dateError && inPerson : changed.length > 0 && reason.trim().length >= 3 && !orderError;
   const save = async () => {
     setBusy(true); setError("");
     try {
       if (awaiting) {
-        const out = await officeUseConfirm({ officeUseId: d.id, initials: initials.trim(), signature: `data:image/png;base64,${signature}`, officeDate, note: note.trim() || undefined,
-          dates: d.attempts.map((t) => ({ attemptId: t.id, attemptOn: dates[t.id]?.attemptOn ?? "", markedOn: dates[t.id]?.markedOn ?? "" })) });
-        push(`Office use done for ${d.student?.name} · ${d.unit?.code}${out.datesChanged ? ` (${out.datesChanged} date${out.datesChanged === 1 ? "" : "s"} changed)` : ""}.`);
+        await officeUseConfirm({ officeUseId: d.id, initials: initials.trim(), signature: `data:image/png;base64,${signature}`, officeDate, note: note.trim() || undefined, inPersonConfirmed: true });
+        push(`Office use done for ${d.student?.name} · ${d.unit?.code}.`);
         try { await storeOfficeCopy(d); push("The office-use copy of the final PDF is stored."); } catch (e) { push(`Office use is done, but its PDF copy was not stored: ${fail(e)} Open it again to retry.`); }
       } else {
         for (const t of changed) await attemptDatesCorrect({ attemptId: t.id, attemptOn: dates[t.id].attemptOn, markedOn: dates[t.id].markedOn, reason: reason.trim() });
@@ -124,8 +127,9 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
             <tr key={t.id} className="border-t border-background-100 align-top">
               <td className="p-2">{t.attemptNo}<div className="text-[11px] text-foreground-500">submitted {dayText(t.submittedAt)}</div></td>
               <td className="p-2">{t.outcome === "S" ? "Satisfactory" : t.outcome === "NYS" ? "Not yet satisfactory" : t.state}{t.markedBy ? <div className="text-[11px] text-foreground-500">by {t.markedBy}</div> : null}</td>
-              <td className="p-2"><TextInput type="date" value={dates[t.id]?.attemptOn ?? ""} onChange={(e) => setDates((x) => ({ ...x, [t.id]: { ...x[t.id], attemptOn: e.target.value } }))} data-testid="office-attempt-on" /></td>
-              <td className="p-2"><TextInput type="date" value={dates[t.id]?.markedOn ?? ""} onChange={(e) => setDates((x) => ({ ...x, [t.id]: { ...x[t.id], markedOn: e.target.value } }))} data-testid="office-marked-on" />
+              {/* ASM-OFFICE-IN-PERSON (owner 2026-12-02): office use changes no dates; a done record's dates are corrected with a reason */}
+              <td className="p-2">{awaiting ? <span data-testid="office-attempt-on-text">{dayText(t.attemptOn ?? t.submittedAt)}</span> : <TextInput type="date" value={dates[t.id]?.attemptOn ?? ""} max={today()} onChange={(e) => setDates((x) => ({ ...x, [t.id]: { ...x[t.id], attemptOn: e.target.value } }))} data-testid="office-attempt-on" />}</td>
+              <td className="p-2">{awaiting ? <span data-testid="office-marked-on-text">{dayText(t.markedOn)}</span> : <TextInput type="date" value={dates[t.id]?.markedOn ?? ""} max={today()} onChange={(e) => setDates((x) => ({ ...x, [t.id]: { ...x[t.id], markedOn: e.target.value } }))} data-testid="office-marked-on" />}
                 {t.changes.length ? <ul className="mt-1 space-y-0.5 text-[11px] text-foreground-500">{t.changes.map((c, i) => <li key={i}>{c.field === "attempt_on" ? "Attempt" : "Marking"} {dayText(c.old)} → {dayText(c.new)} · {c.by ?? ""} {c.kind === "correction" ? `(correction: ${c.reason ?? ""})` : "(office use)"}</li>)}</ul> : null}</td>
             </tr>))}</tbody>
         </table></div>
@@ -135,8 +139,13 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
             {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
             <Field label="Your initials" required><TextInput value={initials} maxLength={5} onChange={(e) => setInitials(e.target.value.toUpperCase())} data-testid="office-initials" /></Field>
             {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
-            <Field label="Office-use date" required><TextInput type="date" value={officeDate} onChange={(e) => setOfficeDate(e.target.value)} data-testid="office-date" /></Field>
+            <Field label="Office-use date" required hint={finalMark ? `From the final marking date (${dayText(finalMark)}) to today.` : "Not after today."}><TextInput type="date" value={officeDate} min={finalMark || undefined} max={today()} onChange={(e) => setOfficeDate(e.target.value)} data-testid="office-date" /></Field>
           </div>
+          {dateError ? <p className="text-primary-700" role="alert" data-testid="office-date-error">{dateError}</p> : null}
+          {/* // rule-policy: technical asm-office-in-person ASM-OFFICE-IN-PERSON (owner 2026-12-02): office use is done in person at the college; the confirmation is required and stored. */}
+          <label className="flex items-start gap-2 rounded-lg border border-background-200 bg-background-50 p-3 font-medium text-foreground-900">
+            <input type="checkbox" className="mt-0.5" checked={inPerson} onChange={(e) => setInPerson(e.target.checked)} data-testid="office-in-person" />
+            <span>I confirm the student was shown their result and advised of their appeal rights in person.</span></label>
           {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
           <Field label="Your signature" required><SignaturePad onChange={setSignature} /></Field>
           <Field label="Note (optional)"><TextArea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>

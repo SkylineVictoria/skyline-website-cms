@@ -1,4 +1,4 @@
-// Will a weekly timing cover a course's SLIT hours, and when is the last class? The same rules as the class generator
+// Will a weekly timing cover a course's RTO hours, and when is the last class? The same rules as the class generator
 // (rto_class_sessions_generate): every weekly class is held on each teaching day (not in a term break, not a confirmed public
 // holiday), weekends included; hours of a class type the week has no slot for are taught in the first type it has
 // (theory, then practical, then assessment).

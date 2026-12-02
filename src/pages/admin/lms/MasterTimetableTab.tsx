@@ -90,14 +90,14 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved }: { 
       if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.saved ? cyclePlan.cyclesPlanned : 10); }
       // A unit listed before one of its prerequisites is moved after it; staff save to keep the new order.
       const current = data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) }));
-      // The prerequisite units come first. Weeks start at SLIT hours ÷ 20 (CoE) for a unit without weeks yet; weeks staff set by
+      // The prerequisite units come first. Weeks start at your RTO hours ÷ 20 (CoE) for a unit without weeks yet; weeks staff set by
       // changing a unit's dates are kept (owner, 2026-11-30: start / end date pickers per unit).
       const sorted = prerequisitesFirst(data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) > 0 ? Number(row.weeks) : fixedWeeks(row.hours, Number(row.weeks)) })), new Map(data.rows.map(row => [row.unitId, row])));
       const moved = sorted.some((item, i) => item.unitId !== current[i].unitId);
       const reweeked = sorted.some(item => item.weeks !== current.find(row => row.unitId === item.unitId)?.weeks);
       if (moved || reweeked) {
         setOrder(sorted); setDirty(true);
-        setNotice([moved ? "Prerequisite units were moved to the start of the course." : "", reweeked ? `Units without weeks were given their SLIT hours ÷ ${COE_HOURS}.` : "", "Save to keep this."].filter(Boolean).join(" "));
+        setNotice([moved ? "Prerequisite units were moved to the start of the course." : "", reweeked ? `Units without weeks were given their RTO hours ÷ ${COE_HOURS}.` : "", "Save to keep this."].filter(Boolean).join(" "));
         if (sorted.every(row => row.weeks > 0)) void preview(data.startDate ?? "", sorted);
       }
     }

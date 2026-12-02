@@ -71,12 +71,18 @@ export interface DraftWeek { sessions: { weekday: number; startTime: string; end
 /** Draft mode: there is no intake yet. The week is only handed back (onDraft); `others` is another draft week (CoE for the VoE screen) whose rooms and trainers are taken. */
 export interface DraftMode { startDate: string; initial?: DraftWeek | null; others?: DraftWeek | null; onDraft: (week: DraftWeek) => void | Promise<void> }
 
-export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved, saveLabel = "Book the week", footerStart, draft }: {
+export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditProp, onSaved, saveLabel = "Book the week", footerStart, draft }: {
   intakeId: string | null; courseId: string; load: StudyLoad; canEdit: boolean;
   onSaved?: (made: GenerateResult) => void; saveLabel?: string; footerStart?: ReactNode; draft?: DraftMode;
 }) {
   const [draftReady, setDraftReady] = useState(false);
   const [detail, setDetail] = useState<IntakeDetail | null>(null);
+  // BOOKED-READ-ONLY (owner 2026-12-02: "it sits on the same screen as before the wizard finished; the intake and batches were created"): an
+  // intake whose week is already booked follows the master calendar (REGULAR-MASTER-ONLY): its week is shown read-only and the screen's
+  // button goes on to the next step without booking again. A different plan goes in a Catch-up batch.
+  // rule-policy: technical booked-read-only 2026-12-02 owner (BOOKED-READ-ONLY): a booked Regular week is not booked again from this screen; fixed.
+  const alreadyBooked = !draft && !!intakeId && (detail?.batches[0]?.sessions ?? []).length > 0;
+  const canEdit = canEditProp && !alreadyBooked;
   const [locations, setLocations] = useState<LocationRooms[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const [need, setNeed] = useState<CourseNeed | null>(null);
@@ -416,6 +422,8 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
         className="inline-flex items-center gap-1 rounded-md border border-background-300 px-2 py-1 font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Clear the week</button>
       {unsetNote ? <span className="basis-full text-xs font-semibold text-amber-800">{unsetNote}</span> : null}
     </div> : null}
+    {/* // rule-policy: technical booked-read-only 2026-12-02 owner (BOOKED-READ-ONLY): a booked Regular week is shown read-only; fixed, no configurable value. */}
+    {alreadyBooked ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">This batch's week is already booked and its classes are made; they follow the master calendar, so nothing here needs saving. To give students a different plan, use a Catch-up batch.</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {autoNote ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800"><i className="ri-magic-line mr-1" aria-hidden="true" />{autoNote}</p> : null}
     {clashLines.length ? <ul role="alert" className="list-disc rounded-lg border border-red-200 bg-red-50 py-2 pl-8 pr-3 text-sm text-red-700">{clashLines.map(c => <li key={c}>{c}</li>)}</ul> : null}
@@ -459,8 +467,10 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit, onSaved,
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2">{footerStart}</div>
       <div className="flex items-center gap-3">
-        {why ? <span className="text-sm font-semibold text-amber-800">{why}</span> : null}
-        <Button icon="ri-calendar-check-line" disabled={!!why || busy} onClick={() => void book()}>{busy ? "Booking…" : saveLabel}</Button>
+        {alreadyBooked
+          ? <Button icon="ri-arrow-right-line" onClick={() => onSaved?.({ created: 0, kept: 0, from: "", endDate: null, clashes: [] })}>{/^Next|^Save and next|^Finish/.test(saveLabel) ? saveLabel.replace(/^Save and next/, "Next") : "Done"}</Button>
+          : <>{why ? <span className="text-sm font-semibold text-amber-800">{why}</span> : null}
+            <Button icon="ri-calendar-check-line" disabled={!!why || busy} onClick={() => void book()}>{busy ? "Booking…" : saveLabel}</Button></>}
       </div>
     </div>
     <p className="text-xs text-foreground-500">Leave a day empty for no class. Theory and assessment classes go in theory rooms; practical classes in practical rooms.</p>

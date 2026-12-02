@@ -382,12 +382,12 @@ export default function CohortsPage() {
                 <td className="whitespace-nowrap px-2 py-1.5 text-xs">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{c.members}</td>
                 <td className="px-2 py-1.5 text-right tabular-nums">{c.classes ?? 0}</td>
-                <td className="px-2 py-1.5">{canManage ? <select aria-label={`${kind}: active or inactive`} value={held ? "inactive" : "active"} disabled={toggling === c.id || (!held && c.members > 0)}
-                  title={!held && c.members > 0 ? "Students are in this batch: move them before making it inactive." : "Inactive: its future classes are on hold and its rooms and trainers are free."}
-                  onChange={(e) => void setActive(c, e.target.value === "active")}
-                  className={`rounded-md border px-2 py-1 text-xs font-semibold ${held ? "border-background-300 bg-background-100 text-foreground-700" : "border-green-300 bg-green-50 text-green-800"}`}>
-                  <option value="active">Active</option><option value="inactive">Inactive</option></select>
-                  : <span className="text-xs">{held ? "Inactive" : "Active"}</span>}</td>
+                <td className="px-2 py-1.5">
+                  {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): Active while a student is in the batch, else Inactive; fixed. */}
+                  <StatusChip students={Math.max(c.members, activity[c.id]?.students ?? 0)} held={held} />
+                  {canManage && (held || !(Math.max(c.members, activity[c.id]?.students ?? 0))) ? <button type="button" disabled={toggling === c.id} onClick={() => void setActive(c, held)}
+                    title={held ? "Put its classes back" : "Its future classes wait and its rooms and trainers are free for other batches"}
+                    className="mt-0.5 block text-[11px] font-semibold text-foreground-600 hover:underline disabled:opacity-50">{toggling === c.id ? "…" : held ? "Resume classes" : "Put on hold"}</button> : null}</td>
                 <td className="px-2 py-1.5 text-right">{canManage && !c.members ? <button type="button" title="Remove" aria-label={`Remove ${c.name}`}
                   onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
                   className="rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}</td>
@@ -411,6 +411,8 @@ export default function CohortsPage() {
   // BATCH-ON-HOLD (owner, 2026-12-01: "allow activating and deactivating a batch so its resources get free when it is not in use"):
   // a batch nobody is in can be put on hold (its future classes wait, its rooms and trainers are free) and activated again.
   const [inactive, setInactive] = useState<Record<string, boolean>>({});
+  // BATCH-ACTIVE-BY-STUDENTS (owner 2026-12-02: "a batch is active only when some student comes in; till then inactive"): read, never set by hand.
+  const [activity, setActivity] = useState<Record<string, { students: number; runs: number; activeRuns: number }>>({});
   const [toggling, setToggling] = useState("");
   const rowIds = rows.map((r) => r.id).join(",");
   useEffect(() => {
@@ -419,6 +421,7 @@ export default function CohortsPage() {
     void supabase.from("intake_batches").select("id,is_active").in("id", rowIds.split(",")).then(({ data }) => {
       if (live) setInactive(Object.fromEntries(((data ?? []) as { id: string; is_active: boolean | null }[]).filter((x) => x.is_active === false).map((x) => [x.id, true])));
     });
+    void supabase.rpc("batch_activity", { p_batches: rowIds.split(",") }).then(({ data }) => { if (live && data) setActivity(data as typeof activity); });
     return () => { live = false; };
   }, [rowIds]);
   const setActive = async (c: Cohort, active: boolean) => {
@@ -442,7 +445,8 @@ export default function CohortsPage() {
           {c.type === "regular" ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${coe ? "bg-primary-600" : "bg-sky-700"}`}>{coe ? "CoE" : "VoE"}</span>
             : <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{c.unitCode ?? "Unit"}</span>}
           <span className="truncate text-sm font-semibold text-foreground-950">{c.name}</span>
-          {onHold ? <span className="rounded-full bg-background-200 px-1.5 py-0.5 text-[11px] font-semibold text-foreground-700">On hold</span> : null}
+          {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): Active while a student is in the batch, else Inactive; fixed. */}
+          <StatusChip students={Math.max(c.members, activity[c.id]?.students ?? 0)} held={onHold} />
         </div>
         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-foreground-700">
           <span>{c.type === "regular" ? <>Starts <b>{fmt(c.start)}</b></> : <><b>{fmt(c.start)}</b> – <b>{fmt(c.end)}</b></>}</span>
@@ -457,7 +461,7 @@ export default function CohortsPage() {
       {canManage && (onHold || !c.members) ? <div className="border-t border-background-200 px-3 py-1.5">
         <button type="button" disabled={toggling === c.id} onClick={() => void setActive(c, onHold)}
           className={`text-xs font-semibold hover:underline disabled:opacity-50 ${onHold ? "text-green-700" : "text-foreground-600"}`}>
-          {toggling === c.id ? "…" : onHold ? "Activate (put its classes back)" : "Deactivate (free its rooms and trainers)"}</button>
+          {toggling === c.id ? "…" : onHold ? "Resume classes (put them back)" : "Put on hold (free its rooms and trainers)"}</button>
       </div> : null}
     </div>;
   };
@@ -1119,4 +1123,13 @@ function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUni
       </div>}
     </section>
   );
+}
+
+/** Active while a student is in the batch, Inactive until one comes (BATCH-ACTIVE-BY-STUDENTS); On hold when put on hold by hand. */
+function StatusChip({ students, held }: { students: number; held: boolean }) {
+  // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): the batch status follows its students; fixed, no configurable value.
+  const [label, tone, title] = held ? ["On hold", "bg-background-200 text-foreground-700", "Put on hold by hand: its future classes wait."]
+    : students > 0 ? ["Active", "bg-green-100 text-green-800", `${students} student${students === 1 ? "" : "s"} in it.`]
+    : ["Inactive", "bg-background-100 text-foreground-500 ring-1 ring-background-300", "No students yet: it turns Active when the first student is assigned. Its classes stay booked but trainers do not see them."];
+  return <span title={title} className={`inline-block rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;
 }

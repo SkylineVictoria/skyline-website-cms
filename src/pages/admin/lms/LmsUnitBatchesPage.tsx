@@ -8,7 +8,8 @@ import UnitDocumentsPanel from "./UnitDocumentsPanel";
 type BType = "prerequisite" | "regular" | "catchup";
 interface Batch {
   id: string; unitId: string; unitCode: string; unitName: string; type: BType; name: string | null; start: string; end: string;
-  status: "planned" | "open" | "closed" | "cancelled"; capacity: number | null; allocated: number; master: "coe" | "voe" | null; deviations: number; trainer: string | null; cohort: string | null;
+  // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): active follows the allocations (lms_batches_overview); fixed.
+  status: "planned" | "open" | "closed" | "cancelled"; capacity: number | null; allocated: number; master: "coe" | "voe" | null; deviations: number; trainer: string | null; cohort: string | null; active?: boolean;
 }
 interface Detail {
   trainer: string | null;
@@ -161,7 +162,7 @@ export default function LmsUnitBatchesPage() {
           <button disabled={busy || !form.start || !form.end} onClick={() => void create()} className={btnPrimary}>Create for this unit</button>
         </div> : null}
         {batches.map((b) => <Pick key={b.id} active={b.id === batchId} onClick={() => setBatchId(b.id)}>
-          <div className="flex items-center justify-between gap-2"><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STYLE[b.type]}`}>{LABEL[b.type]}</span><span className="text-xs capitalize text-foreground-500">{b.status}</span></div>
+          <div className="flex items-center justify-between gap-2"><span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${STYLE[b.type]}`}>{LABEL[b.type]}</span>{/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): Active while a student is allocated, else Inactive; fixed. */}<span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${b.status === "cancelled" ? "text-foreground-500" : b.active ? "bg-green-100 text-green-800" : "bg-background-100 text-foreground-500"}`} title={b.active ? "" : "No students yet: Active once the first student is assigned; trainers do not see its classes until then."}>{b.status === "cancelled" ? "Cancelled" : b.active ? "Active" : "Inactive"}</span></div>
           <div className="mt-1 text-xs">{fmtDate(b.start)} – {fmtDate(b.end)}</div>
           <div className="text-xs text-foreground-500">{b.allocated}{b.capacity ? ` / ${b.capacity}` : ""} students{b.master ? ` · ${b.master.toUpperCase()} master` : b.type === "regular" ? " · not linked" : ""}</div>
         </Pick>)}

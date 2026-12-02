@@ -14,7 +14,7 @@ type Mark = "present" | "late" | "absent" | "excused";
 type RunState = "to_mark" | "running" | "upcoming" | "done";
 type Run = { id: string; unitCode: string; unitName: string; start: string; end: string; students: number; classes: number; finished: number; drafts: number; toMark: number; state: RunState };
 type Batch = { id: string; type: "prerequisite" | "regular" | "catch_up"; name: string; runs: Run[] };
-type Board = { side: string; queue: { overdue: number; drafts: number; today: number; todayDone: number; atRisk: number }; batches: Batch[] };
+type Board = { side: string; inactive?: number; queue: { overdue: number; drafts: number; today: number; todayDone: number; atRisk: number }; batches: Batch[] };
 type Day = { sessionId: string; date: string; start: string; end: string; room: string | null; state: "new" | "draft" | "final"; when: "past" | "today" | "future" };
 type Unit = { id: string; unitCode: string; unitName: string; type: string; batchName: string; side: string; start: string; end: string; students: number; trainer: string | null; days: Day[] };
 // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
@@ -135,6 +135,8 @@ export default function LmsAttendancePage() {
     <div className="grid items-start gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
       <aside className={card + " p-3"} data-testid="attendance-batches">
+        {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): unit batches with no students are not listed; fixed. */}
+        {board?.inactive ? <p className="mb-2 rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-600">{board.inactive} unit batch{board.inactive === 1 ? " has" : "es have"} no students yet (Inactive) and {board.inactive === 1 ? "is" : "are"} not listed; {board.inactive === 1 ? "it shows" : "they show"} here once a student is assigned.</p> : null}
         {!courseId ? <p className="p-3 text-sm text-foreground-500">No course has finished its setup yet.</p> : board === null ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : !board.batches.length ? <p className="p-3 text-sm text-foreground-500">No {side.toUpperCase()} batches for this course yet.</p>
           : board.batches.map((b, i) => <section key={b.id} className={i ? "mt-3 border-t border-background-200 pt-3" : ""}>
             <p className="flex items-center gap-2 px-2 pb-1 text-sm font-bold text-foreground-900"><span className={`rounded-full px-2 py-0.5 text-2xs font-bold ${TYPE[b.type]?.tone ?? ""}`}>{TYPE[b.type]?.label ?? b.type}</span><span className="truncate">{b.name}</span></p>

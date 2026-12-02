@@ -7,6 +7,7 @@ import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/ag
 import StudyProgress, { type ProgressCourse } from "@/pages/admin/components/StudyProgress";
 import StudentPracticePage from "@/pages/agency/practice/page";
 import AiTutor from "./AiTutor";
+import MyAttendance from "./MyAttendance";
 import { RateBadge } from "@/pages/admin/lms/AttendanceSummary";
 import type { AttendanceCounts } from "@/pages/admin/lms/attendanceRate";
 
@@ -90,6 +91,7 @@ export default function StudentLearningPage() {
       {error ? <div className="mt-4"><PortalError message={error} onRetry={() => void load()} /></div> : null}
       {courses === null && !error ? <PortalLoading label="Loading your courses…" /> : null}
       {courses && !courses.length ? <PortalEmpty icon="ri-book-open-line" title="No course yet" message="Once you are enrolled in a class, your units and learning materials appear here." /> : null}
+      <MyAttendance />
       {progress.length ? (
         <section className="mt-6 rounded-card border border-background-200 bg-background-50 p-4">
           <h2 className="font-heading text-base font-semibold text-foreground-950">My progress</h2>

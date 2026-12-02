@@ -676,6 +676,61 @@ function ConsolidateDialog({ enrolmentId, groupId, units, onClose, onDone }: {
   </Modal>;
 }
 
+/** CATCH-UP-ON-THE-FLY (owner, 2026-12-02: "create a catch-up batch on the fly and assign the student in a small popup; several units in it, so it
+ *  serves deferred students or off-hours classes too"): the chosen remaining units, back to back on one weekly class at any free time, in a new
+ *  catch-up batch of the intake (catch_up_consolidate). The batch is Active while the student is in it and Finished once its last class is over. */
+function NewCatchUpDialog({ enrolmentId, groupId, units, onClose, onDone }: {
+  enrolmentId: string; groupId: string; units: { unitId: string; code: string; name: string }[]; onClose: () => void; onDone: (msg: string) => void;
+}) {
+  const [picked, setPicked] = useState<string[]>(units.slice(0, 1).map((u) => u.unitId));
+  const [hours, setHours] = useState<Record<string, number>>({});
+  const [choice, setChoice] = useState<SlotChoice | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    // rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): the chosen units' hours; the database checks the batch. No configurable value.
+    for (const u of units) if (hours[u.unitId] === undefined) void supabase.rpc("catch_up_need", { p_enrolment: enrolmentId, p_unit: u.unitId })
+      .then(({ data }) => { if (live && data) setHours((m) => ({ ...m, [u.unitId]: Number((data as { hours?: number }).hours ?? 0) })); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- each unit's hours once
+  }, [enrolmentId, units]);
+  // the units in the student's date order, as listed
+  // rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): the chosen units' hours; the database checks the batch. No configurable value.
+  const chosen = units.filter((u) => picked.includes(u.unitId));
+  const total = chosen.reduce((n, u) => n + (hours[u.unitId] ?? 0), 0);
+  const ready = chosen.length > 0 && !!choice && !choice.join && slotReady(choice);
+  const make = async () => {
+    if (!ready || !choice?.slot) return;
+    setBusy(true); setError("");
+    // rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): the chosen units' hours; the database checks the batch. No configurable value.
+    const { data, error: e } = await supabase.rpc("catch_up_consolidate", { p_group: groupId, p_enrolment: enrolmentId, p_units: chosen.map((u) => u.unitId),
+      p_start: choice.slot.start, p_weekday: choice.slot.weekday, p_from: choice.slot.from, p_to: choice.slot.to, p_room: choice.roomId, p_trainer: choice.trainerId });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { name: string; start: string; end: string; classes: number; hours: number };
+    // rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): the chosen units' hours shown; the database checks the batch. No configurable value.
+    onDone(`${r.name}: ${chosen.length} unit(s), ${r.classes} classes, ${hrs(r.hours)}, ${fmtD(r.start)} – ${fmtD(r.end)}.`);
+  };
+  return <Modal open keepOpen title="New catch-up batch for this student" width="max-w-3xl" onClose={onClose}
+    footer={<><button type="button" className={btn} onClick={onClose}>Cancel</button>
+      <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !ready} onClick={() => void make()}>{busy ? "Making…" : "Make it and assign"}</button></>}>
+    <div className="space-y-3 text-sm">
+      <fieldset><legend className="mb-1 font-semibold text-foreground-900">Units in this batch, in this order</legend>
+        <div className="grid gap-1 sm:grid-cols-2">{units.map((u) => <label key={u.unitId} className={`flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5 text-xs ${picked.includes(u.unitId) ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
+          <input type="checkbox" className="mt-0.5" checked={picked.includes(u.unitId)} onChange={(e) => { setPicked((s) => e.target.checked ? [...s, u.unitId] : s.filter((x) => x !== u.unitId)); setChoice(undefined); }} />
+          {/* // rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): the chosen units' hours shown; the database checks the batch. No configurable value. */}
+          <span><b>{u.code}</b> {u.name}<span className="block text-foreground-500">{hours[u.unitId] === undefined ? "…" : hrs(hours[u.unitId])}</span></span></label>)}</div>
+        <p className="mt-1 text-xs font-semibold text-foreground-800">Total {hrs(total)}</p></fieldset>
+      {/* // rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): the chosen units' hours shown; the database checks the batch. No configurable value. */}
+      {chosen.length ? <SlotPicker key={chosen.map((u) => u.unitId).join(",")} groupId={groupId} enrolmentId={enrolmentId} unitId={chosen[0].unitId} hours={total} value={choice} onChange={setChoice} allowJoin={false} /> : null}
+      {/* // rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): the chosen units' hours shown; the database checks the batch. No configurable value. */}
+      <p className="text-xs text-foreground-500">One weekly class at any free time (evenings and weekends too); the units run back to back, each for its hours, term breaks skipped. The database checks the student, trainer and room before it makes the batch.</p>
+      {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
+    </div>
+  </Modal>;
+}
+
 /** The guided catch-up for an enrolment that is In progress: one unit, chosen from the list; checked again by catch_up_place. */
 function CatchUpDialog({ enrolmentId, groupId, catchUpName, unit, onClose, onDone }: {
   enrolmentId: string; groupId: string; catchUpName: string; unit: FullCalendar["units"][number]; onClose: () => void; onDone: (msg: string) => void;
@@ -747,6 +802,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const missOf = (unitId: string) => missed?.units.find((m) => m.unitId === unitId && m.missedClasses > 0);
   const [stay, setStay] = useState<Record<string, boolean>>({});
   const [consolidating, setConsolidating] = useState<string[] | null>(null);
+  const [newCatchUp, setNewCatchUp] = useState(false);
   // a deferred / suspended student can't be placed in a batch: the catch-up is planned in Start return, from the return date
   const paused = status === "deferred" || status === "suspended";
   const openMove = (u: FullCalendar["units"][number]) => {
@@ -820,7 +876,10 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
       <tbody>{ordered.map((u, i) => <Fragment key={u.unitId}>
         {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
-        {i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-primary-800">Remaining ({remaining.length}), in date order</td></tr> : null}
+        {i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-primary-800">
+          <span className="flex flex-wrap items-center justify-between gap-2">Remaining ({remaining.length}), in date order
+            {cal.intake ? <button type="button" onClick={() => setNewCatchUp(true)} className="rounded-md border border-primary-300 bg-white px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-50">
+              <i className="ri-add-line" aria-hidden="true" /> New catch-up batch…</button> : null}</span></td></tr> : null}
         <tr className="border-t border-background-100 align-top">
         <td className="px-3 py-2 tabular-nums text-foreground-500">{u.state === "finished" ? <i className="ri-check-line text-green-700" aria-label="Finished" /> : i - finished.length + 1}</td>
         <td className="px-3 py-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
@@ -920,6 +979,9 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     </div> : null}
     {consolidating && cal.intake && missed ? <ConsolidateDialog enrolmentId={enrolmentId} groupId={cal.intake.id} units={missed.units.filter((m) => consolidating.includes(m.unitId))}
       onClose={() => setConsolidating(null)} onDone={(msg) => { setConsolidating(null); onChanged(msg); }} /> : null}
+    {newCatchUp && cal.intake ? <NewCatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id}
+      units={remaining.filter((u) => u.batchType !== "catch_up").map((u) => ({ unitId: u.unitId, code: u.code, name: u.name }))}
+      onClose={() => setNewCatchUp(false)} onDone={(msg) => { setNewCatchUp(false); onChanged(msg); }} /> : null}
     {moving && cal.intake ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName="a catch-up batch of its own"
       unit={cal.units.find((x) => x.unitId === moving)!} onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); onChanged(msg); }} /> : null}
   </section>;

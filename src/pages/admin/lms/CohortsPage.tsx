@@ -102,7 +102,7 @@ export default function CohortsPage() {
   const openNewBatch = (x: NewBatch) => {
     const type = x.canRegular ? "regular" : x.showPre && x.canPre ? "prerequisite" : "catch_up";
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
-    setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setPWeek(null); setPProblems([]); setPSeats(""); setNewBatch(x);
+    setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setPWeek(null); setPProblems([]); setPSeats("10"); setNewBatch(x);
   };
   /** The batch of that type the step just made in the intake side gets the typed name. */
   const nameNew = async (group: string, type: string, name: string) => {
@@ -467,7 +467,7 @@ export default function CohortsPage() {
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
-                  <StatusChip students={studentsOf(c)} held={!!inactive[c.id]} /></span>
+                  <StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>
                 <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
                 {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
                 <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>{c.type === "catch_up" ? `${c.members} student${c.members === 1 ? "" : "s"}` : seatText(c.id, c.members)}</span>
@@ -475,18 +475,18 @@ export default function CohortsPage() {
                 <span className="block text-[11px] text-foreground-400">{follows === "Its own dates" ? "Its own dates" : `Follows ${follows}`}</span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
             </button>
-            {canManage && kind === "Catch-up" ? (() => {
-              // rule-policy: technical add-student 2026-12-02 owner (ADD-STUDENT): who is waiting, shown under the batch; the server places them. No configurable value.
-              // ASSIGN-FROM-COURSE (owner, 2026-12-02): students for the Regular batch are assigned from the course's "to assign" badge.
-              const waitingN = (catchNeed[g.id] ?? []).length;
-              return <button type="button" onClick={() => { setOpenTab("students"); setSelected(c.id); }}
-                className="mb-1 ml-3 inline-flex items-center gap-1 text-[11px] font-semibold text-primary-700 hover:underline">
-                <i className="ri-user-add-line" aria-hidden="true" />Add student{waitingN ? <span className="rounded-full bg-amber-100 px-1.5 text-amber-900">{waitingN} waiting</span> : <span className="font-normal text-foreground-500">· nobody waiting</span>}</button>;
-            })() : null}</li>)}
-          <li className="mt-1 border-t border-background-200 pt-1"><button type="button" aria-current={item === "calendar" ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: "calendar" }))}
-            className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === "calendar" ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"}`}>
-            <i className="ri-calendar-line text-foreground-600" aria-hidden="true" /><span className="flex-1 text-sm font-semibold text-foreground-950">Full calendar</span>
-            <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" /></button></li>
+            {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
+            {/* SEATS-ON-ROW (owner, 2026-12-02: "let the user add the seat count here, with a default; when full a new Regular batch can be made"). */}
+            {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
+            {canManage && c.type !== "catch_up" ? (seatEdit?.id === c.id
+              ? <span className="mb-1 ml-3 inline-flex items-center gap-1 text-[11px]">Seats
+                  <input type="number" min={1} max={1000} autoFocus value={seatEdit.value} onChange={(e) => setSeatEdit({ id: c.id, value: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === "Enter") void saveSeats(); if (e.key === "Escape") setSeatEdit(null); }} className="w-16 rounded border border-background-300 px-1 py-0.5" />
+                  <button type="button" onClick={() => void saveSeats()} className="font-semibold text-primary-700 hover:underline">Save</button>
+                  <button type="button" onClick={() => setSeatEdit(null)} className="text-foreground-600 hover:underline">Cancel</button></span>
+              // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): the default seat count offered; the server keeps the same default. No configurable value.
+              : <button type="button" onClick={() => setSeatEdit({ id: c.id, value: String(seats[c.id]?.allowed ?? 10) })}
+                  className="mb-1 ml-3 inline-flex items-center gap-1 text-[11px] font-semibold text-primary-700 hover:underline"><i className="ri-armchair-line" aria-hidden="true" />Set seats</button>) : null}</li>)}
         </ul>}
         {g && catchNeed[g.id]?.length ? <div className="m-2 rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
           <p className="text-[11px] font-semibold text-red-800">Needs catch-up ({catchNeed[g.id].length})</p>
@@ -509,7 +509,7 @@ export default function CohortsPage() {
           return <>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {tag(cal)}<span className="font-semibold text-foreground-950">{l.kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
-              <StatusChip students={studentsOf(c)} held={held} />
+              <StatusChip students={studentsOf(c)} held={held} ended={endedCatchUp(c)} />
               <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
               {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
               {/* PARALLEL-BATCHES (owner, 2026-12-02): Allowed / Filled, and the batch's seats (blank: its room's capacity) */}
@@ -550,7 +550,7 @@ export default function CohortsPage() {
     const leave = () => { if (inWindow) setSelected(""); };
     return <>
       <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-background-200 pb-3">
-        <StatusChip students={students} held={held} />
+        <StatusChip students={students} held={held} ended={endedCatchUp(c)} />
         <span className="text-xs text-foreground-600">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"} · {c.classes ?? 0} classes</span>
         <span className="ml-auto flex flex-wrap gap-1.5">
           {/* // rule-policy: technical batch-on-hold 2026-12-01 owner (BATCH-ON-HOLD): hold / resume a batch nobody is in; the server checks it. */}
@@ -586,7 +586,8 @@ export default function CohortsPage() {
   }, []);
   // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): Allowed / Filled shown; the server checks seats when placing. No configurable value.
   const seatText = (id: string, members: number) => { const s = seats[id]; const f = s?.filled ?? members;
-    return s?.allowed ? `${f} / ${s.allowed} seats${f >= s.allowed ? " · full" : ""}` : `${f} student${f === 1 ? "" : "s"} · no seat limit`; };
+    const a = s?.allowed ?? 10;
+    return `${f} / ${a} seats${f >= a ? " · full" : ""}`; };
   const saveSeats = async () => {
     if (!seatEdit) return;
     const v = seatEdit.value.trim();
@@ -627,7 +628,7 @@ export default function CohortsPage() {
             : <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{c.unitCode ?? "Unit"}</span>}
           <span className="truncate text-sm font-semibold text-foreground-950">{c.name}</span>
           {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): Active while a student is in the batch, else Inactive; fixed. */}
-          <StatusChip students={Math.max(c.members, activity[c.id]?.students ?? 0)} held={onHold} />
+          <StatusChip students={Math.max(c.members, activity[c.id]?.students ?? 0)} held={onHold} ended={endedCatchUp(c)} />
         </div>
         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-foreground-700">
           <span>{c.type === "regular" ? <>Starts <b>{fmt(c.start)}</b></> : <><b>{fmt(c.start)}</b> – <b>{fmt(c.end)}</b></>}</span>
@@ -835,7 +836,7 @@ export default function CohortsPage() {
               className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
           {isParallel ? <>
             {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
-            <label className="block text-sm font-semibold text-foreground-900">Seats <span className="font-normal text-foreground-500">(blank: its room&rsquo;s capacity)</span>
+            <label className="block text-sm font-semibold text-foreground-900">Seats <span className="font-normal text-foreground-500">(10 unless you change it)</span>
               <input type="number" min={1} max={1000} value={pSeats} disabled={nb.busy} onChange={(e) => setPSeats(e.target.value)}
                 className="mt-1 w-32 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
             <ParallelWeekForm key={nb.type} sourceId={(nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string} end={newBatch.end ?? null}
@@ -1387,9 +1388,13 @@ function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUni
 }
 
 /** Active while a student is in the batch, Inactive until one comes (BATCH-ACTIVE-BY-STUDENTS); On hold when put on hold by hand. */
-function StatusChip({ students, held }: { students: number; held: boolean }) {
+// rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): a catch-up batch past its last day shows Finished; no configurable value.
+const endedCatchUp = (c: { type: string; end: string | null }) => c.type === "catch_up" && !!c.end && c.end.slice(0, 10) < new Date().toISOString().slice(0, 10);
+function StatusChip({ students, held, ended = false }: { students: number; held: boolean; ended?: boolean }) {
   // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): the batch status follows its students; fixed, no configurable value.
-  const [label, tone, title] = held ? ["On hold", "bg-background-200 text-foreground-700", "Put on hold by hand: its future classes wait."]
+  // CATCH-UP-ON-THE-FLY (owner, 2026-12-02: "once the student finishes, mark it Finished"): a catch-up batch whose last class is over is Finished.
+  const [label, tone, title] = ended ? ["Finished", "bg-sky-100 text-sky-800", "Its last class is over."]
+    : held ? ["On hold", "bg-background-200 text-foreground-700", "Put on hold by hand: its future classes wait."]
     : students > 0 ? ["Active", "bg-green-100 text-green-800", `${students} student${students === 1 ? "" : "s"} in it.`]
     : ["Inactive", "bg-background-100 text-foreground-500 ring-1 ring-background-300", "No students yet: it turns Active when the first student is assigned. Its classes stay booked but trainers do not see them."];
   return <span title={title} className={`inline-block rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;

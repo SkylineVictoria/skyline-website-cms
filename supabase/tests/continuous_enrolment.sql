@@ -596,6 +596,37 @@ begin
    (v_me->'counts'->>'late')::int = 1 and (v_me->'counts'->>'classes')::int = 1 and (v_me->'next'->>'date')::date between v_today and v_today + 1
    and v_me->'units'->0->>'type' = 'prerequisite' and (v_me->'units'->0->>'attended')::int = 1 and v_me->'units'->0->'classes'->0->>'mark' = 'late', left(v_me::text, 300));
   perform set_config('request.jwt.claims', '', true);
+  -- CATCH-UP-EDIT (owner 2026-12-02): a catch-up unit's dates and weekly classes change; held classes stay, the new ones follow the week
+  declare kc uuid; uc uuid; wd int := extract(isodow from v_today + 2)::int; v_wk jsonb; v_held uuid; v_exp int; v_e text; begin
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+    values (ia, 'ZZCU', 'ZZ CE catch-up', cB, 'catch_up', 'voe', ga, 'running', v_today - 1) returning id into kc;
+   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (kc, bq, 'catchup', cB, v_today - 1, v_today + 6) returning id into uc;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, room_id, unit_batch_id, intake_id, batch_id)
+    values (v_today - 1, '14:00', '16:00', 'theory', bq, 'scheduled', v_tr, v_room, uc, ia, kc) returning id into v_held;
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, room_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 3, '14:00', '16:00', 'theory', bq, 'scheduled', v_tr, v_room, uc, ia, kc);
+   v_wk := jsonb_build_array(jsonb_build_object('weekday', wd, 'start', '17:00', 'end', '19:00', 'type', 'practical', 'roomId', v_room, 'trainerId', v_tr));
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   perform pg_temp.chk('catch-up-edit', 'the unit''s week is read back from its classes',
+    jsonb_array_length(public.catch_up_unit_get(uc)->'week') = 1 and (public.catch_up_unit_get(uc)->>'firstHeld')::date = v_today - 1);
+   begin perform public.catch_up_unit_edit(uc, v_today + 1, v_today + 20, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'the start can''t move after a class already held', v_e like 'Classes were already held from%', v_e);
+   r := public.catch_up_unit_edit(uc, v_today - 1, v_today + 20, v_wk);
+   select count(*) into v_exp from generate_series(v_today + 1, v_today + 20, interval '1 day') x where extract(isodow from x)::int = wd
+     and not exists (select 1 from public.academic_breaks h where x::date between h.start_date and h.end_date and (h.course_id is null or h.course_id = cB));
+   perform pg_temp.chk('catch-up-edit', 'held class kept, old future class gone, new classes on the new week, unit dates moved',
+    exists (select 1 from public.class_sessions where id = v_held) and (r->>'removed')::int = 1 and (r->>'made')::int = v_exp
+    and not exists (select 1 from public.class_sessions s where s.unit_batch_id = uc and s.session_date > v_today and (s.start_time <> '17:00' or extract(isodow from s.session_date)::int <> wd))
+    and (select end_date from public.intake_batch_units where id = uc) = v_today + 20 and (select end_date from public.intake_batches where id = kc) = v_today + 20, r::text);
+   -- the trainer is busy elsewhere at the new time
+   insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 22 + ((wd - extract(isodow from v_today + 22)::int + 7) % 7), '18:00', '20:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa);
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, v_today + 40, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'a busy trainer is refused', v_e like 'A trainer is already teaching%', v_e);
+   perform set_config('request.jwt.claims', '', true);
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, v_today + 20, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'only an Admin or RTO Manager edits', v_e like 'Only an Admin or RTO Manager%', v_e);
+  end;
   perform pg_temp.chk('attendance-views', 'the attendance reads are not open to anonymous callers',
    not has_function_privilege('anon', 'public.attendance_board(text, text)', 'execute') and not has_function_privilege('anon', 'public.student_my_attendance()', 'execute')
    and not has_function_privilege('anon', 'public.trainer_attendance_home()', 'execute') and not has_function_privilege('anon', 'public.attendance_unit_batch(uuid)', 'execute'));

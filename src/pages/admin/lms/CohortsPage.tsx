@@ -8,6 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
+import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
@@ -1268,6 +1269,8 @@ function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUni
   const [tab, setTab] = useState<"units" | "students" | "exceptions">(startTab);
   const [ex, setEx] = useState<Exceptions | null>(null);
   const [move, setMove] = useState<{ start: string; reason: string; clash: boolean } | null>(null);
+  // CATCH-UP-EDIT (owner, 2026-12-02): the catch-up unit whose dates and weekly classes are being changed
+  const [editUnit, setEditUnit] = useState<string | null>(null);
   const [d, setD] = useState<Detail | null>(null);
   const [add, setAdd] = useState<{ enrolment: string; role: "home" | "add_on" | "guest"; unit: string; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1358,6 +1361,10 @@ function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUni
           <div className="min-w-[200px] flex-1"><div className="font-semibold">{u.code} <span className="font-normal text-foreground-600">{u.name}</span></div>
             <div className="text-xs text-foreground-600">{fmt(u.start)} – {fmt(u.end)} · {u.sessions} session{u.sessions === 1 ? "" : "s"} · {u.trainer ?? <span className="font-semibold text-amber-800">No trainer</span>}{u.fromMaster ? " · from the master calendar" : ""}</div>
             {u.prerequisites.length || u.holidays.length ? <div className="text-xs text-foreground-500">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")} first. ` : ""}{u.holidays.length ? `Holiday inside: ${u.holidays.join(", ")}.` : ""}</div> : null}</div>
+          {canManage && cohort.type === "catch_up" && !u.done && editUnit !== u.batchId ? <button type="button" data-testid="catch-up-unit-edit-open" className="text-xs font-semibold text-primary-700 hover:underline"
+            onClick={() => { setError(""); setNotice(""); setEditUnit(u.batchId); }}>Edit dates &amp; classes</button> : null}
+          {editUnit === u.batchId ? <CatchUpUnitEdit unitBatchId={u.batchId} onCancel={() => setEditUnit(null)}
+            onDone={(m) => { setEditUnit(null); setNotice(m); void load(); void onChanged(); }} /> : null}
         </li>)}
         {!d.units.length ? <li className="text-sm text-foreground-500">No units in this batch yet.</li> : null}
         {canManage && cohort.type === "catch_up" && onAddUnit ? <li><button type="button" className={btnPrimary} onClick={onAddUnit}>+ Add a unit (dates and weekly classes)</button></li> : null}

@@ -153,9 +153,9 @@ export default function HoursDeliveredPage() {
                 : c.done ? <span className="flex items-center gap-2"><span className={`${tag} bg-green-100 text-green-800`}>Done</span>
                     <span className="text-xs text-foreground-500">{c.auto ? "before Class done started" : `${c.doneBy ?? ""}${c.doneAt ? ` · ${new Date(c.doneAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`}</span>
                     {unit.canUndo && !c.auto ? <button className={btn} disabled={!!busy} onClick={() => void undo(c)}>Undo</button> : null}</span>
-                : c.canMark ? <button className={`${btnPrimary} px-4 py-2 text-sm`} disabled={!!busy} data-testid="class-done" onClick={() => void done(c)}>{busy === c.id ? "Saving…" : "Class done"}</button>
-                : c.started ? <span className={`${tag} bg-amber-100 text-amber-900`}>Not marked (trainer)</span>
-                : <span className={`${tag} bg-primary-100 text-primary-900`}>Upcoming</span>}
+                // CLASS-DELIVERY-UPCOMING (owner, 2026-12-02): an upcoming class can be marked delivered too
+                : c.canMark ? <button className={`${btnPrimary} px-4 py-2 text-sm`} disabled={!!busy} data-testid="class-done" onClick={() => void done(c)}>{busy === c.id ? "Saving…" : c.started ? "Class done" : "Mark delivered"}</button>
+                : <span className={`${tag} bg-amber-100 text-amber-900`}>Not marked (trainer)</span>}
             </li>)}
             {!unit.classes.length ? <li className="p-3 text-center text-sm text-foreground-500">No classes in this unit batch.</li> : null}
           </ul> : <ul className="divide-y divide-background-200 rounded-lg border border-background-200">

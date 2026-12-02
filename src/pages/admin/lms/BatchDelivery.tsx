@@ -48,7 +48,8 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
     setBusy("");
     if (e) { setError(e.message); return; }
     const r = data as { completed?: number };
-    setNotice(`${fmt(c.date)} ${c.start}–${c.end}: punched in, ${h(c.hours)} delivered.${r.completed ? ` ${r.completed} student unit${r.completed === 1 ? "" : "s"} completed (hours reached).` : ""}`);
+    // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY-UPCOMING): delivery text shown only; the database checks it; no configurable value.
+    setNotice(`${fmt(c.date)} ${c.start}–${c.end}: ${h(c.hours)} delivered.${r.completed ? ` ${r.completed} student unit${r.completed === 1 ? "" : "s"} completed (hours reached).` : ""}`);
     await Promise.all([loadUnit(), loadUnits()]);
   };
   const undo = async (c: ClassRow) => {
@@ -63,7 +64,8 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
 
   if (!units) return <p className="text-sm text-foreground-500">{error || "Loading…"}</p>;
   return <div className="space-y-2 text-sm" data-testid="batch-delivery">
-    <p className="text-xs text-foreground-600">A unit completes only when SLIT has delivered its RTO hours and the assessment and office use are done. Punch in each class after it starts; the hours come from the timetable.</p>
+    {/* // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY-UPCOMING): delivery text shown only; the database checks it; no configurable value. */}
+    <p className="text-xs text-foreground-600">A unit completes only when SLIT has delivered its RTO hours and the assessment and office use are done. Punch in each class (or mark an upcoming one delivered); the hours come from the timetable.</p>
     {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     {notice ? <p role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
     {!units.length ? <p className="text-foreground-500">No units in this batch yet.</p> : null}
@@ -85,9 +87,9 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
             : c.done ? <span className="flex flex-wrap items-center gap-2"><span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
                 <span className="text-xs text-foreground-500">{c.auto ? "before punch in started" : `${c.doneBy ?? ""}${c.doneAt ? ` · ${new Date(c.doneAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`}</span>
                 {unit.canUndo && !c.auto ? <button type="button" className="rounded-md border border-background-300 px-2 py-1 text-xs font-semibold hover:bg-background-100" disabled={!!busy} onClick={() => void undo(c)}>Undo</button> : null}</span>
-            : c.canMark ? <button type="button" data-testid="class-punch-in" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-semibold text-background-50 disabled:opacity-50" disabled={!!busy} onClick={() => void punch(c)}>{busy === c.id ? "Saving…" : "Punch in"}</button>
-            : c.started ? <span className={`${tag} bg-amber-100 text-amber-900`}>Not punched in</span>
-            : <span className={`${tag} bg-primary-100 text-primary-900`}>Upcoming</span>}
+            // CLASS-DELIVERY-UPCOMING (owner, 2026-12-02): an upcoming class can be marked delivered too
+            : c.canMark ? <button type="button" data-testid="class-punch-in" className={`rounded-md px-4 py-2 text-sm font-semibold disabled:opacity-50 ${c.started ? "bg-primary-500 text-background-50" : "border border-primary-500 bg-background-50 text-primary-700"}`} disabled={!!busy} onClick={() => void punch(c)}>{busy === c.id ? "Saving…" : c.started ? "Punch in" : "Mark delivered"}</button>
+            : <span className={`${tag} bg-amber-100 text-amber-900`}>Not punched in</span>}
         </li>)}
         {!unit.classes.length ? <li className="p-3 text-center text-foreground-500">No classes in this unit.</li> : null}</ul>
         <p className="mt-1 text-xs text-foreground-500">Classes before {fmt(unit.ruleFrom)} count as delivered.</p>

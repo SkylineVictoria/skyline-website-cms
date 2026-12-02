@@ -661,8 +661,6 @@ begin
     t = 'waiting_hours' and exists (select 1 from public.unit_delivery_waits where outcome_id = od and released_at is null)
     and coalesce((select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1), '') not in ('20', '30'), t);
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
-   begin perform public.class_done(c3); v_e := 'none'; exception when others then v_e := sqlerrm; end;
-   perform pg_temp.chk('catch-up-delivery', 'a class can''t be marked done before it starts', v_e = 'This class has not started yet.', v_e);
    r := public.class_done(c1);
    perform pg_temp.chk('catch-up-delivery', 'the trainer clicks Class done: its planned hours count; still short', (r->>'hours')::numeric = 4 and (r->>'completed')::int = 0
     and public.delivery_hours(sd, bq) = 4, r::text);
@@ -675,9 +673,9 @@ begin
    perform pg_temp.chk('catch-up-delivery', 'the trainer sees the unit''s class days and the student''s delivered hours',
     (public.delivery_unit(ud)->>'delivered')::numeric = 8 and jsonb_array_length(public.delivery_unit(ud)->'classes') = 3
     and (public.delivery_unit(ud)->'students'->0->>'delivered')::numeric = 8 and exists (select 1 from jsonb_array_elements(public.delivery_overview()) c, jsonb_array_elements(c->'batches') b where (b->>'id')::uuid = kd), left(public.delivery_unit(ud)::text, 300));
-   perform pg_temp.chk('catch-up-delivery', 'the trainer''s daily list shows their classes delivered (today and the last 14 days), not future ones',
+   perform pg_temp.chk('catch-up-delivery', 'the trainer''s daily list: the last 14 days and the next 7, delivered or ready to mark',
     (select count(*) from jsonb_array_elements(public.trainer_delivery_day()->'classes') x where (x->>'id')::uuid in (c1, c2) and (x->>'done')::boolean) = 2
-    and not exists (select 1 from jsonb_array_elements(public.trainer_delivery_day()->'classes') x where (x->>'id')::uuid = c3));
+    and exists (select 1 from jsonb_array_elements(public.trainer_delivery_day()->'classes') x where (x->>'id')::uuid = c3 and not (x->>'done')::boolean and (x->>'canMark')::boolean and not (x->>'started')::boolean));
    perform set_config('request.jwt.claims', '', true);
    -- a deferral: classes in the pause are not delivered to the student
    insert into public.enrolment_pauses(enrolment_id, kind, start_date, actual_return, ended_as, reason) values (ed, 'deferral', v_today - 2, v_today - 1, 'returned', 'delivery test');
@@ -685,6 +683,10 @@ begin
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
    r := public.class_done_undo(c2, 'marked by mistake');
    perform pg_temp.chk('catch-up-delivery', 'an Admin undoes Class done with a reason', (select undone_at is not null and undo_reason = 'marked by mistake' from public.class_session_delivery where session_id = c2));
+   -- CLASS-DELIVERY-UPCOMING (owner 2026-12-02): an upcoming class can be marked delivered too
+   r := public.class_done(c3);
+   perform pg_temp.chk('catch-up-delivery', 'an upcoming class can be marked delivered (Admin or its trainer)', (r->>'hours')::numeric = 4
+    and exists (select 1 from public.class_session_delivery where session_id = c3 and undone_at is null), r::text);
    perform set_config('request.jwt.claims', '', true);
    update public.unit_delivery_settings set active_from = 'infinity';
   end;

@@ -691,6 +691,11 @@ begin
    r := public.enrolment_unit_status(ed)->bq;
    perform pg_temp.chk('catch-up-delivery', 'enrolment unit status: assessment, days delivered (not while deferred), AVETMISS code and label',
     r->>'assessment' = 'Competent · office use done' and (r->>'deliveredDays')::int = 1 and (r->>'deliveredHours')::numeric = 4 and r->>'avetmiss' = '20' and r->>'avetmissLabel' is not null, r::text);
+   -- UNIT-STATUS-CODES (owner 2026-12-02): N.R. (0) / W-INF (42) are kept but not reported: left out of NAT00120, no activity details needed
+   select count(*) into n from jsonb_array_elements(public.avetmiss_nat_build(v_today - 60, v_today + 60)->'NAT00120') x where x->>'subject_id' = 'ZZBQ';
+   update public.lms_unit_students set outcome_code = '0', actual_end_date = null where student_id = sd and unit_id = bq;
+   select count(*) into n2 from jsonb_array_elements(public.avetmiss_nat_build(v_today - 60, v_today + 60)->'NAT00120') x where x->>'subject_id' = 'ZZBQ';
+   perform pg_temp.chk('catch-up-delivery', 'a unit set to N.R. (0) is kept but left out of the NAT unit file', n2 = n - 1 and n >= 1, n::text || ' -> ' || n2::text);
    perform set_config('request.jwt.claims', '', true);
    update public.unit_delivery_settings set active_from = 'infinity';
   end;

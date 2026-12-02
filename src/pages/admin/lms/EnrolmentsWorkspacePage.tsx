@@ -769,6 +769,18 @@ function CatchUpDialog({ enrolmentId, groupId, catchUpName, unit, onClose, onDon
   </Modal>;
 }
 
+// UNIT-STATUS-CODES (owner, 2026-12-02: "these are the unit statuses (aXcelerate's Competency Status list), put them in Unit status"):
+// each status as aXcelerate shows it, "C - Competency achieved / pass (20)", with its colour (green done, red not achieved / withdrawn,
+// yellow continuing, grey not reported / not started). 0 and 42 are aXcelerate's not-reported statuses (left out of the NAT files).
+// rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display short codes and colours of the outcome list; no configurable value.
+const STATUS_SHORT: Record<string, string> = { "0": "N.R.", "20": "C", "30": "CNA", "40": "W", "41": "CLOS", "42": "W-INF", "51": "RPL-G", "52": "RPL-NG",
+  "60": "CT", "61": "SUP", "70": "CA", "81": "NAS", "82": "NAS", "85": "NYS", "90": "NYA" };
+// rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display short codes and colours of the outcome list; no configurable value.
+const STATUS_TONE: Record<string, string> = Object.fromEntries([
+  ...["20", "51", "60", "81"].map((c) => [c, "border-l-green-500"]), ...["30", "40", "41", "42", "52", "61", "82"].map((c) => [c, "border-l-red-400"]),
+  ...["70", "90"].map((c) => [c, "border-l-yellow-400"]), ...["0", "85"].map((c) => [c, "border-l-background-400"])]);
+// rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display of the outcome list; the database checks every change; no configurable value.
+const statusText = (code: string, label: string) => `${STATUS_SHORT[code] ? `${STATUS_SHORT[code]} - ` : ""}${label} (${code})`;
 type BatchOption = { unitBatchId: string; batch: string; type: string; intake: string | null; ownIntake: boolean; start: string; end: string; classes: number; hours: number;
   seatsLeft: number | null; current: boolean; clashes: number };
 function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onStartReturn, onChanged }: { enrolmentId: string; cal: FullCalendar; status?: string;
@@ -990,10 +1002,13 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           ? <span className="text-foreground-500">No unit row yet</span>
           /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */
           : <select aria-label={`Status of ${u.code}`} disabled={statusBusy === u.unitId} value={unitStatus[u.unitId].avetmiss ?? ""} onChange={(e) => void saveStatus(u.unitId, e.target.value)}
-              className="w-44 rounded-md border border-background-300 bg-white px-1.5 py-1 text-xs disabled:opacity-50">
+              className={`w-56 rounded-md border border-l-4 border-background-300 bg-white px-1.5 py-1 text-xs disabled:opacity-50 ${STATUS_TONE[unitStatus[u.unitId].avetmiss ?? ""] ?? "border-l-background-300"}`}>
               <option value="">No status yet</option>
               {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS-EDIT): status drop-down; the database checks every change; no configurable value. */}
-              {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).map((c) => <option key={c.code} value={c.code}>{c.code} · {c.label}</option>)}
+              {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}
+              {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).some((c) => !c.is_active) ? <optgroup label="Deprecated">
+                {/* // rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display of the outcome list; the database checks every change; no configurable value. */}
+                {avetmissOptions(codes, "outcome", unitStatus[u.unitId].avetmiss).filter((c) => !c.is_active).map((c) => <option key={c.code} value={c.code}>{statusText(c.code, c.label)}</option>)}</optgroup> : null}
             </select>}</td>
       </tr>
       {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={11} className="px-3 py-3 text-sm">

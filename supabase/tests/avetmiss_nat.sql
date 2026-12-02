@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(21);
+select plan(23);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -55,5 +55,9 @@ create or replace function public.institution_tz() returns text language sql sta
 select ok(public.course_intake_today() > current_date, 'fixture: the institution''s day is ahead of the server''s date (a Melbourne morning sign-off)');
 select is(pg_temp.probs(pg_temp.with120('actual_end', to_jsonb(public.course_intake_today()::text))), '', 'an outcome signed off today in the institution''s time zone is not "in the future" (compared with the institution''s day, not UTC)');
 select ok(pg_temp.probs(pg_temp.with120('actual_end', to_jsonb((public.course_intake_today() + 1)::text))) like '%final outcome 20 needs its actual end date (not in the future)%', 'an actual end after the institution''s today is still a problem');
+-- UNIT-STATUS-CODES (owner 2026-12-02): the outcome list has 61 and the not-reported 0 / 42; 90 is kept but inactive (deprecated)
+select ok((select count(*) from public.avetmiss_codes where code_set = 'outcome' and code in ('0', '42', '61') and is_active) = 3
+  and (select not is_active from public.avetmiss_codes where code_set = 'outcome' and code = '90'), 'outcome list: 61, not-reported 0 / 42, deprecated 90');
+select ok(position('not in (''0'', ''42'')' in pg_get_functiondef('public.avetmiss_nat_build(date,date)'::regprocedure)) > 0, 'NAT00120 leaves out units with a not-reported status (0, 42)');
 select * from finish();
 rollback;

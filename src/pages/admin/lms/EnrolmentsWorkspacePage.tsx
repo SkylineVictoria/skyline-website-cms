@@ -663,39 +663,6 @@ function SlotPicker({ groupId, enrolmentId, unitId, start, hours, value, onChang
   </div>;
 }
 
-/** CATCH-UP-CONSOLIDATE: the missed units in ONE catch-up batch of the intake, back to back on one weekly class (catch_up_consolidate). */
-function ConsolidateDialog({ enrolmentId, groupId, units, onClose, onDone }: {
-  enrolmentId: string; groupId: string; units: Missed["units"]; onClose: () => void; onDone: (msg: string) => void;
-}) {
-  const [choice, setChoice] = useState<SlotChoice | undefined>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const total = units.reduce((t, m) => t + Number(m.missedHours), 0);
-  const ready = !!choice && !choice.join && slotReady(choice);
-  const make = async () => {
-    if (!ready || !choice?.slot) return;
-    setBusy(true); setError("");
-    const { data, error: e } = await supabase.rpc("catch_up_consolidate", { p_group: groupId, p_enrolment: enrolmentId, p_units: units.map((m) => m.unitId),
-      p_start: choice.slot.start, p_weekday: choice.slot.weekday, p_from: choice.slot.from, p_to: choice.slot.to, p_room: choice.roomId, p_trainer: choice.trainerId });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    const r = data as { name: string; start: string; end: string; classes: number; hours: number };
-    onDone(`${r.name}: ${units.length} unit(s), ${r.classes} classes, ${hrs(r.hours)}, ${fmtD(r.start)} – ${fmtD(r.end)}.`);
-  };
-  return <Modal open keepOpen title="One catch-up batch for the missed classes" width="max-w-3xl" onClose={onClose}
-    footer={<><button type="button" className={btn} onClick={onClose}>Cancel</button>
-      <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !ready} onClick={() => void make()}>{busy ? "Making…" : "Make the catch-up batch"}</button></>}>
-    <div className="space-y-3 text-sm">
-      <table className="w-full text-left text-xs"><thead className="text-[10px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Unit, in this order</th><th className="py-1 pr-2">Missed</th><th className="py-1">Hours to make up</th></tr></thead>
-        <tbody>{units.map((m) => <tr key={m.unitId} className="border-t border-background-100"><td className="py-1 pr-2"><b>{m.code}</b> {m.name}</td><td className="py-1 pr-2">{m.missedClasses} classes</td><td className="py-1 font-semibold">{hrs(m.missedHours)}</td></tr>)}</tbody>
-        <tfoot><tr className="border-t border-background-200"><td className="py-1 pr-2 font-semibold" colSpan={2}>Total</td><td className="py-1 font-semibold">{hrs(total)}</td></tr></tfoot></table>
-      <SlotPicker groupId={groupId} enrolmentId={enrolmentId} unitId={units[0].unitId} hours={total} value={choice} onChange={setChoice} allowJoin={false} />
-      <p className="text-xs text-foreground-500">The units run back to back on the weekly class you pick, each for exactly its missed hours (term breaks skipped). The database checks the student, trainer and room again before it makes the batch.</p>
-      {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
-    </div>
-  </Modal>;
-}
-
 /** CATCH-UP-ON-THE-FLY (owner, 2026-12-02: "create a catch-up batch on the fly and assign the student in a small popup; several units in it, so it
  *  serves deferred students or off-hours classes too"): the chosen remaining units, back to back on one weekly class at any free time, in a new
  *  catch-up batch of the intake (catch_up_consolidate). The batch is Active while the student is in it and Finished once its last class is over. */
@@ -1014,13 +981,17 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           const total = todo.reduce((t, m) => t + Number(m.missedHours), 0);
           return todo.length ? <div className="flex flex-wrap items-center gap-2 border-t border-background-100 px-3 py-2 text-sm">
             <span><b>{todo.length}</b> unit{todo.length === 1 ? "" : "s"} · <b>{hrs(total)}</b> to catch up in one batch; the others stay in Regular.</span>
-            {paused ? <button type="button" className={`${btn} ml-auto`} onClick={() => onStartReturn?.()}>Start return to place them</button>
+            {/* MISSED-WEEK (owner, 2026-12-02: "if the student is deferred, the same view to make a catch-up batch for the missed units"): a paused
+                student is placed only once back (only an active enrolment is allocated), so the Return wizard opens: its catch-up step has the same
+                Monday to Friday week; after the return the week popup opens with these units. */}
+            {paused ? <button type="button" className={`${btn} ml-auto border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} onClick={() => onStartReturn?.()}>Make one catch-up batch… (with the return)</button>
               : cal.intake ? <button type="button" className={`${btn} ml-auto border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} disabled={busy} onClick={() => setConsolidating(todo.map((m) => m.unitId))}>Make one catch-up batch…</button> : null}
           </div> : null;
         })()}
       </div> : <p className="px-3 py-2 text-xs text-foreground-600">No class of a remaining unit falls in the pause.</p>}
     </div> : null}
-    {consolidating && cal.intake && missed ? <ConsolidateDialog enrolmentId={enrolmentId} groupId={cal.intake.id} units={missed.units.filter((m) => consolidating.includes(m.unitId))}
+    {consolidating && cal.intake && missed ? <NewCatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} initial={consolidating}
+      units={missed.units.filter((m) => consolidating.includes(m.unitId)).map((m) => ({ unitId: m.unitId, code: m.code, name: m.name }))}
       onClose={() => setConsolidating(null)} onDone={(msg) => { setConsolidating(null); onChanged(msg); }} /> : null}
     {/* CHANGE-POPUP (owner, 2026-12-02: "make it a popup so it is clear"): Change… opens over the page. */}
     {picking ? (() => {

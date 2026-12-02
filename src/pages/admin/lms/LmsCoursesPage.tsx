@@ -190,6 +190,7 @@ export default function LmsCoursesPage() {
   // here in the browser and Finish creates both intakes on the master calendar's start date, books their classes and opens them together.
   const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek; startDate?: string; prereqCoe?: WeekRow[]; prereqVoe?: WeekRow[] } | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const creatingRef = useRef(false);
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "the wizard got finished without the course becoming active"): what the course still needs.
   const [liveReport, setLiveReport] = useState<{ courseId: string; active: boolean; missing: string[]; failed: string[] } | null>(null);
   /** Daily timetable of one kind: an existing intake of that kind opens as before (editing); otherwise the draft screen opens. */
@@ -214,6 +215,13 @@ export default function LmsCoursesPage() {
   /** Finish: both intakes are created now, each with its booked week and dated classes; nothing is left behind if a step fails. */
   /** The course's CoE and VoE intakes with their batches, one request per calendar; the course goes live when everything is set. */
   const createIntakes = async (courseId: string, prereqWeeks?: { coe?: WeekRow[]; voe?: WeekRow[] }) => {
+    // WIZARD-LOCK (owner 2026-12-02: "don't allow the user to click anything before it's over"): one run at a time; the overlay blocks the page.
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    // rule-policy: technical wizard-lock 2026-12-02 owner (WIZARD-LOCK): Finish runs once at a time; fixed, no configurable value.
+    try { await createIntakesOnce(courseId, prereqWeeks); } finally { creatingRef.current = false; }
+  };
+  const createIntakesOnce = async (courseId: string, prereqWeeks?: { coe?: WeekRow[]; voe?: WeekRow[] }) => {
     const failed: string[] = [];
     // WIZARD-TEMP (owner 2026-12-02): the PreReq batch weeks kept in the wizard are saved now, at Finish, before the intakes and batches are made.
     for (const cal of ["coe", "voe"] as const) {

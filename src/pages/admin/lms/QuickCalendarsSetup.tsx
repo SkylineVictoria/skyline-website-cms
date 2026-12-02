@@ -163,7 +163,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     </div>
   </div>;
 
-  return <Modal open keepOpen closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}Master calendars · ${course.code}`} width="max-w-3xl" onClose={() => { if (!busy) onClose(); }} footer={footer}>
+  return <Modal open keepOpen closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Master calendars · ${course.code}`} width="max-w-3xl" onClose={() => { if (!busy) onClose(); }} footer={footer}>
     <div className="space-y-4">
       <p className="text-sm text-foreground-700">We are creating the master calendars of <b>{course.code}</b>. Its batches inherit them, and they repeat cycle after cycle, so only two things are needed:</p>
       <ul className="grid gap-2 sm:grid-cols-2">{list.map((c) => <li key={c.name} className="rounded-lg border border-background-200 bg-background-50 p-2.5">

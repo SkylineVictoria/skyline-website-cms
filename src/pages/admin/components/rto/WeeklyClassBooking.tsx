@@ -483,7 +483,7 @@ export default function WeeklyClassBookingDialog({ title, intakeId, courseId, lo
   title: string; intakeId: string | null; courseId: string; load: StudyLoad; canEdit: boolean; onClose: () => void;
   onBack?: () => void; backLabel?: string; onSaved?: (made: GenerateResult) => void; saveLabel?: string;
 }) {
-  return <Modal open keepOpen title={title} width="max-w-[96vw]" onClose={onClose}>
+  return <Modal open keepOpen closable={false} title={title} width="max-w-[96vw]" onClose={onClose}>
     <WeeklyClassBooking intakeId={intakeId} courseId={courseId} load={load} canEdit={canEdit} onSaved={onSaved} saveLabel={saveLabel} draft={draft}
       footerStart={onBack ? <Button variant="outline" icon="ri-arrow-left-line" onClick={onBack}>{backLabel ?? "Back"}</Button> : null} />
   </Modal>;

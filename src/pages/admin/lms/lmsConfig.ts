@@ -99,7 +99,7 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // MENU-LMS (owner 2026-12-01: "remove Timetable fully; move Rooms, Availability and Holidays as separate items, plus a trainer workspace"):
   // the Timetable group is gone (its addresses still open, e.g. from the LMS Dashboard); Attendance, Rooms and Availability are items.
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
-  { id: "trainer-workspace", label: "Trainer workspace", icon: "ri-user-star-line", route: "/admin/lms/trainer-workspace" },
+  // NO-TRAINER-WORKSPACE (owner, 2026-12-02: "remove it"): Trainer workspace is out of the admin menu; trainers keep My workspace (/staff/workspace).
   { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
   { id: "rooms", label: "Rooms", icon: "ri-door-open-line", route: "/admin/lms/locations" },
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.

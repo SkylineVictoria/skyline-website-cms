@@ -485,11 +485,16 @@ export default function LmsCoursesPage() {
     // NO-LOOP (owner 2026-12-02: "the wizard finishes and runs in a loop, it never reaches the batch pages"): when the weeks are set and only the
     // intakes and batches are missing, they are made now; a refusal is shown here instead of starting the wizard again.
     if (setupStep === "classes" && canEdit) {
-      setOpening("Creating the missing intakes and batches…");
-      const ob = await supabase.rpc("intake_onboard", { p_course: courseId });
+      // ONE-CALENDAR-PER-REQUEST (owner 2026-12-02: "getting timed out"): CoE, then VoE, each in its own request (both at once ran past the time limit).
+      let obError: { code?: string; message: string } | null = null;
+      for (const cal of ["coe", "voe"] as const) {
+        setOpening(`Creating the ${cal === "coe" ? "CoE" : "VoE"} intake and its batches…`);
+        const ob = await supabase.rpc("intake_onboard", { p_course: courseId, p_calendar: cal });
+        if (ob.error) { obError = ob.error; break; }
+      }
       setOpening("");
-      if (ob.error && ob.error.code !== "55000") { setDetailError(`The intakes and batches could not be created: ${ob.error.message}`); return; }
-      if (!ob.error) {
+      if (obError && obError.code !== "55000") { setDetailError(`The intakes and batches could not be created: ${obError.message}`); return; }
+      if (!obError) {
         const live = await supabase.rpc("course_go_live", { p_course: courseId });
         const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
         if (report?.active) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }

@@ -2,10 +2,11 @@
 // attach them to the Prerequisite batches and create these batches' daily schedule like the CoE and VoE batches"). The prerequisite units back
 // to back from a Monday, cycle after cycle (laid out like the master calendar; term-break days not counted), and the week of classes of the
 // Prerequisite batch (only free times, rooms and trainers). Saving fills the intake's Prerequisite batch when it has no units yet.
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
+import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import { Link } from "react-router-dom";
@@ -57,6 +58,23 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const [cycles, setCycles] = useState(0);
   const [week, setWeek] = useState<WeekRow[]>(blankWeek);
   const [rows, setRows] = useState<PlanRow[]>([]);
+  // PREREQ-DATES-ORDER (owner 2026-12-02: "same in the PreReq start and end dates": like the CoE master calendar, a unit's start or end date
+  // moves the PreReq calendar and the arrows change the units' order; saved at once, the PreReq batches' future empty runs follow).
+  const [breaks, setBreaks] = useState<{ id: string; label: string; startDate: string; endDate: string }[]>([]);
+  useEffect(() => {
+    void supabase.from("academic_breaks").select("id,label,start_date,end_date").or(`course_id.is.null,course_id.eq.${course.id}`).order("start_date")
+      .then(({ data }) => setBreaks(((data ?? []) as { id: string; label: string; start_date: string; end_date: string }[]).map((x) => ({ id: x.id, label: x.label, startDate: x.start_date, endDate: x.end_date }))));
+  }, [course.id]);
+  // rule-policy: technical prereq-dates-order 2026-12-02 owner (PREREQ-DATES-ORDER): the PreReq calendar's start date and unit order, saved at once; fixed.
+  const setDatesOrder = useCallback(async (nextStart: string | null, order: string[] | null) => {
+    setBusy(true); setError(""); setNotice("");
+    const { data, error: e } = await supabase.rpc("prereq_calendar_dates", { p_course: course.id, p_calendar: calendar, p_start: nextStart, p_order: order });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { startDate: string; rows: PlanRow[]; runsCancelled: number; runsMade: number };
+    setStart(r.startDate); setRows(r.rows ?? []);
+    setNotice(`Saved.${r.runsMade || r.runsCancelled ? ` The ${calendar.toUpperCase()} PreReq batch follows it: ${r.runsMade} run(s) made again from the new dates (runs with students or already started stay).` : ""}`);
+  }, [course.id, calendar]);
   const [savedAt, setSavedAt] = useState(false);
   const [otherWeek, setOtherWeek] = useState<Reserved[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -84,6 +102,19 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
 
   const lastEnd = rows.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
   const firstCycle = rows.filter((r) => r.cycle === 1);
+  const runStart = firstCycle.reduce((m, r) => (!m || r.startDate < m ? r.startDate : m), "");
+  /** A unit's start or end date chosen: the PreReq calendar starts so that the unit lands there (its weeks stay). */
+  const moveUnitTo = (r: PlanRow, edge: "start" | "end", date: string) => {
+    if (!date || !runStart) return;
+    const delta = Math.round((Date.parse(date) - Date.parse(edge === "start" ? r.startDate : r.endDate)) / 86400000);
+    void setDatesOrder(new Date(Date.parse(runStart + "T00:00:00Z") + delta * 86400000).toISOString().slice(0, 10), null);
+  };
+  const moveUnit = (i: number, by: -1 | 1) => {
+    const ids = firstCycle.map((x) => x.unitId); const j = i + by;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    void setDatesOrder(null, ids);
+  };
   const today = new Date().toISOString().slice(0, 10);
   // each run's start (its first unit), from today
   const nextRuns = Object.values(rows.reduce<Record<number, string>>((m, r) => ({ ...m, [r.cycle]: !m[r.cycle] || r.startDate < m[r.cycle] ? r.startDate : m[r.cycle] }), {}))
@@ -140,7 +171,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
       {draft ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-xs text-foreground-700">Nothing is saved yet: this week is kept with the course setup and saved with the intakes and batches when you finish.</p> : null}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${look.chip}`}>{calendar === "coe" ? "CoE" : "VoE"} PreReq</span>
-        <span className="text-sm text-foreground-800">Starts <b>{start ? shortDate(start) : "—"}</b> <span className="text-xs text-foreground-500">(the intake's start)</span></span>
+        <span className="text-sm text-foreground-800">Starts <b>{start ? shortDate(start) : "—"}</b> <span className="text-xs text-foreground-500">{asBatch ? "(the PreReq calendar's start)" : "(change a unit's start or end date below to move it)"}</span></span>
         <span className="text-sm text-foreground-800">Ends <b>{end ? shortDate(end) : "—"}</b> <span className="text-xs text-foreground-500">(the master calendar's end)</span></span>
         {/* // rule-policy: technical prereq-rolling 2026-12-01 owner (PREREQ-ROLLING): "the prereq batch is rolling, like the regular timetable"; runs back to back; no configurable value. */}
         <span className="text-sm text-foreground-800"><b>{cycles}</b> run{cycles === 1 ? "" : "s"} <span className="text-xs text-foreground-500">(rolling: a new run {nextRuns.length > 1 ? `every ${Math.round((Date.parse(nextRuns[1]) - Date.parse(nextRuns[0])) / 86400000)} days` : "back to back"}, students join any run)</span></span>
@@ -152,11 +183,20 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
         <h3 className="mb-1 text-sm font-bold text-foreground-950">Units (first cycle)</h3>
         <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full min-w-[560px] text-left text-sm"><thead className="bg-background-100 text-xs uppercase text-foreground-500"><tr>
-            <th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">SLIT hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th></tr></thead>
-            <tbody>{(firstCycle.length ? firstCycle : units.map((u) => ({ ...u, hours: null, weeks: 0, startDate: "", endDate: "", cycle: 1 }))).map((r) => <tr key={r.unitId} className="border-t border-background-100">
+              {/* // rule-policy: technical prereq-dates-order 2026-12-02 owner (PREREQ-DATES-ORDER): editable PreReq unit dates and order; fixed, no configurable value. */}
+            <th className="px-2 py-1.5">#</th><th className="px-2 py-1.5">Unit</th><th className="px-2 py-1.5 text-right">SLIT hours</th><th className="px-2 py-1.5 text-right">Weeks</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{canEdit ? <th /> : null}</tr></thead>
+            <tbody>{(firstCycle.length ? firstCycle : units.map((u) => ({ ...u, hours: null, weeks: 0, startDate: "", endDate: "", cycle: 1 }))).map((r, i, all) => <tr key={r.unitId} className="border-t border-background-100">
+              <td className="px-2 py-1.5 text-foreground-500">{i + 1}</td>
               <td className="px-2 py-1.5"><b>{r.code}</b> <span className="text-xs text-foreground-500">{r.name}</span></td>
               <td className="px-2 py-1.5 text-right">{r.hours ?? "—"}</td><td className="px-2 py-1.5 text-right">{r.weeks ? Number(r.weeks) : "—"}</td>
-              <td className="whitespace-nowrap px-2 py-1.5">{r.startDate ? shortDate(r.startDate) : "—"}</td><td className="whitespace-nowrap px-2 py-1.5">{r.endDate ? shortDate(r.endDate) : "—"}</td></tr>)}</tbody></table>
+              <td className="whitespace-nowrap px-2 py-1">{canEdit && r.startDate ? <BreakDateField label={`Start date for ${r.code}`} value={r.startDate} disabled={busy} breaks={breaks} breakNote="a unit cannot start in a term break"
+                onChange={(d) => moveUnitTo(r as PlanRow, "start", d)} /> : r.startDate ? shortDate(r.startDate) : "—"}</td>
+              <td className="whitespace-nowrap px-2 py-1">{canEdit && r.endDate ? <BreakDateField label={`End date for ${r.code}`} value={r.endDate} disabled={busy} breaks={breaks} breakNote="a unit cannot end in a term break"
+                onChange={(d) => moveUnitTo(r as PlanRow, "end", d)} /> : r.endDate ? shortDate(r.endDate) : "—"}</td>
+              {canEdit ? <td className="whitespace-nowrap px-1 py-1.5 text-right">
+                <button type="button" disabled={busy || i === 0 || !firstCycle.length} onClick={() => moveUnit(i, -1)} aria-label={`Move ${r.code} up`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-up-line" aria-hidden="true" /></button>
+                <button type="button" disabled={busy || i === all.length - 1 || !firstCycle.length} onClick={() => moveUnit(i, 1)} aria-label={`Move ${r.code} down`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-down-line" aria-hidden="true" /></button>
+              </td> : null}</tr>)}</tbody></table>
         </div>
         {lastEnd ? <p className="mt-1 text-xs text-foreground-600">The last run ends {shortDate(lastEnd)}.</p> : null}
       </section>}

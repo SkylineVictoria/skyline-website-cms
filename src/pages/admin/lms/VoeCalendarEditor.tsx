@@ -68,6 +68,9 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   // The VoE calendar has its own start date (owner, 2026-11-30: no dependency on the CoE calendar): the saved VoE date, else the
   // CoE date as a suggestion, else empty until staff pick one.
   const [voeStart, setVoeStart] = useState("");
+  // VOE-LIKE-COE (owner 2026-12-02: "VoE master calendar unit dates like the CoE's, and units can move up or down"): the VoE's own unit order
+  // (from its saved dates, else the course's), changed with the arrows; a unit's start or end date moves the whole VoE timetable.
+  const [order, setOrder] = useState<string[] | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -88,6 +91,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
         if (saved.saved && saved.cyclesPlanned) setCycles(saved.cyclesPlanned);
         // The saved first cycle's dates come back as hand-picked dates, so a saved calendar shows as it was saved.
         if (saved.saved) setDates(Object.fromEntries(saved.rows.filter(r => (r.cycle ?? 1) === 1).map(r => [r.unitId, { startDate: r.startDate, endDate: r.endDate }])));
+        if (saved.saved) setOrder(saved.rows.filter(r => (r.cycle ?? 1) === 1).sort((a, b) => a.startDate.localeCompare(b.startDate)).map(r => r.unitId));
         if (saved.saved && saved.method) {
           setMethod(saved.method); setSavedAt(saved.updatedAt);
           if (saved.method === "manual") setRates(Object.fromEntries(saved.rows.map(r => [r.unitId, Number(r.rates[0]) || defaultRate()])));
@@ -104,8 +108,40 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
 
   const isBreak = useMemo(() => (d: string) => breaks.some(b => d >= b.startDate && d <= b.endDate), [breaks]);
   const start = voeStart;
-  const units = useMemo(() => (master?.rows ?? []).filter(r => (r.hours ?? 0) > 0)
-    .map(r => ({ unitId: r.unitId, code: r.code, hours: r.hours ?? 0, rate: rates[r.unitId] ?? defaultRate(), prerequisites: r.prerequisites })), [master, rates]);
+  const units = useMemo(() => {
+    // rule-policy: technical voe-like-coe 2026-12-02 owner (VOE-LIKE-COE): VoE unit order and dates edited like the CoE calendar; fixed, no configurable value.
+    const list = (master?.rows ?? []).filter(r => (r.hours ?? 0) > 0)
+      .map(r => ({ unitId: r.unitId, code: r.code, hours: r.hours ?? 0, rate: rates[r.unitId] ?? defaultRate(), prerequisites: r.prerequisites }));
+    if (!order) return list;
+    const at = (id: string) => { const i = order.indexOf(id); return i < 0 ? 9999 : i; };
+    return [...list].sort((a, b) => at(a.unitId) - at(b.unitId));
+  }, [master, rates, order]);
+  /** Move a unit up or down: the VoE timetable is laid out again in the new order. */
+  const move = (unitId: string, by: -1 | 1) => {
+    const ids = units.map(u => u.unitId); const i = ids.indexOf(unitId); const j = i + by;
+    if (i < 0 || j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    setOrder(ids); setDates({}); setDirty(true);
+  };
+  /** A unit's start or end date chosen: the VoE start (a Monday) that puts it there, so every unit moves with it. */
+  const moveUnitTo = (unitId: string, edge: "start" | "end", date: string) => {
+    if (!date || !voeStart) return;
+    if (isBreak(date)) { setError(`${shortDate(date)} is in a term break: pick a teaching day.`); return; }
+    const now = laid?.rows.find(r => r.unitId === unitId);
+    if (!now) return;
+    const delta = Math.round((Date.parse(date) - Date.parse(edge === "start" ? now.startDate : now.endDate)) / 86400000);
+    const base = addDay(voeStart, delta);
+    const monday = (d: string) => addDay(d, -((new Date(d + "T00:00:00Z").getUTCDay() + 6) % 7));
+    let best = monday(base), bestGap = Infinity;
+    for (let k = -4; k <= 4; k++) {
+      const cand = addDay(monday(base), k * 7);
+      const r = voeLayout(units, cand, isBreak, method).rows.find(x => x.unitId === unitId);
+      if (!r) continue;
+      const gap = Math.abs(Date.parse(edge === "start" ? r.startDate : r.endDate) - Date.parse(date));
+      if (gap < bestGap) { best = cand; bestGap = gap; }
+    }
+    setVoeStart(best); setDates({}); setError(""); setDirty(true);
+  };
   const laid = useMemo(() => (start ? voeLayout(units, start, isBreak, method) : null), [units, start, isBreak, method]);
   const plan = useMemo(() => {
     if (!laid) return null;
@@ -178,7 +214,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
           <BreakDateField label="VoE start date" className="border-2 border-primary-300 font-normal" value={start} disabled={busy} breaks={breaks} mondaysOnly
             breakNote="the VoE cannot start in a term break" onChange={d => { setVoeStart(d); setDates({}); setFilledFor(null); setDirty(true); }} /></label>
         {notMonday ? <span role="alert" className="text-sm font-semibold text-red-700">The VoE master calendar starts on a Monday. Pick a Monday.</span> : null}
-        <span className="text-sm text-foreground-600">Same units and order as the course; its own start date, cycles and dates (term breaks are shared with the course).</span>
+        <span className="text-sm text-foreground-600">Same units as the course; its own start date, cycles, order and dates. Change any unit's start or end date and the whole timetable moves; move a unit with the arrows (a unit still waits for the units it needs).</span>
         <span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800">VoE · up to {VOE_MAX_HOURS} h a week · {VOE_MAX_UNITS} units at once</span>
       </div>
       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2">
@@ -217,8 +253,10 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
 
       {start ? <div className="max-h-[42vh] overflow-auto rounded-lg border border-background-200">
         <table className="w-full min-w-[860px] text-sm">
-          <thead className="sticky top-0 bg-background-100"><tr><th className={th}>Unit</th><th className={th + " text-right"}>SLIT hours</th><th className={th}>Hours a week</th><th className={th + " text-right"}>Weeks</th><th className={th}>Starts</th><th className={th}>Ends</th><th className={th}>Runs with</th></tr></thead>
-          <tbody>{rows.map(r => <tr key={r.unitId} className="border-t border-background-100">
+            {/* // rule-policy: technical voe-like-coe 2026-12-02 owner (VOE-LIKE-COE): VoE unit order and dates edited like the CoE calendar; fixed, no configurable value. */}
+          <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>SLIT hours</th><th className={th}>Hours a week</th><th className={th + " text-right"}>Weeks</th><th className={th}>Starts</th><th className={th}>Ends</th><th className={th}>Runs with</th><th className={th} /></tr></thead>
+          <tbody>{rows.map(r => { const n = units.findIndex(u => u.unitId === r.unitId); return <tr key={r.unitId} className="border-t border-background-100">
+            <td className="px-2 py-1.5 text-foreground-500">{n + 1}</td>
             <td className="px-2 py-1.5"><span className="font-semibold text-foreground-950">{r.code}</span><span className="block max-w-[260px] truncate text-xs text-foreground-600" title={names.get(r.unitId)}>{names.get(r.unitId)}</span>
               {r.prerequisites.length ? <span className="block text-xs text-foreground-500">After {r.prerequisites.join(", ")}</span> : null}</td>
             <td className="px-2 py-1.5 text-right">{r.hours}</td>
@@ -227,14 +265,16 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
                 value={rates[r.unitId] ?? defaultRate()} onChange={e => { setRates(x => ({ ...x, [r.unitId]: Number(e.target.value) })); setDirty(true); }}>{rateChoices().map(v => <option key={v} value={v}>{v} h</option>)}</SearchableSelect>
               : <span className="text-foreground-800" title={`Automatic: ${VOE_MAX_HOURS} h when the unit runs alone, shared when it runs beside others`}>{r.rates.join(" / ")} h</span>}</td>
             <td className="px-2 py-1.5 text-right">{weeksLabel(r.days)}</td>
-            <td className="whitespace-nowrap px-2 py-1"><input type="date" aria-label={`${r.code} VoE start date`} disabled={busy} value={r.startDate}
-              onChange={e => { if (e.target.value) { setDates(d => ({ ...d, [r.unitId]: { startDate: e.target.value, endDate: e.target.value > r.endDate ? e.target.value : r.endDate } })); setDirty(true); } }}
-              className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-sm" /></td>
-            <td className="whitespace-nowrap px-2 py-1"><input type="date" aria-label={`${r.code} VoE end date`} disabled={busy} value={r.endDate} min={r.startDate}
-              onChange={e => { if (e.target.value && e.target.value >= r.startDate) { setDates(d => ({ ...d, [r.unitId]: { startDate: r.startDate, endDate: e.target.value } })); setDirty(true); } }}
-              className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-sm" /></td>
+            <td className="whitespace-nowrap px-2 py-1"><BreakDateField label={`${r.code} VoE start date`} value={r.startDate} disabled={busy} breaks={breaks} breakNote="a unit cannot start in a term break"
+              onChange={d => moveUnitTo(r.unitId, "start", d)} /></td>
+            <td className="whitespace-nowrap px-2 py-1"><BreakDateField label={`${r.code} VoE end date`} value={r.endDate} disabled={busy} breaks={breaks} breakNote="a unit cannot end in a term break"
+              onChange={d => moveUnitTo(r.unitId, "end", d)} /></td>
             <td className="px-2 py-1.5 text-xs text-foreground-700">{r.alongside.join(", ") || "—"}</td>
-          </tr>)}</tbody>
+            <td className="whitespace-nowrap px-1 py-1.5 text-right">
+              <button type="button" disabled={busy || n === 0} onClick={() => move(r.unitId, -1)} aria-label={`Move ${r.code} up`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-up-line" aria-hidden="true" /></button>
+              <button type="button" disabled={busy || n === units.length - 1} onClick={() => move(r.unitId, 1)} aria-label={`Move ${r.code} down`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-down-line" aria-hidden="true" /></button>
+            </td>
+          </tr>; })}</tbody>
         </table>
       </div> : null}
 

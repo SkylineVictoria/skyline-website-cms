@@ -508,6 +508,18 @@ begin
    and not exists (select 1 from jsonb_array_elements(public.course_prereq_options(cB)) x where (x->>'date')::date < v_today or (x->>'end')::date < (x->>'date')::date),
    left(public.course_prereq_options(cB)::text, 200));
   perform pg_temp.chk('prereq-rolling', 'anyone filling in the form can read the PreReq choices', has_function_privilege('anon', 'public.course_prereq_options(text)', 'execute'));
+  -- PREREQ-DATES-ORDER (20261202040000): the PreReq calendar's own start date; the PreReq batch's future empty runs follow it
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  v_fill := public.prereq_calendar_dates(cB, 'coe', v_today + 3, array[bp]);
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('prereq-dates', 'a new PreReq start date moves the calendar and rebuilds the batch''s future empty runs from it',
+   (v_fill->>'runsCancelled')::int > 0 and (v_fill->>'runsMade')::int > 0
+   -- the run already started stays; every later run starts on the new start's weekday
+   and not exists (select 1 from public.intake_batch_units where batch_id = pq and status <> 'cancelled' and start_date > v_today and extract(isodow from start_date) <> extract(isodow from v_today + 3))
+   and (select start_date from public.course_prereq_calendars where course_id = cB and calendar = 'coe') = v_today + 3
+   and not exists (select 1 from public.class_sessions s join public.intake_batch_units u on u.id = s.unit_batch_id where u.batch_id = pq and u.status = 'cancelled'), 'cancelled=' || (v_fill->>'runsCancelled') || ' made=' || (v_fill->>'runsMade') || ' min=' || coalesce((select min(start_date)::text from public.intake_batch_units where batch_id = pq and status <> 'cancelled' and start_date > v_today), '-') || ' cal=' || coalesce((select start_date::text from public.course_prereq_calendars where course_id = cB and calendar = 'coe'), '-') || ' sess=' || (select count(*) from public.class_sessions s join public.intake_batch_units u on u.id = s.unit_batch_id where u.batch_id = pq and u.status = 'cancelled'));
+  perform pg_temp.chk('prereq-dates', 'a PreReq calendar without a week of classes keeps the course setup unfinished',
+   position('jsonb_array_length(pc.week) > 0' in pg_get_functiondef('public.course_setup_gaps(text)'::regprocedure)) > 0);
  end;
  -- ATTENDANCE-VIEWS (20261202010000): attendance follows the intake side, its batches and unit batches; the trainer sees their day and what is
  -- left to finish; the student sees their own marks.

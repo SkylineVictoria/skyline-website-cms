@@ -85,6 +85,10 @@ export default function CohortsPage() {
   const [pickItem, setPickItem] = useState<Record<string, string>>({});
   // ADD-STUDENT (owner, 2026-12-02: "allow me to add a student in the Regular and Catch-up batch with + Add student, showing who is waiting").
   const [openTab, setOpenTab] = useState<"units" | "students">("units");
+  // BATCH-FILTER (owner, 2026-12-02: "once the student is finished with a catch-up batch, take it off this view; show it under All only; allow
+  // searching batch names").
+  const [showAllBatches, setShowAllBatches] = useState(false);
+  const [batchQuery, setBatchQuery] = useState("");
   // ADD-BATCH-POPUP (owner, 2026-12-02: "+ Batch opens a popup to create a batch: Regular, PreReq or Catch-up, select it and give it a name").
   type NewBatch = { g: CohortGroup; code: string; cal: "coe" | "voe"; canRegular: boolean; showPre: boolean; canPre: boolean; catchUps: number;
     regularId?: string; prereqId?: string; end?: string | null; parallelCount?: number };
@@ -461,8 +465,21 @@ export default function CohortsPage() {
                 regularId: batchOf(g, "regular")?.id, prereqId: batchOf(g, "prerequisite")?.id, end: batchOf(g, "regular")?.end ?? null, parallelCount: (g.parallels ?? []).length })}
               className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100">+ Batch</button> : null}
             {foldBtn("batches")}</span></div>
+        {g ? (() => {
+          const finishedN = lines.filter((l) => l.c && endedCatchUp(l.c)).length;
+          return <div className="flex items-center gap-1.5 border-b border-background-200 px-2 py-1.5">
+            <input type="search" value={batchQuery} onChange={(e) => setBatchQuery(e.target.value)} placeholder="Search batches…" aria-label="Search batches"
+              className="min-w-0 flex-1 rounded-md border border-background-300 bg-white px-2 py-1 text-xs" />
+            <div role="group" aria-label="Show" className="inline-flex shrink-0 overflow-hidden rounded-md border border-background-300 text-[11px] font-semibold">
+              {([[false, "Active"], [true, `All${finishedN ? ` (${finishedN})` : ""}`]] as const).map(([v, label]) => <button key={String(v)} type="button" aria-pressed={showAllBatches === v}
+                title={v ? "Finished catch-up batches too" : "Without finished catch-up batches"} onClick={() => setShowAllBatches(v)}
+                className={`px-2 py-0.5 ${showAllBatches === v ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
+            </div>
+          </div>;
+        })() : null}
         {!g ? <div className="p-2">{missing(cal)}</div> : <ul className="p-2">
-          {lines.map(({ c, kind, follows }, i) => !c ? <li key={kind + i} className="px-3 py-2.5 text-sm text-foreground-500">{kind}: not made yet</li>
+          {lines.filter((l) => (showAllBatches || !(l.c && endedCatchUp(l.c)))
+            && (!batchQuery.trim() || `${l.kind} ${l.c?.name ?? ""} ${l.c?.unitCode ?? ""}`.toLowerCase().includes(batchQuery.trim().toLowerCase()))).map(({ c, kind, follows }, i) => !c ? <li key={kind + i} className="px-3 py-2.5 text-sm text-foreground-500">{kind}: not made yet</li>
             : <li key={c.id}><button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
               <span className="min-w-0 flex-1">

@@ -926,8 +926,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
         {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
-        {/* SAME-AS-MASTER (owner, 2026-12-01: "if there is a difference in date allow move, only"): a unit on the master calendar's dates has nothing to change */}
-        <td className="px-3 py-2 text-right">{u.state === "finished" || ended || (u.state === "placed" && u.start === u.nextStart && u.end === u.nextEnd) ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
+        {/* CHANGE-EVERY-UNIT (owner, 2026-12-02: "allow it to change also"): every unit not finished has Change… (replaces SAME-AS-MASTER of 2026-12-01). */}
+        <td className="px-3 py-2 text-right">{u.state === "finished" || ended ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
           : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>Change…</button>}</td>
       </tr>
       {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={8} className="px-3 py-3 text-sm">
@@ -1007,10 +1007,10 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
                 <i className="ri-arrow-right-line" aria-hidden="true" /></button>)}
               {/* CATCH-UP-PER-UNIT (owner, 2026-12-02: "give this option next to each unit for full flexibility"): a new catch-up batch from this unit */}
               {cal.intake ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); setNcPick([u.unitId]); }}>
-                <span><b>New catch-up batch…</b><span className="block text-xs text-foreground-600">This unit (add more if you like) on a weekly class at any free time, with its trainer and room</span></span>
+                <span><b>Multiple unit catch-up batch…</b><span className="block text-xs text-foreground-600">This unit and others you add, back to back on a weekly class at any free time, with its trainer and room</span></span>
                 <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
               {cal.intake && u.batchType !== "catch_up" ? <button type="button" className={choice} disabled={busy} onClick={() => openMove(u)}>
-                <span><b>Catch-up batch of its own…</b><span className="block text-xs text-foreground-600">New dates for this student: weekly class, trainer and room from the free ones</span></span>
+                <span><b>Single unit catch-up batch…</b><span className="block text-xs text-foreground-600">This unit only, on new dates for this student: weekly class, trainer and room from the free ones</span></span>
                 <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
             </>}
           </div>;

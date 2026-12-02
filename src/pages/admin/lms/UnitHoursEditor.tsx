@@ -18,7 +18,8 @@ function Frame({ inline, footer, children, ...modal }: ComponentProps<typeof Mod
   </section>;
 }
 
-export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, nextStep, backStep, inline = false }: {
+// rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value.
+export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, nextStep, backStep, inline = false, later }: {
   course: Pick<RtoCourse, "id" | "code" | "name">;
   onClose: () => void;
   onSaved: () => void;
@@ -28,6 +29,8 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
   nextStep?: { label: string; onClick: () => void };
   /** New course wizard: the step before this one. */
   backStep?: { label: string; onClick: () => void };
+  /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
+  later?: () => void;
   /** In the page instead of a popup (Cancel leaves the edit view). */
   inline?: boolean;
 }) {
@@ -64,7 +67,7 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
   const fillFromNominal = () => setRows(list => list.map(r => (r.accepted || r.unit.nominalHours === null ? r
     : { ...r, ...suggestHours(r.unit.nominalHours), touched: true })));
 
-  const save = async () => {
+  const save = async (goNext = true) => {
     if (busy || bad.length || !detail || !rows.length) return;
     setBusy(true); setError("");
     try {
@@ -79,7 +82,7 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
       if (durations.size) await rto("units_save", { courseId: course.id, units: detail.units.map(u => (u.id && durations.has(u.id) ? { ...u, defaultWeeks: durations.get(u.id) } : u)) });
       setRows(list => list.map(r => ({ ...r, accepted: true, touched: false })));
       setSaved(true); onSaved();
-      if (nextStep) nextStep.onClick();
+      if (nextStep && goNext) nextStep.onClick();
     } catch (e) { setError(e instanceof Error ? e.message : "The hours were not saved."); }
     finally { setBusy(false); }
   };
@@ -89,6 +92,7 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700"><b>{total.toLocaleString()} SLIT hours</b> · about {weeks} weeks at {HOURS_PER_WEEK} hours a week (CoE)</span>
       <div className="flex gap-2">
+        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => void (async () => { if (!bad.length && rows.length && toAccept) await save(false); later(); })()}>Save and finish later</Button> : null}
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {nextStep ? <Button icon="ri-calendar-event-line" disabled={busy || !detail || !!bad.length || !rows.length} onClick={() => void save()}>{busy ? "Saving…" : nextStep.label}</Button>
           : <><Button variant="outline" disabled={busy} onClick={onClose}>{saved ? "Close" : "Cancel"}</Button>

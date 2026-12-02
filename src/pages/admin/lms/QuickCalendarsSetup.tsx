@@ -22,6 +22,8 @@ interface Props {
   /** Set the calendars unit by unit: the start date and cycles picked here go with it. */
   onDetailed: (start: string, cycles: number) => void;
   backStep?: { label: string; onClick: () => void };
+  /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
+  later?: () => void;
   onClose: () => void;
   /** QUICK-REMEMBER (owner, 2026-12-01: "we already picked the start date and cycles, we can't insert them once more"): what was picked
    *  last time (shown again), and each change (kept by the wizard for the Master CoE calendar). */
@@ -29,7 +31,7 @@ interface Props {
   onPick?: (start: string, cycles: number) => void;
 }
 
-export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick }: Props) {
+export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick , later }: Props) {
   const [start, setStart] = useState(picked?.start ?? "");
   const [cycles, setCycles] = useState(picked?.cycles ?? 10);
   useEffect(() => { onPick?.(start, cycles); }, [start, cycles, onPick]);
@@ -154,7 +156,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
 
   // FOOTER (owner, 2026-12-01: "move Back: hours to the left; the other two are fine; rename to Create Master Calendars with AI").
   const footer = <div className="flex flex-wrap items-center justify-between gap-2">
-    <div>{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}</div>
+    <div className="flex flex-wrap gap-2">{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
+      {later ? <Button variant="outline" icon="ri-time-line" disabled={!!busy} onClick={later}>Save and finish later</Button> : null}</div>
     <div className="flex flex-wrap items-center gap-3">
       {/* REVIEW-CALENDARS (owner, 2026-12-01: "after the AI screen I can't open the master calendars; allow each screen going back"). */}
       <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button>

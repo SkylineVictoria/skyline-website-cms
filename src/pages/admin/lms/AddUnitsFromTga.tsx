@@ -30,12 +30,14 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 
-export default function AddUnitsFromTga({ course, units, onClose, onDone, nextStep, stepLabel }: {
+export default function AddUnitsFromTga({ course, units, onClose, onDone, nextStep, stepLabel, later }: {
   course: RtoCourse; units: RtoUnit[]; onClose: () => void; onDone: () => void;
   /** Shown once the units are added and every packaging rule is met (a new course: "Create first intake"). */
   nextStep?: { label: string; onClick: () => void };
   /** New course wizard: "Step 2 of 3 · Units" in the title. */
   stepLabel?: string;
+  /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
+  later?: () => void;
 }) {
   const [release, setRelease] = useState<Release | null>(null);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -328,13 +330,14 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
   };
 
   return <Modal open keepOpen={!!stepLabel} closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (!busy && !stepLabel) onClose(); }}
-    footer={result ? <div className="flex justify-end gap-2">{nextStep && result.rulesComplete !== false
+    footer={result ? <div className="flex justify-end gap-2">{later ? <Button variant="outline" icon="ri-time-line" onClick={later}>Save and finish later</Button> : null}{nextStep && result.rulesComplete !== false
         ? <Button icon="ri-calendar-event-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
         : stepLabel ? <Button variant="outline" onClick={() => setResult(null)}>Choose more units</Button> : <Button onClick={onClose}>Close</Button>}</div>
       : <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm text-foreground-600">{count} selected{hours ? ` · ${hours} nominal hours` : ""}
           {addBlockedWhy ? <span className="ml-2 font-semibold text-amber-800">{addBlockedWhy}</span> : null}</span>
         <div className="flex gap-2">{stepLabel ? null : <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>}
+          {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={later}>Save and finish later</Button> : null}
           {/* Back here from a later step with the units already added: go on without changes. */}
           {nextStep && units.length && !count && !removing.size && !picking && !choosing ? <Button variant="outline" disabled={busy} onClick={nextStep.onClick}>{nextStep.label} (no changes)</Button> : null}
           <Button disabled={busy || choosing || picking || blocked || prereqBlocked} title={prereqBlocked ? "Add the prerequisites of the units you picked first" : undefined} onClick={() => void add()}>{busy ? "Adding… (fetching unit content)" : removing.size ? `Save changes (${count ? `add ${count}, ` : ""}remove ${removing.size})` : `Add ${count} unit${count === 1 ? "" : "s"}${nextStep ? " and continue" : ""}`}</Button></div>

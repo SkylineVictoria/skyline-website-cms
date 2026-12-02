@@ -41,13 +41,16 @@ function planOf(laid: VoePlan, rows: VoeRow[], moved: Set<string>, isBreak: (d: 
 }
 const weeksLabel = (days: number) => { const w = Math.round((days / 7) * 10) / 10; return Number.isInteger(w) ? String(w) : w.toFixed(1); };
 
-export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep, backStep, inline = false, onSavedChange, dailyStep }: {
+// rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value.
+export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep, backStep, inline = false, onSavedChange, dailyStep, later }: {
   course: { id: string; code: string }; stepLabel?: string; onClose: () => void;
   /** Shown in the course's VoE Weekly Calendar tab instead of a dialog (owner, 2026-11-20). */
   inline?: boolean; onSavedChange?: () => void;
   /** After the VoE master calendar (owner, 2026-11-21): the daily timetables wizard (CoE weekly classes, then VoE). */
   dailyStep?: { label: string; onClick: () => void };
   nextStep?: { label: string; onClick: () => void }; backStep?: { label: string; onClick: () => void };
+  /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
+  later?: () => void;
 }) {
   const [master, setMaster] = useState<Master | null>(null);
   const [breaks, setBreaks] = useState<{ id: string; label: string; startDate: string; endDate: string }[]>([]);
@@ -152,6 +155,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   const footer = <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700">{voeEnd ? <><b>First cycle ends {shortDate(voeEnd)}</b>{cycles > 1 && planEnd ? <> · {cycles} cycles until {shortDate(planEnd)}</> : null} · CoE ends {master?.endDate ? shortDate(master.endDate) : "—"}{bad.length ? <span className="ml-2 font-semibold text-red-700">{bad.length} week{bad.length === 1 ? "" : "s"} over the limit</span> : null}</> : "Pick the VoE start date."}</span>
       <div className="flex gap-2">
+        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => void (async () => { if ((dirty || !savedAt) && plan && start && !notMonday && !bad.length && !missing) await save(); later(); })()}>Save and finish later</Button> : null}
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {missing && nextStep ? <Button variant="outline" onClick={nextStep.onClick}>Finish without saving VoE</Button> : null}
         {nextStep && dailyStep ? <Button variant="outline" icon="ri-calendar-check-line" disabled={busy || notMonday || !!bad.length || !plan || missing}

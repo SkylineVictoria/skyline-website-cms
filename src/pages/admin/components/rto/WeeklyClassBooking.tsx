@@ -71,9 +71,11 @@ export interface DraftWeek { sessions: { weekday: number; startTime: string; end
 /** Draft mode: there is no intake yet. The week is only handed back (onDraft); `others` is another draft week (CoE for the VoE screen) whose rooms and trainers are taken. */
 export interface DraftMode { startDate: string; initial?: DraftWeek | null; others?: DraftWeek | null; onDraft: (week: DraftWeek) => void | Promise<void> }
 
-export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditProp, onSaved, saveLabel = "Book the week", footerStart, draft }: {
+export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditProp, onSaved, saveLabel = "Book the week", footerStart, draft, later }: {
   intakeId: string | null; courseId: string; load: StudyLoad; canEdit: boolean;
   onSaved?: (made: GenerateResult) => void; saveLabel?: string; footerStart?: ReactNode; draft?: DraftMode;
+  /** SAVE-LATER (owner 2026-12-02): leaves the wizard, handing back the week on screen (kept, not booked) in draft mode. */
+  later?: (week: DraftWeek | null) => void;
 }) {
   const [draftReady, setDraftReady] = useState(false);
   const [detail, setDetail] = useState<IntakeDetail | null>(null);
@@ -465,7 +467,9 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
     </div>
     {canEdit && !showWeekend && !rows.some(r => r.weekday > 5 && filled(r)) ? <button type="button" onClick={() => setShowWeekend(true)} className="text-xs font-semibold text-primary-700 hover:underline">+ Add Saturday or Sunday classes</button> : null}
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2">{footerStart}</div>
+      <div className="flex items-center gap-2">{footerStart}
+        {/* // rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value. */}
+        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => later(draft && sessions.length ? { sessions, capacity: "", trainerIds: [...new Set(sessions.map(x => x.trainerId))] } : null)}>Save and finish later</Button> : null}</div>
       <div className="flex items-center gap-3">
         {alreadyBooked
           ? <Button icon="ri-arrow-right-line" onClick={() => onSaved?.({ created: 0, kept: 0, from: "", endDate: null, clashes: [] })}>{/^Next|^Save and next|^Finish/.test(saveLabel) ? saveLabel.replace(/^Save and next/, "Next") : "Done"}</Button>
@@ -478,13 +482,13 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
 }
 
 /** Course setup: the CoE or VoE intake's weekly classes in a dialog. */
-export default function WeeklyClassBookingDialog({ title, intakeId, courseId, load, canEdit, onClose, onBack, backLabel, onSaved, saveLabel, draft }: {
+export default function WeeklyClassBookingDialog({ title, intakeId, courseId, load, canEdit, onClose, onBack, backLabel, onSaved, saveLabel, draft, later }: {
   draft?: DraftMode;
   title: string; intakeId: string | null; courseId: string; load: StudyLoad; canEdit: boolean; onClose: () => void;
-  onBack?: () => void; backLabel?: string; onSaved?: (made: GenerateResult) => void; saveLabel?: string;
+  onBack?: () => void; backLabel?: string; onSaved?: (made: GenerateResult) => void; saveLabel?: string; later?: (week: DraftWeek | null) => void;
 }) {
   return <Modal open keepOpen closable={false} title={title} width="max-w-[96vw]" onClose={onClose}>
-    <WeeklyClassBooking intakeId={intakeId} courseId={courseId} load={load} canEdit={canEdit} onSaved={onSaved} saveLabel={saveLabel} draft={draft}
+    <WeeklyClassBooking intakeId={intakeId} courseId={courseId} load={load} canEdit={canEdit} onSaved={onSaved} saveLabel={saveLabel} draft={draft} later={later}
       footerStart={onBack ? <Button variant="outline" icon="ri-arrow-left-line" onClick={onBack}>{backLabel ?? "Back"}</Button> : null} />
   </Modal>;
 }

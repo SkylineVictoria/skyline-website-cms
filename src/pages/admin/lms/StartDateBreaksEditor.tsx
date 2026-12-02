@@ -36,7 +36,7 @@ const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00
 const overlapping = (list: Break[], from: string, to: string, except?: string) =>
   list.filter(b => b.id !== except && b.startDate <= to && from <= b.endDate);
 
-export default function StartDateBreaksEditor({ course, stepLabel, onClose, nextStep, backStep, onStudyLoad, initialStart, initialCycles }: {
+export default function StartDateBreaksEditor({ course, stepLabel, onClose, nextStep, backStep, onStudyLoad, initialStart, initialCycles, later }: {
   course: { id: string; code: string };
   stepLabel?: string;
   onClose: () => void;
@@ -48,6 +48,8 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
   nextStep?: { label: string; onClick: () => void };
   /** New course wizard: the step before this one. */
   backStep?: { label: string; onClick: () => void };
+  /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
+  later?: () => void;
   /** This calendar is CoE only (owner, 2026-11-20: "remove VoE fully"): 20 class hours a week, every unit's weeks fixed at its
    * SLIT hours ÷ 20. The wizard is told so (its intake is CoE). */
   onStudyLoad?: (load: StudyLoad) => void;
@@ -223,6 +225,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700">{start ? <><b>Starts {shortDate(start)}</b> · one cycle of {order.length} units, {weeksLabel(totalWeeks)} classroom weeks, then the units start again · {cycles} cycle{cycles === 1 ? "" : "s"}</> : "Enter the start date to see the dates."}</span>
       <div className="flex gap-2">
+        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => void (async () => { if (!saved && !blocked) await save(false); later(); })()}>Save and finish later</Button> : null}
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {nextStep
           ? saved ? <Button icon="ri-arrow-right-line" onClick={nextStep.onClick}>{nextStep.label}</Button>

@@ -191,6 +191,9 @@ export default function LmsCoursesPage() {
   const [drafts, setDrafts] = useState<{ courseId: string; coe?: DraftWeek; voe?: DraftWeek; startDate?: string; prereqCoe?: WeekRow[]; prereqVoe?: WeekRow[] } | null>(null);
   const [finishing, setFinishing] = useState(false);
   const creatingRef = useRef(false);
+  // SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): the screen saves what it holds, then the wizard closes; the course
+  // stays unfinished and Continue setup comes back to the step still to do (the batch weeks stay kept on this page until Finish).
+  const saveLater = () => { void releaseLock(); setWizard(null); setTab("overview"); setReloadKey(k => k + 1); };
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "the wizard got finished without the course becoming active"): what the course still needs.
   const [liveReport, setLiveReport] = useState<{ courseId: string; active: boolean; missing: string[]; failed: string[] } | null>(null);
   /** Daily timetable of one kind: an existing intake of that kind opens as before (editing); otherwise the draft screen opens. */
@@ -607,20 +610,21 @@ export default function LmsCoursesPage() {
       onDone={() => { setReloadKey(k => k + 1); void load(selectedId || undefined); }}
       onAddUnits={courseId => { setBulkSync(false); reloadAfterAdd(courseId, "units"); }} />
     {wizard?.step === "units" && !wizard.hidden && canEdit && detail?.course.id === wizard.courseId
-      ? <AddUnitsFromTga course={detail.course} units={detail.units} stepLabel="Step 2 of 3 · Units"
+      ? <AddUnitsFromTga course={detail.course} units={detail.units} stepLabel="Step 2 of 3 · Units" later={saveLater}
         // The course reloads when the popup closes: reloading earlier would close it before its result and next step show.
         // Closing keeps the wizard: the bar at the top of the page opens the step again.
         onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onDone={() => undefined}
         nextStep={{ label: "Next: unit hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "hours" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
-      ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 3 · Hours" onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
+      // rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value.
+      ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 3 · Hours" later={saveLater} onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
         // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE master calendars and
         // the weekly classes follow from the course page (Continue setup and the calendar tabs).
         // FINISH-ASK (owner, 2026-12-01): finishing asks whether to go on to the calendars and batches now or later.
         nextStep={{ label: "Finish and save course", onClick: () => setFinishAsk(wizard.courseId) }}
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "quick" && canEdit && selected?.id === wizard.courseId
-      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup" picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
+      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup" later={saveLater} picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
         onDetailed={(start, cycles) => { setTab("master"); setWizard({ courseId: wizard.courseId, step: "master", startDate: start || undefined, cycles }); }}
         // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
@@ -628,7 +632,7 @@ export default function LmsCoursesPage() {
         // BATCHES-AFTER-CALENDARS (owner, 2026-12-01: "once the calendars are created we must select the batches; no need to create the calendars again").
         onDone={() => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
-      ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
+      ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" later={saveLater} initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
         onStudyLoad={load => setWizardLoad({ courseId: selected.id, load })} registeredWeeks={registeredWeeks(selected.duration)}
         // With an intake already on the course this is the last step: closing ends the wizard.
         onClose={() => { setWizard(w => (w && !detail?.intakes.length ? { ...w, hidden: true } : null)); setReloadKey(k => k + 1); }}
@@ -640,7 +644,7 @@ export default function LmsCoursesPage() {
         // QUICK-TO-DETAILED (owner, 2026-12-01: "clicking hours takes me back to the wrong screen"): the step before is the start date and cycles screen.
         backStep={{ label: "Back: start date and cycles", onClick: () => { setWizard({ courseId: wizard.courseId, step: "quick" }); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "voe" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
-      ? <VoeCalendarEditor course={selected} stepLabel="Course setup"
+      ? <VoeCalendarEditor course={selected} stepLabel="Course setup" later={saveLater}
         onClose={() => { setWizard(w => (w && !detail?.intakes.length ? { ...w, hidden: true } : null)); setReloadKey(k => k + 1); }}
         backStep={{ label: "Back: CoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "master" }); setTab("master"); setReloadKey(k => k + 1); } }}
         // The last step: the wizard ends; rooms, trainers and class times are set later from the course ("Continue setup").
@@ -668,6 +672,11 @@ export default function LmsCoursesPage() {
       onBack={() => { if (wizard.load === "voe") void openClasses(wizard.courseId, "coe"); else if (hasPre) setWizard({ courseId: wizard.courseId, step: "prereqcal-voe" }); else { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } setReloadKey(k => k + 1); }}
       // Closed before Finish: nothing was created; the course stays unfinished and says so. The lock is released.
       onClose={() => { void releaseLock(); setWizard(null); setReloadKey(k => k + 1); }}
+      later={(week) => {
+        // the week on screen is kept (not booked) with the other draft weeks of this course
+        if (week && wizard.startDate) setDrafts((d) => ({ ...(d?.courseId === wizard.courseId ? d : { courseId: wizard.courseId }), [wizard.load === "voe" ? "voe" : "coe"]: week, startDate: wizard.startDate }));
+        saveLater();
+      }}
       onSaved={() => {
         setReloadKey(k => k + 1);
         if (wizard.load !== "voe") { void openClasses(wizard.courseId, "voe"); return; }
@@ -679,14 +688,14 @@ export default function LmsCoursesPage() {
         void createIntakes(id);
       }} /> : null}
     {(wizard?.step === "prereqcal-coe" || wizard?.step === "prereqcal-voe") && canEdit && selected?.id === wizard.courseId
-      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereqcal-voe" ? "voe" : "coe"} stepLabel="Course setup" mode="calendar"
+      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereqcal-voe" ? "voe" : "coe"} stepLabel="Course setup" mode="calendar" later={saveLater}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
         backStep={wizard.step === "prereqcal-coe" ? { label: "Back: VoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }
           : { label: "Back: CoE PreReq calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereqcal-coe" }) }}
         nextStep={wizard.step === "prereqcal-coe" ? { label: "Next: VoE PreReq calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereqcal-voe" }) }
           : { label: "Next: CoE batch", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); } }} /> : null}
     {(wizard?.step === "prereq-coe" || wizard?.step === "prereq-voe") && canEdit && selected?.id === wizard.courseId
-      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereq-voe" ? "voe" : "coe"} stepLabel="Course setup"
+      ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereq-voe" ? "voe" : "coe"} stepLabel="Course setup" later={saveLater}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
         draft={{ initial: drafts?.courseId === wizard.courseId ? (wizard.step === "prereq-voe" ? drafts.prereqVoe : drafts.prereqCoe) : null,
           onDraft: (week) => setDrafts((d) => ({ ...(d?.courseId === wizard.courseId ? d : { courseId: wizard.courseId }), [wizard.step === "prereq-voe" ? "prereqVoe" : "prereqCoe"]: week })) }}

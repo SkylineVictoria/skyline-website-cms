@@ -40,10 +40,12 @@ interface Props {
   /** WIZARD-TEMP (owner 2026-12-02: "don't create intake or batch before the wizard is finished; make all temp"): in the setup wizard the week is
    *  only handed back (onDraft) and saved at Finish; `initial` is the week kept from an earlier visit. */
   draft?: { initial?: WeekRow[] | null; onDraft: (week: WeekRow[]) => void };
+  /** SAVE-LATER (owner 2026-12-02: "each screen: save and finish later"): saves what this screen holds and leaves the wizard; Continue setup comes back. */
+  later?: () => void;
 }
 
 // rule-policy: technical prereq-batch-page The editor opens as the batch page (week of classes) unless a page asks for the read-only calendar view.
-export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose, mode = "batch", reserved = NONE, draft }: Props) {
+export default function PrereqCalendarEditor({ course, calendar, stepLabel, nextStep, backStep, inline = false, onClose, mode = "batch", reserved = NONE, draft, later }: Props) {
   const asBatch = mode === "batch";
   const look = LOOK[calendar];
   const [units, setUnits] = useState<{ unitId: string; code: string; name: string }[] | null>(null);
@@ -176,6 +178,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
 
   const blocked = busy || !canEdit || !units?.length || problems.length > 0;
   const footer = <div className="flex flex-wrap items-center justify-end gap-2">
+    {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => { if (draft && units?.length) draft.onDraft(week); later(); }}>Save and finish later</Button> : null}
     {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
     {nextStep && !asBatch ? <Button icon="ri-arrow-right-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
       : nextStep

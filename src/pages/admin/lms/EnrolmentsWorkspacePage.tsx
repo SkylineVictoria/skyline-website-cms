@@ -780,6 +780,14 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // QUAL-ATTEMPTS (owner 2026-12-02): the Attempts column counts the unit's submitted assessment attempts (all rounds, not drafts or voids)
   const attemptsOf = (unitId: string): number | null => { const list = unitAttempts[unitId]; return list && list.length ? list.reduce((n, x) => n + (x.attempts ?? 0), 0) : null; };
   const studentId = qualification?.studentId;
+  // ENROLMENT-UNIT-STATUS (owner, 2026-12-02): each unit's assessment status, days delivered and AVETMISS status (read only)
+  const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean }>>({});
+  useEffect(() => {
+    let live = true;
+    /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */
+    void supabase.rpc("enrolment_unit_status", { p_enrolment: enrolmentId }).then(({ data, error: e }) => { if (live && !e) setUnitStatus((data ?? {}) as typeof unitStatus); });
+    return () => { live = false; };
+  }, [enrolmentId, cal]);
   useEffect(() => {
     if (!studentId) return;
     let live = true;
@@ -901,7 +909,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     const ends = list.map((u) => u.end).filter(Boolean).sort() as string[];
     const catchUp = first?.batchType === "catch_up";
     // rule-policy: technical by-batch 2026-12-02 owner (BY-BATCH): the batch's dates from its units, shown only; no configurable value.
-    return <tr className={catchUp ? "bg-sky-50" : k === "__none" ? "bg-red-50" : "bg-primary-50"}><td colSpan={8} className="px-3 py-1.5 text-xs">
+    return <tr className={catchUp ? "bg-sky-50" : k === "__none" ? "bg-red-50" : "bg-primary-50"}><td colSpan={11} className="px-3 py-1.5 text-xs">
       {k === "__none" ? <b className="text-red-800">Not in a class ({list.length})</b>
         : <span className="flex flex-wrap items-center gap-2"><span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${catchUp ? "bg-sky-600" : "bg-primary-600"}`}>{first?.label ?? "Batch"}</span>
           <b className={catchUp ? "text-sky-900" : "text-primary-900"}>{k}</b>
@@ -929,11 +937,12 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <i className="ri-add-line" aria-hidden="true" /> New catch-up batch…</button> : null}
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
-      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /></tr></thead>
+      {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
+      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next run (master calendar)</th><th className="px-3 py-1.5" /><th className="px-3 py-1.5">Assessment</th><th className="px-3 py-1.5">Days delivered</th><th className="px-3 py-1.5">AVETMISS</th></tr></thead>
       <tbody>{ordered.map((u, i) => <Fragment key={u.unitId}>
-        {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
+        {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={11} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
         {byBatch ? (i >= finished.length && (i === finished.length || keyOf(ordered[i - 1]) !== keyOf(u)) ? groupHead(keyOf(u)) : null)
-          : i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={8} className="px-3 py-1.5 text-xs font-semibold text-primary-800">Remaining ({remaining.length}), in date order</td></tr> : null}
+          : i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={11} className="px-3 py-1.5 text-xs font-semibold text-primary-800">Remaining ({remaining.length}), in date order</td></tr> : null}
         <tr className="border-t border-background-100 align-top">
         <td className="px-3 py-2 tabular-nums text-foreground-500">{u.state === "finished" ? <i className="ri-check-line text-green-700" aria-label="Finished" /> : i - finished.length + 1}</td>
         <td className="px-3 py-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
@@ -955,8 +964,19 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         {/* CHANGE-EVERY-UNIT (owner, 2026-12-02: "allow it to change also"): every unit not finished has Change… (replaces SAME-AS-MASTER of 2026-12-01). */}
         <td className="px-3 py-2 text-right">{u.state === "finished" || ended ? null : paused ? <button type="button" className={btn} onClick={() => onStartReturn?.()}>Start return</button>
           : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>Change…</button>}</td>
+        {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
+        {/* ENROLMENT-UNIT-STATUS (owner, 2026-12-02): the unit's assessment status, the days SLIT delivered to the student, and its AVETMISS status */}
+        <td className="px-3 py-2 text-xs" data-testid="unit-assessment-status">{unitStatus[u.unitId]?.assessment ?? "—"}</td>
+        {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
+        <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums" data-testid="unit-days-delivered">{unitStatus[u.unitId] ? <>{unitStatus[u.unitId].deliveredDays} day{unitStatus[u.unitId].deliveredDays === 1 ? "" : "s"}
+          <div className="text-foreground-500">{hrs(unitStatus[u.unitId].deliveredHours)}{unitStatus[u.unitId].neededHours ? ` of ${hrs(unitStatus[u.unitId].neededHours)}` : ""}</div></> : "—"}</td>
+        {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): AVETMISS status shown only, read from the database; no configurable value. */}
+        <td className="px-3 py-2 text-xs" data-testid="unit-avetmiss-status">{!unitStatus[u.unitId] ? "—" : unitStatus[u.unitId].avetmiss
+          ? <><b>{unitStatus[u.unitId].avetmiss}</b>{unitStatus[u.unitId].avetmissLabel ? <div className="text-foreground-500">{unitStatus[u.unitId].avetmissLabel}</div> : null}</>
+          /* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */
+          : <span className="text-foreground-500">{unitStatus[u.unitId].unitRow ? "No result yet" : "No unit row"}</span>}</td>
       </tr>
-      {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={8} className="px-3 py-3 text-sm">
+      {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={11} className="px-3 py-3 text-sm">
         <div className="flex flex-wrap items-end gap-3">
           <p className="basis-full font-semibold text-foreground-900">Correct the dates of {u.code} <span className="font-normal text-foreground-600">(reported to NCVER as the unit's start and end; the result itself does not change)</span></p>
           <label className="text-xs font-medium text-foreground-700">Start<input type="date" className="mt-1 block rounded-md border border-background-300 px-2 py-1 text-sm" value={fixing.start} max={fixing.end || today} onChange={(e) => setFixing({ ...fixing, start: e.target.value })} /><span className="block text-[11px] text-foreground-500">Empty: keep it</span></label>

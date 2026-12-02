@@ -687,6 +687,10 @@ begin
    r := public.class_done(c3);
    perform pg_temp.chk('catch-up-delivery', 'an upcoming class can be marked delivered (Admin or its trainer)', (r->>'hours')::numeric = 4
     and exists (select 1 from public.class_session_delivery where session_id = c3 and undone_at is null), r::text);
+   -- ENROLMENT-UNIT-STATUS (owner 2026-12-02): the Qualification / Enrolment unit row shows assessment, days delivered and AVETMISS
+   r := public.enrolment_unit_status(ed)->bq;
+   perform pg_temp.chk('catch-up-delivery', 'enrolment unit status: assessment, days delivered (not while deferred), AVETMISS code and label',
+    r->>'assessment' = 'Competent · office use done' and (r->>'deliveredDays')::int = 1 and (r->>'deliveredHours')::numeric = 4 and r->>'avetmiss' = '20' and r->>'avetmissLabel' is not null, r::text);
    perform set_config('request.jwt.claims', '', true);
    update public.unit_delivery_settings set active_from = 'infinity';
   end;

@@ -250,10 +250,51 @@ export default function LmsCoursesPage() {
     const code = courses.find(c => c.id === courseId)?.code ?? "";
     navigate("/admin/lms/cohorts", { state: { goLive: { courseId, code, active: !!report?.active, missing: [...failed.map(f => `Creating the intake failed: ${f}`), ...(live.error ? [live.error.message] : report?.missing ?? [])] } } });
   };
+  /** NO-DOUBLE-BOOKING (owner, 2026-12-02: "don't allow anything to be duplicated; if something is used, check it before allowing it"): before
+   *  Finish books anything, every week of the setup is checked again against what is booked now (a week saved earlier may have gone stale)
+   *  and against the setup's other weeks: a room or trainer used twice at the same time stops Finish with what to change. */
+  const draftClashes = async (startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek; prereqCoe?: WeekRow[]; prereqVoe?: WeekRow[] }) => {
+    type Slot = { label: string; weekday: number; start: string; end: string; roomId: string; trainerId: string };
+    const toM = (x: string) => { const [h, m] = x.slice(0, 5).split(":").map(Number); return h * 60 + (m || 0); };
+    const slots: Slot[] = [
+      // rule-policy: technical no-double-booking 2026-12-02 owner (NO-DOUBLE-BOOKING): the setup's weeks checked before Finish; the database checks again when booking. No configurable value.
+      ...(weeks.coe?.sessions ?? []).map((s) => ({ label: "CoE batch", weekday: s.weekday, start: s.startTime, end: s.endTime, roomId: s.roomId, trainerId: s.trainerId })),
+      ...(weeks.voe?.sessions ?? []).map((s) => ({ label: "VoE batch", weekday: s.weekday, start: s.startTime, end: s.endTime, roomId: s.roomId, trainerId: s.trainerId })),
+      // rule-policy: technical no-double-booking 2026-12-02 owner (NO-DOUBLE-BOOKING): the setup's weeks checked before Finish; the database checks again when booking. No configurable value.
+      ...(weeks.prereqCoe ?? []).map((s) => ({ label: "CoE PreReq batch", weekday: s.weekday, start: s.start, end: s.end, roomId: s.roomId, trainerId: s.trainerId })),
+      ...(weeks.prereqVoe ?? []).map((s) => ({ label: "VoE PreReq batch", weekday: s.weekday, start: s.start, end: s.end, roomId: s.roomId, trainerId: s.trainerId })),
+    ].filter((s) => s.start && s.end);
+    const [{ data: busy }, rooms, staff] = await Promise.all([supabase.rpc("rto_busy_windows_from", { p_start: startDate }),
+      rtoFlow<{ rooms: { id: string; name: string }[] }[]>("locations_rooms").catch(() => []), rto<{ id: string; name: string }[]>("staff_list").catch(() => [])]);
+    const roomName = (id: string) => rooms.flatMap((l) => l.rooms).find((r) => r.id === id)?.name ?? "The room";
+    const trainerName = (id: string) => staff.find((s) => s.id === id)?.name ?? "The trainer";
+    const day = (wd: number) => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][wd - 1];
+    const b = (busy ?? { rooms: {}, trainers: {} }) as { rooms: Record<string, { weekday: number; start: string; end: string; day: string }[]>; trainers: Record<string, { weekday: number; start: string; end: string; day: string }[]> };
+    const out = new Set<string>();
+    slots.forEach((s, i) => {
+      const over = (w: { weekday: number; start: string; end: string }) => w.weekday === s.weekday && toM(w.start) < toM(s.end) && toM(s.start) < toM(w.end);
+      const r = (b.rooms[s.roomId] ?? []).find(over);
+      if (r) out.add(`${s.label}: ${roomName(s.roomId)} is already booked on ${day(s.weekday)}s ${r.start.slice(0, 5)}–${r.end.slice(0, 5)} (from ${r.day}). Pick another room or time.`);
+      const tr = (b.trainers[s.trainerId] ?? []).find(over);
+      if (tr) out.add(`${s.label}: ${trainerName(s.trainerId)} already teaches on ${day(s.weekday)}s ${tr.start.slice(0, 5)}–${tr.end.slice(0, 5)} (from ${tr.day}). Pick another trainer or time.`);
+      slots.slice(i + 1).forEach((o) => {
+        if (!over(o)) return;
+        if (o.roomId === s.roomId) out.add(`${s.label} and ${o.label} both use ${roomName(s.roomId)} on ${day(s.weekday)} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}. Change one of them.`);
+        if (o.trainerId && o.trainerId === s.trainerId) out.add(`${s.label} and ${o.label} both have ${trainerName(s.trainerId)} on ${day(s.weekday)} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}. Change one of them.`);
+      });
+    });
+    return [...out];
+  };
   const finishWizard = async (courseId: string, startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek; prereqCoe?: WeekRow[]; prereqVoe?: WeekRow[] }) => {
     if (finishing) return;
     setFinishing(true);
     // HOLD-SCREEN (owner, 2026-12-01: "while the intakes are created, hold the screen showing it is creating so the user does not keep clicking").
+    setOpening("Checking rooms and trainers are free…");
+    const clashes = await draftClashes(startDate, weeks).catch(() => [] as string[]);
+    if (clashes.length) {
+      setOpening(""); setFinishing(false);
+      throw new Error(`Nothing was booked: ${clashes.join(" ")}`);
+    }
     setOpening("Getting ready…");
     const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId } });
     try {

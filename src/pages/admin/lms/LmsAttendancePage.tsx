@@ -11,7 +11,7 @@ import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
  */
 type Mark = "present" | "late" | "absent" | "excused";
 // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
-type RunState = "to_mark" | "running" | "upcoming" | "done";
+type RunState = "to_mark" | "running" | "upcoming" | "done" | "empty";
 type Run = { id: string; unitCode: string; unitName: string; start: string; end: string; students: number; classes: number; finished: number; drafts: number; toMark: number; state: RunState };
 type Batch = { id: string; type: "prerequisite" | "regular" | "catch_up"; name: string; runs: Run[] };
 type Board = { side: string; inactive?: number; queue: { overdue: number; drafts: number; today: number; todayDone: number; atRisk: number }; batches: Batch[] };
@@ -25,13 +25,14 @@ const MARKS: Mark[] = ["present", "late", "absent", "excused"];
 const TONE: Record<Mark, string> = { present: "bg-green-100 text-green-800 ring-green-300", late: "bg-amber-100 text-amber-800 ring-amber-300", absent: "bg-red-100 text-red-700 ring-red-300", excused: "bg-background-200 text-foreground-800 ring-background-300" };
 const TYPE: Record<string, { label: string; tone: string }> = { prerequisite: { label: "PreReq", tone: "bg-purple-100 text-purple-800" }, regular: { label: "Regular", tone: "bg-primary-100 text-primary-800" }, catch_up: { label: "Catch-up", tone: "bg-background-200 text-foreground-700" } };
 // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value.
-const RUN_TAG: Record<RunState, string> = { to_mark: "bg-red-100 text-red-700", running: "bg-primary-100 text-primary-800", upcoming: "bg-background-200 text-foreground-600", done: "bg-green-100 text-green-800" };
+const RUN_TAG: Record<RunState, string> = { empty: "bg-background-100 text-foreground-400 ring-1 ring-background-300", to_mark: "bg-red-100 text-red-700", running: "bg-primary-100 text-primary-800", upcoming: "bg-background-200 text-foreground-600", done: "bg-green-100 text-green-800" };
 const DAY_TONE: Record<string, string> = { final: "border-green-300 bg-green-50", draft: "border-amber-300 bg-amber-50", new: "border-red-300 bg-red-50", future: "border-background-200 bg-background-50 opacity-60" };
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
 const short = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 const long = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the labels of a unit batch state; fixed, no configurable value.
-const runTag = (r: Run) => (r.state === "to_mark" ? `${r.toMark} to mark` : { running: "Running", upcoming: "Upcoming", done: "Done" }[r.state]);
+// ATTENDANCE-ALL-BATCHES (owner, 2026-12-02): unit batches with no students are listed too, as "No students yet".
+const runTag = (r: Run) => (r.state === "to_mark" ? `${r.toMark} to mark` : { running: "Running", upcoming: "Upcoming", done: "Done", empty: "No students yet" }[r.state]);
 
 export default function LmsAttendancePage() {
   const [courses, setCourses] = useState<RtoCourse[]>([]);
@@ -144,14 +145,13 @@ export default function LmsAttendancePage() {
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
       <aside className={card + " max-h-[75vh] overflow-y-auto p-3"} data-testid="attendance-batches">
         {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): unit batches with no students are not listed; fixed. */}
-        {board?.inactive ? <p className="mb-2 rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-600">{board.inactive} unit batch{board.inactive === 1 ? " has" : "es have"} no students yet (Inactive) and {board.inactive === 1 ? "is" : "are"} not listed; {board.inactive === 1 ? "it shows" : "they show"} here once a student is assigned.</p> : null}
         {!courseId ? <p className="p-3 text-sm text-foreground-500">No course has finished its setup yet.</p> : board === null ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : !board.batches.length ? <p className="p-3 text-sm text-foreground-500">No {side.toUpperCase()} batches for this course yet.</p>
           : board.batches.map((b, i) => <section key={b.id} className={i ? "mt-3 border-t border-background-200 pt-3" : ""}>
             <p className="flex items-center gap-2 px-2 pb-1 text-sm font-bold text-foreground-900"><span className={`rounded-full px-2 py-0.5 text-2xs font-bold ${TYPE[b.type]?.tone ?? ""}`}>{TYPE[b.type]?.label ?? b.type}</span><span className="truncate">{b.name}</span></p>
             {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
             {!b.runs.length ? <p className="px-3 py-1 text-xs text-foreground-500">Nothing running in the last or next 8 weeks.</p> : b.runs.map((r) =>
               <button key={r.id} type="button" onClick={() => setRunId(r.id)} title={`${r.unitCode} ${r.unitName}`}
-                className={`flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2 text-left ${r.id === runId ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100"}`}>
+                className={`flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2 text-left ${r.state === "empty" ? "opacity-60 " : ""}${r.id === runId ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100"}`}>
                 <span className="min-w-0"><span className="block truncate text-sm font-semibold text-foreground-900">{r.unitCode} <span className="font-normal text-foreground-600">{r.unitName}</span></span>
                   <span className="block text-xs text-foreground-500">{short(r.start)} – {short(r.end)} · {r.students} student{r.students === 1 ? "" : "s"}</span></span>
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-2xs font-bold ${RUN_TAG[r.state]}`}>{runTag(r)}</span>

@@ -1,11 +1,12 @@
 import { needsInitialWizard } from "@/pages/agency/lib/portalApplications";
 import { useEffect, useState } from "react";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, PageHeader, SectionTabs } from "@/pages/admin/components/ui";
-import StudentQualifications from "@/pages/admin/components/StudentQualifications";
+import { EnrolmentDetail, type Row as EnrolmentRow } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
+import { listQualifications, type QualificationRow } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentLoginCell from "@/pages/admin/components/StudentLoginCell";
 import StudentTimelinePanel from "@/pages/admin/components/StudentTimelinePanel";
@@ -30,7 +31,16 @@ import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
-/** Agencies > Students > {name}: every application this student has, across statuses. */
+// rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): the student page's tabs; fixed layout, no configurable value.
+const STUDENT_TABS = [
+  { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "profile", label: "Profile & AVETMISS", icon: "ri-user-line" },
+  { id: "applications", label: "Applications", icon: "ri-file-list-3-line" }, { id: "fees", label: "Fees", icon: "ri-bill-line" },
+  // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
+  { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "progress", label: "Progress & attendance", icon: "ri-line-chart-line" },
+  { id: "signing", label: "Signing", icon: "ri-quill-pen-line" }, { id: "axcelerate", label: "aXcelerate", icon: "ri-database-2-line" },
+];
+
+/** Students > {name} (STUDENTS-ONE-LIST): the student's Qualification / Enrolment (units, calendar, status, office use), profile, applications and the rest. */
 export default function StudentDetailPage() {
   const { id = "" } = useParams();
   const { push } = useToast();
@@ -43,8 +53,28 @@ export default function StudentDetailPage() {
   const [reload, setReload] = useState(0);
   // AVETMISS-UI: the permanent student number (assigned once by the database, never editable) next to the name.
   const [studentNumber, setStudentNumber] = useState("");
-  // QUALIFICATION: the student page has an Overview and a Qualification tab.
-  const [tab, setTab] = useState("overview");
+  // STUDENTS-ONE-LIST: Qualification first when the student is enrolled (or a link names an enrolment), else Profile & AVETMISS.
+  const [params, setParams] = useSearchParams();
+  // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
+  const [tab, setTabState] = useState<string | null>(params.get("enrolment") ? "qualification" : null);
+  const [quals, setQuals] = useState<QualificationRow[] | null>(null);
+  const [enrolmentRows, setEnrolmentRows] = useState<EnrolmentRow[]>([]);
+  useEffect(() => {
+    let live = true;
+    void listQualifications({ studentId: id }).then((rows) => { if (live) { setQuals(rows); setTabState((t) => t ?? (rows.length ? "qualification" : "profile")); } },
+      () => { if (live) { setQuals([]); setTabState((t) => t ?? "profile"); } });
+    // the list row (intake, agent, USI, expected end) the Qualification card shows
+    // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
+    void supabase.rpc("enrolments_workspace").then(({ data }) => { if (live) setEnrolmentRows(((data ?? []) as EnrolmentRow[]).filter((r) => r.studentId === id)); });
+    return () => { live = false; };
+  }, [id, reload, studyKey]);
+  // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
+  const enrolmentId = params.get("enrolment") && quals?.some((q) => q.id === params.get("enrolment")) ? params.get("enrolment")!
+    : quals?.find((q) => q.status === "active")?.id ?? quals?.[0]?.id ?? "";
+  const enrolmentRow = enrolmentRows.find((r) => r.id === enrolmentId);
+  // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
+  const pickEnrolment = (eid: string) => { const next = new URLSearchParams(params); next.set("enrolment", eid); next.delete("tab"); setParams(next, { replace: true }); };
+  const setTab = (value: string) => setTabState(value);
   useEffect(() => {
     let active = true;
     void supabase.from("enrollment_students").select("student_number").eq("id", id).maybeSingle()
@@ -93,9 +123,9 @@ export default function StudentDetailPage() {
   return (
     <div>
       <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap gap-1.5 text-sm text-foreground-600">
-        <Link to="/admin/businesses" className="hover:text-foreground-900">Businesses</Link><span aria-hidden="true">/</span>
-        <Link to={`/admin/businesses/${student.business.id}`} className="hover:text-foreground-900">{student.business.name}</Link><span aria-hidden="true">/</span>
-        <span className="text-foreground-900">Student</span>
+        <Link to="/admin/students" className="hover:text-foreground-900">Students</Link><span aria-hidden="true">/</span>
+        <span className="text-foreground-900">{student.name || "Student"}</span>
+        <span className="text-foreground-400">· <Link to={`/admin/businesses/${student.business.id}`} className="hover:text-foreground-900">{student.business.name}</Link></span>
       </nav>
       <div className="flex items-start"><StudentPhoto key={`photo-${reload}`} studentId={student.id} name={student.name} /><div className="min-w-0 flex-1"><PageHeader title={student.name || "Unnamed student"} titleSuffix={<>{studentNumber ? <span className="ml-2 inline-block rounded border border-background-300 bg-background-100 px-2 py-0.5 align-middle font-mono text-xs font-medium text-foreground-700" title="Student number (permanent)" data-testid="student-number">{studentNumber}</span> : null}<span className="ml-2 inline-block align-middle"><MessagePersonButton kind="student" refId={student.id} name={student.name} size="sm" /></span><span className="ml-2 inline-block align-middle"><AxcelerateRefreshStudent studentId={student.id} onDone={() => setReload((value) => value + 1)} /></span></>}
         description={`Student of ${student.business.name}${student.agent ? `, looked after by ${student.agent.name}` : ""}${student.selfEnrolled ? ", enrolled themselves from the website" : ""}. Sign-in: ${studentLoginLabel(student.login)}.`}
@@ -113,21 +143,48 @@ export default function StudentDetailPage() {
         </div>
       ))}</div> : null}
 
-      <SectionTabs tabs={[{ id: "overview", label: "Overview", icon: "ri-user-line" }, { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "fees", label: "Fees", icon: "ri-bill-line" }, { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "axcelerate", label: "aXcelerate record", icon: "ri-database-2-line" }]} active={tab} onChange={setTab} />
-      {tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} /> : tab === "qualification" ? <StudentQualifications studentId={id} /> : <>
-      <div className="mb-4"><StudentProfilePanel key={`profile-${reload}`} studentId={id} /></div>
-      <div className="flex flex-wrap items-start gap-5">
-        <Card className="min-w-0 flex-[999_1_560px]">
+      {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
+      {/* STUDENTS-ONE-LIST (owner, 2026-12-02): the student page holds the Qualification / Enrolment workspace; the rest moved into tabs. */}
+      {quals && quals.length > 1 ? <div className="mb-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="Qualifications" data-testid="student-qualification-switcher">
+        <span className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Qualifications</span>
+        {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
+        {quals.map((q) => <button key={q.id} type="button" role="tab" aria-selected={q.id === enrolmentId} onClick={() => pickEnrolment(q.id)}
+          className={`rounded-full border px-3 py-1 text-xs font-semibold ${q.id === enrolmentId ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>
+          {q.courseCode ?? "Course"} · {q.label}</button>)}
+      </div> : null}
+      <SectionTabs tabs={STUDENT_TABS} active={tab ?? ""} onChange={setTab} />
+      {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
+      {tab === "qualification" ? (enrolmentId ? <EnrolmentDetail key={`${enrolmentId}-${reload}`} id={enrolmentId} row={enrolmentRow} compact onChanged={async () => { setStudyKey((k) => k + 1); }} />
+        : <Card className="p-5" data-testid="student-qualifications">
+          {quals === null ? <p className="text-sm text-foreground-500">Loading…</p> : <>
+          {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
+          <p className="text-sm font-semibold text-foreground-900">Not enrolled in a course yet</p>
+          <p className="mt-1 text-sm text-foreground-600">A Qualification is created when an application is marked Enrolled, or with Enrol in course.</p>
+          <div className="mt-3"><ReAddToIntake studentId={id} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /></div></>}
+        </Card>)
+      : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} />
+      : tab === "applications" ? <>
+        {/* STUDENT-ONLY-ADD (owner 2026-11-27): an unfinished application is finished in Applications, not on the student page. */}
+        <Card className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">
             <h2 className="font-heading text-base font-semibold text-foreground-900">Applications <span className="font-normal text-foreground-500">{student.applications.length}</span></h2>
             <ApplicationStatusPills counts={counts} />
           </div>
           {student.applications.length ? <ApplicationsList rows={student.applications} showAgent />
             : <ListMessage icon="ri-file-list-3-line" title="No applications" text="This student has no applications yet." />}
-        </Card>
-        <Card className="flex-[1_1_260px] p-5">
+        </Card></>
+      : tab === "progress" ? <>
+        <StudentProgressPanel studentId={id} />
+        {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
+        <div className="mt-4"><Card className="p-5"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><AttendanceSummary studentId={id} /></Card></div>
+        <div className="mt-4"><StudentTimelinePanel studentId={id} /></div></>
+      : tab === "signing" ? <SubjectSigningPanel type="student" id={id} name={student.name} />
+      : tab === null ? <p className="text-sm text-foreground-500">Loading…</p>
+      : <>
+      <div className="mb-4"><StudentProfilePanel key={`profile-${reload}`} studentId={id} /></div>
+      <Card className="p-5">
           <h2 className="mb-3 font-heading text-[15px] font-semibold text-foreground-900">Student details</h2>
-          <dl className="space-y-3 text-sm">
+          <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <Row label="Email" value={student.email} />
             {!onlyDrafts ? <>
             <Row label="Phone" value={formatPhone(student.phone)} />
@@ -141,17 +198,12 @@ export default function StudentDetailPage() {
             <div><dt className="text-xs text-foreground-500">Agent</dt><dd>{student.agent ? <Link to={`/admin/agents/${student.agent.id}`} className="text-foreground-900 hover:text-primary-700">{student.agent.name}</Link> : <span className="text-foreground-500">Not assigned</span>}</dd></div>
             <Row label="First recorded" value={formatDate(student.createdAt)} />
           </dl>
-        </Card>
-      </div>
+      </Card>
       {/* Re-add to intake (20261123191517): after a course was deleted and created again, or to join another intake. */}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2"><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /><DeleteForTesting kind="student" id={id} label={student.name} onDeleted={() => navigate("/admin/students")} /></div>
       <div className="mt-2"><StudentStudyPanel key={studyKey} studentId={id} /></div>
       <div className="mt-4 scroll-mt-20" id="student-avetmiss"><StudentAvetmissPanel studentId={id} /></div>
-      <div className="mt-4"><StudentTimelinePanel studentId={id} /></div>
-      <div className="mt-4"><Card className="p-5"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><AttendanceSummary studentId={id} /></Card></div>
-      <div className="mt-4"><StudentProgressPanel studentId={id} /></div>
       <div className="mt-4"><StudentOffice365Panel studentId={id} personalEmail={student.email} /></div>
-      <div className="mt-4"><SubjectSigningPanel type="student" id={id} name={student.name} /></div>
       </>}
     </div>
   );

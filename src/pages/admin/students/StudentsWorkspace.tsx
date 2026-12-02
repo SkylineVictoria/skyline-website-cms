@@ -1,0 +1,312 @@
+// STUDENTS-ONE-LIST (owner, 2026-12-02: "make Students and Qualification / Enrolment one screen with a great UI, without losing functionality";
+// mock-up approved "looks good, go ahead"): ONE list of students. A row per Qualification / Enrolment (a student in two courses shows twice);
+// a student not enrolled yet shows once with their application. Status tabs (Not enrolled yet + the enrolment statuses), one search, Filters
+// (course, cohort / intake, agent, business, sign-in, application stage), the to-do chips (Needs attention, No intake, Needs placement,
+// PRISMS to report) with their lists, sort, group and pages of 50. A row opens the student page (Qualification tab); the row menu keeps every
+// Students-list action (Edit, Change application status, Invite, Open application, Disable / Enable, Delete).
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { Modal } from "@/pages/admin/components/ui";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
+import { ENROLMENT_LABEL, ENROLMENT_ORDER, listStudents, PORTAL_ACCESS_LABEL, type EnrolmentStage, type PortalAccess, type StudentRow } from "@/pages/admin/lib/businessData";
+import { formatQualificationDate, listQualifications, openQualificationTasks, qualificationTone, type OpenQualificationTask } from "@/lib/qualification";
+import { mergeEnrolmentRows, TASK_FILTERS, type Row as EnrolmentRow } from "@/pages/admin/lms/enrolmentRows";
+import { canInvite, draftsOnly, mainApplication, studentDisabled, useStudentActions } from "./useStudentActions";
+
+type StatusTab = "all" | "not_enrolled" | "tentative" | "active" | "deferred" | "suspended" | "withdrawn" | "completed";
+// rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): the list's tabs, chips and columns show what the database sends; no configurable value.
+const TABS: { id: StatusTab; label: string }[] = [
+  { id: "all", label: "All" }, { id: "not_enrolled", label: "Not enrolled yet" }, { id: "active", label: "In progress" }, { id: "tentative", label: "Pending" },
+  { id: "deferred", label: "Deferred" }, { id: "suspended", label: "Suspended" }, { id: "withdrawn", label: "Cancelled" }, { id: "completed", label: "Completed" },
+];
+const ACCESS_TONE: Record<PortalAccess, string> = { active: "border-emerald-200 bg-emerald-50 text-emerald-800", invited: "border-sky-200 bg-sky-50 text-sky-800",
+  not_invited: "border-background-300 bg-background-100 text-foreground-600", disabled: "border-red-200 bg-red-50 text-red-800" };
+const APP_TONE = "border-violet-200 bg-violet-50 text-violet-800";
+const PAGE = 50;
+const btn = "rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100 disabled:opacity-50";
+const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
+const fmt = formatQualificationDate;
+
+interface Item { key: string; studentId: string; student: StudentRow | null; enrolment: EnrolmentRow | null }
+type SortKey = "student" | "course" | "status" | "units" | "todo" | "access" | "agent";
+type Group = "none" | "course" | "intake" | "status" | "agent";
+
+const todoOf = (e: EnrolmentRow | null) => (e ? e.problems + e.openTasks + (e.outsidePending ?? 0) : 0);
+const nameOf = (i: Item) => i.student?.name || i.enrolment?.studentName || "";
+const accessOf = (i: Item): PortalAccess | null => (i.student ? (studentDisabled(i.student) ? "disabled" : i.student.portalAccess ?? "not_invited") : null);
+const courseOf = (i: Item) => i.enrolment?.courseCode ?? (i.student ? mainApplication(i.student)?.course ?? i.student.applicationRows?.[0]?.course ?? null : null);
+const agentOf = (i: Item) => i.enrolment?.agentName ?? i.student?.agentName ?? null;
+
+async function loadAllStudents(): Promise<StudentRow[]> {
+  const out: StudentRow[] = [];
+  // up to 5,000 students, 100 per call (the server's page size for this list)
+  for (let offset = 0; offset < 5000; offset += 100) {
+    const page = await listStudents({ limit: 100, offset });
+    out.push(...page.rows);
+    if (page.rows.length < 100 || out.length >= page.total) break;
+  }
+  return out;
+}
+
+export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: number }) {
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const [students, setStudents] = useState<StudentRow[] | null>(null);
+  const [enrolments, setEnrolments] = useState<EnrolmentRow[] | null>(null);
+  const [tasks, setTasks] = useState<Partial<Record<OpenQualificationTask["kind"], OpenQualificationTask[] | null>>>({});
+  const [noIntake, setNoIntake] = useState<Map<string, { reason: string; course: string | null }>>(new Map());
+  const [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const request = useRef(0);
+  const actions = useStudentActions(() => setReload((n) => n + 1));
+
+  const tab = (TABS.find((t) => t.id === params.get("status"))?.id ?? "all") as StatusTab;
+  const search = params.get("q") ?? "";
+  const attention = params.has("attention");
+  const lonely = params.has("nointake");
+  const task = TASK_FILTERS.find((f) => f.id === params.get("task"));
+  const [course, setCourse] = useState(""); const [cohort, setCohort] = useState(""); const [agent, setAgent] = useState("");
+  const [business, setBusiness] = useState(""); const [access, setAccess] = useState<PortalAccess | "">(""); const [stage, setStage] = useState<EnrolmentStage | "">("");
+  const [showFilters, setShowFilters] = useState(false);
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "student", desc: false });
+  const [group, setGroup] = useState<Group>("none");
+  const [page, setPage] = useState(0);
+  const [menuFor, setMenuFor] = useState("");
+  const [statusFor, setStatusFor] = useState<StudentRow | null>(null);
+
+  const setParam = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, { replace: true }); setPage(0);
+  };
+
+  const load = useCallback(async () => {
+    const mine = ++request.current;
+    const [s, e, q, w, ...t] = await Promise.allSettled([
+      loadAllStudents(),
+      supabase.rpc("enrolments_workspace").then(({ data, error: failure }) => { if (failure) throw new Error(failure.message); return (data ?? []) as EnrolmentRow[]; }),
+      listQualifications(),
+      supabase.rpc("students_without_intake").then(({ data }) => (data ?? []) as { student_id: string; reason: string; course_code: string | null }[]),
+      ...TASK_FILTERS.map(({ kind }) => openQualificationTasks(kind)),
+    ] as const);
+    if (mine !== request.current) return;
+    setStudents(s.status === "fulfilled" ? s.value : []);
+    setEnrolments(mergeEnrolmentRows(e.status === "fulfilled" ? e.value : [], q.status === "fulfilled" ? q.value : []));
+    setNoIntake(new Map((w.status === "fulfilled" ? w.value : []).map((r) => [r.student_id, { reason: r.reason, course: r.course_code }])));
+    setTasks(Object.fromEntries(TASK_FILTERS.map(({ kind }, i) => [kind, t[i].status === "fulfilled" ? (t[i] as PromiseFulfilledResult<OpenQualificationTask[]>).value : null])));
+    setError([s, e, q].flatMap((r) => (r.status === "rejected" ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : [])).join(" "));
+  }, []);
+  useEffect(() => { void load(); return () => { request.current += 1; }; }, [load, reload, refreshKey]);
+
+  const items = useMemo<Item[] | null>(() => {
+    if (!students || !enrolments) return null;
+    const byId = new Map(students.map((s) => [s.id, s]));
+    const enrolled = new Set<string>();
+    const list: Item[] = enrolments.map((e) => { enrolled.add(e.studentId); return { key: e.id, studentId: e.studentId, student: byId.get(e.studentId) ?? null, enrolment: e }; });
+    for (const s of students) if (!enrolled.has(s.id)) list.push({ key: `s-${s.id}`, studentId: s.id, student: s, enrolment: null });
+    return list;
+  }, [students, enrolments]);
+
+  const statusOf = (i: Item): StatusTab => (i.enrolment ? (i.enrolment.status as StatusTab) : "not_enrolled");
+  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.id, t.id === "all" ? items?.length ?? 0 : items?.filter((i) => statusOf(i) === t.id).length ?? 0])), [items]);
+  const needsAttention = (i: Item) => todoOf(i.enrolment) > 0;
+  const taskIds = useMemo(() => (task ? new Set((tasks[task.kind] ?? []).map((x) => x.enrolmentId).filter(Boolean)) : null), [task, tasks]);
+  const term = search.trim().toLowerCase();
+  const shown = useMemo(() => (items ?? []).filter((i) => {
+    const s = i.student, e = i.enrolment;
+    if (tab !== "all" && statusOf(i) !== tab) return false;
+    if (attention && !needsAttention(i)) return false;
+    if (lonely && !noIntake.has(i.studentId)) return false;
+    if (taskIds && !(e && taskIds.has(e.id))) return false;
+    if (course && courseOf(i) !== course) return false;
+    if (cohort && (e?.homeCohort ?? "") !== cohort) return false;
+    if (agent && agentOf(i) !== agent) return false;
+    if (business && s?.businessName !== business) return false;
+    if (access && accessOf(i) !== access) return false;
+    if (stage && (s?.enrolment?.stage ?? "none") !== stage) return false;
+    if (!term) return true;
+    return [nameOf(i), s?.email, s?.phone, s?.passportNumber, s?.businessName, s?.agentName, e?.studentNumber, e?.usi, e?.email, e?.courseCode, e?.courseName,
+      e?.qualification?.coeNumber, e?.qualification?.voeNumber, ...(s?.applicationRows ?? []).flatMap((a) => [a.reference, a.course])]
+      .some((v) => (v ?? "").toLowerCase().includes(term));
+  }), [items, tab, attention, lonely, taskIds, course, cohort, agent, business, access, stage, term, noIntake]);
+
+  const value = (i: Item, k: SortKey): string | number => k === "student" ? nameOf(i).toLowerCase() : k === "course" ? courseOf(i) ?? "~"
+    : k === "status" ? (i.enrolment?.label ?? "~" + (i.student?.enrolment?.label ?? "")) : k === "units" ? (i.enrolment?.unitsTotal ? i.enrolment.unitsDone / i.enrolment.unitsTotal : -1)
+    : k === "todo" ? todoOf(i.enrolment) : k === "access" ? accessOf(i) ?? "" : (agentOf(i) ?? "~").toLowerCase();
+  const groupOf = (i: Item) => group === "course" ? courseOf(i) ?? "No course" : group === "intake" ? i.enrolment?.homeCohort ?? "No intake"
+    : group === "status" ? i.enrolment?.label ?? "Not enrolled yet" : group === "agent" ? agentOf(i) ?? "No agent" : "";
+  const ordered = useMemo(() => {
+    const out = [...shown].sort((a, b) => { const x = value(a, sort.key), y = value(b, sort.key); const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y)); return sort.desc ? -c : c; });
+    return group === "none" ? out : out.sort((a, b) => groupOf(a).localeCompare(groupOf(b)));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- value / groupOf read sort and group only
+  }, [shown, sort, group]);
+  const pages = Math.max(1, Math.ceil(ordered.length / PAGE));
+  const at = Math.min(page, pages - 1);
+  const slice = ordered.slice(at * PAGE, at * PAGE + PAGE);
+
+  const open = (i: Item) => navigate(i.enrolment ? `/admin/students/${i.studentId}?enrolment=${i.enrolment.id}` : `/admin/students/${i.studentId}`);
+  const options = (pick: (i: Item) => string | null | undefined) => [...new Set((items ?? []).map(pick).filter((v): v is string => Boolean(v)))].sort();
+  const activeFilters = [course, cohort, agent, business, access, stage].filter(Boolean).length;
+  const enrolledTodo = (items ?? []).filter(needsAttention).length;
+  const chips = [
+    { id: "attention", label: "Needs attention", count: enrolledTodo, on: attention, toggle: () => setParam("attention", attention ? "" : "1"), testid: "filter-attention" },
+    { id: "nointake", label: "No intake", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
+    ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => setParam("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
+  ];
+  const waiting = task ? (tasks[task.kind] ?? []).filter((x) => !x.enrolmentId) : [];
+  const head = (k: SortKey, label: string, cls = "") => <th className={`px-3 py-2 ${cls}`}>
+    <button type="button" onClick={() => { setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : false })); setPage(0); }} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-foreground-900">
+      {label}{sort.key === k ? <i className={sort.desc ? "ri-arrow-down-s-line" : "ri-arrow-up-s-line"} aria-hidden="true" /> : null}</button></th>;
+
+  const rowMenu = (i: Item) => {
+    const s = i.student;
+    if (!s) return [];
+    const app = mainApplication(s);
+    const off = studentDisabled(s);
+    return [
+      !draftsOnly(s) ? { label: "Edit details", icon: "ri-edit-line", run: () => actions.edit(s) } : null,
+      !off && app && actions.movesFrom(app.status).length ? { label: "Change application status", icon: "ri-refresh-line", run: () => setStatusFor(s) } : null,
+      canInvite(s) ? { label: s.portalAccess === "invited" ? "Resend sign-in invite" : "Invite to sign in", icon: "ri-mail-send-line", run: () => void actions.invite(s) } : null,
+      app ? { label: "Open application", icon: "ri-file-list-3-line", to: `/admin/applications/${app.id}` } : null,
+      draftsOnly(s) && s.applicationRows?.[0] ? { label: "Finish application", icon: "ri-magic-line", to: `/admin/applications/${s.applicationRows[0].id}` } : null,
+      (s.applicationRows ?? []).length === 0 ? { label: "Start an application", icon: "ri-add-line", to: "/admin/applications/new" } : null,
+      off ? { label: "Switch student back on", icon: "ri-toggle-line", run: () => actions.enable(s) } : { label: "Disable student", icon: "ri-forbid-line", run: () => actions.disable(s) },
+      { label: "Delete", icon: "ri-delete-bin-line", danger: true, run: () => void actions.askDelete(s) },
+    ].filter(Boolean) as { label: string; icon: string; run?: () => void; to?: string; danger?: boolean }[];
+  };
+
+  return (
+    <div className="space-y-4" onClick={() => setMenuFor("")}>
+      <section className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm">
+        <div className="flex flex-wrap gap-1" role="tablist" aria-label="Status">
+          {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-testid={`students-tab-${t.id}`} onClick={() => setParam("status", t.id === "all" ? "" : t.id)}
+            className={`rounded-full px-3 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-foreground-900 text-white" : "text-foreground-700 hover:bg-background-100"}`}>
+            {t.label} <span className="tabular-nums opacity-70">{items ? counts[t.id] : "–"}</span></button>)}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[240px] flex-1">
+            <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden="true" />
+            <input type="search" aria-label="Search students" placeholder="Search name, student number, USI, email, mobile, passport, course, CoE or reference"
+              className={`${input} pl-9`} value={search} onChange={(e) => setParam("q", e.target.value)} />
+          </div>
+          <button type="button" className={`${btn} inline-flex items-center gap-1.5 ${showFilters || activeFilters ? "border-primary-400 bg-primary-50" : ""}`} aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+            <i className="ri-filter-3-line" aria-hidden="true" /> Filters{activeFilters ? <span className="rounded-full bg-primary-600 px-1.5 text-xs text-white">{activeFilters}</span> : null}</button>
+          <div className="flex flex-wrap gap-1.5" aria-label="To do">
+            {chips.map((c) => <button key={c.id} type="button" data-testid={c.testid} aria-pressed={c.on} onClick={c.toggle}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${c.on ? "border-red-400 bg-red-50 text-red-800" : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>
+              {c.label}<span className={`rounded-full px-1.5 tabular-nums ${c.count ? "bg-red-600 text-white" : "bg-background-200 text-foreground-600"}`}>{items ? c.count : "–"}</span></button>)}
+          </div>
+        </div>
+        {showFilters ? <div className="grid gap-2 border-t border-background-200 pt-3 sm:grid-cols-2 lg:grid-cols-[repeat(6,1fr)_auto]">
+          <SearchableSelect aria-label="Course" className={input} value={course} onChange={(e) => { setCourse(e.target.value); setPage(0); }}><option value="">All courses</option>{options(courseOf).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Cohort / intake" className={input} value={cohort} onChange={(e) => { setCohort(e.target.value); setPage(0); }}><option value="">All cohorts / intakes</option>{options((i) => i.enrolment?.homeCohort).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Agent" className={input} value={agent} onChange={(e) => { setAgent(e.target.value); setPage(0); }}><option value="">All agents</option>{options(agentOf).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Business" className={input} value={business} onChange={(e) => { setBusiness(e.target.value); setPage(0); }}><option value="">All businesses</option>{options((i) => i.student?.businessName).map((v) => <option key={v}>{v}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Sign-in" className={input} value={access} onChange={(e) => { setAccess(e.target.value as PortalAccess | ""); setPage(0); }}><option value="">Any sign-in</option>
+            {(["active", "invited", "not_invited", "disabled"] as const).map((a) => <option key={a} value={a}>{PORTAL_ACCESS_LABEL[a]}</option>)}</SearchableSelect>
+          <SearchableSelect aria-label="Application stage" className={input} value={stage} onChange={(e) => { setStage(e.target.value as EnrolmentStage | ""); setPage(0); }} data-testid="students-enrolment-filter"><option value="">Any application stage</option>
+            {ENROLMENT_ORDER.map((st) => <option key={st} value={st}>{ENROLMENT_LABEL[st]}</option>)}</SearchableSelect>
+          <button type="button" className={btn} disabled={!activeFilters} onClick={() => { setCourse(""); setCohort(""); setAgent(""); setBusiness(""); setAccess(""); setStage(""); }}>Clear</button>
+        </div> : null}
+      </section>
+
+      {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      {waiting.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+        <h2 className="font-semibold text-amber-900">{task?.id === "place" ? "Waiting for placement" : "Open tasks linked to applications"}</h2>
+        <ul className="divide-y divide-amber-200">{waiting.map((x) => <li key={x.id} data-testid="waiting-placement-item" className="space-y-1 py-2 text-sm">
+          {x.studentId ? <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/students/${x.studentId}`}>{x.studentName ?? "Student"}</Link> : <span>{x.studentName ?? "Student"}</span>}
+          {x.applicationId ? <> · <Link className="text-primary-700 hover:underline" to={`/admin/applications/${x.applicationId}`}>{x.applicationReference ?? "Application"}</Link></> : null}
+          <p className="text-foreground-600">{[x.title, x.detail, x.dueOn ? `by ${fmt(x.dueOn)}` : ""].filter(Boolean).join(" · ")}</p>
+        </li>)}</ul>
+      </section> : null}
+
+      <div className="overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs text-foreground-600">
+          <span><b className="text-foreground-900">{items ? ordered.length : "…"}</b> shown{pages > 1 ? ` · page ${at + 1} of ${pages}` : ""}</span>
+          <label className="inline-flex items-center gap-1.5">Group by
+            <select value={group} onChange={(e) => { setGroup(e.target.value as Group); setPage(0); }} className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs">
+              <option value="none">Nothing</option><option value="course">Course</option><option value="intake">Cohort / intake</option><option value="status">Status</option><option value="agent">Agent</option></select></label>
+        </div>
+        <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm" aria-label="Students">
+          <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>
+            {head("student", "Student")}{head("course", "Course · intake")}{head("status", "Status")}{head("units", "Units")}{head("todo", "To do")}{head("access", "Sign-in")}{head("agent", "Agent")}<th className="w-10" />
+          </tr></thead>
+          <tbody>{!items ? <tr><td colSpan={8} className="p-8 text-center text-sm text-foreground-500">Loading students…</td></tr> : slice.map((i, n) => {
+            const s = i.student, e = i.enrolment;
+            const g = groupOf(i);
+            const newGroup = group !== "none" && (n === 0 || groupOf(slice[n - 1]) !== g);
+            const acc = accessOf(i);
+            const app = s ? mainApplication(s) : null;
+            const off = s ? studentDisabled(s) : false;
+            const todo = todoOf(e);
+            const pct = e?.unitsTotal ? Math.round((e.unitsDone / e.unitsTotal) * 100) : 0;
+            const lone = noIntake.get(i.studentId);
+            const menu = rowMenu(i);
+            return <Fragment key={i.key}>
+              {newGroup ? <tr className="bg-background-100/70"><td colSpan={8} className="px-3 py-1.5 text-xs font-bold text-foreground-800">{g} <span className="font-normal text-foreground-500">({ordered.filter((x) => groupOf(x) === g).length})</span></td></tr> : null}
+              <tr onClick={() => open(i)} data-testid="students-row" className={`cursor-pointer border-t border-background-100 hover:bg-primary-50 ${off ? "bg-background-100/60 opacity-70" : ""}`}>
+                <td className="px-3 py-2">
+                  <span className="font-semibold text-foreground-950">{nameOf(i) || <span className="italic text-foreground-500">Name not read from passport yet</span>}</span>
+                  {e?.studentNumber ? <span className="ml-1 text-xs text-foreground-500">{e.studentNumber}</span> : null}
+                  {s ? <span onClick={(ev) => ev.stopPropagation()}><PersonMessageIcon phone={s.phone} name={s.name} email={s.email} /></span> : null}
+                  {e?.onCatchUp ? <span className="ml-1.5 rounded-full bg-sky-100 px-1.5 text-[11px] font-semibold text-sky-800">Catch-up</span> : null}
+                  {lone ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title={lone.reason === "not_placed" ? `enrolled${lone.course ? ` in ${lone.course}` : ""}, not placed in an intake` : "not enrolled in a course"}>No intake</span> : null}
+                  <div className="truncate text-xs text-foreground-500">{s?.email || e?.email || ""}</div>
+                </td>
+                <td className="px-3 py-2 text-xs"><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>
+                  <div className="max-w-[14rem] truncate text-foreground-500">{e ? e.homeCohort ?? "No intake" : app ? "from the application" : "no application"}</div></td>
+                <td className="px-3 py-2" onClick={(ev) => { if (!e) ev.stopPropagation(); }}>
+                  {e ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${qualificationTone(e.status)}`}>{e.label}</span>
+                    : s && off ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE.disabled}`}>Switched off</span>
+                    : s && draftsOnly(s) ? <Link to={`/admin/applications/${s.applicationRows![0].id}`} className="text-xs font-semibold text-primary-700 hover:underline">Draft · finish application</Link>
+                    : s && app ? <SearchableSelect aria-label={`Status for ${s.name || s.email}`} value={app.status} disabled={actions.busyId === s.id} onChange={(ev) => actions.pickStatus(s, ev.target.value)}
+                        className={`max-w-[12rem] cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-semibold ${APP_TONE}`}>
+                        <option value={app.status}>{actions.busyId === s.id ? "Saving…" : actions.statusLabel(app.status)}</option>
+                        {actions.movesFrom(app.status).map((a) => <option key={a.action} value={a.to ?? ""}>{a.to === "active" ? "Active (choose intake)" : actions.statusLabel(a.to ?? "")}</option>)}
+                        <option value="__inactive">Inactive (switch off student)</option></SearchableSelect>
+                    : <span className="rounded-full border border-background-300 bg-background-100 px-2 py-0.5 text-[11px] font-semibold text-foreground-600">No application</span>}
+                </td>
+                <td className="px-3 py-2">{e ? <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-16 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></span>
+                  <span className="text-xs tabular-nums text-foreground-600">{e.unitsDone}/{e.unitsTotal}</span></span> : <span className="text-xs text-foreground-400">not enrolled</span>}</td>
+                <td className="px-3 py-2">{todo ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800" title={e ? [e.problems ? `${e.problems} problem${e.problems === 1 ? "" : "s"}` : "", e.openTasks ? `${e.openTasks} open task${e.openTasks === 1 ? "" : "s"}` : "", e.outsidePending ? `${e.outsidePending} aXcelerate unit${e.outsidePending === 1 ? "" : "s"} to decide` : ""].filter(Boolean).join(" · ") : ""}>{todo}</span> : <span className="text-xs text-foreground-400">—</span>}</td>
+                <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>{acc ? <span className="inline-flex flex-wrap items-center gap-1.5">
+                  <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE[acc]}`}>{PORTAL_ACCESS_LABEL[acc]}</span>
+                  {s && canInvite(s) ? <button type="button" disabled={actions.busyId === s.id} onClick={() => void actions.invite(s)} className="text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50">{acc === "invited" ? "Resend" : "Invite"}</button> : null}
+                </span> : <span className="text-xs text-foreground-400">—</span>}</td>
+                <td className="px-3 py-2 text-xs"><div className="text-foreground-800">{agentOf(i) ?? <span className="text-foreground-400">Not assigned</span>}</div>
+                  {s?.businessName ? <div className="truncate text-foreground-500">{s.businessName}</div> : null}</td>
+                <td className="relative px-2 py-2 text-right" onClick={(ev) => ev.stopPropagation()}>
+                  {menu.length ? <button type="button" aria-label={`Actions for ${nameOf(i) || "student"}`} aria-haspopup="menu" aria-expanded={menuFor === i.key} data-testid="students-row-menu"
+                    onClick={() => setMenuFor(menuFor === i.key ? "" : i.key)} className="rounded-md border border-background-300 px-2 py-0.5 font-bold text-foreground-600 hover:bg-background-100">⋯</button> : null}
+                  {menuFor === i.key ? <div role="menu" className="absolute right-2 top-full z-30 w-60 overflow-hidden rounded-lg border border-background-200 bg-white py-1 text-left shadow-lg">
+                    {menu.map((m) => m.to ? <Link key={m.label} role="menuitem" to={m.to} className="flex items-center gap-2 px-3 py-2 text-sm text-foreground-800 hover:bg-background-100"><i className={m.icon} aria-hidden="true" />{m.label}</Link>
+                      : <button key={m.label} type="button" role="menuitem" onClick={() => { setMenuFor(""); m.run?.(); }}
+                        className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-background-100 ${m.danger ? "text-red-700" : "text-foreground-800"}`}><i className={m.icon} aria-hidden="true" />{m.label}</button>)}
+                  </div> : null}
+                </td>
+              </tr>
+            </Fragment>;
+          })}
+            {items && !slice.length ? <tr><td colSpan={8} className="p-8 text-center text-sm text-foreground-500">{items.length ? "No students match. Check the spelling, or choose another tab or filter." : "No students yet. Add a student, or import them from aXcelerate."}</td></tr> : null}</tbody>
+        </table></div>
+        {pages > 1 ? <div className="flex items-center justify-end gap-2 border-t border-background-200 px-3 py-2 text-xs">
+          <button type="button" disabled={at === 0} onClick={() => setPage(at - 1)} className="rounded-md border border-background-300 px-2 py-1 font-semibold disabled:opacity-40">Previous</button>
+          <span>{at * PAGE + 1}–{Math.min(ordered.length, at * PAGE + PAGE)} of {ordered.length}</span>
+          <button type="button" disabled={at >= pages - 1} onClick={() => setPage(at + 1)} className="rounded-md border border-background-300 px-2 py-1 font-semibold disabled:opacity-40">Next</button>
+        </div> : null}
+      </div>
+
+      {statusFor ? (() => {
+        const app = mainApplication(statusFor);
+        return <Modal open title={`Change the application status of ${statusFor.name || statusFor.email}`} width="max-w-md" onClose={() => setStatusFor(null)}>
+          <p className="mb-2 text-sm text-foreground-700">{app ? `${[app.course, app.reference].filter(Boolean).join(" · ")} is ${actions.statusLabel(app.status)}.` : ""}</p>
+          <div className="space-y-1">{app ? actions.movesFrom(app.status).map((a) => <button key={a.action} type="button" className={`${btn} block w-full text-left`}
+            onClick={() => { actions.pickStatus(statusFor, a.to ?? ""); setStatusFor(null); }}>{a.to === "active" ? "Active (choose intake)" : actions.statusLabel(a.to ?? "")}</button>) : null}</div>
+        </Modal>;
+      })() : null}
+      {actions.dialogs}
+    </div>
+  );
+}

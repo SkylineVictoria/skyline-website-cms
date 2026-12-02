@@ -106,7 +106,7 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
   ] },
   // rule-policy: technical simple-menu Link to the existing holiday calendar (term breaks and public holidays), on its own (BATCH-CALENDARS).
-  // STUDENTS-ONE-SCREEN (owner, 2026-12-02): Qualification / Enrolment is a tab of Students (Students & Admissions), which carries its badge.
+  // STUDENTS-ONE-LIST (owner, 2026-12-02): Qualification / Enrolment is part of Students (Students & Admissions), which carries its badge.
   // rule-policy: technical simple-menu Timetable destinations use the existing scheduling and attendance screens.
   // MENU-LMS (owner 2026-12-01: "remove Timetable fully; move Rooms, Availability and Holidays as separate items, plus a trainer workspace"):
   // the Timetable group is gone (its addresses still open, e.g. from the LMS Dashboard); Attendance, Rooms and Availability are items.

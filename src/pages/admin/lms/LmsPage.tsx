@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import TrainerWorkspace from "./TrainerWorkspace";
 import LmsDashboardPage from "./LmsDashboardPage";
 import { Link, NavLink, Navigate, useLocation, useParams } from "react-router-dom";
+import EnrolmentRedirect from "@/pages/admin/students/EnrolmentRedirect";
 import { PageHeader } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { LMS_MENU, LMS_WORKSPACES, type LmsArea } from "./lmsConfig";
@@ -114,9 +115,9 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   // An intake is the class group; the old batch screens redirect to Intakes.
   if (area === "master-timetable") return <Navigate to="/admin/lms/master-calendar" replace />;
   if (area === "unit-batches") return <LmsUnitBatchesPage />;
-  // STUDENTS-ONE-SCREEN (owner, 2026-12-02): Qualification / Enrolment is a tab of Students; old links (?enrolment=, ?status=, ...) keep their filters.
-  // rule-policy: technical students-one-screen 2026-12-02 owner (STUDENTS-ONE-SCREEN): Students and Qualification / Enrolment as two tabs of one menu item; fixed layout, no configurable value.
-  if (area === "enrolments") { const next = new URLSearchParams(window.location.search); next.set("view", "enrolments"); return <Navigate to={`/admin/students?${next}`} replace />; }
+  // STUDENTS-ONE-LIST (owner, 2026-12-02): Qualification / Enrolment is part of Students; an ?enrolment= link opens that student's page.
+  // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): old addresses open the merged Students screen; fixed, no configurable value.
+  if (area === "enrolments") return <EnrolmentRedirect />;
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;
   // Timetable settings removed (owner, 2026-11-30: the same as Holidays and Rooms); old links open those pages.

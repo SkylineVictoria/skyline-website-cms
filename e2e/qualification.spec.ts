@@ -54,13 +54,13 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   expect(sql(`select status from public.intake_enrolments where id = '${qid}'`)).toBe("tentative");
 
   await signInAsAdmin(page, admin.email);
-  // The former Qualifications URL opens the LMS workspace with the existing filter.
+  // The former Qualifications URL opens Students with the existing filter (STUDENTS-ONE-LIST: one list, one student page).
   await page.goto("/admin/qualifications?status=tentative");
-  await expect(page).toHaveURL(/\/admin\/students\?status=tentative&view=enrolments$/); // STUDENTS-ONE-SCREEN: a tab of Students
-  const row = page.getByRole("list", { name: "Enrolments" }).getByRole("listitem").filter({ hasText: `ZZQ${tag.slice(-4)}` });
+  await expect(page).toHaveURL(/\/admin\/students\?status=tentative$/);
+  const row = page.getByTestId("students-row").filter({ hasText: `ZZQ${tag.slice(-4)}` });
   await expect(row).toContainText("Tentative");
-  await row.getByRole("link", { name: /Zz Quentin/ }).click();
-  await expect(page).toHaveURL(new RegExp(`/admin/students\\?status=tentative&view=enrolments&enrolment=${qid}$`));
+  await row.click();
+  await expect(page).toHaveURL(new RegExp(`/admin/students/${student}\\?enrolment=${qid}$`));
   await expect(page.getByTestId("qualification-status")).toHaveText("Tentative");
   await page.getByRole("tab", { name: /Documents/ }).click();
   await expect(page.getByText(`COE E${tag.slice(-7)}`)).toBeVisible();
@@ -80,14 +80,14 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   // QUALIFICATION-FILTERS: "PRISMS to report" lists it; "Needs placement" lists an Enrolled application whose placement did not go through
   await page.goto("/admin/qualifications?task=prisms");
   await expect(page.getByTestId("filter-prisms")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByRole("list", { name: "Enrolments" }).getByRole("listitem").filter({ hasText: `ZZQ${tag.slice(-4)}` })).toContainText("Deferred");
+  await expect(page.getByTestId("students-row").filter({ hasText: `ZZQ${tag.slice(-4)}` })).toContainText("Deferred");
   sql(`insert into public.qualification_tasks(kind, application_id, student_id, title, detail) values ('place_manually', '${app}', '${student}', 'Place student manually', 'ZZ placement check ${tag}')`);
   await page.goto("/admin/qualifications?task=place");
   await expect(page.getByTestId("waiting-placement-item").filter({ hasText: `ZZ placement check ${tag}` })).toContainText("Zz Quentin");
-  await expect(page.getByRole("list", { name: "Enrolments" }).getByRole("listitem").filter({ hasText: `ZZQ${tag.slice(-4)}` })).toHaveCount(0);
+  await expect(page.getByTestId("students-row").filter({ hasText: `ZZQ${tag.slice(-4)}` })).toHaveCount(0);
   // QUALIFICATION-BRIEF: an Admin edits commencement and expected completion; the change is in the history
   await page.goto(`/admin/qualifications/${qid}`);
-  await expect(page).toHaveURL(new RegExp(`/admin/students\\?enrolment=${qid}&tab=details&view=enrolments$`));
+  await expect(page).toHaveURL(new RegExp(`/admin/students/${student}\\?enrolment=${qid}&tab=details$`));
   await page.getByTestId("qualification-edit-dates").click();
   await page.getByTestId("qualification-dates-start").fill(inDays(45));
   await page.getByTestId("qualification-dates-end").fill(inDays(320));
@@ -100,7 +100,7 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   // The student's Qualification tab and the application's card.
   await page.goto(`/admin/students/${student}`);
   await page.getByRole("button", { name: "Qualification" }).click();
-  await expect(page.getByTestId("student-qualifications")).toContainText("Deferred");
+  await expect(page.getByTestId("qualification-status")).toHaveText("Deferred");
   await page.goto(`/admin/applications/${app}`);
   await expect(page.getByTestId("qualification-card")).toContainText("Deferred");
 });

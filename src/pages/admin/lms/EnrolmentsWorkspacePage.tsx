@@ -12,19 +12,14 @@ import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import EnrolmentsEmptyState from "@/pages/admin/lms/EnrolmentsEmptyState";
 import EnrolmentsTable from "@/pages/admin/lms/EnrolmentsTable";
+import { mergeEnrolmentRows, TASK_FILTERS, type Row } from "@/pages/admin/lms/enrolmentRows";
+export type { Row } from "@/pages/admin/lms/enrolmentRows";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import { useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
 
-interface Row {
-  id: string; status: string; label: string; type: string; studentId: string; studentName: string | null; studentNumber: string | null; email: string | null; usi: string | null;
-  courseId: string; courseCode: string | null; courseName: string | null; homeCohortId: string | null; homeCohort: string | null; startDate: string | null; expectedEnd: string | null;
-  agentId: string | null; agentName: string | null; applicationId: string | null; applicationReference: string | null; openTasks: number; problems: number; unitsDone: number; unitsTotal: number;
-  qualification?: QualificationRow;
-  onCatchUp?: boolean; pause?: { kind: "suspension" | "deferral"; start: string; expectedReturn: string | null } | null; outsidePending?: number;
-}
 interface Extra {
   units: { unitId: string; code: string; name: string; status: string; outcome: string | null; attempts: number; batchId: string | null; batchStart: string | null; batchEnd: string | null; batchType: string | null; cohort: string | null; catchUp?: boolean }[];
   cohorts: { cohortId: string; name: string; role: string; unit: string | null; joined: string | null; left: string | null; current: boolean }[];
@@ -54,10 +49,6 @@ interface OutsideUnit { id: string; code: string; name: string | null; outcome: 
 type Tab = "units" | "details" | "fees";
 
 // rule-policy: technical qualification-filters The workspace displays tasks and statuses raised by the server.
-const TASK_FILTERS = [
-  { id: "place", kind: "place_manually", label: "Needs placement" },
-  { id: "prisms", kind: "prisms_report", label: "PRISMS to report" },
-] as const;
 
 const TILES = [
   { id: "tentative", label: "Pending" }, { id: "active", label: "In progress" }, { id: "deferred", label: "Deferred" }, { id: "suspended", label: "Suspended" },
@@ -73,21 +64,9 @@ const input = "w-full rounded-lg border border-background-300 bg-background-50 p
 const btn = "rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100 disabled:opacity-50";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 
-// Both APIs return intake_enrolments IDs. The Qualifications list also includes archived records.
-function mergeEnrolmentRows(enrolments: Row[], qualifications: QualificationRow[]): Row[] {
-  const rows = new Map(enrolments.map((row) => [row.id, row]));
-  for (const qualification of qualifications) {
-    const existing = rows.get(qualification.id);
-    rows.set(qualification.id, existing ? { ...existing, qualification } : {
-      ...qualification, email: null, usi: null, homeCohortId: null, homeCohort: null, expectedEnd: qualification.endDate, agentId: null, agentName: null,
-      problems: 0, unitsDone: 0, unitsTotal: 0, qualification,
-    });
-  }
-  return [...rows.values()].sort((a, b) => (a.studentName ?? "").localeCompare(b.studentName ?? ""));
-}
 
-/** embedded: inside Students (STUDENTS-ONE-SCREEN), which shows the title; the workspace keeps only its count line. */
-// rule-policy: technical students-one-screen 2026-12-02 owner (STUDENTS-ONE-SCREEN): Students and Qualification / Enrolment as two tabs of one menu item; fixed layout, no configurable value.
+/** The former standalone Qualification / Enrolment list (STUDENTS-ONE-LIST: its address now opens Students; kept for the detail it exports). embedded hides its title. */
+// rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list; fixed layout, no configurable value.
 export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded?: boolean } = {}) {
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -263,7 +242,9 @@ export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded
   );
 }
 
-function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChanged: () => Promise<void> }) {
+/** compact: on the student page (STUDENTS-ONE-LIST), whose header already shows the student: the card leads with the course instead. */
+// rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
+export function EnrolmentDetail({ id, row, onChanged, compact = false }: { id: string; row?: Row; onChanged: () => Promise<void>; compact?: boolean }) {
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState<QualificationDetail | null>(null);
   const [extra, setExtra] = useState<Extra | null>(null);
@@ -338,14 +319,14 @@ function EnrolmentDetail({ id, row, onChanged }: { id: string; row?: Row; onChan
       {/* ENROLMENT-VIEW (owner, 2026-12-01): a header card with the key facts, the one next step as the main button, the rest under More actions. */}
       <div className="border-b border-background-200 bg-gradient-to-r from-primary-50 to-background-50 p-4">
         <div className="flex flex-wrap items-start gap-3">
-          <span aria-hidden="true" className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-primary-600 font-heading text-lg font-bold text-white">{initials(studentName)}</span>
+          {compact ? null : <span aria-hidden="true" className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-primary-600 font-heading text-lg font-bold text-white">{initials(studentName)}</span>}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-heading text-xl font-semibold text-foreground-950">{studentName}</h2>
+              <h2 className="font-heading text-xl font-semibold text-foreground-950">{compact ? courseName || "Qualification" : studentName}</h2>
               {q ? <span data-testid="qualification-status" className={`rounded-full border px-3 py-0.5 text-sm font-semibold ${qualificationTone(q.status)}`}>{q.label}</span> : null}
               {q?.type ? <span className="rounded bg-background-200 px-1.5 py-0.5 text-[11px] font-bold text-foreground-700">{q.type}</span> : null}
             </div>
-            <p className="truncate text-sm text-foreground-600">{courseName || "—"}{q?.studentNumber ? ` · ${q.studentNumber}` : ""}</p>
+            {compact ? null : <p className="truncate text-sm text-foreground-600">{courseName || "—"}{q?.studentNumber ? ` · ${q.studentNumber}` : ""}</p>}
           </div>
           {q ? <div className="flex flex-wrap items-center gap-2" aria-label="Actions">
             {primary ? <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} onClick={primary.run}>{primary.label}</button> : null}

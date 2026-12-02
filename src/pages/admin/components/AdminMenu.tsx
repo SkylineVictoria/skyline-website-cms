@@ -110,8 +110,8 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
         // The Communication Hub is shown wherever the configured menu shows Communications.
         if (slot === "/admin/communication") return configured.some((item) => item.id === "communications") ? [{ id: "shortcut-communication", label: "Communication Hub", icon: "ri-chat-3-line", route: slot }] : [];
         const e = take(slot);
-        // STUDENTS-ONE-SCREEN (owner, 2026-12-02): Students holds the Qualification / Enrolment tab, so it carries that badge (pending enrolments).
-        // rule-policy: technical students-one-screen 2026-12-02 owner (STUDENTS-ONE-SCREEN): Students and Qualification / Enrolment as two tabs of one menu item; fixed layout, no configurable value.
+        // STUDENTS-ONE-LIST (owner, 2026-12-02): Students holds the Qualification / Enrolment list, so it carries that badge (pending enrolments).
+        // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list; fixed layout, no configurable value.
         if (e && slot === "/admin/students" && counts?.pendingEnrolments) return [{ ...e, badge: counts.pendingEnrolments }];
         return e ? [e] : [];
       }

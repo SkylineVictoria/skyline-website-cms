@@ -153,8 +153,10 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
   const toggle = expandRelated ? () => setSubmenu({ pathname, open: !open }) : onToggle;
   // MENU-EXPAND (owner, 2026-12-01: "make Courses, Calendars and Cohort / Intake expandable; if you click on any view let it stay"): an entry
   // that lists its pages under it folds with its chevron; the choice is kept in this browser, so moving between pages does not change it.
-  const nestKey = "menu-open:" + entry.id;
-  const [nestOpen, setNestOpen] = useState<boolean>(() => { try { return window.localStorage.getItem(nestKey) !== "closed"; } catch { return true; } });
+  // MENU-SHRINK (owner, 2026-12-02: "don't open the menu expanded, make it shrunk by default"): folded until opened with its chevron;
+  // a new key, so lists that were open by default before start folded too.
+  const nestKey = "menu-open-v2:" + entry.id;
+  const [nestOpen, setNestOpen] = useState<boolean>(() => { try { return window.localStorage.getItem(nestKey) === "open"; } catch { return false; } });
   // MENU-FOLD (owner, 2026-12-01: "Calendars is not expandable"): it folds even while one of its pages is open.
   const showNested = nestOpen;
   const chevronTurn = showNested ? "rotate-90" : "";

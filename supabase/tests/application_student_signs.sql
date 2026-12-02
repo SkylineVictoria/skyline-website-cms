@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(163);
+select plan(166);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -150,6 +150,18 @@ select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-00
   'student edits contact (unchanged agency allowed)');
 select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"preferred_intake":"Jul 2027"}}')$$,
   'student changes the intake (STUDENT-CHANGES-COURSE, 20261126220517)');
+-- APPLICATION-EMAIL-PREFILL (owner 2026-12-02, hotfix): an empty Email field is not an email change; the form shows the sign-in email
+select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"email":"","mobile":"0422222222"}}')$$,
+  'HOTFIX a save with an empty email is accepted (not an email change)');
+select throws_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"email":"someone.else@example.test"}}')$$,
+  '42501', 'Use Finish Application to correct the student sign-in email', 'HOTFIX a different email is still refused');
+reset role;
+update public.enrollment_students set details = coalesce(details, '{}'::jsonb) || '{"email": ""}'::jsonb
+ where id = (select student_id from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002');
+select is(public.application_data('e5100000-0000-0000-0000-000000000002')#>>'{values,email}',
+  (select s.email from public.enrollment_students s join public.enrollment_applications a on a.student_id = s.id where a.id = 'e5100000-0000-0000-0000-000000000002'),
+  'HOTFIX the form shows the sign-in email when the student details hold none');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select throws_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"agent_agency":"Other"}}')$$,
   '42501', null, 'student cannot change the agency');
 select throws_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"courses":[{"courseId":"X","variant":""}]}')$$,

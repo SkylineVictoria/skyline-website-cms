@@ -5,6 +5,8 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-02
+- COHORT-COLUMNS (owner, Cohort / Intake): columns Courses | Intakes (CoE / VoE) | Batches | the chosen batch; to-do notices as one row of chips; no students cards inside the intake (Assign batch from the "to assign" badge); Regular batch shows its booked week read-only (compact table, WeeklyClassBooking view mode); PreReq / Catch-up point to Units & students (window with status, Put on hold / Resume, Remove). Frontend only.
+- Open (owner chose "edit later"): editing a batch's week. Found: most live Regular batches' intake_class_times sit on archived setup batches (AUR30620 CoE, BSB80120 CoE, MSF30422 VoE), some have none (CPC30326 CoE/VoE, CPC30220 CoE, AUR30620 VoE), CPC30220 VoE Regular and PreReq share the same rows. Needs a migration giving each live Regular / PreReq batch its own week rows, then batch_week_save rebuilding that batch only (lifts REGULAR-MASTER-ONLY for that action, owner chose "Full edit, Regular too").
 - NO-TRAINER-WORKSPACE (owner: "remove it", 6780f01a): Trainer workspace removed from the admin LMS menu (lmsConfig.ts); trainers keep My workspace (/staff/workspace); /admin/lms/trainer-workspace still opens by address. Frontend only; no migration.
 
 ## 2026-12-02

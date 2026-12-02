@@ -7,6 +7,7 @@ import { useWeekAvailability, weekProblems, type WeekRow } from "@/pages/admin/l
 import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
+import { WeeklyClassBooking } from "@/pages/admin/components/rto/WeeklyClassBooking";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
@@ -71,6 +72,17 @@ export default function CohortsPage() {
   const [calOpen, setCalOpen] = useState<Record<string, boolean>>({});
   const [cohortGroups, setCohortGroups] = useState<CohortGroup[]>([]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [pickCourse, setPickCourse] = useState("");
+  const [courseQuery, setCourseQuery] = useState("");
+  // INTAKE-COLUMNS (owner, 2026-12-02: "make the intakes vertical, the batches vertical, and the last column last"): Courses | Intakes | Batches |
+  // the chosen batch (or the intake's full calendar), each a column; the chosen intake per course and the chosen item per intake.
+  const [pickIntake, setPickIntake] = useState<Record<string, "coe" | "voe">>({});
+  // BATCH-DETAIL-BELOW (owner, 2026-12-02: "show the full detail of Regular or Catch-up properly"): the chosen batch (Regular first) or the
+  // full calendar shows in full width under the Intakes and Batches columns.
+  const [pickItem, setPickItem] = useState<Record<string, string>>({});
+  // BATCH-WEEK-DETAIL (owner, 2026-12-02: "remove that summary; show the batch's week view for the chosen CoE / VoE Regular or Catch-up"): each
+  // batch's week (days, kind, room, trainer, times) is read from its own week record.
+  const [weekOf, setWeekOf] = useState<Record<string, string>>({});
   const [ready, setReady] = useState<Record<string, boolean> | null>(null);
   // PREREQ-BATCH-AUTO (owner, 2026-11-30): a Prerequisite batch only for a course with prerequisite units.
   const [hasPrereq, setHasPrereq] = useState<Record<string, boolean>>({});
@@ -136,7 +148,6 @@ export default function CohortsPage() {
     }).sort((a, b) => Number(!a.rows.length) - Number(!b.rows.length) || a.code.localeCompare(b.code));
   }, [rows, courses]);
   // FOLDED (owner 2026-12-01: "always minimize"): a course opens only when clicked.
-  const isOpen = (id: string, _has: boolean) => open[id] ?? false;
   // An intake's batches, all its catch-up batches included (an intake can have several): they are not "older batches" (owner, 2026-12-01:
   // Himani's second catch-up batch showed under Older batches as if it were outside the course).
   const grouped = useMemo(() => new Set(cohortGroups.flatMap((g) => [...Object.values(g.batches), ...(g.catchUps ?? [])].filter(Boolean) as string[])), [cohortGroups]);
@@ -172,7 +183,6 @@ export default function CohortsPage() {
   /** A cohort: its three batches side by side; units are added to its Prerequisite and Catch-up batches. */
   // INTAKE-CARDS (owner, 2026-12-01: "two intakes, one regular and one imported, each with its 3 batches inside, and make them shrinkable"):
   // an intake is a card that folds; open, it always shows its Regular, Prerequisite and Catch-up batches side by side.
-  const [folded, setFolded] = useState<Record<string, boolean>>({});
   // ONE-ROLLING-INTAKE: the Regular and Prerequisite batches keep running: the next cycles of the master calendar are added
   const [rolling, setRolling] = useState("");
   const rollForward = async (g: CohortGroup) => {
@@ -230,15 +240,17 @@ export default function CohortsPage() {
     await load();
   };
   /** An intake side's full calendar (units in master calendar order, each student's progress). */
-  const calendarBlock = (g: CohortGroup, label?: string) => calendars[g.id] ? (() => {
+  const calendarBlock = (g: CohortGroup, label?: string, always = false) => calendars[g.id] ? (() => {
         const cal = calendars[g.id];
-        const show = calOpen[g.id] ?? !!g.imported;
+        const show = always || (calOpen[g.id] ?? !!g.imported);
         const TYPE_LABEL: Record<string, string> = { regular: "Regular", prerequisite: "Prerequisite", catch_up: "Catch-up" };
         const tone: Record<string, string> = { finished: "bg-green-100 text-green-800", placed: "bg-primary-100 text-primary-800", missing: "bg-red-100 text-red-800" };
         return <div className="border-t border-background-200 px-3 pb-3">
-          <button type="button" aria-expanded={show} onClick={() => setCalOpen((c) => ({ ...c, [g.id]: !show }))} className="flex w-full items-center gap-2 py-2 text-left">
-            <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${show ? "rotate-90" : ""}`} aria-hidden="true" />
-            <span className="text-sm font-semibold text-foreground-900">{label ? `${label} full calendar` : "Full calendar"}</span>
+          <button type="button" aria-expanded={show} disabled={always} onClick={() => setCalOpen((c) => ({ ...c, [g.id]: !show }))} className="flex w-full items-center gap-2 py-2 text-left">
+            {/* // rule-policy: technical intake-calendar-tabs 2026-12-02 owner (INTAKE-CALENDAR-TABS): heading display only; no configurable value. */}
+            {always ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${g.calendar === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{label}</span>
+              : <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${show ? "rotate-90" : ""}`} aria-hidden="true" />}
+            <span className="text-sm font-semibold text-foreground-900">{always ? "Full calendar" : label ? `${label} full calendar` : "Full calendar"}</span>
             <span className="text-xs text-foreground-500">{cal.units.length} units in master calendar order{cal.students.length ? ` · ${cal.students.length} student${cal.students.length === 1 ? "" : "s"}` : ""}</span>
           </button>
           {show && cal.students.length ? <ul className="mb-2 space-y-2 rounded-md border border-background-200 p-2" aria-label="Students' progress">
@@ -282,7 +294,6 @@ export default function CohortsPage() {
   // ONE-INTAKE-TWO-BATCHES (owner, 2026-12-01: "we should see the CoE batch and the VoE batch; the intake name is coming as the batch name"):
   // a course shows ONE intake card holding its CoE batch and VoE batch side by side (each the Regular batch of that calendar's intake),
   // the Prerequisite batches when the course has prerequisite units, and the Catch-up batches. A side not set up yet says what it needs.
-  const [views, setViews] = useState<Record<string, "coe" | "voe" | "all">>({});
   // ASSIGN-POPUP (owner 2026-12-01: "click '1 to assign': a popup to choose the PreReq batch, then the Regular batch from it, and Assign batch"):
   // the course's Students to assign cards in a popup; the intake stays as it is.
   const [assignFor, setAssignFor] = useState<string | null>(null);
@@ -293,19 +304,9 @@ export default function CohortsPage() {
     const sides = [coe, voe].filter((x): x is CohortGroup => !!x);
     const batchOf = (g: CohortGroup, t: CohortType) => rows.find((r) => r.id === g.batches[t]);
     const members = sides.reduce((n, g) => n + TYPES.reduce((m, t) => m + (batchOf(g, t.id)?.members ?? 0), 0), 0);
-    const key = "intake:" + courseId;
-    const view = views[key] ?? "coe";
-    // FOLDED (owner 2026-12-01): an intake starts folded (its name, start and students show) and opens when clicked.
-    const open = folded[key] === false;
-    const start = sides.map((g) => g.start).sort()[0];
-    const CAL = (g: CohortGroup) => (g.calendar === "coe" ? "CoE" : "VoE");
-    // COURSE-ONLY (owner 2026-12-01: "a student is shown only in the course the student selected, not in all courses")
-    const waiting = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(courseId));
-    const inIntake = sides.reduce((n, g) => n + (g.homeStudents ?? 0), 0);
-    const missing = (cal: "coe" | "voe") => <div className={`rounded-md p-2 ${cal === "coe" ? "bg-primary-50/60" : "bg-sky-50/70"}`}>
-      <p className="mb-1 text-xs font-semibold text-foreground-800">{cal === "coe" ? "CoE" : "VoE"} batch</p>
-      <p className="rounded border border-dashed border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900">Not set up yet: it needs the {cal === "coe" ? "CoE" : "VoE"} master calendar and the {cal === "coe" ? "CoE" : "VoE"} batch week: its classes, rooms, trainers and times.</p>
-      {canManage ? <div className="mt-1 flex flex-wrap gap-1">
+    const missing = (cal: "coe" | "voe") => <div className="space-y-2 text-xs">
+      <p className="rounded border border-dashed border-amber-300 bg-amber-50 p-2 text-amber-900">Not set up yet: it needs the {cal === "coe" ? "CoE" : "VoE"} master calendar and the {cal === "coe" ? "CoE" : "VoE"} batch week: its classes, rooms, trainers and times.</p>
+      {canManage ? <div className="flex flex-wrap gap-1">
         <Link to={`/admin/lms/courses?course=${encodeURIComponent(courseId)}&setup=1`} className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700">Finish setup</Link>
         <button type="button" disabled={onboarding === courseId} onClick={() => void onboard(courseId, code)} className="rounded border border-background-300 bg-background-50 px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{onboarding === courseId ? "Creating…" : `Create the ${cal === "coe" ? "CoE" : "VoE"} batch`}</button>
       </div> : null}
@@ -318,96 +319,132 @@ export default function CohortsPage() {
       for (const r of rows.filter((x) => x.courseId === courseId && !grouped.has(x.id) && !x.members)) await supabase.rpc("cohort_delete", { p_cohort: r.id });
       await load();
     };
-    return <div key={key} className="overflow-hidden rounded-lg border border-primary-200 bg-white" data-testid="cohort-group">
-      <div className="flex flex-wrap items-center gap-2 bg-primary-50/70 px-3 py-2">
-        <button type="button" aria-expanded={open} aria-label={`${open ? "Fold" : "Open"} the ${code} intake`} onClick={() => setFolded((f) => ({ ...f, [key]: open }))}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
-          <i className={`ri-arrow-right-s-line text-lg text-foreground-500 transition ${open ? "rotate-90" : ""}`} aria-hidden="true" />
-          <span className="font-semibold text-foreground-950">{code} intake</span>
-
-          {/* STUDENT-COUNTS (owner 2026-12-01: "2 not assigned should come with the student count"): students in the intake (each once) and those to assign. */}
-          <span className="w-full text-xs text-foreground-600 sm:w-auto">Starts <b>{fmt(start)}</b> · {inIntake} student{inIntake === 1 ? "" : "s"}
-            {waiting.length ? <b role="link" tabIndex={0} className="cursor-pointer text-amber-800 underline" onClick={(e) => { e.stopPropagation(); openAssign(courseId); }}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); openAssign(courseId); } }}> · {waiting.length} student{waiting.length === 1 ? "" : "s"} to assign</b> : null}</span>
-        </button>
-        {/* INTAKE-VIEW (owner, 2026-12-01): CoE shown first; VoE or All on a click, so the admin can pick. */}
-        <div role="group" aria-label="Show" className="inline-flex overflow-hidden rounded-md border border-background-300 text-[11px] font-bold">
-          {(["coe", "voe", "all"] as const).map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => setViews((m) => ({ ...m, [key]: v }))}
-            className={`px-2 py-0.5 ${view === v ? (v === "voe" ? "bg-sky-700 text-white" : v === "coe" ? "bg-primary-600 text-white" : "bg-foreground-800 text-white") : v === "voe" ? "bg-sky-50 text-sky-800 hover:bg-sky-100" : v === "coe" ? "bg-primary-50 text-primary-800 hover:bg-primary-100" : "bg-background-50 text-foreground-700 hover:bg-background-100"}`}>
-            {v === "coe" ? "CoE" : v === "voe" ? "VoE" : "All"}</button>)}
-        </div>
-        {canManage ? <button type="button" disabled={!!rolling} onClick={() => void rollAll()} title="Add the next cycles of the master calendars to the Regular and Prerequisite batches (18 months ahead)"
-          className="rounded border border-background-300 bg-background-50 px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{rolling ? "Adding cycles…" : "Keep running"}</button> : null}
-        {canManage && !members ? <button type="button" className="text-xs font-semibold text-red-700 hover:underline"
-          onClick={() => { if (window.confirm(`Remove the ${code} intake with its CoE and VoE batches? Nobody is in it; their classes are removed with them.`)) void removeAll(); }}>Remove intake</button> : null}
+    const cal = pickIntake[courseId] ?? (coe || !voe ? "coe" : "voe");
+    const g = cal === "coe" ? coe : voe;
+    const name = cal === "coe" ? "CoE" : "VoE";
+    const catchUps = g ? (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x) : [];
+    const lines: { c: Cohort | undefined; kind: string; follows: string }[] = g ? [
+      { c: batchOf(g, "regular"), kind: "Regular", follows: `Master ${name} calendar` },
+      ...(hasPrereq[courseId] ? [{ c: batchOf(g, "prerequisite"), kind: "PreReq", follows: `Master ${name} PreReq calendar` }] : []),
+      ...catchUps.map((c) => ({ c, kind: "Catch-up", follows: "Its own dates" })),
+    ] : [];
+    const item = g ? (pickItem[g.id] && (pickItem[g.id] === "calendar" || lines.some((l) => l.c?.id === pickItem[g.id])) ? pickItem[g.id] : lines.find((l) => l.c)?.c?.id ?? "calendar") : "";
+    const studentsOf = (c: Cohort) => Math.max(c.members, activity[c.id]?.students ?? 0);
+    const on = (yes: boolean, side: "coe" | "voe") => `mb-1 flex w-full flex-col rounded-lg border-l-4 px-2 py-2 text-left ${yes ? (side === "coe" ? "border-primary-500 bg-primary-50" : "border-sky-600 bg-sky-50") : "border-transparent hover:bg-background-100"}`;
+    const col = "rounded-xl border border-background-200 bg-background-50 shadow-sm";
+    const head = "flex items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs font-semibold uppercase text-foreground-500";
+    const tag = (side: "coe" | "voe") => <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${side === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{side === "coe" ? "CoE" : "VoE"}</span>;
+    // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): column widths only; no configurable value.
+    // DETAIL-RIGHT (owner, 2026-12-02: "intake a small vertical column, then batches, then the batch's detail: units plan, students").
+    return <div data-testid="cohort-group" className="grid gap-3 lg:grid-cols-[128px_minmax(200px,250px)_minmax(0,1fr)] lg:items-start">
+      <div className={col}>
+        <div className={head}><span>Intakes</span></div>
+        <ul className="p-1.5">{(["coe", "voe"] as const).map((side) => {
+          const x = side === "coe" ? coe : voe;
+          // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): student count shown on the intake; no configurable value.
+          const n = x?.homeStudents ?? 0;
+          return <li key={side}><button type="button" aria-current={side === cal ? "true" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={on(side === cal, side)}>
+            <span className="flex items-center gap-1.5">{tag(side)}<span className="text-sm font-semibold text-foreground-950">Intake</span></span>
+            <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
+          </button></li>;
+        })}</ul>
+        {canManage ? <div className="flex flex-col items-start gap-1 border-t border-background-200 px-2 py-2 text-[11px]">
+          <button type="button" disabled={!!rolling} onClick={() => void rollAll()} title="Add the next cycles of the master calendars to the Regular and Prerequisite batches (18 months ahead)"
+            className="font-semibold text-primary-700 hover:underline disabled:opacity-50"><i className="ri-repeat-line mr-1" aria-hidden="true" />{rolling ? "Adding cycles…" : "Keep running"}</button>
+          {!members ? <button type="button" className="font-semibold text-red-700 hover:underline"
+            onClick={() => { if (window.confirm(`Remove the ${code} intake with its CoE and VoE batches? Nobody is in it; their classes are removed with them.`)) void removeAll(); }}><i className="ri-delete-bin-line mr-1" aria-hidden="true" />Remove intake</button> : null}
+        </div> : null}
       </div>
-      {/* INTAKE-TABLE (owner, 2026-12-01): a proper group-by without clutter, and Active / Inactive in one click from a drop-down:
-          one table, grouped by CoE and VoE, a row per batch (Regular, PreReq, Catch-up) with what it follows, its dates, students,
-          classes and an Active / Inactive status. */}
-      {/* // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): Not assigned shown to Admins / RTO Managers inside the open intake; no configurable value. */}
-      {open && canManage && waiting.length && enrolOpts ? <NotAssigned courseId={courseId} code={code} students={waiting} options={enrolOpts}
-        onEnrolled={async (label) => { setError(""); setNotice(label); await load(); }} onError={(m) => { setNotice(""); setError(m); }} /> : null}
-      {open ? <div className="overflow-x-auto p-3"><table className="w-full min-w-[760px] text-left text-sm">
-        <thead className="text-[11px] uppercase text-foreground-500"><tr>
-          <th className="px-2 py-1.5">Batch</th><th className="px-2 py-1.5">Follows</th><th className="px-2 py-1.5">Dates</th>
-          <th className="px-2 py-1.5 text-right">Students</th><th className="px-2 py-1.5 text-right">Classes</th><th className="px-2 py-1.5">Active</th><th className="px-2 py-1.5" /></tr></thead>
-        {(["coe", "voe"] as const).filter((cal) => view === "all" || view === cal).map((cal) => {
-          const g = cal === "coe" ? coe : voe;
-          const name = cal === "coe" ? "CoE" : "VoE";
-          if (!g) return <tbody key={cal}><tr className="border-t border-background-200 bg-background-100/60"><td colSpan={7} className="px-2 py-1.5 text-xs font-bold text-foreground-800">{name}</td></tr>
-            <tr><td colSpan={7} className="px-2 py-2">{missing(cal)}</td></tr></tbody>;
-          const catchUps = (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).map((id) => rows.find((r) => r.id === id)).filter((x): x is Cohort => !!x);
-          const lines: { c: Cohort | undefined; kind: string; follows: string }[] = [
-            { c: batchOf(g, "regular"), kind: "Regular", follows: `Master ${name} calendar` },
-            ...(hasPrereq[courseId] ? [{ c: batchOf(g, "prerequisite"), kind: "PreReq", follows: `Master ${name} PreReq calendar` }] : []),
-            ...catchUps.map((c) => ({ c, kind: "Catch-up", follows: "Its own dates" })),
-          ];
-          return <tbody key={cal}>
-            <tr className="border-t border-background-200 bg-background-100/60"><td colSpan={7} className="px-2 py-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${cal === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{name}</span>
-                {canManage ? <button type="button" disabled={addingCatchUp === g.id} onClick={() => void addCatchUp(g)}
-                  className="rounded border border-background-300 bg-background-50 px-1.5 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-background-100 disabled:opacity-50">{addingCatchUp === g.id ? "Adding…" : `+ ${name} catch-up batch`}</button> : null}
-              </div></td></tr>
-            {lines.map(({ c, kind, follows }, i) => {
-              if (!c) return <tr key={kind + i} className="border-t border-background-100"><td className="px-2 py-1.5 text-foreground-500">{kind}</td><td colSpan={6} className="px-2 py-1.5 text-xs text-foreground-500">Not made yet.</td></tr>;
-              const held = !!inactive[c.id];
-              return <tr key={c.id} className={`border-t border-background-100 align-top ${held ? "opacity-60" : ""} ${c.id === selected ? "bg-primary-50" : "hover:bg-background-50"}`}>
-                <td className="px-2 py-1.5"><button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} className="text-left">
-                  <span className="block font-semibold text-foreground-950 hover:text-primary-700">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
-                  <span className="block max-w-[16rem] truncate text-xs text-foreground-500">{c.name}</span></button>
-                  {canManage && kind === "Catch-up" ? <button type="button" onClick={() => { setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); }}
-                    className="mt-0.5 text-[11px] font-semibold text-primary-700 hover:underline">+ Unit</button> : null}
-                  {canManage && kind === "PreReq" && !c.units ? <button type="button" onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}
-                    className="mt-0.5 text-[11px] font-semibold text-primary-700 hover:underline">+ Units</button> : null}</td>
-                <td className="px-2 py-1.5 text-xs text-foreground-700">{follows}</td>
-                <td className="whitespace-nowrap px-2 py-1.5 text-xs">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{c.members}</td>
-                <td className="px-2 py-1.5 text-right tabular-nums">{c.classes ?? 0}</td>
-                <td className="px-2 py-1.5">
-                  {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): Active while a student is in the batch, else Inactive; fixed. */}
-                  <StatusChip students={Math.max(c.members, activity[c.id]?.students ?? 0)} held={held} />
-                  {canManage && (held || !(Math.max(c.members, activity[c.id]?.students ?? 0))) ? <button type="button" disabled={toggling === c.id} onClick={() => void setActive(c, held)}
-                    title={held ? "Put its classes back" : "Its future classes wait and its rooms and trainers are free for other batches"}
-                    className="mt-0.5 block text-[11px] font-semibold text-foreground-600 hover:underline disabled:opacity-50">{toggling === c.id ? "…" : held ? "Resume classes" : "Put on hold"}</button> : null}</td>
-                <td className="px-2 py-1.5 text-right">{canManage && !c.members ? <button type="button" title="Remove" aria-label={`Remove ${c.name}`}
-                  onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
-                  className="rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}</td>
-              </tr>;
-            })}
-            {catchNeed[g.id]?.length ? <tr><td colSpan={7} className="px-2 py-1.5"><div className="rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
-              <p className="text-[11px] font-semibold text-red-800">Needs catch-up ({catchNeed[g.id].length})</p>
-              <ul className="mt-1 space-y-1">{catchNeed[g.id].map((n) => <li key={n.enrolmentId + n.unitId} className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="min-w-0 flex-1 truncate"><b>{n.student}</b> · {n.code}{n.catchUpRow ? <span className="text-foreground-500"> (class {fmt(n.catchUpStart)} – {fmt(n.catchUpEnd)})</span> : null}</span>
-                {canManage ? <button type="button" className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700"
-                  onClick={() => { if (n.catchUpRow) void assignExisting(g, n); else { setCreating({ type: "catch_up", course: g.courseId, group: g, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } }}>
-                  {n.catchUpRow ? "Assign" : "Assign…"}</button> : null}
-              </li>)}</ul></div></td></tr> : null}
-          </tbody>;
-        })}
-      </table></div> : null}
-      {open ? sides.filter((g) => view === "all" || view === g.calendar).map((g) => <div key={g.id}>{calendarBlock(g, CAL(g))}</div>) : null}
+      <div className={col}>
+        <div className={head}><span className="flex items-center gap-1.5">{tag(cal)} Batches</span>
+          {canManage && g ? <button type="button" disabled={addingCatchUp === g.id} onClick={() => void addCatchUp(g)} title={`Add a ${name} catch-up batch`}
+            className="normal-case text-primary-700 hover:underline disabled:opacity-50">{addingCatchUp === g.id ? "Adding…" : "+ Catch-up"}</button> : null}</div>
+        {!g ? <div className="p-2">{missing(cal)}</div> : <ul className="p-2">
+          {lines.map(({ c, kind, follows }, i) => !c ? <li key={kind + i} className="px-3 py-2.5 text-sm text-foreground-500">{kind}: not made yet</li>
+            : <li key={c.id}><button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+                  <StatusChip students={studentsOf(c)} held={!!inactive[c.id]} /></span>
+                <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"} · {c.members} student{c.members === 1 ? "" : "s"}</span>
+                <span className="block text-[11px] text-foreground-400">{follows === "Its own dates" ? "Its own dates" : `Follows ${follows}`}</span></span>
+              <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
+            </button></li>)}
+          <li className="mt-1 border-t border-background-200 pt-1"><button type="button" aria-current={item === "calendar" ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: "calendar" }))}
+            className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === "calendar" ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"}`}>
+            <i className="ri-calendar-line text-foreground-600" aria-hidden="true" /><span className="flex-1 text-sm font-semibold text-foreground-950">Full calendar</span>
+            <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" /></button></li>
+        </ul>}
+        {g && catchNeed[g.id]?.length ? <div className="m-2 rounded-md border border-red-200 bg-white p-2" aria-label="Needs catch-up">
+          <p className="text-[11px] font-semibold text-red-800">Needs catch-up ({catchNeed[g.id].length})</p>
+          <ul className="mt-1 space-y-1">{catchNeed[g.id].map((n) => <li key={n.enrolmentId + n.unitId} className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="min-w-0 flex-1 truncate"><b>{n.student}</b> · {n.code}{n.catchUpRow ? <span className="text-foreground-500"> (class {fmt(n.catchUpStart)} – {fmt(n.catchUpEnd)})</span> : null}</span>
+            {canManage ? <button type="button" className="rounded bg-primary-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-primary-700"
+              onClick={() => { if (n.catchUpRow) void assignExisting(g, n); else { setCreating({ type: "catch_up", course: g.courseId, group: g, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } }}>
+              {n.catchUpRow ? "Assign" : "Assign…"}</button> : null}
+          </li>)}</ul></div> : null}
+      </div>
+      {g ? <div className={`${col} min-w-0 p-4`} aria-label="Batch detail">
+        {item === "calendar" ? <>
+          <p className="mb-1 flex items-center gap-1.5 font-semibold text-foreground-950">{tag(cal)} Full calendar</p>
+          {calendarBlock(g, name, true) ?? <p className="text-sm text-foreground-500">Loading the calendar…</p>}
+        </> : (() => {
+          const l = lines.find((x) => x.c?.id === item);
+          if (!l?.c) return null;
+          const c = l.c;
+          const held = !!inactive[c.id];
+          const act = "inline-flex items-center gap-1 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
+          return <>
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              {tag(cal)}<span className="font-semibold text-foreground-950">{l.kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
+              <StatusChip students={studentsOf(c)} held={held} />
+              <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"} · {c.members} student{c.members === 1 ? "" : "s"}</span>
+              <span className="ml-auto flex flex-wrap gap-1.5">
+                {canManage && c.type === "catch_up" ? <button type="button" className={act} onClick={() => { setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); }}>
+                  <i className="ri-add-line" aria-hidden="true" />Add a unit</button> : null}
+                {canManage && c.type === "prerequisite" && !c.units ? <button type="button" className={act} onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}>
+                  <i className="ri-add-line" aria-hidden="true" />Add units</button> : null}
+                <button type="button" className={act} onClick={() => setSelected(c.id)} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
+              </span>
+            </div>
+            {/* Only a Regular batch shows the intake's booked week: PreReq and Catch-up batches can share that intake record, and their
+                classes are set per unit (Units & students). */}
+            {c.type === "regular" && weekOf[c.id] ? <WeeklyClassBooking key={weekOf[c.id]} intakeId={weekOf[c.id]} courseId={courseId} load={cal} canEdit={false} view />
+              : <p className="rounded-lg border border-dashed border-background-300 p-4 text-sm text-foreground-500">{c.type === "regular" ? "No weekly classes for this batch yet."
+                : <>This batch&rsquo;s classes are set per unit. <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setSelected(c.id)}>Open Units &amp; students</button></>}</p>}
+          </>;
+        })()}
+      </div> : null}
     </div>;
+  };
+
+  /** BATCH-DETAIL-BELOW: a batch's status, actions and full detail (units, students); on the page under the columns, or in its window. */
+  const batchPanel = (c: Cohort, inWindow = false) => {
+    const g = cohortGroups.find((x) => (x.catchUps ?? []).includes(c.id) || Object.values(x.batches).includes(c.id));
+    const held = !!inactive[c.id];
+    const students = Math.max(c.members, activity[c.id]?.students ?? 0);
+    const act = "inline-flex items-center gap-1 rounded-md border border-background-300 bg-background-50 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
+    const leave = () => { if (inWindow) setSelected(""); };
+    return <>
+      <div className="mb-3 flex flex-wrap items-center gap-2 border-b border-background-200 pb-3">
+        <StatusChip students={students} held={held} />
+        <span className="text-xs text-foreground-600">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"} · {c.classes ?? 0} classes</span>
+        <span className="ml-auto flex flex-wrap gap-1.5">
+          {/* // rule-policy: technical batch-on-hold 2026-12-01 owner (BATCH-ON-HOLD): hold / resume a batch nobody is in; the server checks it. */}
+          {canManage && (held || !students) ? <button type="button" disabled={toggling === c.id} onClick={() => void setActive(c, held)} className={act}
+            title={held ? "Put its classes back" : "Its future classes wait and its rooms and trainers are free for other batches"}>
+            <i className={held ? "ri-play-circle-line" : "ri-pause-circle-line"} aria-hidden="true" />{toggling === c.id ? "…" : held ? "Resume classes" : "Put on hold"}</button> : null}
+          {canManage && !c.members ? <button type="button" className={`${act} text-red-700 hover:bg-red-50`}
+            onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) { leave(); void remove(c); } }}>
+            <i className="ri-delete-bin-line" aria-hidden="true" />Remove</button> : null}
+        </span>
+      </div>
+      <CohortDetail key={c.id} cohort={c} canManage={canManage} inIntake={grouped.has(c.id)} onChanged={load}
+        needs={g ? catchNeed[g.id] ?? [] : []}
+        onAddUnit={g && c.type === "catch_up" ? () => { leave(); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); } : undefined}
+        // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
+        onAssignNeed={g ? (n) => { leave(); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } : undefined} />
+    </>;
   };
 
   // BATCH-ON-HOLD (owner, 2026-12-01: "allow activating and deactivating a batch so its resources get free when it is not in use"):
@@ -420,7 +457,8 @@ export default function CohortsPage() {
   useEffect(() => {
     if (!rowIds) { setInactive({}); return; }
     let live = true;
-    void supabase.from("intake_batches").select("id,is_active").in("id", rowIds.split(",")).then(({ data }) => {
+    void supabase.from("intake_batches").select("id,is_active,intake_id").in("id", rowIds.split(",")).then(({ data }) => {
+      if (live) setWeekOf(Object.fromEntries(((data ?? []) as { id: string; intake_id: string | null }[]).filter((x) => x.intake_id).map((x) => [x.id, x.intake_id as string])));
       if (live) setInactive(Object.fromEntries(((data ?? []) as { id: string; is_active: boolean | null }[]).filter((x) => x.is_active === false).map((x) => [x.id, true])));
     });
     void supabase.rpc("batch_activity", { p_batches: rowIds.split(",") }).then(({ data }) => { if (live && data) setActivity(data as typeof activity); });
@@ -473,7 +511,7 @@ export default function CohortsPage() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohort / Intake</h1>
-          <p className="mt-1 max-w-3xl text-sm text-foreground-600">Each course has <b>one intake per calendar</b> (CoE / VoE) that students join any time, including students imported from aXcelerate. It holds a <b>Regular</b> and a <b>Prerequisite</b> batch that keep running cycle after cycle (master calendar and weekly class times), and <b>Catch-up</b> batches for exceptions. Fold an intake with its arrow.</p></div>
+          <p className="mt-1 text-sm text-foreground-600">Pick a course to see its CoE and VoE intakes and their batches.</p></div>
       </header>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
@@ -492,79 +530,100 @@ export default function CohortsPage() {
           created"): courses without an intake are not listed; a finished one is offered here to create its intakes. */}
       {/* WIZARD-ONLY (owner 2026-12-01: "if setup is not finished we must bring the user to the wizard only, nothing else"): an
           unfinished course shows nothing here but the way into its setup wizard. */}
-      {/* STUDENT-COUNTS (owner 2026-12-01: "move the count of students waiting to the top so users see how many are in the queue"). */}
+      {/* CLEAN-TOP (owner, 2026-12-02: "make it look clean"): what needs doing is one row of small chips; a chip with names opens its list. */}
       {(() => {
-        // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students waiting for a batch, at the top of the page; no configurable value.
+        // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students waiting, setups to finish and intakes to create, as chips; no configurable value.
         const hasIntake = (id: string) => cohortGroups.some((x) => x.courseId === id);
-        const withCourse = (enrolOpts?.students ?? []).filter((x) => x.courses.some(hasIntake));
-        const noIntake = (enrolOpts?.students ?? []).filter((x) => x.courses.length && !x.courses.some(hasIntake));
-        const noCourse = (enrolOpts?.students ?? []).filter((x) => !x.courses.length);
-        const n = withCourse.length;
+        const students = enrolOpts?.students ?? [];
+        const n = students.filter((x) => x.courses.some(hasIntake)).length;
+        const noIntake = students.filter((x) => x.courses.length && !x.courses.some(hasIntake));
+        const noCourse = students.filter((x) => !x.courses.length);
         const codeOf = (id: string) => courses.find((c) => c.id === id)?.code ?? "";
-        return (n || noCourse.length || noIntake.length) && canManage ? <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" data-testid="assign-queue">
-          {n ? <p><i className="ri-user-add-line mr-1" aria-hidden="true" /><b>{n} student{n === 1 ? "" : "s"} waiting for a batch.</b> Open the course marked &ldquo;to assign&rdquo;, then Assign batch.</p> : null}
-          {noIntake.length ? <p><i className="ri-time-line mr-1" aria-hidden="true" /><b>{noIntake.length} waiting for their course setup:</b>{" "}
-            {noIntake.map((x, k) => <span key={x.studentId}>{k ? ", " : ""}<Link to={`/admin/students/${x.studentId}`} className="font-semibold underline hover:text-primary-700">{x.name}</Link> ({x.courses.map(codeOf).join(", ")})</span>)}.
-            {" "}Finish that course&rsquo;s setup; they then show in its intake.</p> : null}
-          {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): students with no course are listed here, not under every course; no configurable value. */}
-          {noCourse.length ? <p><i className="ri-question-line mr-1" aria-hidden="true" /><b>{noCourse.length} student{noCourse.length === 1 ? " has" : "s have"} no course yet:</b>{" "}
-            {noCourse.map((x, k) => <span key={x.studentId}>{k ? ", " : ""}<Link to={`/admin/students/${x.studentId}`} className="font-semibold underline hover:text-primary-700">{x.name}</Link></span>)}.
-            {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): guidance wording only; no configurable value. */}
-            {" "}Open the student and use Enrol in course; they then show in that course.</p> : null}
-        </div> : null;
-      })()}
-      {(() => {
         const unfinished = ready ? groups.filter((g) => ready[g.id] === false) : [];
-        return unfinished.length ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <p className="font-semibold">Setup not finished: finish the course setup wizard first.</p>
-          <div className="mt-2 flex flex-wrap gap-2">{unfinished.map((g) => canManage
-            ? <Link key={g.id} to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700">
-                Continue {g.code} setup <i className="ri-arrow-right-line" aria-hidden="true" /></Link>
-            : <span key={g.id} className="rounded-md bg-white px-3 py-1.5 text-xs font-semibold">{g.code}: an RTO Manager finishes its setup</span>)}</div>
-        </div> : null;
-      })()}
-      {(() => {
-        const waiting = groups.filter((g) => !cohortGroups.some((x) => x.courseId === g.id) && ready?.[g.id]);
-        return canManage && waiting.length ? <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <span className="font-semibold">Setup finished, no intake yet:</span>
-          {waiting.map((g) => <button key={g.id} type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
+        const toCreate = groups.filter((g) => !hasIntake(g.id) && ready?.[g.id]);
+        const chip = "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold";
+        const amber = `${chip} border-amber-300 bg-amber-50 text-amber-900`;
+        const names = (label: string, list: typeof students, note: string) => <details className="relative">
+          <summary className={`${amber} cursor-pointer list-none hover:bg-amber-100`}>{label} <i className="ri-arrow-down-s-line" aria-hidden="true" /></summary>
+          <div className="absolute left-0 z-20 mt-1 w-72 rounded-lg border border-background-200 bg-white p-2 text-xs shadow-lg">
+            <ul className="space-y-1">{list.map((x) => <li key={x.studentId}><Link to={`/admin/students/${x.studentId}`} className="font-semibold text-primary-700 hover:underline">{x.name}</Link>
+              {x.courses.length ? <span className="text-foreground-500"> · {x.courses.map(codeOf).join(", ")}</span> : null}</li>)}</ul>
+            <p className="mt-1.5 text-foreground-500">{note}</p>
+          </div>
+        </details>;
+        if (!canManage || !(n || noIntake.length || noCourse.length || unfinished.length || toCreate.length)) return null;
+        return <div className="flex flex-wrap items-center gap-2" data-testid="assign-queue">
+          {n ? <span className={amber} title="Pick a course marked 'to assign', then Assign batch"><i className="ri-user-add-line" aria-hidden="true" />{n} waiting for a batch</span> : null}
+          {noIntake.length ? names(`${noIntake.length} waiting for course setup`, noIntake, "Finish that course's setup; they then show in its intake.") : null}
+          {/* // rule-policy: technical student-counts 2026-12-01 owner (COURSE-ONLY): guidance wording only; no configurable value. */}
+          {noCourse.length ? names(`${noCourse.length} without a course`, noCourse, "Open the student and use Enrol in course.") : null}
+          {unfinished.map((g) => <Link key={g.id} to={`/admin/lms/courses?course=${encodeURIComponent(g.id)}&setup=1`} className={`${chip} border-primary-200 bg-primary-50 text-primary-800 hover:bg-primary-100`}
+            title="Setup not finished: continue the course setup wizard">Finish {g.code} setup <i className="ri-arrow-right-line" aria-hidden="true" /></Link>)}
+          {toCreate.map((g) => <button key={g.id} type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
             title="Creates the CoE and VoE intakes from their master calendars: Regular, Prerequisite (when the course has prerequisite units) and Catch-up batches"
-            className="rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{onboarding === g.id ? "Creating…" : `Create ${g.code} intakes`}</button>)}
-        </div> : null;
+            className={`${chip} border-primary-600 bg-primary-600 text-white hover:bg-primary-700 disabled:opacity-60`}>{onboarding === g.id ? "Creating…" : `Create ${g.code} intakes`}</button>)}
+        </div>;
       })()}
-      <div className="space-y-3">
-        {groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false)).map((g) => {
-          const has = g.rows.length > 0 || cohortGroups.some((x) => x.courseId === g.id) || !!importWaiting[g.id];
-          // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): "move the count of students waiting to the top"; no configurable value.
-          const toAssign = (enrolOpts?.students ?? []).filter((x) => x.courses.includes(g.id)).length;
-          return <section key={g.id} className="rounded-xl border border-background-200 bg-background-50 shadow-sm">
-            <button type="button" aria-expanded={isOpen(g.id, has)} onClick={() => setOpen((o) => ({ ...o, [g.id]: !isOpen(g.id, has) }))} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">
+      {/* COURSE-COLUMNS (owner, 2026-12-02: "make it vertical columns like the rest of the application pages"): courses in a column on the
+          left (as on Units), the chosen course's intakes on the right. */}
+      {(() => {
+        const visible = groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false));
+        const q = courseQuery.trim().toLowerCase();
+        const listed = q ? visible.filter((g) => `${g.code} ${g.name}`.toLowerCase().includes(q)) : visible;
+        const g = visible.find((x) => x.id === pickCourse) ?? visible[0];
+        // rule-policy: technical student-counts 2026-12-01 owner (STUDENT-COUNTS): students to assign per course; no configurable value.
+        const toAssignOf = (id: string) => (enrolOpts?.students ?? []).filter((x) => x.courses.includes(id)).length;
+        const countsOf = (id: string) => {
+          const mine = cohortGroups.filter((x) => x.courseId === id);
+          // rule-policy: technical course-students 2026-12-01 owner (COURSE-STUDENTS): count shown on the course; fixed, no configurable value.
+          const n = mine.reduce((sum, x) => sum + (x.homeStudents ?? 0), 0);
+          return `${mine.length} intake${mine.length === 1 ? "" : "s"} · ${n} student${n === 1 ? "" : "s"}`;
+        };
+        if (!visible.length) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No intakes yet. A course's CoE and VoE intakes are created when its setup is finished (Courses).</p>;
+        const toAssign = toAssignOf(g.id);
+        // rule-policy: technical course-columns 2026-12-02 owner (COURSE-COLUMNS): layout widths only; no configurable value.
+        return <div className="grid gap-4 lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)] lg:items-start">
+          <aside className="rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4" aria-label="Courses">
+            <div className="space-y-2 border-b border-background-200 p-3">
+              <p className="text-sm font-semibold text-foreground-950">Courses <span className="font-normal text-foreground-500">({visible.length})</span></p>
+              <input type="search" value={courseQuery} onChange={(e) => setCourseQuery(e.target.value)} placeholder="Search courses…" aria-label="Search courses"
+                className="w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm" />
+            </div>
+            <ul className="max-h-[70vh] overflow-y-auto p-2">
+              {listed.map((c) => {
+                const on = c.id === g.id;
+                const n = toAssignOf(c.id);
+                return <li key={c.id}><button type="button" aria-current={on ? "true" : undefined} onClick={() => setPickCourse(c.id)}
+                  className={`mb-1 flex w-full items-start gap-2 rounded-lg border-l-4 px-3 py-2 text-left ${on ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-foreground-950">{c.code}</span>
+                    <span className="block text-xs text-foreground-700">{c.name}</span>
+                    <span className="mt-0.5 block text-[11px] text-foreground-500">{countsOf(c.id)}</span>
+                  </span>
+                  {n ? <span className="shrink-0 rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">{n} to assign</span> : null}
+                </button></li>;
+              })}
+              {!listed.length ? <li className="p-3 text-sm text-foreground-500">No course matches.</li> : null}
+            </ul>
+          </aside>
+          <section className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-2.5 shadow-sm">
               <span className="rounded-md bg-primary-600 px-2 py-0.5 text-xs font-bold text-white">{g.code}</span>
               <span className="font-semibold text-foreground-950">{g.name}</span>
-              {ready && !ready[g.id] ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Setup not finished</span> : null}
-              {toAssign ? <span role="link" tabIndex={0} title="Open the students to assign" onClick={(e) => { e.stopPropagation(); openAssign(g.id); }}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.stopPropagation(); openAssign(g.id); } }}
-                className="cursor-pointer rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white hover:bg-amber-600">{toAssign} to assign <i className="ri-arrow-right-line" aria-hidden="true" /></span> : null}
-              <span className="ml-auto text-xs text-foreground-600">{(() => {
-                // COURSE-STUDENTS (owner 2026-12-01: "it says 0 imported; it must show how many students are in this course"): the students of
-                // the course's intakes (imported ones included), and those still waiting to be placed.
-                const mine = cohortGroups.filter((x) => x.courseId === g.id);
-                // rule-policy: technical course-students 2026-12-01 owner (COURSE-STUDENTS): count shown on the course card; fixed, no configurable value.
-                const n = mine.reduce((sum, x) => sum + (x.homeStudents ?? 0), 0);
-                return `${mine.length} intake${mine.length === 1 ? "" : "s"} · ${n} student${n === 1 ? "" : "s"}${importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}`; })()}</span>
-              <i className={`ri-arrow-down-s-line text-lg text-foreground-500 transition ${isOpen(g.id, has) ? "rotate-180" : ""}`} aria-hidden="true" />
-            </button>
-            {isOpen(g.id, has) ? <div className="space-y-4 border-t border-background-200 p-4">
+              {toAssign ? <button type="button" title="Open the students to assign" onClick={() => openAssign(g.id)}
+                className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white hover:bg-amber-600">{toAssign} to assign <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+              <span className="ml-auto text-xs text-foreground-600">{countsOf(g.id)}{importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}</span>
+            </div>
+            <div className="space-y-3">
               {(() => {
                 // ONE-ROLLING-INTAKE (owner, 2026-12-01): one intake per course and CoE / VoE; imported students join it too
                 const regular = cohortGroups.filter((x) => x.courseId === g.id);
                 const calendarsTaken = new Set(regular.map((x) => x.calendar));
                 return <>
                   <div className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-foreground-900">Intake <span className="font-normal text-foreground-500">(students join any time; the CoE and VoE batches keep running)</span></p>
-                      {canManage && ready?.[g.id] && calendarsTaken.size < 2 ? <button type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
+                    {canManage && ready?.[g.id] && calendarsTaken.size < 2 ? <div className="flex justify-end"> <button type="button" disabled={onboarding === g.id} onClick={() => void onboard(g.id, g.code)}
                         title="Creates the CoE and VoE intakes from their master calendars' first start: Regular, Prerequisite (when the course has prerequisite units) and Catch-up batches"
-                        className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600 disabled:opacity-60">{onboarding === g.id ? "Creating…" : "+ Cohort / Intake"}</button> : null}</div>
+                        className="rounded-md bg-primary-500 px-2.5 py-1 text-xs font-semibold text-background-50 hover:bg-primary-600 disabled:opacity-60">{onboarding === g.id ? "Creating…" : "+ Cohort / Intake"}</button></div> : null}
                     {ready && !ready[g.id] ? <div className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
                       <p className="font-semibold">Setup not finished</p>
                       <p className="mt-0.5">A regular intake needs the course's master calendar and its weekly and daily timetables. Finish the setup first.</p>
@@ -584,11 +643,10 @@ export default function CohortsPage() {
                   </div> : null}
                 </>;
               })()}
-            </div> : null}
-          </section>;
-        })}
-        {!cohortGroups.length ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No intakes yet. A course's CoE and VoE intakes are created when its setup is finished (Courses).</p> : null}
-      </div>
+            </div>
+          </section>
+        </div>;
+      })()}
       {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
       {(() => {
         const code = courses.find((c) => c.id === assignFor)?.code ?? "";
@@ -602,14 +660,7 @@ export default function CohortsPage() {
         </Modal>;
       })()}
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
-        {current ? (() => {
-          const g = cohortGroups.find((x) => (x.catchUps ?? []).includes(current.id) || Object.values(x.batches).includes(current.id));
-          return <CohortDetail cohort={current} canManage={canManage} inIntake={grouped.has(current.id)} onChanged={load}
-            needs={g ? catchNeed[g.id] ?? [] : []}
-            onAddUnit={g && current.type === "catch_up" ? () => { setSelected(""); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: current.id }); setNotice(""); } : undefined}
-      // rule-policy: technical catch-up-detail Places a waiting student in the chosen catch-up batch; the server checks the unit, dates and seats.
-            onAssignNeed={g ? (n) => { setSelected(""); setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: current.id, assign: { enrolmentId: n.enrolmentId, unitId: n.unitId, student: n.student, code: n.code } }); setNotice(""); } : undefined} />;
-        })() : null}
+        {current ? batchPanel(current, true) : null}
       </Modal>
     </div>
   );
@@ -1035,9 +1086,9 @@ function CohortDetail({ cohort, canManage, inIntake = false, onChanged, onAddUni
         <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
       <div className="grid gap-2 sm:grid-cols-3">
         <div className="rounded-lg bg-background-100 p-3"><p className="flex items-center justify-between text-xs text-foreground-500">Dates
-          {masterOnly ? <span className="text-xs text-foreground-500">Follows the master calendar: it can't be changed by hand; use a Catch-up batch for a different plan.</span> : null}
           {canManage && cohort.type === "regular" && !masterOnly && !cohort.members && !move ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setMove({ start: cohort.start?.slice(0, 10) ?? "", reason: "", clash: false })}>Change start</button> : null}</p>
-          <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p></div>
+          <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p>
+          {masterOnly ? <p className="mt-1 text-[11px] text-foreground-500">Follows the master calendar; use a Catch-up batch for a different plan.</p> : null}</div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Classes</p><p className="text-sm font-semibold">{cohort.slot ? slotText(cohort.slot) : cohort.classes ? `${cohort.classes} booked` : "None yet"}</p></div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Students</p><p className="text-sm font-semibold">{cohort.members}{cohort.capacity ? ` of ${cohort.capacity} seats` : ""}</p></div>
       </div>

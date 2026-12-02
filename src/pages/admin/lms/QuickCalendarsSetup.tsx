@@ -157,7 +157,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     <div>{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}</div>
     <div className="flex flex-wrap items-center gap-3">
       {/* REVIEW-CALENDARS (owner, 2026-12-01: "after the AI screen I can't open the master calendars; allow each screen going back"). */}
-      <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Review the master calendars" : "Set the calendars unit by unit instead"}</button>
+      <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button>
       {result ? <Button icon="ri-arrow-right-line" onClick={onDone}>Next: CoE batch</Button>
         : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles} onClick={() => void create()}>{busy ? "Creating…" : "Create Master Calendars with AI"}</Button>}
     </div>

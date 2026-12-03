@@ -145,9 +145,10 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
     const out: string[] = [];
     if (!start) out.push(`Save the ${calendar === "coe" ? "CoE" : "VoE"} master calendar first: this calendar follows its cycles.`);
     out.push(...weekProblems(week, av));
-    if (calendar === "voe" && weekHours(week) > 40) out.push("A VoE week has 40 hours at most.");
+    // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
+    if (week.length && Math.abs(weekHours(week) - target) > 0.01) out.push(`A ${calendar === "voe" ? "VoE" : "CoE"} PreReq week is ${target} h: this one has ${weekHours(week)} h.`);
     return out;
-  }, [start, week, av, calendar]);
+  }, [start, week, av, calendar, target]);
 
   /** Saves the calendar; true when saved. */
   const save = async () => {

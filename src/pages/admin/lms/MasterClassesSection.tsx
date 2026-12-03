@@ -188,7 +188,7 @@ export default function MasterClassesSection({ courseId, calendar, weekOnly = fa
     {canEdit ? <div className="flex items-center justify-end gap-2">
       {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
       <span className="text-xs text-foreground-500" role="status">{dirty ? "Unsaved changes" : ""}</span>
-      <button type="button" disabled={busy || !dirty || missing || (isVoe(calendar) && weekHoursOf(week) > weeklyTarget(calendar) + 0.01)} onClick={() => void save()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save weekly timetable"}</button>
+      <button type="button" disabled={busy || !dirty || missing || Math.abs(weekHoursOf(week) - weeklyTarget(calendar)) > 0.01} onClick={() => void save()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save weekly timetable"}</button>
     </div> : null}
   </section>;
 }

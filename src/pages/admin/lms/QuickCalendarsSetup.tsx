@@ -45,11 +45,13 @@ const WEEK_CALS: { cal: MasterCalendar; name: string; pre: boolean }[] = [
 const isVoeCal = (cal: MasterCalendar) => cal === "voe" || cal === "voe_prereq";
 const weekHrs = (w: WeekRow[]) => w.reduce((n, x) => n + (x.start && x.end && x.end > x.start ? (toMin(x.end) - toMin(x.start)) / 60 : 0), 0);
 const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
-/** The week's hours against its calendar: CoE exactly 20, VoE 40 at most (Business Rules lms.coe / voe_weekly_study_hours). */
+/** The week's hours against its calendar: CoE exactly 20, VoE exactly 40 (Business Rules lms.coe / voe_weekly_study_hours; WEEK-HOURS-EXACT). */
+// rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
 const weekCheck = (cal: MasterCalendar, w: WeekRow[]) => {
   const h = weekHrs(w), target = weeklyTarget(cal);
   if (!w.length) return { h, target, ok: false, block: false };
-  return isVoeCal(cal) ? { h, target, ok: h <= target + 0.01, block: h > target + 0.01 } : { h, target, ok: Math.abs(h - target) < 0.01, block: false };
+  const ok = Math.abs(h - target) < 0.01;
+  return { h, target, ok, block: !ok };
 };
 
 function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, fillNow, onFilled, disabled }: {
@@ -67,7 +69,7 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <i className={(open ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line") + " text-lg text-foreground-500"} aria-hidden="true" />
         <span className="min-w-0"><span className="block font-semibold text-foreground-950">{name}</span>
-          <span className="block text-xs text-foreground-500">{isVoeCal(cal) ? `VoE · ${fmtH(chk.target)} h a week at most` : `CoE · ${fmtH(chk.target)} h a week`} · {rows.length} session{rows.length === 1 ? "" : "s"}</span></span>
+          <span className="block text-xs text-foreground-500">{isVoeCal(cal) ? `VoE · ${fmtH(chk.target)} h a week` : `CoE · ${fmtH(chk.target)} h a week`} · {rows.length} session{rows.length === 1 ? "" : "s"}</span></span>
       </button>
       <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (!rows.length ? "bg-background-100 text-foreground-500" : chk.block ? "bg-red-100 text-red-800" : chk.ok ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900")}>
         {!rows.length ? "Not set" : chk.ok ? `${fmtH(chk.h)} h ✓` : `${fmtH(chk.h)} h of ${fmtH(chk.target)}`}</span>
@@ -76,8 +78,7 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
     </header>
     {open ? <div className="border-t border-background-200 p-2.5">
       {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}
-      {chk.block ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A VoE week has {fmtH(chk.target)} hours at most: this one has {fmtH(chk.h)} h. Shorten or remove a session.</p>
-        : rows.length && !chk.ok ? <p className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">This week has {fmtH(chk.h)} h; the CoE week is {fmtH(chk.target)} h.</p> : null}
+      {chk.block ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
       <WeekClassesTable week={rows} onChange={onChange} av={av} autoFit={false} readOnly={disabled} />
     </div> : null}
   </section>;

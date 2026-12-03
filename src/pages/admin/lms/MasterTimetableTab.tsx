@@ -278,7 +278,8 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
   const need = Math.max(0, ...orderedRows.map((row, index) => row ? perWeek(row, index) ?? 0 : 0));
   /** The most class hours a week an intake can have (VoE hours a week). */
   const maxWeek = LOAD_HOURS.voe;
-  const blocked = busy || !start || !order.length || order.some(row => !(row.weeks > 0)) || master.problems.length > 0;
+  // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
+  const blocked = busy || !start || !order.length || order.some(row => !(row.weeks > 0)) || master.problems.length > 0 || Math.abs(weekHoursOf(week) - weeklyTarget(calendar)) > 0.01;
 
   const small = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-foreground-700 hover:bg-background-100 disabled:opacity-50";
   const fact = (label: string, value: string, warn = false) => <span className="whitespace-nowrap"><span className="text-foreground-500">{label}</span> <b className={warn ? "text-red-700" : "text-foreground-900"}>{value}</b></span>;

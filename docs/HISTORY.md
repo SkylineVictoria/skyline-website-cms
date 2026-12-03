@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### WEEK-HOURS-EXACT (owner: "CoE normal week must be 20 and VoE must be 40, same in PreReq CoE and VoE")
+- Migration 20261203240000_week_hours_exact: `week_hours_problem`; master_week (week and units' own weeks) and prereq_calendar save only at exactly 20 h (CoE, CoE PreReq) / 40 h (VoE, VoE PreReq); VoE was 40 at most, CoE only warned. Frontend: every weekly timetable editor shows the red message and blocks Save until the total is exact.
+- Lab (fresh up): continuous_enrolment 177/177 (2 new checks; VoE above 40 message updated); others as before (phase2_authorization_red 476/477 known; qualification 91/97 / qualification_brief 57/65 on the known Melbourne-vs-UTC clock window). Hosted probe (rolled back): both functions patch, messages right, 0 saved weeks off the rule.
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS.
+
 ### CLASS-RESCHEDULE-SLOTS (owner: "again it allowed me to click a date which doesn't have a slot")
 - Cause: Reschedule worked out free days from Bookings' weekly hours in the browser, while the save also checks holidays, time off on that date, seats, the intake's other classes and the rooms / trainers booked that exact date.
 - Migration 20261203230000_class_reschedule_slots: read-only `class_reschedule_slots(p_session)` lists the dates, starts, rooms and trainers the save accepts (each slot confirmed with class_reschedule_problem). Frontend: RescheduleClassDialog One time offers only those days / starts / rooms / trainers; From here on enables only weekdays with a slot.

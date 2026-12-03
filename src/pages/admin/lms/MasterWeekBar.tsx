@@ -24,9 +24,10 @@ function WeekGrid({ week, onChange, disabled }: { week: MasterWeek; onChange: (w
 
 // rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own.
 export default function MasterWeekBar({ week, onChange, rooms, staff, disabled, target, voe = false }: { week: MasterWeek; onChange: (w: MasterWeek) => void; rooms: Opt[]; staff: Opt[]; disabled: boolean;
-  /** MASTER-WEEK-LOAD: the calendar's hours a week (CoE 20, VoE 40); a VoE week above it cannot be saved. */ target?: number; voe?: boolean }) {
+  /** WEEK-HOURS-EXACT: the calendar's hours a week (CoE 20, VoE 40); any other total cannot be saved. */ target?: number; voe?: boolean }) {
   // rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own.
-  const hrs = weekHoursOf(week), off = target != null && Math.abs(hrs - target) > 0.01, over = voe && target != null && hrs > target + 0.01;
+  const hrs = weekHoursOf(week), off = target != null && Math.abs(hrs - target) > 0.01;
+  // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
   return <section aria-label="Weekly timetable" className="rounded-lg border border-background-200 bg-white px-3 py-3">
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
       <h3 className="text-sm font-semibold text-foreground-950">Weekly timetable: used by every unit below</h3>
@@ -36,15 +37,14 @@ export default function MasterWeekBar({ week, onChange, rooms, staff, disabled, 
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="ml-auto flex gap-2">
         {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
-        <span className="rounded-lg border border-background-200 bg-background-100/60 px-3 py-1.5"><span className="block text-2xs font-semibold uppercase tracking-wide text-foreground-500">Per week</span><b className={"text-base " + (over ? "text-red-700" : off ? "text-amber-700" : "")}>{fmt(hrs)} h</b></span>
+        <span className="rounded-lg border border-background-200 bg-background-100/60 px-3 py-1.5"><span className="block text-2xs font-semibold uppercase tracking-wide text-foreground-500">Per week</span><b className={"text-base " + (off ? "text-red-700" : "")}>{fmt(hrs)} h</b></span>
         {/* // rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own. */}
         {target != null ? <span className="rounded-lg border border-background-200 bg-background-100/60 px-3 py-1.5"><span className="block text-2xs font-semibold uppercase tracking-wide text-foreground-500">{voe ? "VoE" : "CoE"} week</span><b className="text-base">{fmt(target)} h</b></span> : null}
       </div>
     </div>
     {/* // rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own. */}
     <div className="mt-2"><WeekGrid week={week} onChange={onChange} disabled={disabled} /></div>
-    {over ? <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm text-red-700">A VoE week has {fmt(target!)} hours at most: this timetable gives {fmt(hrs)} h. Shorten or remove a session.</p>
-      : off ? <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-sm text-amber-900">This timetable gives {fmt(hrs)} h a week; the {voe ? "VoE" : "CoE"} week is {fmt(target!)} h.</p> : null}
+    {off ? <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-sm text-red-700">A {voe ? "VoE" : "CoE"} week is {fmt(target!)} h: this timetable gives {fmt(hrs)} h. {hrs > target! ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
   </section>;
 }
 

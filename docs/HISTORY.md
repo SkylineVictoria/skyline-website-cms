@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### FINISH-LAST-WEEK (found in the hosted CPC30620 e2e)
+- Frontend only (highest migration 20261203130000). Course setup wizard, last screen (VoE PreReq batch) › Finish: the week on screen was handed to the wizard and Finish ran in the same click with the copy from before it, so the VoE PreReq week was never saved and both intakes were refused ("Save the VoE PreReq calendar"); the CoE PreReq week (handed over one screen earlier) was saved. The on-screen week now goes with the click. Hosted: CPC30620 Finish refused once, nothing else created (CoE PreReq calendar saved).
+- Lab NOT RUN: the lab course has no prerequisite units (no TGA credentials in the lab), so its wizard has no PreReq screens; proved on hosted after the deploy.
+
 ### WEEKEND-ADD (found in the hosted CPC30620 e2e)
 - Frontend only (highest migration 20261203130000, from the other session). Batch week screen (course setup CoE / VoE Regular Batch, Weekly class times): "+ another class" on a Saturday or Sunday added a blank row that stayed hidden (blank weekend rows show only after "+ Add Saturday or Sunday classes", which is not offered once a weekend class exists), so a second weekend class could not be added by hand. Adding a weekend class now shows the weekend. Hosted: the new CPC30620 VoE week auto-filled 38 of 40 h (no free trainer and room for 2 assessment hours on weekdays; the 8 h day cap is an auto-fill suggestion only) and the extra Sunday class could not be added.
 - Lab: weekday availability limited so auto-fill used the weekend; "+ another class" on Sunday shows the new row (8 -> 9 rows).

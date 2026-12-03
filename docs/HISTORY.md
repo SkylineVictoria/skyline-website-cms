@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### NEW-BATCH-MASTER-READ-ONLY (owner: "Regular batch: display the master calendar read only")
+- Frontend only (highest migration still 20261203050000). In New batch › another Regular batch › "Follow the master calendar", the unit calendar is shown read only (the master's dates the new batch follows); "Its own calendar" keeps the editable copy. Checks: type-check, lint, build, offline test:*, business rules PASS; read-only view seen at phone width with mocked data.
+
 ### NEW-BATCH-UNIT-CALENDAR (owner: "still not showing unit calendar", screenshot of New batch › Its own calendar)
 - Frontend only (no migration; highest hosted and local migration 20261203050000). The New batch window now shows the unit calendar under "Its own calendar" (another Regular batch: a copy of the first batch's units and dates, editable before creating); the changes are saved on the new batch when it is made (matched by unit and cycle, batch_calendar_save). First Regular batch of a course: its calendar opens on the batch after it is made. Phone layout: one card per unit with start / end; table from tablet width up. Cycle 1 is labelled.
 - Checks: type-check, lint, build, offline test:*, business rules PASS. Seen in a phone-width preview with mocked data (real AUR30620 dates): renders, an end date change moves the later units. NOT RUN: creating a batch from the live screen.

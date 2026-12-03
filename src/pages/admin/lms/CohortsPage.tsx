@@ -888,7 +888,7 @@ export default function CohortsPage() {
             {([[false, `Follow the master ${newBatch.cal === "coe" ? "CoE" : "VoE"} calendar`, "Its unit dates move when the master calendar is saved."],
               [true, "Its own calendar", newBatch.regularId ? "Starts as a copy of the first batch's dates: change any unit's dates below." : "Starts as a copy of the master's dates: change them on the batch once it is made."]] as const).map(([v, label, help]) =>
               <label key={String(v)} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 text-sm ${!!nb.own === v ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
-                <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy} checked={!!nb.own === v} onChange={() => setNb((s) => ({ ...s, own: v }))} />
+                <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy} checked={!!nb.own === v} onChange={() => { setNb((s) => ({ ...s, own: v })); setDraft([]); }} />
                 <span><b>{label}</b><span className="block text-xs text-foreground-600">{help}</span></span></label>)}
           </fieldset> : null}
           <label className="block text-sm font-semibold text-foreground-900">Name
@@ -904,9 +904,11 @@ export default function CohortsPage() {
               week={pWeek} onChange={setPWeek} onProblems={setPProblems} />
           </> : null}
           {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-OWN-CALENDAR-EDITOR): the new batch's own unit dates, saved when it is made; the server checks them. No configurable value. */}
-          {nb.type === "regular" && nb.own && newBatch.regularId ? <div data-testid="new-batch-own-calendar">
-            <p className="mb-1 text-sm font-semibold text-foreground-900">Its unit calendar</p>
-            <BatchCalendarEditor key={newBatch.regularId} batchId={newBatch.regularId} canEdit={!nb.busy} onDraft={setDraft} /></div> : null}
+          {/* MASTER-READ-ONLY (owner, 2026-12-03: "Regular batch: display the master calendar read only"): following the master shows its dates, not editable. */}
+          {nb.type === "regular" && newBatch.regularId ? <div data-testid={nb.own ? "new-batch-own-calendar" : "new-batch-master-calendar"}>
+            <p className="mb-1 text-sm font-semibold text-foreground-900">{nb.own ? "Its unit calendar" : "Unit calendar (master, read only)"}</p>
+            <BatchCalendarEditor key={newBatch.regularId + (nb.own ? ":own" : ":master")} batchId={newBatch.regularId} canEdit={!!nb.own}
+              onDraft={nb.own ? setDraft : () => undefined} /></div> : null}
           {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={nb.busy} onClick={() => setNewBatch(null)} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold">Cancel</button>

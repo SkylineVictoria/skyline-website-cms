@@ -138,7 +138,7 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
   const hidden = cycles.length - shown.length;
   return <div className="space-y-3" data-testid="batch-calendar-editor">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2">
-      <p className="text-xs text-foreground-600"><b className="text-foreground-900">{onDraft ? "The new batch's own calendar" : "This batch’s own calendar"}</b> · {onDraft ? "a copy of the first batch's dates; change any unit, it is saved when you create the batch" : `the master ${cal.calendar?.toUpperCase() ?? ""} calendar is not changed`}.</p>
+      <p className="text-xs text-foreground-600"><b className="text-foreground-900">{onDraft && !canEdit ? `Master ${cal.calendar === "voe" ? "VoE" : "CoE"} calendar` : onDraft ? "The new batch's own calendar" : "This batch’s own calendar"}</b> · {onDraft && !canEdit ? "read only: the new batch follows these dates, and they move when the master calendar is saved" : onDraft ? "a copy of the first batch's dates; change any unit, it is saved when you create the batch" : `the master ${cal.calendar?.toUpperCase() ?? ""} calendar is not changed`}.</p>
       <div className="flex items-center gap-2">
         {hidden || showDone ? <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setShowDone(!showDone)}>{showDone ? "Hide finished cycles" : `Show finished cycles (${hidden})`}</button> : null}
         {canEdit && !onDraft ? <>

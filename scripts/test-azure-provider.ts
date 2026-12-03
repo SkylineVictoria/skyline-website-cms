@@ -1406,3 +1406,29 @@ test("FRIENDLY-ERRORS: system wording is replaced, messages written for people s
     assert.equal(userErrorMessage(new Error("Choose a unit first.")), "Choose a unit first.");
   } finally { console.error = quiet; }
 });
+
+import { extensionLabel, extensionOf, unitExtension, type ExtensionSource } from "../src/lib/assessment/extension.ts";
+test("ASM-EXTENSION-SHOW: an extension is a due date later than the student would have had; the reason goes to the hover text", () => {
+  const qual = (over: Partial<ExtensionSource>): ExtensionSource => ({ unitId: "u1", title: "CPCCPD2012 Workbook", dueAt: "2027-02-10T12:59:00Z", assignmentDueAt: null, fromQualification: true, override: true, reason: "Medical certificate", ...over });
+  // Qualification row: overridden and due after the unit's end (Melbourne day: 10 Feb 2027 23:59 AEDT)
+  const e = extensionOf(qual({}), "2027-01-29");
+  assert.equal(e?.dueDay, "2027-02-10");
+  assert.deepEqual(extensionLabel(e!), { text: "Assessment extended to 10/02/2027", hover: "Reason: Medical certificate" });
+  assert.equal(extensionOf(qual({ override: false }), "2027-01-29"), null, "unit dates only: no extension");
+  assert.equal(extensionOf(qual({}), "2027-02-10"), null, "an override due on the unit's last day is not an extension");
+  assert.equal(extensionOf(qual({ dueAt: "2027-01-20T12:59:00Z" }), "2027-01-29"), null, "an earlier due date is not an extension");
+  assert.equal(extensionOf(qual({}), null), null, "no unit end yet: nothing to compare with");
+  assert.equal(extensionOf(qual({ unitEnd: "2027-01-29" }), null)?.dueDay, "2027-02-10", "the row's own unit end (Qualification list) when the profile row has none");
+  assert.equal(extensionOf(qual({ unitEnd: "2027-02-10" }), "2027-01-29"), null, "the row's own unit end wins over the profile's");
+  assert.equal(extensionOf(qual({ dueAt: "2027-01-29T14:00:00Z" }), "2027-01-29")?.dueDay, "2027-01-30", "compared on the Melbourne day, not the UTC day");
+  // Older batch assignment: the student's own due date after the assignment's
+  const batch = qual({ fromQualification: false, override: false, assignmentDueAt: "2027-02-01T12:59:00Z", reason: null });
+  assert.equal(extensionLabel(extensionOf(batch, null)!).hover, "No reason recorded");
+  assert.equal(extensionOf({ ...batch, dueAt: "2027-02-01T12:59:00Z" }, null), null, "same as the class: not an extension");
+  // Two assessments in a unit: the latest extension, its title in the hover text
+  const two = [qual({}), qual({ title: "Practical", dueAt: "2027-02-20T12:59:00Z", reason: "Site closed" }), qual({ unitId: "u2" })];
+  const latest = unitExtension(two, "u1", "2027-01-29")!;
+  assert.equal(latest.dueDay, "2027-02-20");
+  assert.equal(extensionLabel(latest, true).hover, "Practical · Reason: Site closed");
+  assert.equal(unitExtension(two, "u3", "2027-01-29"), null);
+});

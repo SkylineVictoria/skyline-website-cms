@@ -4,6 +4,7 @@ import { Badge, Button, Field, Modal, TextArea, TextInput } from "@/pages/admin/
 import { Empty } from "@/pages/admin/components/rto/overlay";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { fmtDateTime, fromLocalInput, STATE_LABEL, toLocalInput } from "@/lib/assessment/api";
+import { extensionLabel, extensionOf } from "@/lib/assessment/extension";
 import { asmAdmin, ATTEMPT_REASON_PRESETS, notCountedLine, qualExclude, qualList, qualOverride, type AssignmentRow, type AssignmentStudent, type AttemptChip, type QualRow, type ResetPreview } from "@/pages/admin/lib/assessments";
 
 const fail = (e: unknown) => (e instanceof Error ? e.message : "Not done.");
@@ -67,6 +68,9 @@ function QualRowView({ r, onOpenAttempt, onOverride, onExclude, onInclude, onRes
     : !r.assignmentId ? <Badge tone="warn">Waiting for unit dates</Badge>
     : d ? <AttemptChips student={d} onOpenAttempt={onOpenAttempt} /> : <span className="text-xs text-foreground-500">Not started</span>;
   const source = r.override ? `Overridden${r.overrideReason ? `: ${r.overrideReason}` : ""}` : r.source === "unit" ? "Unit dates" : r.source === "master" ? "Dates from master calendar" : "No unit dates yet";
+  // ASM-EXTENSION-SHOW (owner 2026-12-03): an override that moves the due date past the unit's end reads as an extension, the reason on hover
+  // rule-policy: technical asm-extension-show ASM-EXTENSION-SHOW (owner 2026-12-03): an extension is read from the dates the database keeps; no configurable value.
+  const extension = extensionOf({ unitId: "", title: "", dueAt: r.dueAt, assignmentDueAt: null, fromQualification: true, override: r.override, reason: r.overrideReason }, r.unitEnd);
   return (
     <tr className="border-t border-background-100 align-top" data-testid="qual-row" data-student={r.studentId}>
       <td className="px-3 py-2"><span className="font-semibold text-foreground-900">{r.name}</span>
@@ -75,7 +79,7 @@ function QualRowView({ r, onOpenAttempt, onOverride, onExclude, onInclude, onRes
       {/* // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value. */}
       <td className="px-3 py-2 whitespace-nowrap">{r.dueAt ? fmtDateTime(r.dueAt) : r.unitEnd ? day(r.unitEnd) : "-"}</td>
       <td className="px-3 py-2 whitespace-nowrap">{r.lateUntil ? fmtDateTime(r.lateUntil) : "-"}</td>
-      <td className="px-3 py-2 text-xs text-foreground-700" data-testid="qual-source">{source}{r.unitStart && r.override ? <span className="block text-foreground-500">Unit: {day(r.unitStart)} to {day(r.unitEnd)}</span> : null}</td>
+      <td className="px-3 py-2 text-xs text-foreground-700" data-testid="qual-source">{extension ? <span className="block cursor-help font-semibold text-amber-900" title={extensionLabel(extension).hover} data-testid="qual-extended">{extensionLabel(extension).text}<span className="sr-only"> ({extensionLabel(extension).hover})</span></span> : null}{source}{r.unitStart && r.override ? <span className="block text-foreground-500">Unit: {day(r.unitStart)} to {day(r.unitEnd)}</span> : null}</td>
       <td className="px-3 py-2 text-xs text-foreground-700">{r.assessors.length ? r.assessors.join(", ") : r.namedAssessors.length ? <>{r.namedAssessors.join(", ")} <span className="text-foreground-500">(named)</span></> : <span className="text-amber-800">No class trainer or named assessor</span>}</td>
       {/* // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value. */}
       <td className="px-3 py-2">{status}</td>

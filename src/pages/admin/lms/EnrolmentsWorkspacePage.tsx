@@ -6,7 +6,8 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { asmAdmin } from "@/pages/admin/lib/assessments";
+import { asmAdmin, studentExtensionSources } from "@/pages/admin/lib/assessments";
+import { extensionLabel, unitExtension, type ExtensionSource } from "@/lib/assessment/extension";
 import AttemptPdfButton from "@/pages/admin/assessments/panels/AttemptPdfButton";
 import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
@@ -783,6 +784,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const results = new Map((qualification?.units ?? []).map((x) => [x.unitId, x]));
   const sched = new Map((extra?.units ?? []).map((x) => [x.unitId, x]));
   // OFFICIAL-PDF-DOWNLOAD (owner 2026-12-02): each unit's latest marked attempt per assessment, for its PDF download
+  // ASM-EXTENSION-SHOW (owner 2026-12-03): the student's assessment due dates, to show an extension next to the unit's dates
+  const [extensionRows, setExtensionRows] = useState<ExtensionSource[]>([]);
   const [unitAttempts, setUnitAttempts] = useState<Record<string, { id: string; attemptNo: number; state: string; title: string; attempts: number }[]>>({});
   // QUAL-ATTEMPTS (owner 2026-12-02): the Attempts column counts the unit's submitted assessment attempts (all rounds, not drafts or voids)
   const attemptsOf = (unitId: string): number | null => { const list = unitAttempts[unitId]; return list && list.length ? list.reduce((n, x) => n + (x.attempts ?? 0), 0) : null; };
@@ -819,6 +822,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     void asmAdmin<{ units: { unitId: string; assessments: { title: string; attempts?: number; latest: { id: string; attemptNo: number; state: string } | null }[] }[] }>("student_progress", { studentId })
       .then((p) => { if (live) setUnitAttempts(Object.fromEntries(p.units.map((u) => [u.unitId, u.assessments.filter((x) => x.latest).map((x) => ({ ...x.latest!, title: x.title, attempts: x.attempts ?? 0 }))]))); })
       .catch(() => undefined);
+    void studentExtensionSources(studentId).then((rows) => { if (live) setExtensionRows(rows); }).catch(() => undefined);
     return () => { live = false; };
   }, [studentId]);
   const resultOf = (unitId: string, outcome?: string | null) => { const r = results.get(unitId);
@@ -1004,7 +1008,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
             <AttemptPdfButton attemptId={t.id} state={t.state} compact fileStem={u.code} /></div>)}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}
             <button type="button" className="ml-1 font-semibold text-primary-700 hover:underline" onClick={() => { setError(""); setFixing(fixing?.unitId === u.unitId ? null : { unitId: u.unitId, code: u.code, start: "", end: (u.resultDate ?? "").slice(0, 10), reason: "" }); }}>Edit dates</button></>
-          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
+          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}
+          <ExtensionLine rows={extensionRows} unitId={u.unitId} unitEnd={u.end ?? u.nextEnd} /></td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
         {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
         {/* CHANGE-EVERY-UNIT (owner, 2026-12-02: "allow it to change also"): every unit not finished has Change… (replaces SAME-AS-MASTER of 2026-12-01). */}
@@ -1136,4 +1141,13 @@ function OfficeUseLine({ row }: { row?: OfficeUseRow & { exception?: UnitExcepti
   return row.status === "awaiting"
     ? <a href={`/admin/assessments?tab=office-use&officeUse=${row.id}`} className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:underline" data-testid="unit-office-awaiting">{awaitingLabel(row)}</a>
     : <div className="mt-1 text-[11px] text-foreground-600" data-testid="unit-office-done">{doneLabel(row)}</div>;
+}
+
+/** ASM-EXTENSION-SHOW (owner 2026-12-03): "Assessment extended to dd/mm/yyyy" under the unit's dates, the reason on hover. Staff screens only. */
+function ExtensionLine({ rows, unitId, unitEnd }: { rows: ExtensionSource[]; unitId: string; unitEnd: string | null }) {
+  const e = unitExtension(rows, unitId, unitEnd);
+  if (!e) return null;
+  const { text, hover } = extensionLabel(e, rows.filter((r) => r.unitId === unitId).length > 1);
+  return <div className="mt-1 inline-flex cursor-help items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-900" title={hover} data-testid="unit-assessment-extended">
+    <i className="ri-time-line" aria-hidden="true" />{text}<span className="sr-only"> ({hover})</span></div>;
 }

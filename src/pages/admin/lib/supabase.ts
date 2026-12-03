@@ -22,6 +22,13 @@ export function reportFunctionFailure(name: string, status: number, errorText: s
 
 /** FRIENDLY-ERRORS (2026-12-03): data, file and Edge Function answers get friendly error text (src/lib/dbErrors.ts); sign-in answers do not. */
 const FRIENDLY_AREA = /\/(rest|storage|functions)\/v1\//;
+// A page being left (reload, link, sign-out redirect) cuts its requests off: that is not a failure to report. Reset when it is shown again (back / forward cache).
+let leavingPage = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { leavingPage = true; });
+  window.addEventListener("beforeunload", () => { leavingPage = true; });
+  window.addEventListener("pageshow", () => { leavingPage = false; });
+}
 const apiPath = (url: string) => { try { return new URL(url).pathname; } catch { return url.split("?")[0]; } };
 
 /** A failed answer whose error text is system wording: the same status and headers, the body's message made friendly, the original logged. */
@@ -67,7 +74,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
       } catch (cause) {
         // FRIENDLY-ERRORS: a dropped connection on a data call reads "Couldn't load this page..." instead of "TypeError: Failed to fetch".
         // Auth calls keep the network error (the library retries on it); a caller's own abort stays an abort.
-        if (!friendlyArea || (cause instanceof DOMException && cause.name === "AbortError" && init?.signal?.aborted)) throw cause;
+        if (!friendlyArea || leavingPage || (cause instanceof DOMException && cause.name === "AbortError" && init?.signal?.aborted)) throw cause;
         logTechnicalError(`request failed: ${apiPath(rawUrl)}`, cause);
         return new Response(JSON.stringify({ code: "NETWORK", message: FRIENDLY_ERROR, details: null, hint: null, technical: String(cause) }),
           { status: 503, headers: { "Content-Type": "application/json" } });  // rule-policy: technical friendly-errors a dropped connection answers as a 503

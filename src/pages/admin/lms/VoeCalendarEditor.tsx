@@ -13,7 +13,8 @@ import MasterCyclesPanel, { FillSchoolBreaksButton } from "./MasterCyclesPanel";
 import { planTill } from "@/pages/admin/lib/masterCycles";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { listHolidays } from "@/lib/hrmsApi";
-import { DEFAULT_WEEK, addDays as addIso, paceClasses, timeAfter } from "@/pages/admin/lib/masterWeek";
+import { DEFAULT_WEEK, addDays as addIso, masterWeekCall, paceClasses, timeAfter, type DaySession } from "@/pages/admin/lib/masterWeek";
+import MasterDayDialog from "./MasterDayDialog";
 import { UnitClassesPanel } from "./MasterWeekBar";
 
 interface Row { unitId: string; code: string; name: string; hours: number | null; prerequisites: string[]; endDate: string | null }
@@ -115,6 +116,19 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
   const [openDays, setOpenDays] = useState<Set<string>>(new Set());
   const [holidays, setHolidays] = useState<Map<string, string>>(new Map());
+  // MASTER-DAY-CLASSES on VoE (owner, 2026-12-03: "allow me to edit each day with a popup like CoE"): a changed date keeps every unit's
+  // sessions of that day (each with its unit); saved at once (master_week, calendar voe).
+  // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value.
+  const [dayClasses, setDayClasses] = useState<Record<string, DaySession[]>>({});
+  const [canEditDays, setCanEditDays] = useState(false);
+  const [dayOpen, setDayOpen] = useState<{ unitId: string; date: string } | null>(null);
+  const [dayNote, setDayNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value.
+    void masterWeekCall("get", { courseId: course.id, calendar: "voe" }).then(s => { if (live) { setDayClasses(s.days ?? {}); setCanEditDays(s.canEdit && !s.missing); } }).catch(() => undefined);
+    return () => { live = false; };
+  }, [course.id]);
   useEffect(() => {
     if (!voeStart) return;
     let live = true;
@@ -303,6 +317,10 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
           {/* // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value. */}
           {openDays.has(r.unitId) ? <tr className="border-t border-background-100 bg-primary-50/30"><td colSpan={10} className="px-3 py-3">{(() => {
             // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
+            const off = (d: string) => breaks.find(b => d >= b.startDate && d <= b.endDate)?.label ?? holidays.get(d) ?? null;
+            const idOf = new Map(rows.map(x => [x.code, x.unitId]));
+            // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+            const usual = (d: string): DaySession[] => { let at = 0; return (plan?.log.get(d) ?? []).map(x => { const s = timeAfter("09:00", at); at += x.rate / 5; return { kind: "theory", start: s, end: timeAfter(s, x.rate / 5), roomId: "", trainerId: "", unitId: idOf.get(x.code) }; }); };
             let lastRate = r.rates[0] ?? VOE_MAX_HOURS;
             const lay = paceClasses(Number(r.hours) || 0, r.startDate, d => {
               const on = plan?.log.get(d) ?? [];
@@ -312,9 +330,37 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
               lastRate = on[k].rate;
               // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
               return { start: timeAfter("09:00", on.slice(0, k).reduce((s, x) => s + x.rate / 5, 0)), hours: on[k].rate / 5 };
-            }, d => breaks.find(b => d >= b.startDate && d <= b.endDate)?.label ?? holidays.get(d) ?? null);
-            // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
-            return <UnitClassesPanel layout={lay} hours={Number(r.hours) || null} week={{ ...DEFAULT_WEEK, end: timeAfter("09:00", lastRate / 5) }} own={null} rooms={[]} staff={[]} disabled onOwn={() => undefined} />;
+            }, off, d => dayClasses[d]?.filter(s => s.unitId === r.unitId));
+            // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value.
+            const apply = (dates: string[], sessions: DaySession[] | null) => {
+              const next = { ...dayClasses };
+              for (const d of dates) {
+                const others = (next[d] ?? usual(d)).filter(s => s.unitId !== r.unitId);
+                const mine = sessions ? sessions.map(s => ({ ...s, unitId: r.unitId })) : usual(d).filter(s => s.unitId === r.unitId);
+                const all = [...others, ...mine].sort((a, b) => a.start.localeCompare(b.start));
+                const same = JSON.stringify(all) === JSON.stringify(usual(d).sort((a, b) => a.start.localeCompare(b.start)));
+                if (same) delete next[d]; else next[d] = all;
+              }
+              setDayClasses(next); setDayNote(null);
+              // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value.
+              void masterWeekCall("save", { courseId: course.id, calendar: "voe", days: next })
+                .then(() => setDayNote({ ok: true, text: `Saved: ${dates.length} day${dates.length === 1 ? "" : "s"} of ${r.code}.` }))
+                .catch(e => { setDayClasses(dayClasses); setDayNote({ ok: false, text: e instanceof Error ? e.message : "The day was not saved." }); });
+            };
+            const sameDow = (a: string, b: string) => new Date(a + "T00:00:00Z").getUTCDay() === new Date(b + "T00:00:00Z").getUTCDay();
+            return <>
+              {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value. */}
+              {dayOpen && dayOpen.unitId === r.unitId ? <MasterDayDialog key={dayOpen.date} date={dayOpen.date} unitCode={r.code} unitHours={Number(r.hours) || null}
+                classes={lay.classes.filter(c => c.date === dayOpen.date)} week={{ ...DEFAULT_WEEK, end: timeAfter("09:00", lastRate / 5) }} edited={!!dayClasses[dayOpen.date]?.some(s => s.unitId === r.unitId)}
+                unitDates={[...new Set(lay.classes.map(c => c.date).filter(d => sameDow(d, dayOpen.date)))]}
+                calendarDates={[...(plan?.log.keys() ?? [])].filter(d => sameDow(d, dayOpen.date) && !off(d) && (plan?.log.get(d) ?? []).some(x => x.code === r.code))}
+                onApply={apply} onClose={() => setDayOpen(null)} /> : null}
+              {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value. */}
+              {dayNote ? <p role="status" className={`mb-2 rounded-lg border px-3 py-1.5 text-sm ${dayNote.ok ? "border-green-200 bg-green-50 text-green-800" : "border-red-200 bg-red-50 text-red-700"}`}>{dayNote.text}</p> : null}
+              <UnitClassesPanel layout={lay} hours={Number(r.hours) || null} week={{ ...DEFAULT_WEEK, end: timeAfter("09:00", lastRate / 5) }} own={null} rooms={[]} staff={[]}
+                /* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value. */
+                disabled={!canEditDays} allowOwn={false} onOwn={() => undefined} onPickDay={date => setDayOpen({ unitId: r.unitId, date })} />
+            </>;
           })()}</td></tr> : null}
           </Fragment>; })}</tbody>
         </table>

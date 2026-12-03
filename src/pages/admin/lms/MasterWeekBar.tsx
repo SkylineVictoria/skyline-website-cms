@@ -73,9 +73,11 @@ const monday = (iso: string) => addDays(iso, 1 - isoDow(iso));
 const dayLabel = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 
 /** A unit's classes week by week (Mon to Sun), skipped days named, and its own timetable when it has one. */
-export function UnitClassesPanel({ layout, hours, week, own, rooms, staff, disabled, onOwn, onPickDay }: {
+// rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value.
+export function UnitClassesPanel({ layout, hours, week, own, rooms, staff, disabled, onOwn, onPickDay, allowOwn = true }: {
   layout: UnitLayout | null; hours: number | null; week: MasterWeek; own: MasterWeek | null; rooms: Opt[]; staff: Opt[]; disabled: boolean; onOwn: (w: MasterWeek | null) => void;
   /** MASTER-DAY-CLASSES: a day of the unit's weeks was clicked (opens its popup). */ onPickDay?: (date: string) => void;
+  /** false: no "own timetable" for the unit (the VoE calendar sets its pace itself). */ allowOwn?: boolean;
 }) {
   // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
   const weeks = new Map<string, { classes: UnitLayout["classes"]; skipped: UnitLayout["skipped"] }>();
@@ -88,7 +90,8 @@ export function UnitClassesPanel({ layout, hours, week, own, rooms, staff, disab
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-primary-800">This unit's own timetable</p>
         {disabled ? null : <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => onOwn(null)}>Use the weekly timetable again</button>}</div>
       <WeekFields week={own} onChange={onOwn} rooms={rooms} staff={staff} disabled={disabled} compact />
-    </div> : disabled ? null : <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => onOwn({ ...week })}>
+      {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value. */}
+    </div> : disabled || !allowOwn ? null : <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => onOwn({ ...week })}>
       {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
       <i className="ri-calendar-schedule-line mr-1" aria-hidden="true" />Give this unit its own timetable (e.g. practical days)</button>}
     {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}

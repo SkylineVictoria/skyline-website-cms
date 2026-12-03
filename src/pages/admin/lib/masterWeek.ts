@@ -13,7 +13,7 @@ export interface MasterWeek { weekdays: number[]; start: string; end: string; ro
 /** MASTER-DAY-CLASSES (owner, 2026-12-03: "click a day: kind, room, start, end, trainer in a popup; copy to every Monday"): one date's own
  *  sessions in place of the weekly timetable (an empty list = no class that day). */
 // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
-export interface DaySession { kind: "theory" | "practical" | "assessment"; start: string; end: string; roomId: string; trainerId: string }
+export interface DaySession { kind: "theory" | "practical" | "assessment"; start: string; end: string; roomId: string; trainerId: string; /** VoE: the unit it is for (two units can share a day). */ unitId?: string }
 export interface MasterWeekSet { canEdit: boolean; week: MasterWeek | null; units: (MasterWeek & { unitId: string })[]; days: Record<string, DaySession[]>; missing?: boolean }
 // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
 export interface MasterClass { date: string; start: string; end: string; hours: number; last: boolean; kind: DaySession["kind"]; roomId: string; trainerId: string; edited: boolean }
@@ -92,13 +92,28 @@ export function unitClasses(hours: number, from: string, w: MasterWeek, off: (da
  * hours it has that day (its hours a week over five days); until its hours are reached, the last class cut short. Nothing is saved.
  */
 // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
-export function paceClasses(hours: number, from: string, slot: (date: string) => { start: string; hours: number } | null, off: (date: string) => string | null): UnitLayout {
+export function paceClasses(hours: number, from: string, slot: (date: string) => { start: string; hours: number } | null, off: (date: string) => string | null,
+  dayOf: (date: string) => DaySession[] | undefined = () => undefined): UnitLayout {
   const classes: MasterClass[] = []; const skipped: { date: string; why: string }[] = [];
   // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
   let left = Math.round(hours * 60);
   let d = from;
   // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
   for (let guard = 0; left > 0 && guard < 3700; guard++, d = addDays(d, 1)) {
+    // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a class day edited on its own; no configurable value.
+    const own = dayOf(d);
+    if (own) {
+      for (const x of [...own].sort((a, b) => a.start.localeCompare(b.start))) {
+        if (left <= 0) break;
+        const m = Math.min(left, Math.max(0, toMin(x.end) - toMin(x.start)));
+        if (!m) continue;
+        left -= m;
+        // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a VoE class day edited on its own, saved at once; no configurable value.
+        classes.push({ date: d, start: x.start, end: hhmm(toMin(x.start) + m), hours: m / 60, last: left === 0, kind: x.kind, roomId: x.roomId, trainerId: x.trainerId, edited: true });
+      }
+      if (!own.length && isoDow(d) <= 5) skipped.push({ date: d, why: "No class (changed)" });
+      continue;
+    }
     if (isoDow(d) > 5) continue;
     const why = off(d);
     if (why) { skipped.push({ date: d, why }); continue; }
@@ -159,6 +174,6 @@ export async function masterWeekCall(action: "get" | "save", data: Record<string
   const set = out as MasterWeekSet;
   const norm = (w: MasterWeek) => ({ ...w, roomId: w.roomId ?? "", trainerId: w.trainerId ?? "" });
   // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
-  const days = Object.fromEntries(Object.entries(set.days ?? {}).map(([d, list]) => [d, (list ?? []).map((s) => ({ ...s, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "" }))]));
+  const days = Object.fromEntries(Object.entries(set.days ?? {}).map(([d, list]) => [d, (list ?? []).map((s) => ({ ...s, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "", unitId: s.unitId ?? undefined }))]));
   return { canEdit: set.canEdit, week: set.week ? norm(set.week) : null, units: (set.units ?? []).map((u) => ({ ...norm(u), unitId: u.unitId })), days };
 }

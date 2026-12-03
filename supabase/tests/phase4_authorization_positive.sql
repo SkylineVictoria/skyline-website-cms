@@ -2,7 +2,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(1022);
+select plan(1023);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -904,13 +904,30 @@ grant select, insert on intake_ids to public;
 set local role authenticated;
 set local request.jwt.claim.sub = '33000000-0000-0000-0000-0000000000a1';
 select throws_ok($$select public.course_intakes_admin('save', 'int-course-a', null, '{"startDate":"2030-01-01"}')$$, '42501', 'Only CMS staff can manage intakes', 'INT-01: an agent cannot manage intakes');
+-- NO NEW INTAKES BUT THE COURSE WIZARD (20261121160000): course_intakes_admin no longer creates intakes; the fixture intakes are made
+-- directly (as the wizard would), and staff still list, rename, deactivate and delete them through course_intakes_admin.
+reset role;
+insert into public.course_intakes(course_id, start_date, end_date, label, is_active) values
+ ('int-course-a', current_date + 60, null, null, true), ('int-course-a', current_date + 20, current_date + 400, 'Early start', true),
+ ('int-course-a', current_date - 10, null, null, true), ('int-course-a', current_date + 90, null, null, false), ('int-course-b', current_date + 30, null, null, true);
+-- COURSE-PUBLISH-NEEDS-INTAKE (20261119152917): a course is Published only with an active unit and an open intake (inserted as Published it stays Draft)
+insert into public.cms_course_units(id, course_id, code, name, field_of_education_code, vet_flag, nominal_hours, slit_hours, theory_hours, practical_hours, assessment_hours) values
+ ('int-unit-a', 'int-course-a', 'INTU1', 'Intake unit A', '040325', true, 80, 80, 32, 32, 16), ('int-unit-b', 'int-course-b', 'INTU2', 'Intake unit B', '040325', true, 80, 80, 32, 32, 16);
+update public.cms_courses set status = 'Published' where id in ('int-course-a', 'int-course-b');
+set local role authenticated;
 set local request.jwt.claim.sub = '33000000-0000-0000-0000-000000000002';
-select is(jsonb_array_length(public.course_intakes_admin('save', 'int-course-a', null, jsonb_build_object('startDate', current_date + 60))), 1, 'INT-01: staff add an intake');
-select is(jsonb_array_length(public.course_intakes_admin('save', 'int-course-a', null, jsonb_build_object('startDate', current_date + 20, 'label', 'Early start', 'endDate', current_date + 400))), 2, 'INT-01: with a label and an end date');
-select is(jsonb_array_length(public.course_intakes_admin('save', 'int-course-a', null, jsonb_build_object('startDate', current_date - 10))), 3, 'INT-01: a past intake can be recorded');
-select is(jsonb_array_length(public.course_intakes_admin('save', 'int-course-a', null, jsonb_build_object('startDate', current_date + 90, 'isActive', false))), 4, 'INT-01: and an inactive one');
-select is(jsonb_array_length(public.course_intakes_admin('save', 'int-course-b', null, jsonb_build_object('startDate', current_date + 30))), 1, 'INT-01: another course has its own intakes');
-select throws_ok(format($$select public.course_intakes_admin('save', 'int-course-a', null, '{"startDate":"%s"}')$$, current_date + 60), '23505', null, 'INT-01: one intake per course and start date');
+select throws_ok(format($$select public.course_intakes_admin('save', 'int-course-a', null, '{"startDate":"%s"}')$$, current_date + 60), '42501', 'Intakes are created only by the course wizard.', 'INT-01: staff cannot add an intake outside the course wizard (20261121160000)');
+select is(jsonb_array_length(public.course_intakes_admin('list', 'int-course-a')), 4, 'INT-01: staff list every intake of the course');
+select is((select count(*)::int from jsonb_array_elements(public.course_intakes_admin('list', 'int-course-a')) x where x->>'label' = 'Early start'), 1, 'INT-01: with its label');
+select is((select count(*)::int from jsonb_array_elements(public.course_intakes_admin('list', 'int-course-a')) x where (x->>'startDate')::date < current_date), 1, 'INT-01: a past intake is listed');
+select is((select count(*)::int from jsonb_array_elements(public.course_intakes_admin('list', 'int-course-a')) x where x->>'isActive' = 'false'), 1, 'INT-01: and an inactive one');
+select is(jsonb_array_length(public.course_intakes_admin('list', 'int-course-b')), 1, 'INT-01: another course has its own intakes');
+reset role;
+update public.course_intakes set name = 'INT same name' where course_id = 'int-course-a' and start_date = current_date + 60;
+select throws_ok($$update public.course_intakes set name = 'int same name ' where course_id = 'int-course-a' and start_date = current_date + 20$$, '23505', 'This course already has an intake named "int same name". Choose another name.', 'INT-01: two live intakes of a course cannot share a name (INTAKE-NAME-LIVE-ONLY 20261203172000)');
+update public.course_intakes set name = null where course_id = 'int-course-a' and start_date = current_date + 60;
+set local role authenticated;
+set local request.jwt.claim.sub = '33000000-0000-0000-0000-000000000002';
 select throws_ok(format($$select public.course_intakes_admin('save', 'int-course-a', null, '{"startDate":"%s","endDate":"%s"}')$$, current_date + 61, current_date + 1), '22023', 'The end date is before the start date', 'INT-01: an end date before the start is refused');
 select throws_ok($$select public.course_intakes_admin('list', 'no-such-course')$$, 'P0002', 'Course not found', 'INT-01: an unknown course is refused');
 reset role;
@@ -923,8 +940,8 @@ create function pg_temp.iv(text) returns uuid language sql stable as $$ select v
 set local role authenticated;
 set local request.jwt.claim.sub = '33000000-0000-0000-0000-0000000000a1';
 select is((select string_agg(x->>'name', ',' order by n) from jsonb_array_elements(public.course_intakes_open('int-course-a')) with ordinality as e(x, n)),
- 'Early start,' || to_char(current_date + 60, 'FMMonth YYYY'), 'INT-01: the dropdown lists only active intakes that have not started, earliest first');
-select is(public.course_intakes_open('int-course-a')->1->>'display', (select public.course_intake_display(i) from public.course_intakes i where i.id = pg_temp.iv('a60')), 'INT-01: the label is made by the database');
+ 'Early start', 'INT-01: the dropdown lists only the first active intake that has not started, per study load (ROLLING-INTAKES 20261128161517: lms.intake_upcoming_per_load 1)');
+select is((select count(*)::int from jsonb_array_elements(public.course_intakes_open('int-course-a')) x where (x->>'id')::uuid = pg_temp.iv('a60')), 0, 'INT-01: a later upcoming intake of the same study load waits until the earlier one starts');
 select is(public.course_intakes_open('int-course-a')->0->>'display', (select public.course_intake_display(i) from public.course_intakes i where i.id = pg_temp.iv('a20')), 'INT-01: the display label comes from course_intake_display (COURSE-MGMT 20261113340000+)');
 select is(jsonb_array_length(public.course_intakes_open('int-course-b')), 1, 'INT-01: each course lists its own intakes');
 select is((select count(*)::int from public.course_intakes where course_id in ('int-course-a', 'int-course-b')), 4, 'INT-01: an applicant reads only active intakes of courses they can see (the inactive one is hidden)');
@@ -955,9 +972,10 @@ set local request.jwt.claim.sub = '33000000-0000-0000-0000-000000000002';
 select throws_ok(format($$select public.course_intakes_admin('delete', 'int-course-a', '%s')$$, pg_temp.iv('a20')), '23514', 'This intake is chosen on 1 application(s). Deactivate it instead of deleting it.', 'INT-01: a chosen intake is not deleted');
 select throws_ok(format($$select public.course_intakes_admin('save', 'int-course-a', '%s', '{"startDate":"%s"}')$$, pg_temp.iv('a20'), current_date + 21), '23514', null, 'INT-01: a chosen intake keeps its start date');
 select lives_ok(format($$select public.course_intakes_admin('save', 'int-course-a', '%s', '{"startDate":"%s","label":"Renamed"}')$$, pg_temp.iv('a20'), current_date + 20), 'INT-01: its label can change');
-select is(jsonb_array_length(public.course_intakes_admin('delete', 'int-course-a', pg_temp.iv('off'))), 3, 'INT-01: an unused intake is deleted');
+do $$ begin perform public.course_intakes_admin('delete', 'int-course-a', pg_temp.iv('off')); end $$;
+select is(pg_temp.q(format('select (archived_at is not null)::text from public.course_intakes where id = %L', pg_temp.iv('off'))), 'true', 'INT-01: an unused intake is deleted (archived: lms_intake_archive, the row is kept)');
 set local request.jwt.claim.sub = '33000000-0000-0000-0000-0000000000a1';
-select lives_ok($$select public.portal_save_draft_v2('43000000-0000-0000-0000-0000000000a1', (select draft_version from public.enrollment_applications where id = '43000000-0000-0000-0000-0000000000a1'), '{"courses":[{"courseId":"int-course-a","code":"INTA1","title":"Intake course A"}]}')$$,
+select lives_ok(format($$select public.portal_save_draft_v2('43000000-0000-0000-0000-0000000000a1', %s, '{"courses":[{"courseId":"int-course-a","code":"INTA1","title":"Intake course A"}]}')$$, pg_temp.q($$select draft_version::text from public.enrollment_applications where id = '43000000-0000-0000-0000-0000000000a1'$$)),
  'INT-01: a client without the intake dropdown still saves (release 1)');
 reset role;
 select is(public.application_intake_problem('43000000-0000-0000-0000-0000000000a1'), 'Choose an intake for the course', 'INT-01: but such an application cannot be submitted once 20261113210000 is released');
@@ -966,6 +984,10 @@ select is(has_function_privilege('anon', 'public.course_intakes_open(text)', 'ex
 -- Fallback (owner's decision 2026-11-11): a course without open intakes offers the next twelve months, as before.
 reset role;
 insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('int-course-c', 'int-course-c', 'INTC1', 'Intake course C', 'Published', '0803', '511111', 'Certificate III');
+-- a course Published before COURSE-PUBLISH-NEEDS-INTAKE (20261119152917; past rows are not re-checked): the fallback months still apply to it
+set local session_replication_role = replica;
+update public.cms_courses set status = 'Published' where id = 'int-course-c';
+set local session_replication_role = origin;
 insert into public.enrollment_applications(id, reference, agency_id, assigned_agent_id, status, data, student_id) values
  ('43000000-0000-0000-0000-0000000000a2', 'APP-INT-0002', '13000000-0000-0000-0000-0000000000a1', '23000000-0000-0000-0000-0000000000a1', 'draft', '{}', '73000000-0000-0000-0000-0000000000a1');
 set local role authenticated;
@@ -986,7 +1008,8 @@ select is((select bool_or((x->>'fallback')::boolean) from jsonb_array_elements(p
 
 -- An email is unique WITHIN a role (hosted 20261112042544 email_unique_per_role, 20261112042642 portal_invite_single_login_role;
 -- local 20261113230000 find_student_by_email). Same-role duplicates (also by case / spaces) are refused with 23505 + hint
--- email_taken; one person may hold the email as a student, a staff member and an agent. pg_temp.email_err returns
+-- email_taken. EMAIL-ONE-ROLE (20261125080517): one email belongs to one role only (student, agent or staff); within a role the
+-- person's own linked records stay allowed (a CMS user with an HR profile). pg_temp.email_err returns
 -- 'ok' or '<sqlstate>:<hint>' so the hint the forms map is asserted, not only the code.
 reset role;
 create function pg_temp.email_err(p_sql text) returns text language plpgsql as $$
@@ -1018,13 +1041,14 @@ insert into public.agency_memberships(user_id, agency_id, role) values
  ('ee000000-0000-0000-0000-0000000000c2', 'ee000000-0000-0000-0000-0000000000a1', 'agent');
 insert into public.enrollment_students(id, agency_id, agent_id, full_name, email, phone) values
  ('ee000000-0000-0000-0000-0000000000e1', 'ee000000-0000-0000-0000-0000000000a1', 'ee000000-0000-0000-0000-0000000000d1', 'Stu X', 'stu.x@example.test', '+61400000101'),
- ('ee000000-0000-0000-0000-0000000000e2', 'ee000000-0000-0000-0000-0000000000a2', null, 'Stu Y', 'stu.y@example.test', '+61400000102');
+ ('ee000000-0000-0000-0000-0000000000e2', 'ee000000-0000-0000-0000-0000000000a2', null, 'Stu Y', 'stu.y@example.test', '+61400000102'),
+ ('ee000000-0000-0000-0000-0000000000e4', 'ee000000-0000-0000-0000-0000000000a1', null, 'Stu Unassigned', 'stu.unassigned@example.test', '+61400000106');
 insert into public.cms_users(id, name, email, role, status, auth_user_id) values
  ('idx-cms-admin', 'Identity CMS admin', 'cms.admin@example.test', 'Admin', 'Active', 'ee000000-0000-0000-0000-0000000000b3');
 insert into hr.staff_profiles(id, first_name, last_name, email) values ('ee000000-0000-0000-0000-0000000000f1', 'Hr', 'One', 'hr.one@example.test');
 -- CMS staff users
 select is(pg_temp.email_err($$insert into public.cms_users(id, name, email, role, status) values ('idx-cms-dup', 'Dup', ' CMS.Admin@Example.test ', 'Editor', 'Active')$$), '23505:email_taken', 'identity: a second CMS user with the same email (case and spaces differ) is refused as email_taken');
-select is(pg_temp.email_err($$insert into public.cms_users(id, name, email, role, status) values ('idx-cms-agent', 'Agent as staff', 'agent.one@example.test', 'Editor', 'Active')$$), 'ok', 'identity: an agent''s email may also be a CMS user');
+select is(pg_temp.email_err($$insert into public.cms_users(id, name, email, role, status) values ('idx-cms-agent', 'Agent as staff', 'agent.one@example.test', 'Editor', 'Active')$$), '23505:email_taken', 'identity: an agent''s email cannot also be a CMS user (EMAIL-ONE-ROLE 20261125080517)');
 select is(pg_temp.email_err($$update public.cms_users set name = 'Renamed' where id = 'idx-cms-admin'$$), 'ok', 'identity: editing a CMS user without changing the email works');
 select is(pg_temp.email_err($$insert into public.cms_users(id, name, email, role, status) values ('idx-cms-new', 'New', 'cms.new@example.test', 'Editor', 'Active')$$), 'ok', 'identity: a brand-new CMS user email works');
 -- HR staff profiles
@@ -1035,27 +1059,27 @@ select is(pg_temp.email_err($$insert into hr.staff_profiles(first_name, last_nam
 -- Agents (agent + agency admin = one role)
 select is(pg_temp.email_err($$insert into public.agents(business_id, full_name, email) values ('ee000000-0000-0000-0000-0000000000a2', 'Dup', ' Agent.One@Example.test')$$), '23505:email_taken', 'identity: an agent email already used in another agency is refused (case and spaces differ)');
 select is(pg_temp.email_err($$insert into public.agents(business_id, full_name, email, role) values ('ee000000-0000-0000-0000-0000000000a1', 'Dup admin', 'agent.one@example.test', 'agency_admin')$$), '23505:email_taken', 'identity: agent and agency admin are one role: a second agent record in the same agency is refused');
-select is(pg_temp.email_err($$insert into public.agents(business_id, full_name, email) values ('ee000000-0000-0000-0000-0000000000a2', 'Student as agent', 'stu.y@example.test')$$), 'ok', 'identity: a student''s email may also be an agent');
+select is(pg_temp.email_err($$insert into public.agents(business_id, full_name, email) values ('ee000000-0000-0000-0000-0000000000a2', 'Student as agent', 'stu.y@example.test')$$), '23505:email_taken', 'identity: a student''s email cannot also be an agent (EMAIL-ONE-ROLE)');
 select is(pg_temp.email_err($$update public.agents set phone = '+61400000999' where id = 'ee000000-0000-0000-0000-0000000000d1'$$), 'ok', 'identity: editing an agent without changing the email works');
 select is(pg_temp.email_err($$insert into public.agents(business_id, full_name, email) values ('ee000000-0000-0000-0000-0000000000a1', 'New agent', 'agent.new@example.test')$$), 'ok', 'identity: a brand-new agent email works');
 -- Students
 select is(pg_temp.email_err($$insert into public.enrollment_students(agency_id, full_name, email, phone) values ('ee000000-0000-0000-0000-0000000000a1', 'Dup', ' STU.Y@example.test', '+61400000103')$$), '23505:email_taken', 'identity: another business''s student email is refused for a new student (case and spaces differ)');
-select is(pg_temp.email_err($$insert into public.enrollment_students(id, agency_id, full_name, email, phone) values ('ee000000-0000-0000-0000-0000000000e3', 'ee000000-0000-0000-0000-0000000000a1', 'Agent as student', 'agent.one@example.test', '+61400000104')$$), 'ok', 'identity: an agent''s email may also be a student');
+select is(pg_temp.email_err($$insert into public.enrollment_students(id, agency_id, full_name, email, phone) values ('ee000000-0000-0000-0000-0000000000e3', 'ee000000-0000-0000-0000-0000000000a1', 'Agent as student', 'agent.one@example.test', '+61400000104')$$), '23505:email_taken', 'identity: an agent''s email cannot also be a student (EMAIL-ONE-ROLE)');
 select is(pg_temp.email_err($$update public.enrollment_students set full_name = 'Stu X Renamed' where id = 'ee000000-0000-0000-0000-0000000000e1'$$), 'ok', 'identity: editing a student without changing the email works');
 select is(pg_temp.email_err($$update public.enrollment_students set email = 'stu.x@example.test', phone = '+61400000111' where id = 'ee000000-0000-0000-0000-0000000000e1'$$), 'ok', 'identity: saving a student with their own email again works');
 select is(pg_temp.email_err($$insert into public.enrollment_students(agency_id, full_name, email, phone) values ('ee000000-0000-0000-0000-0000000000a1', 'New student', 'stu.new@example.test', '+61400000105')$$), 'ok', 'identity: a brand-new student email works');
 -- Self-service student profiles
 select is(pg_temp.email_err($$insert into public.student_profiles(id, email) values ('ee000000-0000-0000-0000-000000000071', 'sp.one@example.test')$$), 'ok', 'identity: a brand-new student profile email works');
 select is(pg_temp.email_err($$insert into public.student_profiles(id, email) values ('ee000000-0000-0000-0000-000000000072', ' SP.One@example.test')$$), '23505:email_taken', 'identity: a second student profile with the same email (case and spaces differ) is refused');
-select is(pg_temp.email_err($$insert into public.student_profiles(id, email) values ('ee000000-0000-0000-0000-000000000073', 'agent.new@example.test')$$), 'ok', 'identity: an agent''s email may also be a student profile');
+select is(pg_temp.email_err($$insert into public.student_profiles(id, email) values ('ee000000-0000-0000-0000-000000000073', 'agent.new@example.test')$$), '23505:email_taken', 'identity: an agent''s email cannot also be a student profile (EMAIL-ONE-ROLE)');
 select is(pg_temp.email_err($$update public.student_profiles set email = 'sp.one@example.test' where id = 'ee000000-0000-0000-0000-000000000071'$$), 'ok', 'identity: saving a student profile with its own email works');
 -- Live check (CMS admin signed in)
 set local role authenticated;
 set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b3';
 select is(public.email_available(' Agent.One@Example.test ', 'agent')->>'available', 'false', 'email_available: an agent email is taken for another agent (case and spaces differ)');
 select is(public.email_available('agent.one@example.test', 'agent', 'ee000000-0000-0000-0000-0000000000d1')->>'available', 'true', 'email_available: an agent editing their own record is not flagged');
-select is(public.email_available('hr.one@example.test', 'agent')->>'available', 'true', 'email_available: an HR staff email is free for an agent');
-select is(public.email_available('hr.one@example.test', 'hr_staff')->>'message', 'This email is already in use. Please use a different email address.', 'email_available: a second HR staff profile is flagged with the field message');
+select is(public.email_available('hr.one@example.test', 'agent')->>'available', 'false', 'email_available: an HR staff email is taken for an agent (EMAIL-ONE-ROLE)');
+select is(public.email_available('hr.one@example.test', 'hr_staff')->>'message', 'This email is already used by a staff member (HRMS › Employees): Harriet One. One email can be used for one role only.', 'email_available: a second HR staff profile is flagged with the field message, naming the place for a CMS admin (EMAIL-ONE-ROLE)');
 select is(public.email_available('hr.one@example.test', 'staff')->>'available', 'true', 'email_available: a CMS user and an HR profile are separate records');
 select is(pg_temp.email_err($$select public.email_available('x@example.test', null)$$), '22023:', 'email_available: the role is required');
 set local role anon;
@@ -1065,7 +1089,7 @@ reset role;
 select is(pg_temp.email_err($$insert into public.agency_invitations(agency_id, email, role, full_name) values ('ee000000-0000-0000-0000-0000000000a2', 'Agent.One@example.test', 'agent', 'Agent One')$$), '23505:email_taken', 'identity: an agent cannot be invited into a second agency');
 select is(pg_temp.email_err($$insert into public.agency_invitations(id, agency_id, email, role, full_name) values ('ee000000-0000-0000-0000-000000000091', 'ee000000-0000-0000-0000-0000000000a1', 'agent.one@example.test', 'agent', 'Agent One')$$), 'ok', 'identity: inviting an agent into their own agency works');
 select is(pg_temp.email_err($$update public.agency_invitations set status = 'pending', email = email, sent_count = sent_count + 1, expires_at = now() + interval '7 days' where id = 'ee000000-0000-0000-0000-000000000091'$$), 'ok', 'identity: resending an agent invite to the same person works');
-select is(pg_temp.email_err($$insert into public.agency_invitations(agency_id, email, role, full_name, student_id) values ('ee000000-0000-0000-0000-0000000000a1', 'agent.one@example.test', 'student', 'Agent as student', 'ee000000-0000-0000-0000-0000000000e3')$$), '23505:login_role_conflict', 'identity: a student invite to an email that signs in as an agent is refused as login_role_conflict');
+select is(pg_temp.email_err($$insert into public.agency_invitations(agency_id, email, role, full_name, student_id) values ('ee000000-0000-0000-0000-0000000000a1', 'agent.one@example.test', 'student', 'Agent as student', 'ee000000-0000-0000-0000-0000000000e4')$$), '23505:email_taken', 'identity: a student invite to an email that signs in as an agent is refused (email_taken: EMAIL-ONE-ROLE runs before the login-role check)');
 select is(pg_temp.email_err($$insert into public.agency_invitations(agency_id, email, role, full_name, student_id) values ('ee000000-0000-0000-0000-0000000000a1', 'stu.y@example.test', 'student', 'Wrong student', 'ee000000-0000-0000-0000-0000000000e1')$$), '23505:email_taken', 'identity: a student invite to another student''s email is refused');
 select is(pg_temp.email_err($$insert into public.agency_invitations(id, agency_id, email, role, full_name, student_id) values ('ee000000-0000-0000-0000-000000000092', 'ee000000-0000-0000-0000-0000000000a1', 'stu.x@example.test', 'student', 'Stu X', 'ee000000-0000-0000-0000-0000000000e1')$$), 'ok', 'identity: inviting a student with their own email works');
 select is(pg_temp.email_err($$update public.agency_invitations set status = 'pending', email = email, sent_count = sent_count + 1 where id = 'ee000000-0000-0000-0000-000000000092'$$), 'ok', 'identity: resending a student invite to the same student works');
@@ -1080,7 +1104,7 @@ select is(public.find_student_by_email('idx.admin.x@example.test')->>'status', '
 select is(public.find_student_by_email('brand.new@example.test')->>'status', 'free', 'applications: a brand-new email is free');
 set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b2';
 select is(public.find_student_by_email('stu.x@example.test')->>'status', 'student', 'applications: an agent is offered their own student for reuse');
-select is(public.find_student_by_email('agent.one@example.test'), '{"status": "taken"}'::jsonb, 'applications: an agent is not offered another agent''s (or an unassigned) student in the business');
+select is(public.find_student_by_email('stu.unassigned@example.test'), '{"status": "taken"}'::jsonb, 'applications: an agent is not offered another agent''s (or an unassigned) student in the business');
 set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b3';
 select is(public.find_student_by_email('stu.y@example.test')->>'status', 'student', 'applications: a SLIT admin is offered any student for reuse');
 set local role anon;
@@ -1089,7 +1113,7 @@ set local role authenticated;
 set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b1';
 select is(pg_temp.email_err($$select public.portal_student_save(null, 'ee000000-0000-0000-0000-0000000000d1', 'Dup', 'stu.y@example.test', '+61400000106')$$), '23505:email_taken', 'applications: a new student with another business''s student email is refused as email_taken');
 select is(pg_temp.email_err($$select public.portal_student_save(null, 'ee000000-0000-0000-0000-0000000000d1', 'Again', 'Stu.X@example.test', '+61400000107')$$), '23505:email_taken', 'applications: a second student with an existing student''s email is refused as email_taken');
-select is(pg_temp.email_err($$select public.portal_student_save(null, 'ee000000-0000-0000-0000-0000000000d1', 'Staff email student', 'hr.one@example.test', '+61400000108')$$), 'ok', 'applications: a staff member''s email creates a new student');
+select is(pg_temp.email_err($$select public.portal_student_save(null, 'ee000000-0000-0000-0000-0000000000d1', 'Staff email student', 'hr.one@example.test', '+61400000108')$$), '23505:email_taken', 'applications: a staff member''s email cannot be a new student (EMAIL-ONE-ROLE 20261125080517)');
 select is(pg_temp.email_err($$select public.portal_create_student_application('idx-reuse-1', 'ee000000-0000-0000-0000-0000000000e1')$$), 'ok', 'applications: the existing student gets the new application');
 reset role;
 select is((select count(*)::int from public.enrollment_students where lower(btrim(email)) = 'stu.x@example.test'), 1, 'applications: reuse made no second student');
@@ -1121,7 +1145,7 @@ set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b1';
 select is(public.portal_student_find('stu.y@example.test'), '[{"taken": true}]'::jsonb, 'rule fix: another business''s student is only {"taken": true} (no business name)');
 select is(public.portal_student_find('stu.x@example.test')->0->>'id', 'ee000000-0000-0000-0000-0000000000e1', 'rule fix: the agency admin still finds their business''s student');
 set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b2';
-select is(public.portal_student_find('agent.one@example.test'), '[{"taken": true}]'::jsonb, 'rule fix: an agent does not see an unassigned student of the business');
+select is(public.portal_student_find('stu.unassigned@example.test'), '[{"taken": true}]'::jsonb, 'rule fix: an agent does not see an unassigned student of the business');
 select is(public.portal_student_find('', '+61400000111')->0->>'name', 'Stu X Again', 'rule fix: an agent finds their own student by mobile');
 -- OFFER-DEPOSIT (20261116230000): signing accepts the offer at once; the initial deposit is tracked on its own (pending until Stripe verifies it), with reminders.
 reset role;
@@ -1266,6 +1290,11 @@ reset role;
 select throws_ok($$select public.admin_view_as_seed('agent','33000000-0000-0000-0000-000000000001','33000000-0000-0000-0000-000000000002')$$,'42501',null,'switch view refuses an account that is not the fixed test account');
 -- Sign in as a person (migration 20261117181523): admins only, real members of the workspace, never a CMS user, recorded.
 insert into auth.users(id,email) select '33000000-0000-0000-0000-000000000001','positive@example.test' where not exists (select 1 from auth.users where id = '33000000-0000-0000-0000-000000000001');
+-- VIEW-AS-ALL-AGENTS (20261126210517): only an active agent is listed and can be signed in as; the positive agent was deactivated in the
+-- member-management block above, so it is made active again here
+update public.portal_profiles set status = 'Active' where id = '23000000-0000-0000-0000-000000000001';
+update public.agency_memberships set status = 'Active' where user_id = '23000000-0000-0000-0000-000000000001' and role = 'agent';
+update public.agents set status = 'Active' where profile_id = '23000000-0000-0000-0000-000000000001';
 set local role authenticated;
 set local request.jwt.claims='{"sub":"33000000-0000-0000-0000-000000000002"}';
 select throws_ok($$select public.admin_view_as_person('agent','33000000-0000-0000-0000-000000000001','33000000-0000-0000-0000-000000000002')$$,'42501',null,'sign in as a person is only callable by the service role');
@@ -1278,6 +1307,9 @@ select throws_ok($$select public.admin_view_as_person('staff','33000000-0000-000
 -- Sign in as any agent (migration 20261126210517): every agent grouped by business, with or without a login; admins only; audited.
 set local session_replication_role = replica;
 insert into public.agencies(id,name,code,status) values ('13000000-0000-0000-0000-0000000000b7','Zeta Viewas Co','P2-VIEWAS','Active');
+-- AGENT-AGREEMENT-REQUIRED (20261118023417): the business's uploaded signed agreement covers its agents, so signing in as one again can
+-- switch the made login back on (the agents above are inserted with triggers off)
+insert into public.business_documents(business_id, kind, file_name, storage_path) values ('13000000-0000-0000-0000-0000000000b7', 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/13000000-0000-0000-0000-0000000000b7/agreement.pdf');
 insert into auth.users(id,email,encrypted_password) values ('33000000-0000-0000-0000-0000000000b7','viewas.haslogin@example.test','x');
 insert into public.portal_profiles(id,auth_user_id,full_name,email) values ('23000000-0000-0000-0000-0000000000b7','33000000-0000-0000-0000-0000000000b7','Viewas Haslogin','viewas.haslogin@example.test');
 insert into public.agency_memberships(user_id,agency_id,role) values ('23000000-0000-0000-0000-0000000000b7','13000000-0000-0000-0000-0000000000b7','agent');

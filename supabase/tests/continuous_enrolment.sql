@@ -786,6 +786,17 @@ begin
   exception when others then v_e := sqlerrm; end;
   perform pg_temp.chk('batch-calendar-choice', 'own calendar: saving the master leaves the batch''s dates as they are',
    v_e = 'saved' and (select start_date = f0 + 21 from public.intake_batch_units where id = fu), v_e);
+  -- BATCH-OWN-CALENDAR-EDITOR (20261203050000): the batch's own calendar is read and saved as a whole, like the master calendar
+  fr := public.batch_calendar_get(fb);
+  perform pg_temp.chk('batch-own-calendar', 'the batch calendar lists its units with hours and dates',
+   jsonb_array_length(fr->'rows') >= 1 and (fr->'rows'->0) ? 'hours' and (fr->'rows'->0->>'start')::date = f0 + 21, left(fr::text, 200));
+  fr := public.batch_calendar_save(fb, jsonb_build_array(jsonb_build_object('unitBatchId', fu, 'start', f0 + 28, 'end', f0 + 41)));
+  perform pg_temp.chk('batch-own-calendar', 'saving the batch calendar moves the unit and lays its classes out again',
+   (fr->>'changed')::integer = 1 and (select start_date = f0 + 28 and end_date = f0 + 41 from public.intake_batch_units where id = fu)
+   and (select count(*) > 0 and min(session_date) >= f0 + 28 from public.class_sessions where unit_batch_id = fu and status <> 'cancelled'), fr::text);
+  begin perform public.batch_calendar_save(fb, jsonb_build_array(jsonb_build_object('unitBatchId', fu, 'start', public.course_intake_today() - 3, 'end', f0 + 41))); v_e := 'none';
+  exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-own-calendar', 'a start in the past is refused', v_e like '%can''t be in the past%', v_e);
   fr := public.batch_calendar_choose(fb, false);
   perform pg_temp.chk('batch-calendar-choice', 'follow again: the unit is linked to the master and takes its dates',
    not (select own_calendar from public.intake_batches where id = fb)

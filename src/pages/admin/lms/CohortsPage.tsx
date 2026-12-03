@@ -8,6 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
+import BatchCalendarEditor from "./BatchCalendarEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
@@ -138,6 +139,7 @@ export default function CohortsPage() {
       if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
       const made = data as { name: string; classes: number; batchId?: string };
       const ownError = nb.type === "regular" && nb.own && made.batchId ? await makeOwn(made.batchId) : null;
+      if (nb.type === "regular" && nb.own && made.batchId && !ownError) { const id = made.batchId; setPickItem((m) => ({ ...m, [x.g.id]: id })); }
       // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): reports what was made; the server checks it. No configurable value.
       setNewBatch(null); setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.${ownError ? ` Its own calendar was not set: ${ownError}` : nb.type === "regular" && nb.own ? " It has its own calendar." : ""}`);
       await load(); return;
@@ -165,7 +167,9 @@ export default function CohortsPage() {
       const why = (r.skipped ?? []).filter((s) => s.calendar === x.cal).map((s) => s.reason).join("; ");
       setNb((s) => ({ ...s, busy: false, error: `The Regular batch was not made${why ? `: ${why}` : ""}.` })); return;
     }
-    const ownError = nb.own ? await makeOwn((made as { id: string }[])[0].id) : null;
+    const madeId = (made as { id: string }[])[0].id;
+    const ownError = nb.own ? await makeOwn(madeId) : null;
+    if (nb.own && !ownError) setPickItem((m) => ({ ...m, [x.g.id]: madeId }));
     setNewBatch(null); setNotice(renameError ? `Regular batch made; its name was not changed: ${renameError}` : ownError ? `${name} made; its own calendar was not set: ${ownError}` : `${name} made${nb.own ? " with its own calendar" : ""}.`);
     await load();
   };
@@ -1294,7 +1298,6 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
   // BATCH-CALENDAR-CHOICE (owner, 2026-12-03): unless it was given its own calendar
   const masterOnly = inIntake && cohort.type === "regular" && !ownCalendar;
   const ownRegular = inIntake && cohort.type === "regular" && ownCalendar;
-  const [dates, setDates] = useState<{ id: string; start: string; end: string } | null>(null);
   const chooseCalendar = async (own: boolean) => {
     const ok = await run((data) => {
       const r = (data ?? {}) as { linked?: number; moved?: number; takenOut?: number };
@@ -1384,7 +1387,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
         </li>)}</ul>
       </div> : null}
       <div className="flex gap-2" role="tablist" aria-label="Cohort tabs">
-        {([["units", "Units plan"], ["students", `Students (${d?.students.length ?? 0})`], ["exceptions", `Exceptions (${ex ? ex.exempt.length + ex.ourAddOns.length + ex.guests.length : 0})`]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+        {([["units", ownRegular ? "Its calendar" : "Units plan"], ["students", `Students (${d?.students.length ?? 0})`], ["exceptions", `Exceptions (${ex ? ex.exempt.length + ex.ourAddOns.length + ex.guests.length : 0})`]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
           className={`rounded-md px-3 py-1.5 text-sm font-semibold ${tab === id ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{label}</button>)}
       </div>
       {!d ? <p className="text-sm text-foreground-500">Loading…</p> : tab === "exceptions" ? <div className="space-y-4 text-sm">
@@ -1397,7 +1400,8 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
             <span><b>{x.a}</b> <span className="text-foreground-600">{x.b}</span></span><span className="text-xs text-foreground-500">{x.c}</span></li>)}</ul>
             : <p className="text-xs text-foreground-500">None.</p>}
         </section>)}
-      </div> : tab === "units" ? <ol className="space-y-2">
+      </div> : tab === "units" && ownRegular ? <BatchCalendarEditor batchId={cohort.id} canEdit={canManage} onSaved={() => { void load(); void onChanged(); }} />
+      : tab === "units" ? <ol className="space-y-2">
         {d.units.map((u, i) => <li key={u.batchId} className={`flex flex-wrap items-start gap-3 rounded-lg border p-3 ${u.current ? "border-primary-500 bg-primary-50" : "border-background-200"}`}>
           <span aria-label={u.done ? "Finished" : u.current ? "Running now" : "Upcoming"} className={`mt-0.5 flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold ${u.done ? "bg-green-500 text-white" : u.current ? "bg-primary-500 text-white" : "bg-background-200 text-foreground-700"}`}>{u.done ? "✓" : i + 1}</span>
           <div className="min-w-[200px] flex-1"><div className="font-semibold">{u.code} <span className="font-normal text-foreground-600">{u.name}</span></div>
@@ -1405,18 +1409,6 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
             {u.prerequisites.length || u.holidays.length ? <div className="text-xs text-foreground-500">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")} first. ` : ""}{u.holidays.length ? `Holiday inside: ${u.holidays.join(", ")}.` : ""}</div> : null}</div>
           {canManage && cohort.type === "catch_up" && !u.done && editUnit !== u.batchId ? <button type="button" data-testid="catch-up-unit-edit-open" className="text-xs font-semibold text-primary-700 hover:underline"
             onClick={() => { setError(""); setNotice(""); setEditUnit(u.batchId); }}>Edit dates &amp; classes</button> : null}
-          {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): an own-calendar batch's unit dates; the server checks them. No configurable value. */}
-          {canManage && ownRegular && !u.done && dates?.id !== u.batchId ? <button type="button" data-testid="batch-unit-dates-open" className="text-xs font-semibold text-primary-700 hover:underline"
-            onClick={() => { setError(""); setNotice(""); setDates({ id: u.batchId, start: u.start?.slice(0, 10) ?? "", end: u.end?.slice(0, 10) ?? "" }); }}>Change dates</button> : null}
-          {dates?.id === u.batchId ? <div className="flex w-full flex-wrap items-end gap-2 rounded-md bg-background-100 p-2" data-testid="batch-unit-dates">
-            <label className="text-xs font-medium text-foreground-700">Start<input type="date" className={`${input} mt-1`} value={dates.start} onChange={(e) => setDates({ ...dates, start: e.target.value })} /></label>
-            <label className="text-xs font-medium text-foreground-700">End<input type="date" min={dates.start} className={`${input} mt-1`} value={dates.end} onChange={(e) => setDates({ ...dates, end: e.target.value })} /></label>
-            <button type="button" className={btn} disabled={busy} onClick={() => setDates(null)}>Cancel</button>
-            <button type="button" className={btnPrimary} disabled={busy || !dates.start || !dates.end || dates.end < dates.start}
-              onClick={() => void run((data) => `${u.code}: ${fmt(dates.start)} – ${fmt(dates.end)}, ${(data as { sessions?: number } | null)?.sessions ?? 0} classes (laid out again from tomorrow).`,
-                () => supabase.rpc("batch_unit_dates", { p_unit_batch: u.batchId, p_start: dates.start, p_end: dates.end })).then((ok) => { if (ok) setDates(null); })}>{busy ? "Saving…" : "Save dates"}</button>
-            <p className="w-full text-[11px] text-foreground-500">Classes from tomorrow are laid out again from the course week; held classes stay.</p>
-          </div> : null}
           {editUnit === u.batchId ? <CatchUpUnitEdit unitBatchId={u.batchId} onCancel={() => setEditUnit(null)}
             onDone={(m) => { setEditUnit(null); setNotice(m); void load(); void onChanged(); }} /> : null}
         </li>)}

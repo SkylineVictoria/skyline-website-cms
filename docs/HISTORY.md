@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### BATCH-OWN-CALENDAR-EDITOR (owner: "its own calendar must allow a custom timetable for each unit: the same view as the master calendar, a custom calendar for this batch")
+- Migration `20261203050000_batch_calendar_save` APPLIED on hosted (history row recorded; highest hosted and local migration 20261203050000, 819 = 819 files). Frontend: new BatchCalendarEditor on Cohorts.
+- An own-calendar Regular batch's "Its calendar" tab shows the master calendar's layout for the batch: per cycle, units in order with hours, weeks, hrs / wk, start / end pickers, term breaks, up / down. End moves the units after it; start moves the unit and those after it; started units keep their start. Save sends all changes at once (`batch_calendar_save`: date limits, prerequisites in the same cycle, classes rebuilt from tomorrow, audited); the master is untouched. A new own-calendar batch opens on it after + Batch. The per-unit "Change dates" button is replaced by this view.
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS. Lab: continuous_enrolment 159/160 run directly (3 new `batch-own-calendar` checks pass; 1 = "19 NOT RUN"). Hosted probe (rolled back) on MSF30422 CoE: 69 units listed, one unit moved a week, its classes relaid. NOT RUN: the editor seen in a browser.
+
 ### INTAKE-CLEANUP + BATCH-CALENDAR-CHOICE (owner: "can't we create batch and intake same" -> option B; "give the user the option to inherit the master or create their own"; "finish both")
 - Migration `20261203030000_batch_calendar_choice` APPLIED on hosted (history row recorded; highest hosted and local migration 20261203030000, 818 = 818 files). Frontend: Cohorts page.
 - (A) Clean-up: the 5 leftover one-off intakes (AUR30620 VoE, BSB80120 VoE, CPC30220 CoE, CPC30326 CoE + VoE; only an archived empty batch each, no students or classes) gave their weekly class times to the live intake and its Regular batch and were closed + archived (not deleted). Classes unchanged. AUR40226 (only intakes of that course) and the two old imported Regular batches (AUR40216, BSB80120) left as they are. Screens no longer say "intake": the column is "CoE / VoE", the menu / page "Cohorts".

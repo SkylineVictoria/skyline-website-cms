@@ -32,6 +32,11 @@ for (const file of migrations) {
 // (3) VIEW-AS-GUARD (owner 2026-12-01): every table of public and hr logs writes made in Switch view. A migration from 20261201140000
 // that creates a table there calls public.admin_view_attach('<schema.table>') for it (or is the "-- view-guard: every table" migration);
 // the database side is checked by supabase/tests/avetmiss_no_junk.sql. Dropping or disabling zzz_admin_view_write needs a reviewed comment.
+// The attach may also be in a later migration of the folder (owner 2026-12-03: a guard added in a later file counts, e.g. 20261203180000
+// creates two tables and 20261203181000 attaches them); a table that no file from its own on attaches is still a gap.
+const MIGRATIONS_DIR = "supabase/migrations";
+const folder = fs.readdirSync(MIGRATIONS_DIR).filter((f) => /^\d{14}_.*\.sql$/.test(f)).sort();
+const laterText = (version) => folder.filter((f) => f.slice(0, 14) > version).map((f) => fs.readFileSync(`${MIGRATIONS_DIR}/${f}`, "utf8")).join("\n");
 for (const file of migrations) {
   const version = file.match(/migrations\/(\d{14})_/)?.[1] ?? "";
   if (version < "20261201140000") continue;
@@ -41,7 +46,8 @@ for (const file of migrations) {
     const table = m[1].toLowerCase();
     if (everyTable || /^public\.admin_view_(writes|events)$/.test(table)) continue;
     // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
-    if (!new RegExp(`admin_view_attach\\(\\s*'${table.replace(".", "\\.")}'`, "i").test(text))
+    const attach = new RegExp(`admin_view_attach\\(\\s*'${table.replace(".", "\\.")}'`, "i");
+    if (!attach.test(text) && !attach.test(laterText(version)))
       // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
       problems.push(`${file}: creates ${table} without select public.admin_view_attach('${table}') (Switch view write log)`);
   }

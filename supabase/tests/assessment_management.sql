@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(801);
+select plan(813);
 select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
@@ -251,12 +251,13 @@ select throws_ok(format($$select public.asm_student('evidence_register', '{"atte
 select pg_temp.put('save1', (public.asm_student('draft_save', jsonb_build_object('attemptId', pg_temp.v('attempt'), 'responses', '{"pdf": {"s11": "Gloves"}}'::jsonb)))::text);
 select is((pg_temp.s('save1')::jsonb->>'ok')::boolean, true, 'a draft saves');
 select throws_ok(format($$select public.asm_student('draft_save', '{"attemptId": "%s", "responses": {}, "rowVersion": 1}')$$, pg_temp.v('attempt')), '40001', null, 'a save with a stale row version is refused');
-select pg_temp.put('sub_bad', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt'), 'responses', pg_temp.responses() #- '{pdf,s11}' #- '{pdf,s21}', 'declaration', '{"signature": "Sam Student", "agreed": true}'::jsonb)))::text);
+select pg_temp.put('sub_bad', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses() #- '{pdf,s11}' #- '{pdf,s21}', 'declaration', '{"signature": "Sam Student", "agreed": true}'::jsonb)))::text);
 select is((pg_temp.s('sub_bad')::jsonb->>'ok')::boolean, false, 'a submission with missing required answers is refused');
 select is((select count(*)::int from jsonb_array_elements(pg_temp.s('sub_bad')::jsonb->'errors') e where e->>'questionKey' in ('1.1', '2.1')), 2, 'both missing answers are named');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "", "agreed": true}'::jsonb)))->'errors'->0->>'code', 'declaration', 'the declaration needs a typed name');
-select pg_temp.put('sub', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sam Student", "agreed": true}'::jsonb)))::text);
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'declaration', '{"signature": "", "agreed": true}'::jsonb)))->'errors'->0->>'code', 'declaration', 'the declaration needs a typed name');
+select pg_temp.put('sub', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sam Student", "agreed": true}'::jsonb)))::text);
 select is((pg_temp.s('sub')::jsonb->>'ok')::boolean, true, 'a complete submission with the declaration succeeds');
+select is((select attempt_on from public.asm_attempts where id = pg_temp.v('attempt')), (now() at time zone 'Australia/Melbourne')::date, 'DATE-RULES attempt 1 submitted before the unit end date is dated the submission day (the earlier of the two)');
 select matches(pg_temp.s('sub')::jsonb->>'receiptNo', '^ASM-[0-9]{4}-[0-9]{6}$', 'a receipt number is issued');
 select is((select state from public.asm_attempts where id = pg_temp.v('attempt')), 'submitted', 'the attempt is submitted');
 select is((select responses_hash from public.asm_attempts where id = pg_temp.v('attempt')), (select encode(sha256(convert_to(responses::text, 'UTF8')), 'hex') from public.asm_attempts where id = pg_temp.v('attempt')), 'the submission hash is the sha-256 of the responses');
@@ -322,7 +323,7 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
 select is((select count(*)::int from public.asm_results where attempt_id = pg_temp.v('attempt')), 3, 'once returned, the student reads the results');
 select is((public.asm_student('results', jsonb_build_object('attemptId', pg_temp.v('attempt'))))->>'overallFeedback', 'Fix Q2 and resubmit', 'the student reads the overall feedback');
 select is((select count(*)::int from public.asm_notifications where recipient_auth_user = 'a5000000-0000-0000-0000-000000000011' and event = 'reassessment'), 1, 'the student is told about the reassessment');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt2'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sam Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'attempt 2 submits');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attempt2'), 'responses', pg_temp.responses(), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'declaration', '{"signature": "Sam Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'attempt 2 submits');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('attempt2'), 'results', '[]'::jsonb, 'taskResults', '[{"taskId":"1","outcome":"S"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'attempt 2: marking starts (Q1.1 and Q2.1 carried Satisfactory from attempt 1, Q1.2 not marked yet)');
 -- ASM-IMPORT-SIMPLE: the task results the caller sends are not taken: with Q1.2 unmarked task 1 stays undecided, and the decision waits
@@ -537,7 +538,7 @@ select is((public.asm_admin('assignment_create', jsonb_build_object('assessmentI
 select pg_temp.put('assignment2', (select id::text from public.asm_assignments where version_id = pg_temp.v('v1') and intake_id = 'f5000000-0000-0000-0000-000000000012'));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000012');
 select pg_temp.put('attemptB', (public.asm_student('assessment_open', jsonb_build_object('assignmentId', pg_temp.v('assignment2'))))->'attempt'->>'id');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attemptB'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sue Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T3 student 2 submits on G2');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('attemptB'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sue Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T3 student 2 submits on G2');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000004');
 select is((public.asm_trainer('me'))->>'isTrainer', 'false', 'T3 Tom has no trainer role');
 select is((public.asm_trainer('me'))->>'requireTrainerRole', 'true', 'T3 and the workspace knows the role is required');
@@ -626,18 +627,24 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.asm_admin('assignment_update', '{"id": "%s", "availableFrom": "%s", "dueAt": "%s", "lateUntil": "%s"}')$$, pg_temp.v('assignment'), (now() - interval '5 days')::text, (now() - interval '3 days')::text, (now() - interval '1 day')::text), 'T4 fixture: due three days ago, late submissions closed yesterday');
 select lives_ok(format($$select public.asm_admin('assignment_student_set', '{"id": "%s", "studentId": "e5000000-0000-0000-0000-000000000013", "dueAt": "%s"}')$$, pg_temp.v('assignment'), (now() - interval '2 days')::text), 'T4 fixture: student 3''s own due date is two days ago (a due-date change reaches every draft of the student)');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3a'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->'errors'->0->>'code', 'late', 'T4 after late_until nothing is accepted, even in allow mode');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3a'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->'errors'->0->>'code', 'late', 'T4 after late_until nothing is accepted, even in allow mode');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select throws_like(format($$select public.asm_admin('assignment_update', '{"id": "%s", "lateUntil": null}')$$, pg_temp.v('assignment')), '%set "Late until"%', 'LATE late work allowed: "late until" cannot be cleared');
 select is((public.asm_admin('settings_save', '{"lateSubmission": "block"}'))->>'late_submission', 'block', 'T4 fixture: late submissions blocked');
 select lives_ok(format($$select public.asm_admin('assignment_update', '{"id": "%s", "lateUntil": null}')$$, pg_temp.v('assignment')), 'T4 fixture: no late_until (late work blocked: allowed)');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3a'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->'errors'->0->>'code', 'late', 'T4 block mode refuses after the due date');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3a'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->'errors'->0->>'code', 'late', 'T4 block mode refuses after the due date');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.asm_admin('assignment_update', '{"id": "%s", "lateUntil": "%s"}')$$, pg_temp.v('assignment'), (now() + interval '1 day')::text), 'T4 fixture: late_until extended to tomorrow');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3a'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T4 block mode accepts inside late_until');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3a'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T4 block mode accepts inside late_until');
 select is((select declaration->>'late' from public.asm_attempts where id = pg_temp.v('s3a')), 'true', 'T4 and the submission is flagged late');
+-- ASM-ATTEMPT-DATE-RULES: attempt 1 submitted after the unit end date (late) is dated the unit end date; the real submission time is kept
+select is((select attempt_on from public.asm_attempts where id = pg_temp.v('s3a')), ((now() - interval '2 days') at time zone 'Australia/Melbourne')::date, 'DATE-RULES late attempt 1 is dated the unit end date (the student''s own end date)');
+select ok((select submitted_at = now() from public.asm_attempts where id = pg_temp.v('s3a')), 'DATE-RULES ...and its real submission time stays in submitted_at');
+select pg_temp.as_postgres();
+select throws_like(format($$update public.asm_attempts set attempt_on = attempt_on + 1 where id = '%s'$$, pg_temp.v('s3a')), '%set when the attempt is submitted%', 'DATE-RULES the attempt date changes only at office use or by an Admin''s correction');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
 select throws_ok(format($$select public.asm_student('draft_save', '{"attemptId": "%s", "responses": {"pdf": {"s11": "later"}}, "rowVersion": 99}')$$, pg_temp.v('s3a')), '42501', null, 'T4 a submitted attempt is locked for the student');
 select pg_temp.as_postgres();
 select throws_ok(format($$update public.asm_attempts set responses = '{}' where id = '%s'$$, pg_temp.v('s3a')), '42501', null, 'T4 a submitted attempt is immutable even for the owner role');
@@ -653,14 +660,20 @@ select is((select attempt_no || '|' || state from public.asm_attempts where id =
 -- ASM-END-DATE-RESET: the reassessment window (5 days) is capped at the student's end date (Late until is tomorrow here)
 select pg_temp.as_postgres();
 select ok((select due_at = public.asm_student_end(assignment_id, student_id) and due_at < now() + interval '5 days' from public.asm_attempts where id = pg_temp.v('s3b')), 'T4 the reassessment window (5 days) is capped at the end date (Late until, tomorrow)');
+-- ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): attempts 2 and 3 carry the student's date, on or after the previous marking date, not after the submission day
+select is(public.asm_attempt_date_rule(pg_temp.v('s3b'))->>'kind' || '|' || (public.asm_attempt_date_rule(pg_temp.v('s3b'))->>'min'), 'student|' || (select marked_on::text from public.asm_attempts where id = pg_temp.v('s3a')), 'DATE-RULES the submit page offers attempt 2 a date from the previous marking date');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3b'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T4 attempt 3 submits');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3b'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->'errors'->0->>'code', 'attempt_date', 'DATE-RULES attempt 2 needs the student''s attempt date');
+select throws_like(format($$select public.asm_student('submit', jsonb_build_object('attemptId', '%s', 'attemptOn', '%s', 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb))$$, pg_temp.v('s3b'), (select marked_on - 1 from public.asm_attempts where id = pg_temp.v('s3a'))), '%before the previous attempt''s marking date%', 'DATE-RULES attempt 2 cannot be dated before attempt 1''s marking date');
+select throws_like(format($$select public.asm_student('submit', jsonb_build_object('attemptId', '%s', 'attemptOn', '%s', 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb))$$, pg_temp.v('s3b'), (now() at time zone 'Australia/Melbourne')::date + 1), '%after the day you submit%', 'DATE-RULES attempt 2 cannot be dated after the submission day');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3b'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T4 attempt 3 submits');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('s3b'), 'results', pg_temp.all_marks('NYS'), 'taskResults', '[{"taskId":"1","outcome":"NYS"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'T4 the trainer marks attempt 3');
 select pg_temp.put('s3c', (public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('s3b'), 'outcome', 'NYS')))->>'nextAttemptId');
 select is((select attempt_no || '|' || state from public.asm_attempts where id = pg_temp.v('s3c')), '4|draft', 'T4 the second counted NYS opens attempt 4 (the third counted attempt)');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3c'), 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T4 attempt 4 submits');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3c'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))->>'ok', 'true', 'T4 attempt 4 submits');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select is((public.asm_trainer('mark_save', jsonb_build_object('id', pg_temp.v('s3c'), 'results', pg_temp.all_marks('NYS'), 'taskResults', '[{"taskId":"1","outcome":"NYS"},{"taskId":"2","outcome":"S"}]'::jsonb)))->>'state', 'marking', 'T4 the trainer marks attempt 4');
 select is((public.asm_trainer('mark_return', jsonb_build_object('id', pg_temp.v('s3c'), 'outcome', 'NYS')))->>'nextAttemptId', null, 'T4 the third counted NYS finalises: no attempt 5');
@@ -747,7 +760,7 @@ create function pg_temp.open_as(p_user uuid, p_assignment uuid) returns text lan
 begin perform pg_temp.as_user(p_user); return public.asm_student('assessment_open', jsonb_build_object('assignmentId', p_assignment))->'attempt'->>'id'; end $$;
 create function pg_temp.submit_as(p_user uuid, p_attempt uuid) returns text language plpgsql as $$
 begin perform pg_temp.as_user(p_user);
- return public.asm_student('submit', jsonb_build_object('attemptId', p_attempt, 'responses', pg_temp.responses(), 'declaration', '{"signature": "Student", "agreed": true}'::jsonb))->>'ok'; end $$;
+ return public.asm_student('submit', jsonb_build_object('attemptId', p_attempt, 'responses', pg_temp.responses(), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'declaration', '{"signature": "Student", "agreed": true}'::jsonb))->>'ok'; end $$;
 create function pg_temp.decide(p_attempt uuid, p_outcome text, p_extra jsonb default '{}'::jsonb) returns jsonb language plpgsql as $$
 begin perform pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
  perform public.asm_trainer('mark_save', jsonb_build_object('id', p_attempt, 'results', pg_temp.all_marks(case when p_outcome = 'S' then 'S' else 'NYS' end),
@@ -952,7 +965,7 @@ select pg_temp.as_postgres();
 select throws_ok(format($$update public.asm_attempts set responses = jsonb_set(responses, '{pdf,s21}', '"Changed"') where id = '%s'$$, pg_temp.v('c2')), '42501', null, 'CARRY the lock holds for any writer, not only the student''s function');
 select throws_ok(format($$insert into public.asm_evidence_files(attempt_id, question_id, object_path, file_name, mime, bytes) values ('%s', '1.1', '%s/1.1/x.pdf', 'x.pdf', 'application/pdf', 1)$$, pg_temp.v('c2'), pg_temp.v('c2')), '42501', null, 'CARRY no file can be added to a Satisfactory question');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000017');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('c2'), 'responses', jsonb_set(pg_temp.responses(), '{pdf,s12}', '"Isolate it, test it, then work"'), 'declaration', '{"signature": "Cara", "agreed": true}'::jsonb)))->>'ok', 'true', 'CARRY attempt 2 submits with the resubmitted answer');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('c2'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', jsonb_set(pg_temp.responses(), '{pdf,s12}', '"Isolate it, test it, then work"'), 'declaration', '{"signature": "Cara", "agreed": true}'::jsonb)))->>'ok', 'true', 'CARRY attempt 2 submits with the resubmitted answer');
 -- the trainer: the carried marks are locked, the resubmitted question is marked
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select throws_ok(format($$select public.asm_trainer('mark_save', jsonb_build_object('id', '%s', 'results', '[{"questionId":"1.1","outcome":"NYS"}]'::jsonb))$$, pg_temp.v('c2')), '42501', null, 'CARRY the trainer cannot change a carried mark');
@@ -980,7 +993,7 @@ select is((select count(*)::int from public.asm_carry_locked_fields('{"fields":[
   'CARRY a completed learner evaluation is locked; signatures are not (signed again every attempt)');
 -- a reset round starts fresh: nothing carried
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000017');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('c3'), 'responses', (select responses from public.asm_attempts where id = pg_temp.v('c3')), 'declaration', '{"signature": "Cara", "agreed": true}'::jsonb)))->>'ok', 'true', 'CARRY attempt 3 submits');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('c3'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', (select responses from public.asm_attempts where id = pg_temp.v('c3')), 'declaration', '{"signature": "Cara", "agreed": true}'::jsonb)))->>'ok', 'true', 'CARRY attempt 3 submits');
 select ok((pg_temp.decide(pg_temp.v('c3'), 'NYS'))->>'nextAttemptId' is not null, 'CARRY attempt 3 is returned (six attempts allowed here); the reset below voids the open attempt 4');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select pg_temp.put('c4', (public.asm_admin('assignment_attempt_reset', jsonb_build_object('id', pg_temp.v('ra'), 'studentId', 'e5000000-0000-0000-0000-000000000017', 'mode', 'keep', 'reason', 'Fresh round')))->>'attemptId');
@@ -1010,9 +1023,9 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000003');
 select is((public.asm_trainer('attempt_get', jsonb_build_object('id', pg_temp.v('s3a'))))->>'acknowledgedAt' is null, true, 'NOTICE the assessor sees no acknowledgement on a new result');
 -- idempotent submit: attempt 7 (s3f) submitted with a request id; the same request again returns the same receipt and sends nothing twice
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000013');
-select pg_temp.put('sub7', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3f'), 'responses', pg_temp.responses(), 'requestId', 'req-7-abc', 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))::text);
+select pg_temp.put('sub7', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3f'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'requestId', 'req-7-abc', 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))::text);
 select is(pg_temp.s('sub7')::jsonb->>'ok', 'true', 'T5 attempt 7 submits with a request id');
-select pg_temp.put('sub7b', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3f'), 'responses', pg_temp.responses(), 'requestId', 'req-7-abc', 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))::text);
+select pg_temp.put('sub7b', (public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('s3f'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'responses', pg_temp.responses(), 'requestId', 'req-7-abc', 'declaration', '{"signature": "Sid Student", "agreed": true}'::jsonb)))::text);
 select is(pg_temp.s('sub7b')::jsonb->>'receiptNo', pg_temp.s('sub7')::jsonb->>'receiptNo', 'T5 the same request again returns the same receipt');
 select is(pg_temp.s('sub7b')::jsonb->>'idempotent', 'true', 'T5 and says so');
 select throws_ok(format($$select public.asm_student('submit', '{"attemptId": "%s", "responses": {}, "requestId": "req-7-other", "declaration": {"signature": "Sid Student", "agreed": true}}')$$, pg_temp.v('s3f')), '42501', null, 'T5 a different request after submission is refused');
@@ -1202,7 +1215,7 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000012');
 select pg_temp.put('pdf_attempt', (select (public.asm_student('assessment_open', jsonb_build_object('assignmentId', a.id)))->'attempt'->>'id' from public.asm_assignments a where a.assessment_id = pg_temp.v('assessment')::uuid and a.intake_id = 'f5000000-0000-0000-0000-000000000012' and a.version_id = (select current_version_id from public.asm_assessments where id = pg_temp.v('assessment')::uuid) limit 1));
 select is((select string_agg(f->>'role' || ':' || (f->>'kind'), ',' order by f->>'id') from jsonb_array_elements(public.asm_student_template(pg_temp.v('pdf_attempt'))->'fields') f), 'auto:auto,student:text', 'PDF the student sees their own and the record''s fields, never the trainer''s');
 select is((select count(*)::int from storage.objects where bucket_id = 'assessment-templates' and name = (select path from tp)), 1, 'PDF the student reads the workbook file of their version');
-select is((select string_agg(e->>'code', ',' order by e->>'code') from jsonb_array_elements((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('pdf_attempt'), 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->'errors') e),
+select is((select string_agg(e->>'code', ',' order by e->>'code') from jsonb_array_elements((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('pdf_attempt'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->'errors') e),
   'declaration,unanswered', 'PDF submit is refused while a question is unanswered and the task declaration is not signed');
 -- signatures keep the login details; an earlier tenant check left the request headers empty
 select set_config('request.headers', '{}', true);
@@ -1211,7 +1224,7 @@ select throws_ok(format($$select public.asm_pdf_sign('%s', 'ack', 'typed')$$, pg
 select pg_temp.put('decl1', public.asm_pdf_sign(pg_temp.v('pdf_attempt')::uuid, 'decl:1', 'typed', null, 'I declare that the answers I have provided are my own work.')::text);
 select is(pg_temp.s('decl1')::jsonb->>'slot', 'decl:1', 'PDF the student signs the Task 1 declaration');
 select is((public.asm_pdf_sign(pg_temp.v('pdf_attempt')::uuid, 'decl:1', 'typed'))->>'signedAt', pg_temp.s('decl1')::jsonb->>'signedAt', 'PDF signing it again keeps the first signature and its date');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('pdf_attempt'), 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->>'ok', 'true', 'PDF answered and the declaration signed: submitted');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('pdf_attempt'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->>'ok', 'true', 'PDF answered and the declaration signed: submitted');
 select throws_ok(format($$select public.asm_pdf_sign('%s', 'decl:2', 'typed')$$, pg_temp.v('pdf_attempt')), '22023', null, 'PDF nothing is signed after the submission');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
 select throws_ok(format($$select public.asm_student_template('%s')$$, pg_temp.v('pdf_attempt')), '42501', null, 'PDF another student cannot read the attempt''s template');
@@ -1297,13 +1310,13 @@ select is(((public.asm_admin('assignment_create', jsonb_build_object('assessment
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000012');
 select pg_temp.put('r1', (public.asm_student('assessment_open', jsonb_build_object('assignmentId', (select id from public.asm_assignments where assessment_id = pg_temp.v('cpc')::uuid))))->'attempt'->>'id');
 select is((public.asm_student('draft_save', jsonb_build_object('attemptId', pg_temp.v('r1'), 'responses', '{"pdf":{"a1":"Holds paint","t23":"Rollers for walls","b1":"Roller","b2":"Yes","c1":"Rags","c2":"Bin","c3":"","c4":""}}'::jsonb)))->>'ok', 'true', 'REAL the answers are saved');
-select is((select string_agg(e->>'message', ' | ') from jsonb_array_elements((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('r1'), 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->'errors') e),
+select is((select string_agg(e->>'message', ' | ') from jsonb_array_elements((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('r1'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->'errors') e),
   'Task 1 · Q3: 1 empty cell in the table.', 'REAL submit refuses a table of printed rows with one empty cell, in the browser''s words');
 select is((public.asm_student('draft_save', jsonb_build_object('attemptId', pg_temp.v('r1'), 'responses', '{"pdf":{"a1":"Holds paint","a2":"Sets nails","t23":"Rollers for walls","b1":"Roller","b2":"Yes","c1":"Rags","c2":"","c3":"","c4":""}}'::jsonb)))->>'ok', 'true', 'REAL the answers change');
-select is((select string_agg(e->>'message', ' | ') from jsonb_array_elements((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('r1'), 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->'errors') e),
+select is((select string_agg(e->>'message', ' | ') from jsonb_array_elements((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('r1'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->'errors') e),
   'Q11: fill in at least one complete row of the table (table 2 of 2).', 'REAL submit refuses a blank-row table whose only row is part-filled, in the browser''s words');
 select is((public.asm_student('draft_save', jsonb_build_object('attemptId', pg_temp.v('r1'), 'responses', '{"pdf":{"a1":"Holds paint","a2":"Sets nails","t23":"Rollers for walls","b1":"Roller","b2":"Yes","c1":"Rags","c2":"Bin","c3":"","c4":""}}'::jsonb)))->>'ok', 'true', 'REAL one complete row');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('r1'), 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->>'ok', 'true', 'REAL complete: submitted');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('r1'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->>'ok', 'true', 'REAL complete: submitted');
 select pg_temp.as_postgres();
 select pg_temp.put('h1', (select hash from public.asm_attempt_snapshots where attempt_id = pg_temp.v('r1')::uuid));
 select pg_temp.put('h1rec', (select s.answers::text || s.signatures::text || s.record::text from public.asm_attempt_snapshots s where s.attempt_id = pg_temp.v('r1')::uuid));
@@ -1331,7 +1344,7 @@ select pg_temp.put('r2', (select id::text from public.asm_attempts where assignm
 select is((select responses->'pdf'->>'t23' from public.asm_attempts where id = pg_temp.v('r2')::uuid), 'Rollers for walls', 'SNAP attempt 2 starts from attempt 1''s answers');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000012');
 select is((public.asm_student('draft_save', jsonb_build_object('attemptId', pg_temp.v('r2'), 'responses', '{"pdf":{"a1":"Holds paint","a2":"Sets nails","t23":"Lambswool rollers for walls, mohair for gloss","b1":"Roller","b2":"Yes","c1":"Rags","c2":"Bin"}}'::jsonb)))->>'ok', 'true', 'SNAP attempt 2 is changed');
-select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('r2'), 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->>'ok', 'true', 'SNAP attempt 2 submitted');
+select is((public.asm_student('submit', jsonb_build_object('attemptId', pg_temp.v('r2'), 'attemptOn', (now() at time zone 'Australia/Melbourne')::date, 'declaration', '{"signature":"Sue Student","agreed":true}'::jsonb)))->>'ok', 'true', 'SNAP attempt 2 submitted');
 select pg_temp.as_postgres();
 select is((select count(*)::int from public.asm_attempt_snapshots where attempt_id in (pg_temp.v('r1')::uuid, pg_temp.v('r2')::uuid)), 2, 'SNAP each attempt has its own snapshot');
 select is((select hash from public.asm_attempt_snapshots where attempt_id = pg_temp.v('r1')::uuid), pg_temp.s('h1'), 'SNAP attempt 1''s snapshot hash is unchanged after the return and the resubmission');
@@ -1561,10 +1574,10 @@ select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select ok(public.asm_office_use_queue('{}')->'rows' @> jsonb_build_array(jsonb_build_object('id', pg_temp.s('ou'))), 'OFFICE the queue lists the waiting result');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "", "officeDate": "2026-12-01", "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), repeat('A', 300)), '23514', null, 'OFFICE initials are required');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "2026-12-01", "signature": ""}')$$, pg_temp.v('ou')), '23514', null, 'OFFICE a signature is required');
--- ASM-OFFICE-IN-PERSON (owner 2026-12-02): the in-person confirmation is required, office use changes no dates, its date is server-checked
+-- ASM-OFFICE-IN-PERSON (owner 2026-12-02): the in-person confirmation is required, its date is server-checked; ASM-ATTEMPT-DATE-RULES (2026-12-03): office use edits dates again, each with a reason
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date, repeat('A', 300)), '23514', 'Confirm that the student was shown their result and advised of their appeal rights in person.', 'OFFICE the in-person confirmation is required');
-select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s", "dates": [{"attemptId": "%s", "attemptOn": "%s"}]}')$$,
-  pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date, repeat('A', 300), pg_temp.v('ou_att'), (select marked_on from public.asm_attempts where id = pg_temp.v('ou_att'))), '22023', null, 'OFFICE office use changes no attempt or marking dates');
+select throws_like(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s", "dates": [{"attemptId": "%s", "attemptOn": "%s"}]}')$$,
+  pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date, repeat('A', 300), pg_temp.v('ou_att'), (select public.asm_attempt_day(attempt_on, submitted_at) - 1 from public.asm_attempts where id = pg_temp.v('ou_att'))), '%Say why attempt%', 'DATE-RULES a date edit at office use needs its reason');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), (now() at time zone 'Australia/Melbourne')::date + 1, repeat('A', 300)), '23514', 'The office-use date cannot be after today.', 'OFFICE the office-use date is not after today (Melbourne)');
 select throws_ok(format($$select public.asm_office_use_confirm('{"officeUseId": "%s", "initials": "AB", "officeDate": "%s", "inPersonConfirmed": true, "signature": "data:image/png;base64,%s"}')$$, pg_temp.v('ou'), (select max(marked_on) - 1 from public.asm_attempts where id = pg_temp.v('ou_att')), repeat('A', 300)), '23514', null, 'OFFICE the office-use date is not before the final marking date');
 -- UNIT-COMPLETION-EXCEPTIONS (20261202240000): this student's unit has no unit row (no batch): office use asks for the unit start date and location
@@ -1590,14 +1603,20 @@ select pg_temp.as_postgres();
 select pg_temp.put('ou_mark', (select marked_on::text from public.asm_attempts where id = pg_temp.v('ou_att')));
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
 select pg_temp.put('ou_start', public.unit_completion_needs(pg_temp.v('ou'))->>'firstAttemptDate');
+select pg_temp.put('ou_day', (select (public.asm_attempt_day(attempt_on, submitted_at) - 1)::text from public.asm_attempts where id = pg_temp.v('ou_att')));
+select pg_temp.put('ou_start', least(pg_temp.s('ou_start')::date, pg_temp.s('ou_day')::date)::text); -- the unit start is not after the edited first attempt date
 select pg_temp.put('ou_res', public.asm_office_use_confirm(jsonb_build_object('officeUseId', pg_temp.v('ou'), 'initials', 'ab', 'officeDate', (now() at time zone 'Australia/Melbourne')::date, 'inPersonConfirmed', true, 'signature', 'data:image/png;base64,' || repeat('A', 300),
+  'dates', jsonb_build_array(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', pg_temp.s('ou_day'), 'markedOn', pg_temp.s('ou_mark'), 'reason', 'paper copy dated a day earlier')),
   'activity', jsonb_build_object('startDate', pg_temp.s('ou_start'), 'locationId', public.unit_completion_needs(pg_temp.v('ou'))->>'suggestedLocationId'), 'note', 'no batch for this unit'))::text);
 select pg_temp.as_postgres();
 select is((select status || '/' || initials || '/' || office_date::text from public.asm_office_use where id = pg_temp.v('ou')), 'done/AB/' || (now() at time zone 'Australia/Melbourne')::date::text, 'OFFICE done: initials (upper case) and the office-use date are recorded');
 select is((select in_person_confirmed::text || '/' || in_person_confirmed_by::text || '/' || (in_person_confirmed_at is not null)::text || '/' || in_person_statement from public.asm_office_use where id = pg_temp.v('ou')),
   'true/a5000000-0000-0000-0000-000000000001/true/I confirm the student was shown their result and advised of their appeal rights in person.', 'OFFICE the in-person confirmation is stored with who and when');
 select ok(exists (select 1 from public.asm_audit_log where action = 'office_use_confirm' and target_id = pg_temp.s('ou') and (detail->>'inPersonConfirmed')::boolean), 'OFFICE the in-person confirmation is in the audit log');
-select ok(not exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.kind = 'office_use'), 'OFFICE office use moved no attempt or marking date');
+select ok(exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.kind = 'office_use' and c.field = 'attempt_on' and c.new_value = pg_temp.s('ou_day')::date and c.new_value = c.old_value - 1 and c.reason = 'paper copy dated a day earlier'), 'DATE-RULES the office-use date edit is logged old -> new with its reason');
+select ok(not exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.kind = 'office_use' and c.field = 'marked_on'), 'DATE-RULES an unchanged marking date is not logged');
+select is((select jsonb_array_length(detail->'dates') from public.asm_audit_log where action = 'office_use_confirm' and target_id = pg_temp.s('ou')), 1, 'DATE-RULES the audit log carries the edit');
+select is((select attempt_on from public.asm_attempts where id = pg_temp.v('ou_att')), pg_temp.s('ou_day')::date, 'DATE-RULES the attempt carries the edited date');
 select ok(pg_temp.s('ou_res')::jsonb->>'avetmiss' in ('20', '30', 'no_unit_enrolment', 'ambiguous_unit_enrolment'), 'OFFICE after office use the final outcome is applied (or parked without a unit enrolment)');
 select ok(not exists (select 1 from public.asm_office_use u join public.lms_unit_students l on l.student_id = u.student_id and l.unit_id = u.unit_id
   where u.id = pg_temp.v('ou') and l.outcome_code in ('20', '30') and l.actual_end_date <> (select max(t.marked_on) from public.asm_attempts t join public.asm_assignments a on a.id = t.assignment_id where t.student_id = u.student_id and a.assessment_id = u.assessment_id and t.state <> 'void')), 'OFFICE the AVETMISS end date is the final marking date');
@@ -1670,6 +1689,8 @@ select throws_ok(format($$select public.asm_attempt_dates_correct('{"attemptId":
 select public.asm_attempt_dates_correct(jsonb_build_object('attemptId', pg_temp.v('ou_att'), 'attemptOn', (pg_temp.s('ou_mark')::date - 2)::text, 'reason', 'typed the wrong day'));
 select pg_temp.as_postgres();
 select ok(exists (select 1 from public.asm_office_use_changes c where c.attempt_id = pg_temp.v('ou_att') and c.kind = 'correction' and c.reason = 'typed the wrong day'), 'OFFICE a correction is audited with its reason');
+update public.asm_office_use_changes set changed_at = clock_timestamp() + interval '1 second' where attempt_id = pg_temp.v('ou_att') and kind = 'correction'; -- the suite runs in one transaction: the correction comes after the stored copies
+select is(public.asm_office_use_pdf(pg_temp.v('ou_final'))->'copyDue'->>'reason', 'typed the wrong day', 'DATE-RULES a correction after the stored office-use copy makes a new copy due (with its reason)');
 -- VIEW-AS-GUARD: a session that began right after an admin's switch is Switch view
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
 values ('a5000000-0000-0000-0000-000000000001', 'Asm Admin', 'student', 'a5000000-0000-0000-0000-000000000011', 'Sam Student', 'student');

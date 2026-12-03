@@ -15,6 +15,7 @@ import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
 import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
+import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
@@ -975,6 +976,11 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
   onEnrolled: (label: string) => Promise<void>; onError: (message: string) => void }) {
   const [pick, setPick] = useState<Record<string, { pre?: string; reg?: string }>>({});
   const [busy, setBusy] = useState("");
+  // DETAILS-BEFORE-ASSIGN (owner, 2026-12-03: "first ask these details; don't let the admin land this far; finish them before Assign batch"):
+  // a student with missing details shows only step 1 (the missing items and Fill in details, which opens the fill-in dialog right here); the
+  // PreReq / Regular starts and Assign batch come only once nothing is missing.
+  // rule-policy: technical details-before-assign 2026-12-03 owner (DETAILS-BEFORE-ASSIGN): missing details completed before any start is shown; no configurable value.
+  const [fill, setFill] = useState<EnrolStudent | null>(null);
   const sideOf = (cal: "coe" | "voe") => options.sides.find((x) => x.courseId === courseId && x.calendar === cal);
   const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const enrol = async (st: EnrolStudent, side: EnrolSide, pre: EnrolStart | undefined, reg: EnrolStart | undefined) => {
@@ -1033,15 +1039,20 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): what blocks Assign batch, as the database checks it; no configurable value.
       const why = noApp ? "Needs an application for this course." : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): missing details first (Complete details), then Assign batch; no configurable value.
-      const action = !otherMissing.length
-        ? <button type="button" disabled={!!busy || !!why} onClick={() => side && void enrol(st, side, pre, reg)} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>
-        : <Link to={`/admin/students/${st.studentId}`} className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-700">Complete details</Link>;
+      const action = <button type="button" disabled={!!busy || !!why} onClick={() => side && void enrol(st, side, pre, reg)} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
       return <li key={st.studentId} className="rounded-lg border border-background-200 bg-white p-3 shadow-sm">
         <div className="flex items-start gap-2">
           <Link to={`/admin/students/${st.studentId}`} className="min-w-0 flex-1 font-semibold leading-tight text-foreground-950 hover:text-primary-700">{st.name}
             <span className="block text-xs font-normal text-foreground-500">{st.number ?? ""}</span></Link>
           <span className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-bold text-white ${cal === "coe" ? "bg-primary-600" : "bg-sky-700"}`} title="The student's calendar">{cal === "coe" ? "CoE" : "VoE"}</span>
         </div>
+        {otherMissing.length ? <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2.5" data-testid="assign-details-first">
+          <p className="flex items-center gap-2 text-sm font-semibold text-amber-950"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-600 text-[11px] font-bold text-white">1</span>
+            Fill in {otherMissing.length} missing detail{otherMissing.length === 1 ? "" : "s"} first</p>
+          <ul className="mt-1.5 flex flex-wrap gap-1">{otherMissing.map((m) => <li key={m} className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs">{m}</li>)}</ul>
+          <button type="button" onClick={() => setFill(st)} className="mt-2 w-full rounded-md bg-amber-600 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-700">Fill in details</button>
+          <p className="mt-1.5 text-xs text-foreground-600">The start dates and Assign batch show once every detail is in.</p>
+        </div> : <>
         {formNote ? <p className="mt-1.5 text-xs text-foreground-600" data-testid="assign-from-form"><span className="font-semibold">From the application:</span> {formNote}</p> : null}
         <div className="mt-2 space-y-2">
           {/* // rule-policy: technical assign-next-3 2026-12-02 owner (ASSIGN-NEXT-3): the starts of the next 3 months offered, the first preselected; the server checks the order. No configurable value. */}
@@ -1056,10 +1067,11 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {action}
-          {otherMissing.length ? <span className="text-xs text-amber-900">Missing: {otherMissing.join(", ")}</span> : why ? <span className="text-xs text-amber-900">{why}</span> : null}
-        </div>
+          {why ? <span className="text-xs text-amber-900">{why}</span> : null}
+        </div></>}
       </li>;
     })}</ul>
+    {fill ? <EnrolInBatch studentId={fill.studentId} open onClose={() => { setFill(null); void onEnrolled(""); }} onDone={() => undefined} /> : null}
   </section>;
 }
 

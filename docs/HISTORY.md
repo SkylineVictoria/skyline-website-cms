@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### DETAILS-BEFORE-ASSIGN (owner: "first ask these details before this; don't let the admin land this far; finish them before Assign batch")
+- Frontend only. Cohorts › "to assign" › Assign batch popup: a student with missing details now shows only step 1 (the missing items and "Fill in details", which opens the Enrol in batch fill-in dialog over the popup: AVETMISS details saved there, then the PreReq / Regular starts and Enrol); the start dates and Assign batch show only once nothing is missing. The old "Complete details" link to the student page is gone; closing the dialog reloads the list.
+- Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN: needs the lab stack), business rules, AVETMISS gate PASS. NOT RUN: preview and live click-through.
+
 ### RESOURCE-CALENDAR-EVERYTHING (owner: "recheck if you missed anything, make it superb, my admin doesn't like to go anywhere")
 - Frontend only. Recheck of the Resource calendar for anything that still needed another screen; now in side popups on the calendar: a room's or trainer's weekly hours and time off (Bookings' ResourceAvailability; from the "Hours & time off" button, a room / trainer row name, the class panel's room and trainer, Trainer load and the Free panel's names; the calendar re-reads hours on close), Holidays and term breaks (header button; LmsTermBreaksPage), the course's Prerequisite class for a prerequisite class (trainer, room, weekly times, its students opening as popups; PrerequisiteClassTab takes `onStudent`), a Batches-view row name opens its batch week, the Free panel offers "New catch-up batch", and a prerequisite class lists its students. Screens shown in a side popup hide their own page title (useSidePopups, src/pages/admin/components/sidePopups.ts).
 - Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN: needs the lab stack), business rules, AVETMISS gate PASS; mocked preview of the hours, prerequisite class and holidays popups. NOT RUN: live click-through as an Admin.

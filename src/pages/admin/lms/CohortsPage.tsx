@@ -224,6 +224,10 @@ export default function CohortsPage() {
     const [{ data, error: e }, g, w, eo] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting"),
       supabase.rpc("intake_enrol_options")]);
     setImportWaiting(w.error ? {} : (w.data ?? {}) as Record<string, number>);
+    // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): finished catch-up batches closed and listed; no configurable value.
+    await supabase.rpc("catch_up_close_finished");
+    const fin = await supabase.rpc("catch_up_finished_ids");
+    FINISHED_CATCH_UPS = new Set(((fin.data ?? []) as string[]));
     setEnrolOpts(eo.error ? null : eo.data as EnrolOptions);
     if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); return; }
     setRows((data ?? []) as Cohort[]);
@@ -582,8 +586,7 @@ export default function CohortsPage() {
                       className="ml-1.5 font-semibold text-primary-700 hover:underline">Set seats</button> : null}</span>)
                 : <span className="text-xs text-foreground-500">{c.members} student{c.members === 1 ? "" : "s"}</span>}
               <span className="ml-auto flex flex-wrap gap-1.5">
-                {canManage && c.type === "catch_up" ? <button type="button" className={act} onClick={() => { setCreating({ type: "catch_up", course: g.courseId, group: g, batchId: c.id }); setNotice(""); }}>
-                  <i className="ri-add-line" aria-hidden="true" />Add a unit</button> : null}
+                {/* CATCH-UP-DEFERRED-ONLY (owner, 2026-12-03): a catch-up batch is one student's; its units come from their missed units, not Add a unit. */}
                 {canManage && c.type === "prerequisite" && !c.units ? <button type="button" className={act} onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}>
                   <i className="ri-add-line" aria-hidden="true" />Add units</button> : null}
                 <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
@@ -893,8 +896,7 @@ export default function CohortsPage() {
                 : "When the first one is full: same days and units as it, in its own room and times.", newBatch.canRegular || !!newBatch.regularId, ""],
               ...(newBatch.showPre ? [["prerequisite", newBatch.canPre ? "PreReq" : "Another PreReq batch", newBatch.canPre ? "The prerequisite units, with their own weekly classes (set next)."
                 // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value.
-                : "When the first one is full: same days and units as it, in its own room and times.", newBatch.canPre || !!newBatch.prereqId, ""]] : []),
-              ["catch_up", "Catch-up", "Its own dates and units, for students who need them.", true, ""]] as [typeof nb.type, string, string, boolean, string][]).map(([v, label, help, ok, why]) =>
+                : "When the first one is full: same days and units as it, in its own room and times.", newBatch.canPre || !!newBatch.prereqId, ""]] : [])] as [typeof nb.type, string, string, boolean, string][]).map(([v, label, help, ok, why]) =>
               <label key={v} className={`flex items-start gap-2 rounded-lg border p-2.5 text-sm ${nb.type === v ? "border-primary-400 bg-primary-50" : "border-background-200"} ${ok ? "cursor-pointer" : "opacity-50"}`}>
                 {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
                 <input type="radio" name="batch-kind" className="mt-1" disabled={!ok || nb.busy} checked={nb.type === v} onChange={() => { setNb((s) => ({ ...s, type: v, name: nbDefault(newBatch, v), error: "" })); setPWeek(null); setPProblems([]); }} />
@@ -1203,7 +1205,7 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
       </div>
       {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value. */}
       {cuMode ? <SessionPlanner av={av} onWeek={setWeek} disabled={busy} /> : null}
-      <WeekClassesTable week={week} onChange={setWeek} av={av} />
+      <WeekClassesTable week={week} onChange={setWeek} av={av} fitKey={f.start} />
       {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       <div className="flex justify-end gap-2 border-t border-background-200 pt-3"><button className={btn} onClick={onCancel}>Cancel</button>
@@ -1527,7 +1529,11 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
 
 /** Active while a student is in the batch, Inactive until one comes (BATCH-ACTIVE-BY-STUDENTS); On hold when put on hold by hand. */
 // rule-policy: technical catch-up-on-the-fly 2026-12-02 owner (CATCH-UP-ON-THE-FLY): a catch-up batch past its last day shows Finished; no configurable value.
-const endedCatchUp = (c: { type: string; end: string | null }) => c.type === "catch_up" && !!c.end && c.end.slice(0, 10) < new Date().toISOString().slice(0, 10);
+// CATCH-UP-DEFERRED-ONLY (owner, 2026-12-03: "when its hours are delivered and the assessment is over, the batch goes inactive"): Finished
+// = catch_up_finished_ids (every unit's catch-up hours delivered and every student's result final), read when the page loads.
+// rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value.
+let FINISHED_CATCH_UPS = new Set<string>();
+const endedCatchUp = (c: { id?: string; type: string }) => c.type === "catch_up" && !!c.id && FINISHED_CATCH_UPS.has(c.id);
 function StatusChip({ students, held, ended = false }: { students: number; held: boolean; ended?: boolean }) {
   // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): the batch status follows its students; fixed, no configurable value.
   // CATCH-UP-ON-THE-FLY (owner, 2026-12-02: "once the student finishes, mark it Finished"): a catch-up batch whose last class is over is Finished.

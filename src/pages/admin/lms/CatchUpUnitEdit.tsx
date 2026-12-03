@@ -88,7 +88,7 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
         className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{av.loaded ? "Suggest sessions" : "Reading Bookings…"}</button>
       <span className="text-foreground-600">picks free rooms and trainers from Bookings; change anything after.</span>
     </div>
-    <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} />
+    <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} />
     {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="flex justify-end gap-2">

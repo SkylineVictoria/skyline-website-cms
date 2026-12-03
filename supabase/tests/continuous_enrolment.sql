@@ -867,6 +867,26 @@ do $wh$ declare r jsonb; v_e text; ses jsonb; begin
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('weekly-hours', 'scenario ran', false, sqlerrm);
 end $wh$;
+-- RESOURCE-CALENDAR (owner 2026-12-03, 20261203220000): every class of a date range with its batch kind, read only
+do $rc$ declare r jsonb; v_e text; n int; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ if not coalesce(public.admin_calendar_can(), false) then
+   perform pg_temp.chk('resource-calendar', 'NOT RUN: the suite user is not an Admin / RTO Manager here', false, 'admin_calendar_can false');
+ else
+   r := public.resource_calendar(current_date - 3, current_date + 30);
+   select count(*) into n from public.class_sessions cs join public.course_intakes ci on ci.id = cs.intake_id and not ci.wizard_pending
+    where cs.session_date between current_date - 3 and current_date + 30;
+   perform pg_temp.chk('resource-calendar', 'every class of the range is listed once, with a kind', jsonb_typeof(r) = 'array'
+     and (select count(*) from jsonb_array_elements(r) x where x->>'kind' in ('coe', 'voe', 'prereq', 'catch_up') and not (x->>'id' like 'prereq:%')) = n, 'listed=' || jsonb_array_length(r) || ' classes=' || n);
+   begin perform public.resource_calendar(current_date, current_date + 120); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('resource-calendar', 'more than 93 days is refused', v_e = 'Choose up to 93 days', v_e);
+ end if;
+ perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+ begin perform public.resource_calendar(current_date, current_date + 6); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('resource-calendar', 'someone who is not staff is refused', v_e = 'Admins and RTO Managers only', v_e);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('resource-calendar', 'scenario ran', false, sqlerrm);
+end $rc$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

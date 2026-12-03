@@ -5,6 +5,7 @@
 // ends on its last class; the next unit starts the day after. Stored by public.master_week (migration 20261203180000).
 // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): classes laid out from hours and a weekly timetable; no configurable value.
 import { supabase } from "@/pages/admin/lib/supabase";
+import { COE_HOURS, VOE_MAX_HOURS } from "@/pages/admin/lib/masterDates";
 
 export type MasterCalendar = "coe" | "voe" | "coe_prereq" | "voe_prereq";
 /** ISO weekdays (1 = Monday), one start and end time ("HH:MM") for every class day, a room and a trainer. */
@@ -24,6 +25,13 @@ export const DEFAULT_WEEK: MasterWeek = { weekdays: [1, 2, 3, 4, 5], start: "09:
 const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(Math.round(m % 60)).padStart(2, "0")}`;
 // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
+// MASTER-WEEK-LOAD (owner, 2026-12-03: "VoE is 40 hours a week: VoE master and VoE PreReq have a 40 h week; CoE and CoE PreReq are right").
+// rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own.
+export const isVoe = (cal: MasterCalendar) => cal === "voe" || cal === "voe_prereq";
+export const weeklyTarget = (cal: MasterCalendar) => (isVoe(cal) ? VOE_MAX_HOURS : COE_HOURS);
+/** The starting timetable of a calendar: Mon–Fri from 09:00, its weekly hours shared over the five days (CoE 09:00–13:00, VoE 09:00–17:00). */
+// rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own.
+export const defaultWeekFor = (cal: MasterCalendar): MasterWeek => ({ ...DEFAULT_WEEK, end: hhmm(9 * 60 + Math.round((weeklyTarget(cal) / 5) * 60)) });
 export const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const isoDow = (iso: string) => { const d = new Date(iso + "T00:00:00Z").getUTCDay(); return d === 0 ? 7 : d; };
 /** Class hours of one day of this timetable. */

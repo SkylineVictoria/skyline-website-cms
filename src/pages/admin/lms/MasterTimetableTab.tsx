@@ -10,7 +10,7 @@ import CourseHolidaysPanel from "./CourseHolidaysPanel";
 import { COE_HOURS, CyclesUnavailable, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
 import { listHolidays } from "@/lib/hrmsApi";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
-import { DEFAULT_WEEK, addDays, layoutMaster, masterWeekCall, sameWeek, type MasterCalendar, type MasterWeek, type MasterWeekSet, type UnitLayout, type DaySession } from "@/pages/admin/lib/masterWeek";
+import { addDays, defaultWeekFor, isVoe, weeklyTarget, layoutMaster, masterWeekCall, sameWeek, type MasterCalendar, type MasterWeek, type MasterWeekSet, type UnitLayout, type DaySession } from "@/pages/admin/lib/masterWeek";
 import MasterWeekBar, { UnitClassesPanel } from "./MasterWeekBar";
 import MasterDayDialog from "./MasterDayDialog";
 
@@ -190,7 +190,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
   // ends on its last class, so its weeks (and every date after it) follow the hours. Dates are no longer typed.
   // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit dates from hours and the weekly timetable; no configurable value.
   const [weekSet, setWeekSet] = useState<MasterWeekSet | null>(null);
-  const [week, setWeek] = useState<MasterWeek>(DEFAULT_WEEK);
+  const [week, setWeek] = useState<MasterWeek>(() => defaultWeekFor(calendar));
   const [own, setOwn] = useState<Record<string, MasterWeek>>({});
   // MASTER-DAY-CLASSES (owner, 2026-12-03): dates with their own sessions ([] = no class), and the day whose popup is open
   // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a class day edited on its own; no configurable value.
@@ -204,7 +204,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
     let live = true;
     void masterWeekCall("get", { courseId, calendar }).then(set => {
       if (!live) return;
-      setWeekSet(set); setWeek(set.week ?? DEFAULT_WEEK);
+      setWeekSet(set); setWeek(set.week ?? defaultWeekFor(calendar));
       setOwn(Object.fromEntries(set.units.map(u => [u.unitId, { weekdays: u.weekdays, start: u.start, end: u.end, roomId: u.roomId, trainerId: u.trainerId }])));
       setDayClasses(set.days ?? {});
     // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
@@ -325,7 +325,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
 
     <CourseHolidaysPanel courseId={courseId} courseCode={courseCode} from={start} to={planTill(start, master.endDate, cycles, plan).till} canEdit={canEdit} />
     {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit dates from hours and the weekly timetable; no configurable value. */}
-    <MasterWeekBar week={week} onChange={weekChanged} rooms={rooms} staff={staff} disabled={!canEdit || busy} />
+    <MasterWeekBar week={week} onChange={weekChanged} rooms={rooms} staff={staff} disabled={!canEdit || busy} target={weeklyTarget(calendar)} voe={isVoe(calendar)} />
 
     {!order.length ? <p className="py-10 text-center text-sm text-foreground-500">This course has no active units. Add units first.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[700px] text-sm">

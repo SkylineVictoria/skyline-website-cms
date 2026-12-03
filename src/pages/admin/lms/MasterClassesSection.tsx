@@ -8,7 +8,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, shortDate, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import { listHolidays } from "@/lib/hrmsApi";
-import { DEFAULT_WEEK, addDays, layoutMaster, masterWeekCall, sameWeek, type DaySession, type MasterCalendar, type MasterWeek } from "@/pages/admin/lib/masterWeek";
+import { addDays, defaultWeekFor, isVoe, weeklyTarget, weekHoursOf, layoutMaster, masterWeekCall, sameWeek, type DaySession, type MasterCalendar, type MasterWeek } from "@/pages/admin/lib/masterWeek";
 import MasterWeekBar, { UnitClassesPanel } from "./MasterWeekBar";
 import MasterDayDialog from "./MasterDayDialog";
 
@@ -52,7 +52,7 @@ export default function MasterClassesSection({ courseId, calendar }: { courseId:
   const [units, setUnits] = useState<Unit[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [missing, setMissing] = useState(false);
-  const [week, setWeek] = useState<MasterWeek>(DEFAULT_WEEK);
+  const [week, setWeek] = useState<MasterWeek>(() => defaultWeekFor(calendar));
   const [own, setOwn] = useState<Record<string, MasterWeek>>({});
   // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): a class day edited on its own; no configurable value.
   const [dayClasses, setDayClasses] = useState<Record<string, DaySession[]>>({});
@@ -73,7 +73,7 @@ export default function MasterClassesSection({ courseId, calendar }: { courseId:
     void Promise.all([loadUnits(courseId, calendar), masterWeekCall("get", { courseId, calendar })]).then(([u, set]) => {
       if (!live) return;
       setStart(u.start); setUnits(u.units);
-      setCanEdit(set.canEdit); setMissing(!!set.missing); setWeek(set.week ?? DEFAULT_WEEK); setDayClasses(set.days ?? {});
+      setCanEdit(set.canEdit); setMissing(!!set.missing); setWeek(set.week ?? defaultWeekFor(calendar)); setDayClasses(set.days ?? {});
       setOwn(Object.fromEntries(set.units.map((x) => [x.unitId, { weekdays: x.weekdays, start: x.start, end: x.end, roomId: x.roomId, trainerId: x.trainerId }])));
     }).catch((e) => { if (live) { setUnits([]); setError(e instanceof Error ? e.message : "The calendar could not be loaded."); } });
     void supabase.from("academic_breaks").select("label,start_date,end_date").or(`course_id.is.null,course_id.eq.${courseId}`).then(({ data }) => {
@@ -130,12 +130,12 @@ export default function MasterClassesSection({ courseId, calendar }: { courseId:
       calendarDates={[...new Set<string>([...layout.values()].flatMap((l) => l.classes.map((c: { date: string }) => c.date)).filter((d: string) => sameDow(d, dayOpen.date)))]}
       onApply={(dates, sessions) => { setDayClasses((cur) => { const out = { ...cur }; for (const d of dates) { if (sessions) out[d] = sessions; else delete out[d]; } return out; }); touch(); }}
       onClose={() => setDayOpen(null)} /> : null}
-    <MasterWeekBar week={week} onChange={(w) => { setWeek(w); touch(); }} rooms={rooms} staff={staff} disabled={disabled} />
+    <MasterWeekBar week={week} onChange={(w) => { setWeek(w); touch(); }} rooms={rooms} staff={staff} disabled={disabled} target={weeklyTarget(calendar)} voe={isVoe(calendar)} />
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
     {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
-    {missing ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">The weekly timetable is kept once its database change is released; until then this shows Mon–Fri 09:00–13:00.</p> : null}
+    {missing ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">The weekly timetable is kept once its database change is released; until then this shows Mon–Fri {defaultWeekFor(calendar).start}–{defaultWeekFor(calendar).end}.</p> : null}
     {!start ? <p className="text-sm text-foreground-500">Set and save the calendar's start date below first: the classes are laid out from it.</p> : null}
     {!units.length ? <p className="py-6 text-center text-sm text-foreground-500">This calendar has no units yet.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[820px] text-sm">
@@ -183,7 +183,7 @@ export default function MasterClassesSection({ courseId, calendar }: { courseId:
     {canEdit ? <div className="flex items-center justify-end gap-2">
       {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
       <span className="text-xs text-foreground-500" role="status">{dirty ? "Unsaved changes" : ""}</span>
-      <button type="button" disabled={busy || !dirty || missing} onClick={() => void save()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save weekly timetable"}</button>
+      <button type="button" disabled={busy || !dirty || missing || (isVoe(calendar) && weekHoursOf(week) > weeklyTarget(calendar) + 0.01)} onClick={() => void save()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save weekly timetable"}</button>
     </div> : null}
   </section>;
 }

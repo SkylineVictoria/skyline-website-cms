@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### ASM-EXTENSION-SHOW (owner: "when a student's assessment due date is extended, show 'Assessment extended to dd/mm/yyyy' in that unit's row on the student profile, next to the unit dates, reason on hover; also on the Assignments tab")
+- Frontend only (highest migration still 20261203050000); staff screens only, no PDF change. src/lib/assessment/extension.ts: an extension is a Qualification row whose dates were overridden with a due day (Melbourne) after the unit's end (own unit dates, else master, as the Qualification list dates it), or an older batch row whose student due date is after the assignment's. Student page › Qualification › unit Dates cell and Assessments › Assignments row show an amber "Assessment extended to dd/mm/yyyy" chip, hover = "Reason: …" (the assessment's title too when a unit has several). Request-failure logging skips requests cut off by leaving the page.
+- Lab: ZZ Test Student 1, CPCCPD2012 Workbook (lab), due overridden 18/12/2026 -> 15/01/2027 with a reason: chip and hover seen on both screens; the other students show none. test:azure-provider ASM-EXTENSION-SHOW case added.
+
 ### FIRST-LOAD-NO-SAMPLE-COURSES (found in the clean-lab e2e)
 - Frontend only (highest migration still 20261203050000). On an empty database the CMS's first load pushed its sample website content including 12 sample courses (CPC30620 among them); the AVETMISS publish guard refused them, so nothing was saved (no pages, no settings, a lasting "Could not save" banner) and a sample CPC30620 would have clashed with a course made in the setup wizard. The first load now leaves the sample courses (and their revisions) out; courses come from the setup wizard. Hosted is not affected (it has content). Seen in the lab: pages 13, settings 1, courses 0, green status.
 

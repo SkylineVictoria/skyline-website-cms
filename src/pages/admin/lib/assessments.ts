@@ -1,6 +1,7 @@
 /** Assessment Management in the CMS: shapes the `asm_admin` RPC returns (camelCase) and small helpers. */
 import { asmAdmin } from "@/lib/assessment/api";
 import type { UnitMapping } from "@/lib/assessment/types";
+import type { ExtensionSource } from "@/lib/assessment/extension";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleObject } from "@/lib/businessRules";
 
@@ -106,6 +107,27 @@ const rpc = async <T,>(fn: string, args: Record<string, unknown>): Promise<T> =>
   if (error) throw new Error(error.message);
   return data as T;
 };
+/** ASM-EXTENSION-SHOW: a student's assessment due dates with what an extension is judged against (src/lib/assessment/extension.ts). Staff read them under the existing asm_* policies. */
+export async function studentExtensionSources(studentId: string): Promise<ExtensionSource[]> {
+  const { data, error } = await supabase.from("asm_assignment_students")
+    .select("due_at, dates_override, override_reason, note, asm_assignments!inner(due_at, from_qualification, status, asm_assessments!inner(id, unit_id, title, archived_at))")
+    .eq("student_id", studentId).eq("excluded", false);
+  if (error) throw new Error(error.message);
+  type Row = { due_at: string | null; dates_override: boolean | null; override_reason: string | null; note: string | null;
+    asm_assignments: { due_at: string | null; from_qualification: boolean | null; status: string | null; asm_assessments: { id: string; unit_id: string | null; title: string | null; archived_at: string | null } } };
+  // rule-policy: technical asm-extension-show ASM-EXTENSION-SHOW (owner 2026-12-03): live (not cancelled / archived) assessments of a unit; no configurable value.
+  const rows = ((data ?? []) as unknown as Row[])
+    // rule-policy: technical asm-extension-show ASM-EXTENSION-SHOW (owner 2026-12-03): live (not cancelled / archived) assessments of a unit; no configurable value.
+    .filter((r) => r.asm_assignments.status !== "cancelled" && !r.asm_assignments.asm_assessments.archived_at && r.asm_assignments.asm_assessments.unit_id)
+    .map((r) => ({ unitId: r.asm_assignments.asm_assessments.unit_id!, title: r.asm_assignments.asm_assessments.title ?? "Assessment", dueAt: r.due_at,
+      assignmentDueAt: r.asm_assignments.due_at, fromQualification: !!r.asm_assignments.from_qualification, override: !!r.dates_override,
+      reason: r.override_reason ?? r.note, assessmentId: r.asm_assignments.asm_assessments.id }));
+  // An overridden Qualification row is judged against the unit end the Qualification list dates it from (the profile row may have none).
+  const ids = [...new Set(rows.filter((r) => r.fromQualification && r.override).map((r) => r.assessmentId))];
+  const ends = new Map<string, string | null>();
+  await Promise.all(ids.map(async (id) => { const s = (await qualList(id)).find((q) => q.studentId === studentId); ends.set(id, s?.unitEnd ?? null); }));
+  return rows.map(({ assessmentId, ...r }) => ({ ...r, unitEnd: ends.get(assessmentId) ?? null }));
+}
 export const qualList = (assessmentId: string) => rpc<QualRow[]>("asm_qual_list", { p_assessment: assessmentId });
 // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value.
 export const qualOverride = (d: { assessmentId: string; studentId: string; availableFrom: string; dueAt: string; reason: string }) => rpc<unknown>("asm_qual_override", { p_data: d });

@@ -9,6 +9,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { toMin, useWeekAvailability, WEEK_DAYS } from "@/pages/admin/lib/weekClasses";
 
+interface Slot { date: string; start: string; end: string; rooms: string[]; trainers: string[] }
 interface Session { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; unitCode: string | null; unitEnds?: string | null }
 const hhmm = (t: string) => t.slice(0, 5);
 const plus = (t: string, min: number) => { const m = toMin(t) + min; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
@@ -68,23 +69,39 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   // FREE-DAYS-ONLY (owner, 2026-12-03: "the calendar only allows a slot to be seen when rooms and trainers are available, fix everywhere"):
   // no free calendar: only the days (one time) or weekdays (from here on) with a start where a room and a trainer are both free for the
   // whole class are offered, read over every date up to the unit's end (a weekday busy on any of those dates counts as busy: no guesses).
-  // rule-policy: technical free-days-only 2026-12-03 owner (FREE-DAYS-ONLY): only days with a free room and trainer offered; no configurable value.
-  const lastDay = s?.unitEnds?.slice(0, 10) ?? (() => { const d = new Date(`${tomorrow}T00:00:00`); d.setDate(d.getDate() + 56); return d.toISOString().slice(0, 10); })();
-  const avAll = useWeekAvailability([], tomorrow, lastDay, [], own);
-  const freeWd = WEEK_DAYS.map((_, i) => avAll.loaded && allStarts.some((st) => avAll.rooms.some((r) => avAll.roomOpen(r.id, i + 1, toMin(st), toMin(st) + minutes))
-    && avAll.staff.some((x) => avAll.trainerOpen(x.id, i + 1, toMin(st), toMin(st) + minutes))));
-  const freeDates: string[] = [];
-  if (avAll.loaded) for (let d = tomorrow; d <= lastDay && freeDates.length < 120; d = (() => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; })())
-    if (freeWd[isoDow(d) - 1]) freeDates.push(d);
-  const [moreDates, setMoreDates] = useState(false);
-  const freeKey = freeWd.join(",");
+  // CLASS-RESCHEDULE-SLOTS (owner, 2026-12-03: "again it allowed me to click a date which doesn't have a slot"): the days, starts, rooms
+  // and trainers come from the database (class_reschedule_slots), which runs the save's own checks (holidays, time off, seats, the
+  // intake's other classes, rooms and trainers already booked that date), so a day is offered only when the save would accept it.
+  // rule-policy: technical class-reschedule-slots 2026-12-03 owner (CLASS-RESCHEDULE-SLOTS): only the slots the save accepts are offered; no configurable value.
+  const [slots, setSlots] = useState<Slot[] | null>(null);
   useEffect(() => {
-    if (!avAll.loaded) return;
-    if (date && !freeWd[isoDow(date) - 1]) { setDate(""); setStart(""); setRoomId(""); setTrainerId(""); }
+    if (!s) return;
+    let live = true;
+    void supabase.rpc("class_reschedule_slots", { p_session: sessionId }).then(({ data, error: e }) => {
+      if (!live) return;
+      if (e) { setError(e.message); setSlots([]); return; }
+      setSlots(((data as { slots?: Slot[] } | null)?.slots ?? []));
+    });
+    return () => { live = false; };
+  }, [s, sessionId]);
+  const slotsLoaded = slots !== null;
+  const freeDates = useMemo(() => [...new Set((slots ?? []).map((x) => x.date))].sort(), [slots]);
+  const freeWd = WEEK_DAYS.map((_, i) => (slots ?? []).some((x) => isoDow(x.date) === i + 1));
+  const [moreDates, setMoreDates] = useState(false);
+  const freeKey = `${freeDates.join(",")}|${freeWd.join(",")}`;
+  useEffect(() => {
+    if (!slotsLoaded) return;
+    if (date && !freeDates.includes(date)) { setDate(""); setStart(""); setRoomId(""); setTrainerId(""); }
     if (!freeWd[weekday - 1]) { const first = freeWd.findIndex(Boolean); if (first >= 0) { setWeekday(first + 1); setStart(""); setRoomId(""); setTrainerId(""); } }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the free days are read
-  }, [avAll.loaded, freeKey]);
-  const starts = av.loaded ? allStarts.filter((st) => freeRooms(st).length > 0 && freeTrainers(st).length > 0) : [];
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the free slots are read
+  }, [slotsLoaded, freeKey]);
+  const slotAt = (st: string) => (slots ?? []).find((x) => x.date === date && x.start === st);
+  // from here on: a start the database accepts on that weekday, still free from Bookings for every later week
+  const wdStarts = new Set((slots ?? []).filter((x) => isoDow(x.date) === weekday).map((x) => x.start));
+  const onceKey = slotsLoaded && mode === "once" && date && start && !slotAt(start) ? `${date}|${start}` : "";
+  useEffect(() => { if (onceKey) { setStart(""); setRoomId(""); setTrainerId(""); } }, [onceKey]);
+  const starts = mode === "once" ? (slots ?? []).filter((x) => x.date === date).map((x) => x.start)
+    : av.loaded ? allStarts.filter((st) => wdStarts.has(st) && freeRooms(st).length > 0 && freeTrainers(st).length > 0) : [];
   // RESCHEDULE-CASCADE (owner, 2026-12-03: "change one drop-down at a time: the rest hide and come back with only what is available for
   // that combination"): the class opens as it is now; changing the day clears the start, room and trainer; the start clears the room and
   // trainer; the room clears the trainer. Each list holds only what is free for the choices before it.
@@ -112,8 +129,9 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
     return () => { live = false; };
   }, [s, day, sessionId]);
   // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): rooms and trainers marked free from Bookings; the database checks again. No configurable value.
-  const roomList = start && av.loaded ? freeRooms(start) : [];
-  const trainerList = start && av.loaded ? freeTrainers(start) : [];
+  const named = <T extends { id: string; name: string }>(ids: string[], all: T[], fallback: string) => ids.map((id) => all.find((x) => x.id === id) ?? { id, name: fallback });
+  const roomList = !start ? [] : mode === "once" ? named(slotAt(start)?.rooms ?? [], av.rooms, "Room") : av.loaded ? freeRooms(start) : [];
+  const trainerList = !start ? [] : mode === "once" ? named(slotAt(start)?.trainers ?? [], av.staff, "Trainer") : av.loaded ? freeTrainers(start) : [];
   const reasonLabel = reasons.find((r) => r.key === reason)?.label ?? reason;
   const tooLate = mode === "once" && !!s?.unitEnds && !!date && date > s.unitEnds.slice(0, 10);
   const ready = !tooLate && !!s && !!start && !!roomId && !!trainerId && (mode === "once" ? !!date && !!reason : !!reasonLabel.trim());
@@ -174,7 +192,7 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
 
       <section>{step(2, "When", !!start)}
         {mode === "once" ? <div className="text-xs font-semibold text-foreground-700" data-testid="reschedule-days">New date <span className="font-normal text-foreground-500">· only days with a free room and trainer{s.unitEnds ? `, up to ${fmt(s.unitEnds.slice(0, 10))} when the unit ends` : ""}</span>
-          {!avAll.loaded ? <LoadingState variant="inline" label="Finding free days" className="mt-1" />
+          {!slotsLoaded ? <LoadingState variant="inline" label="Finding free days" className="mt-1" />
             : !freeDates.length ? <p className="mt-1 rounded-md bg-amber-50 p-2 font-normal text-amber-900">No day before the unit ends has a room and a trainer free for {minutes / 60} h. Use Can&rsquo;t run › Decide later, or free a room or trainer in their hours.</p>
             : <><div role="radiogroup" aria-label="New date" className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-5">{(moreDates ? freeDates : freeDates.slice(0, 15)).map((d) =>
               <button key={d} type="button" role="radio" aria-checked={date === d} onClick={() => pickDay(() => setDate(d))}
@@ -183,11 +201,11 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
               {freeDates.length > 15 ? <button type="button" onClick={() => setMoreDates((v) => !v)} className="mt-1 font-semibold text-primary-700 hover:underline">{moreDates ? "Fewer days" : `More days (${freeDates.length - 15})`}</button> : null}</>}
           </div>
           : <div role="radiogroup" aria-label="Day of the week" className="grid grid-cols-7 gap-1">{WEEK_DAYS.map((d, i) =>
-              <button key={d} type="button" role="radio" aria-checked={weekday === i + 1} disabled={!freeWd[i]} title={freeWd[i] ? "" : "No room and trainer free that day"} onClick={() => pickDay(() => setWeekday(i + 1))}
+              <button key={d} type="button" role="radio" aria-checked={weekday === i + 1} disabled={!slotsLoaded || !freeWd[i]} title={freeWd[i] ? "" : "No room and trainer free that day"} onClick={() => pickDay(() => setWeekday(i + 1))}
                 className={`rounded-md border py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:border-dashed disabled:bg-background-100 disabled:text-foreground-300 ${weekday === i + 1 && freeWd[i] ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700 hover:border-primary-300"}`}>{d}</button>)}</div>}
         {(mode === "once" ? !!date && !tooLate : true) ? <div className="mt-3 space-y-2" data-testid="reschedule-starts">
           <p className="text-xs font-semibold text-foreground-700">Start <span className="font-normal text-foreground-500">· free times only, {minutes / 60} h each</span></p>
-          {!av.loaded ? <p className="text-xs text-foreground-500">Reading Bookings…</p>
+          {(mode === "once" ? !slotsLoaded : !av.loaded || !slotsLoaded) ? <p className="text-xs text-foreground-500">Reading Bookings…</p>
             : !starts.length ? <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">No room and trainer are free for {minutes / 60} h that day: pick another day.</p>
             : <>{groups.map(([label, lo, hi]) => { const list = starts.filter((t) => toMin(t) >= lo && toMin(t) < hi && (halfHours || t.endsWith(":00") || t === start)); return list.length ? <div key={label} className="sm:grid sm:grid-cols-[5.5rem_1fr] sm:items-start">
               <span className="block pb-1 pt-0.5 text-[11px] text-foreground-500">{label}</span>

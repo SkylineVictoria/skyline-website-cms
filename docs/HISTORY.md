@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### CLASS-RESCHEDULE-SLOTS (owner: "again it allowed me to click a date which doesn't have a slot")
+- Cause: Reschedule worked out free days from Bookings' weekly hours in the browser, while the save also checks holidays, time off on that date, seats, the intake's other classes and the rooms / trainers booked that exact date.
+- Migration 20261203230000_class_reschedule_slots: read-only `class_reschedule_slots(p_session)` lists the dates, starts, rooms and trainers the save accepts (each slot confirmed with class_reschedule_problem). Frontend: RescheduleClassDialog One time offers only those days / starts / rooms / trainers; From here on enables only weekdays with a slot.
+- Lab (fresh up, all migrations replayed): continuous_enrolment 175/175 (new reschedule-slots checks pass); phase2_authorization_red 476/477 (known); qualification 91/97 and qualification_brief 57/65 fail on the known Melbourne-vs-UTC clock window (cancellation dates), unrelated. Lab Edge runtime did not come up (staff-register OPTIONS), SQL suites ran anyway.
+- Hosted probe (rolled back) on the TAELED803 Sun 6 Dec class: 189 slots 4 Dec – 18 Dec in 1.8 s, 0 refused by class_reschedule_problem for every listed room and trainer; Fri 11 Dec offers 1pm–6pm starts.
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; mocked preview (only slot days and starts shown).
+
 ### LOADING-STATES follow-up: timesheet punches error (owner: "the timesheet punches row should show the friendly error with Try again when its fetch fails")
 - HR timesheets: a failed punches fetch for an opened employee now shows the friendly error with Try again inside that row (retries only the punches) instead of staying on the loading skeleton; the page's top alert is no longer used for it. AdminError has a compact option (smaller padding and button, "Something went wrong loading this") for panels and rows.
 - Frontend only. Checks: type-check, lint, build, offline test:* (11), deno check 44 functions, business rules, AVETMISS gate PASS; migrations 834 (none added).

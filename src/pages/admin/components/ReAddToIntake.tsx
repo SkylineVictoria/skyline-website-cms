@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError, shortDate } from "@/pages/admin/lib/rto";
@@ -17,6 +16,9 @@ type Options = {
  * (rto_readd_to_intake, 20261123191517). Shown on the CMS student page. The join date is day one or any unit start date
  * of the intake (joinDates, 20261123211517).
  */
+/** "No application": enrol directly (owner 2026-12-03, ENROL-WITHOUT-APPLICATION). */
+const DIRECT = "__direct";
+
 export default function ReAddToIntake({ studentId, onDone }: { studentId: string; onDone?: () => void }) {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<Options | null>(null);
@@ -40,7 +42,7 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
       setOptions(o);
       // Start with an application that lost its course, and an intake of the course it names (else the first one).
       const lost = o.applications.find((a) => !a.courseCode) ?? o.applications[0];
-      setApplication(lost?.id ?? "");
+      setApplication(lost?.id ?? DIRECT);
       setIntake((o.intakes.find((i) => lost?.courseCode && i.courseCode === lost.courseCode) ?? o.intakes[0])?.id ?? "");
     });
     return () => { live = false; };
@@ -53,7 +55,11 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
   const submit = async () => {
     if (!application || !intake || !reason.trim()) return;
     setBusy(true); setError("");
-    const { data, error: e } = await supabase.rpc("rto_readd_to_intake", { p_student: studentId, p_application: application, p_intake: intake, p_reason: reason.trim(), p_on: joinOn || null });
+    // ENROL-WITHOUT-APPLICATION (owner 2026-12-03): no application = the same staff placement the automatic placement uses
+    // (rto_staff_place makes the student's "direct enrolment" application and links the Qualification to it).
+    const { data, error: e } = application === DIRECT
+      ? await supabase.rpc("rto_staff_place", { p_batch: intake, p_student: studentId, p_type: chosen?.load === "voe" ? "VoE" : "CoE", p_on: joinOn || null, p_reason: reason.trim() })
+      : await supabase.rpc("rto_readd_to_intake", { p_student: studentId, p_application: application, p_intake: intake, p_reason: reason.trim(), p_on: joinOn || null });
     setBusy(false);
     if (e) { setError(friendlyDbError(e.message)); return; }
     const r = data as { batch?: string; joinedOn?: string } | null;
@@ -74,22 +80,16 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
       </div>}>
       <div className="space-y-3 text-sm">
         {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */}
-        <p className="text-foreground-600">Enrol the student in a course from one of their applications: choose the course and study load (VoE or CoE) and the unit start they join on. The application is linked to that course.</p>
+        <p className="text-foreground-600">Choose the course and study load (VoE or CoE) and the unit start they join on. Pick one of the student's applications to link it to that course, or enrol them without one.</p>
         {options === null && !error ? <p className="text-foreground-500">Loading…</p> : null}
-        {/* ENROL-NEEDS-APPLICATION (owner 2026-12-02): without a submitted application the dialog says why and offers to create one,
-            instead of only a disabled Enrol button. The rule itself is unchanged (rto_readd_options lists submitted applications only). */}
-        {options && !options.applications.length ? <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900" data-testid="enrol-needs-application">
-          <p className="font-semibold">This student has no submitted application.</p>
-          <p className="mt-1">A student is enrolled from a submitted application. Create one for the course, have the student sign and submit it from their own portal, then come back here to enrol them.</p>
-          <Link to="/admin/applications/new" onClick={() => setOpen(false)} className="mt-2 inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700" data-testid="enrol-create-application">
-            <i className="ri-file-add-line" aria-hidden="true" />Create application</Link>
-        </div> : null}
-        {options && options.applications.length ? <>
+        {options ? <>
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Application</span>
             <SearchableSelect className={field} value={application} disabled={busy || !!done} onChange={(e) => setApplication(e.target.value)}>
-              {options.applications.length ? null : <option value="">No submitted application</option>}
               {options.applications.map((a) => <option key={a.id} value={a.id}>{a.reference} · {a.status.replace(/_/g, " ")} · {a.courseCode ?? "course missing"}</option>)}
+              <option value={DIRECT}>No application (direct enrolment)</option>
             </SearchableSelect></label>
+          {/* // rule-policy: technical enrol-without-application 2026-12-03 owner (ENROL-WITHOUT-APPLICATION): enrol with or without an application; wording only; fixed, no configurable value. */}
+          {application === DIRECT ? <p className="text-xs text-foreground-500" data-testid="enrol-direct-note">The student is enrolled without an application; a direct-enrolment record is made for the course. Their AVETMISS details come from their Profile.</p> : null}
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Course and study load</span>
             <SearchableSelect className={field} value={intake} disabled={busy || !!done} onChange={(e) => setIntake(e.target.value)}>
               {options.intakes.length ? null : <option value="">No course open for enrolment</option>}

@@ -33,8 +33,9 @@ import { formatPhone } from "../../../supabase/functions/_shared/validation/phon
 
 // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): the student page's tabs; fixed layout, no configurable value.
 const STUDENT_TABS = [
-  { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "profile", label: "Profile & AVETMISS", icon: "ri-user-line" },
-  { id: "applications", label: "Applications", icon: "ri-file-list-3-line" }, { id: "fees", label: "Fees", icon: "ri-bill-line" },
+  { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "profile", label: "Profile & applications", icon: "ri-user-line" },
+  // rule-policy: technical profile-applications-one-tab 2026-12-03 owner (PROFILE-APPLICATIONS-ONE-TAB): Profile and Applications in one tab; fixed layout, no configurable value.
+  { id: "fees", label: "Fees", icon: "ri-bill-line" },
   // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
   { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "progress", label: "Progress & attendance", icon: "ri-line-chart-line" },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line" }, { id: "axcelerate", label: "aXcelerate", icon: "ri-database-2-line" },
@@ -163,16 +164,6 @@ export default function StudentDetailPage() {
           <div className="mt-3"><ReAddToIntake studentId={id} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /></div></>}
         </Card>)
       : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} />
-      : tab === "applications" ? <>
-        {/* STUDENT-ONLY-ADD (owner 2026-11-27): an unfinished application is finished in Applications, not on the student page. */}
-        <Card className="min-w-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">
-            <h2 className="font-heading text-base font-semibold text-foreground-900">Applications <span className="font-normal text-foreground-500">{student.applications.length}</span></h2>
-            <ApplicationStatusPills counts={counts} />
-          </div>
-          {student.applications.length ? <ApplicationsList rows={student.applications} showAgent />
-            : <ListMessage icon="ri-file-list-3-line" title="No applications" text="This student has no applications yet." />}
-        </Card></>
       : tab === "progress" ? <>
         <StudentProgressPanel studentId={id} />
         {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
@@ -199,6 +190,16 @@ export default function StudentDetailPage() {
             <Row label="First recorded" value={formatDate(student.createdAt)} />
           </dl>
       </Card>
+      {/* PROFILE-APPLICATIONS-ONE-TAB (owner 2026-12-03): the student's applications under their details. An unfinished application
+          is finished in Applications, not on the student page (STUDENT-ONLY-ADD). */}
+      <div className="mt-4 scroll-mt-20" id="student-applications" data-testid="student-applications"><Card className="min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">
+            <h2 className="font-heading text-base font-semibold text-foreground-900">Applications <span className="font-normal text-foreground-500">{student.applications.length}</span></h2>
+            <ApplicationStatusPills counts={counts} />
+          </div>
+          {student.applications.length ? <ApplicationsList rows={student.applications} showAgent />
+            : <ListMessage icon="ri-file-list-3-line" title="No applications" text="This student has no applications yet." />}
+        </Card></div>
       {/* Re-add to intake (20261123191517): after a course was deleted and created again, or to join another intake. */}
       <div className="mt-4 flex flex-wrap items-center justify-end gap-2"><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /><DeleteForTesting kind="student" id={id} label={student.name} onDeleted={() => navigate("/admin/students")} /></div>
       <div className="mt-2"><StudentStudyPanel key={studyKey} studentId={id} /></div>

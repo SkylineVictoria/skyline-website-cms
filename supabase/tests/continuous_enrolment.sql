@@ -621,8 +621,10 @@ begin
    update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = ed and unit_id = bq and allocation_status = 'active';
    insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (ed, bq, ud, 'delivery test');
    update public.lms_unit_students set location_id = v_loc, location_is_auto = false where student_id = sd and unit_id = bq;
-   perform pg_temp.chk('catch-up-delivery', 'nothing is delivered until a class is marked done (past classes since the rule started)',
-    public.delivery_hours(sd, bq) = 0 and public.delivery_short(sd, bq), public.delivery_hours(sd, bq)::text);
+   -- CLASS-DELIVERY-AUTOMATIC (owner 2026-12-03, 20261203250000): no punch in; a class is delivered once it ends unless its trainer is off
+   insert into public.booking_time_off(staff_id, start_date, end_date, note) values (v_tr, v_today - 2, v_today - 1, 'sick');
+   perform pg_temp.chk('catch-up-delivery', 'ended classes whose trainer was off are not delivered (they need a new time)',
+    public.delivery_hours(sd, bq) = 0 and public.delivery_short(sd, bq) and public.class_trainer_off(c1) like 'ZZ Trainer has time off (sick)%', public.delivery_hours(sd, bq)::text || ' ' || coalesce(public.class_trainer_off(c1), 'null'));
    -- a Competent with office use done waits for the hours
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
    insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name, intake_id)
@@ -638,8 +640,18 @@ begin
     and public.delivery_hours(sd, bq) = 4, r::text);
    begin perform public.class_done_undo(c1, 'mistake'); v_e := 'none'; exception when others then v_e := sqlerrm; end;
    perform pg_temp.chk('catch-up-delivery', 'only an Admin or RTO Manager can undo Class done', v_e like 'Only an Admin or RTO Manager%', v_e);
-   r := public.class_done(c2);
-   perform pg_temp.chk('catch-up-delivery', 'the class that reaches the RTO hours completes the waiting unit (outcome 20)', (r->>'completed')::int = 1
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   perform pg_temp.chk('catch-up-delivery', 'the admin''s popup lists the class whose trainer is off (not the one marked done)',
+    exists (select 1 from jsonb_array_elements(public.classes_trainer_off()) x where (x->>'id')::uuid = c2 and (x->>'past')::boolean)
+    and not exists (select 1 from jsonb_array_elements(public.classes_trainer_off()) x where (x->>'id')::uuid = c1)
+    and (public.delivery_unit(ud)->>'toMark')::int = 1, left(public.classes_trainer_off()::text, 300));
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+   perform pg_temp.chk('catch-up-delivery', 'a trainer does not get the admin''s popup', public.classes_trainer_off() = '[]'::jsonb);
+   delete from public.booking_time_off where staff_id = v_tr;
+   perform pg_temp.chk('catch-up-delivery', 'without time off an ended class counts as delivered at once', public.class_delivered(c2, v_today - 1) and not public.class_delivered(c3, v_today + 3));
+   r := public.class_delivery_auto_run();
+   perform pg_temp.chk('catch-up-delivery', 'the automatic run records the ended class and completes the waiting unit (outcome 20)', (r->>'completed')::int >= 1
+    and (select done_name = 'Automatic (class ended)' from public.class_session_delivery where session_id = c2)
     and (select released_at is not null and result = '20' from public.unit_delivery_waits where outcome_id = od)
     and (select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1) = '20', r::text);
    perform pg_temp.chk('catch-up-delivery', 'the trainer sees the unit''s class days and the student''s delivered hours',
@@ -924,6 +936,22 @@ do $rs$ declare r jsonb; v_e text; v_id uuid; sl jsonb; rm jsonb; tr jsonb; bad 
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('reschedule-slots', 'scenario ran', false, sqlerrm);
 end $rs$;
+-- CLOSED-DAYS (owner 2026-12-03, 20261203260000): date pickers grey out the days that are not teaching days
+do $cd$ declare r jsonb; n int; v_e text; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.academic_breaks(label, start_date, end_date) values ('ZZ CE closed', current_date + 40, current_date + 42);
+ r := public.rto_closed_days(current_date, current_date + 60);
+ select count(*) into n from generate_series(current_date, current_date + 60, interval '1 day') g where not public.rto_is_teaching_day(g::date);
+ perform pg_temp.chk('closed-days', 'every day that is not a teaching day is listed once, with its reason', jsonb_array_length(r) = n
+   and exists (select 1 from jsonb_array_elements(r) x where (x->>'date')::date = current_date + 41 and x->>'label' = 'ZZ CE closed'), left(r::text, 200));
+ begin perform public.rto_closed_days(current_date, current_date + 500); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('closed-days', 'more than 400 days is refused', v_e = 'Choose up to 400 days', v_e);
+ perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+ begin perform public.rto_closed_days(current_date, current_date + 6); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('closed-days', 'someone who is not staff is refused', v_e = 'Staff only', v_e);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('closed-days', 'scenario ran', false, sqlerrm);
+end $cd$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

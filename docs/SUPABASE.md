@@ -1725,3 +1725,17 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
   master_week save (the week and each unit's own week, sessions or days with one start and end) and prereq_calendar save refuse
   any other total (23514). Screens: MasterWeekBar, MasterClassesSection, MasterTimetableTab, QuickCalendarsSetup, PrereqCalendarEditor
   block Save with the same message. Test: continuous_enrolment.sql weekly-hours.
+
+## Automatic class delivery (CLASS-DELIVERY-AUTOMATIC, 20261203250000)
+- No Punch in. `class_delivered` also counts a class once it has ended, unless it is cancelled, waiting for a new time, an Admin undid its
+  delivery, or `class_trainer_off(session)` says its trainer is off (Bookings time off that date, or not an active staff member).
+- `class_delivery_auto_run()` (cron `class-delivery-auto`, every 10 minutes) records each such class in class_session_delivery
+  ("Automatic (class ended)", done at the class's end) and completes the units waiting for the hours (delivery_release).
+- delivery_unit / trainer_delivery_day: `trainerOff`, `ended`; delivery_unit_numbers / delivery_overview `toMark` = classes waiting to be
+  rescheduled because the trainer is off. `classes_trainer_off()` (Admin / RTO Manager, else []): the classes from the rule's start to 62 days
+  ahead whose trainer is off, for the admin popup (TrainerOffPopup in AdminLayout, Reschedule per class). class_done / class_done_undo stay.
+
+## Closed days (CLOSED-DAYS, 20261203260000)
+- `rto_closed_days(from, to, course)` (staff, at most 400 days): the days that are not teaching days (rto_is_teaching_day) with the
+  break or holiday name. Used by useClosedDays (src/pages/admin/lib/closedDays.ts) to grey them out in BreakDateField (catch-up / unit batch
+  dates, CatchUpUnitEdit start date). Test: continuous_enrolment.sql closed-days.

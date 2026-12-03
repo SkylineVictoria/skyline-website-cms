@@ -86,6 +86,38 @@ export function unitClasses(hours: number, from: string, w: MasterWeek, off: (da
   return { startDate: classes[0]?.date ?? from, endDate, classes, planned: classes.reduce((n, c) => n + c.hours, 0), skipped: skipped.filter((s) => s.date <= endDate) };
 }
 
+/**
+ * VOE-DAY-SCHEDULE (owner, 2026-12-03: "the old VoE calendar was right: add the day-wise schedule only"). A unit's classes day by day at the
+ * pace its calendar already gives it: on each weekday (Mon–Fri) not in a term break or a public holiday, `slot` says when it starts and how many
+ * hours it has that day (its hours a week over five days); until its hours are reached, the last class cut short. Nothing is saved.
+ */
+// rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
+export function paceClasses(hours: number, from: string, slot: (date: string) => { start: string; hours: number } | null, off: (date: string) => string | null): UnitLayout {
+  const classes: MasterClass[] = []; const skipped: { date: string; why: string }[] = [];
+  // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+  let left = Math.round(hours * 60);
+  let d = from;
+  // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
+  for (let guard = 0; left > 0 && guard < 3700; guard++, d = addDays(d, 1)) {
+    if (isoDow(d) > 5) continue;
+    const why = off(d);
+    if (why) { skipped.push({ date: d, why }); continue; }
+    // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+    const s = slot(d);
+    if (!s || !(s.hours > 0)) continue;
+    // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+    const mins = Math.min(left, Math.round(s.hours * 60));
+    left -= mins;
+    // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+    classes.push({ date: d, start: s.start, end: hhmm(toMin(s.start) + mins), hours: mins / 60, last: left === 0, kind: "theory", roomId: "", trainerId: "", edited: false });
+  }
+  const endDate = classes.length ? classes[classes.length - 1].date : from;
+  // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+  return { startDate: classes[0]?.date ?? from, endDate, classes, planned: classes.reduce((n, c) => n + c.hours, 0), skipped: skipped.filter((x) => x.date <= endDate) };
+}
+// rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+export const timeAfter = (start: string, hours: number) => hhmm(toMin(start) + Math.round(hours * 60));
+
 /** Weeks as the master stores them (to 0.1): the calendar days the unit spans with term-break days not counted, over 7. */
 export function weeksFor(from: string, to: string, inBreak: (date: string) => boolean) {
   let n = 0;

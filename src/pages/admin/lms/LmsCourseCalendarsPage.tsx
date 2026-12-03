@@ -101,7 +101,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
         : kind === "classes" && prereq ? <PrereqCalendarEditor key={course.id + ":b:" + prereq} course={course} calendar={prereq} inline mode="batch" />
         : kind === "master"
         ? (load === "coe" ? <MasterTimetableTab key={course.id + ":coe"} courseId={course.id} courseCode={course.code} />
-          : <div className="space-y-4"><MasterClassesSection key={course.id + ":mc:voe"} courseId={course.id} calendar="voe" /><VoeTab key={course.id + ":voe"} course={course} canEdit={canEdit} /></div>)
+          : <VoeTab key={course.id + ":voe"} course={course} canEdit={canEdit} />)
         : kind === "classes" ? (!detail || !loads ? <p className="text-sm text-foreground-500">Loading…</p>
           : <div className="space-y-3"><InheritsFrom courseId={course.id} calendar={load} /><WeeklyClassesPanel key={course.id + ":" + load} course={course} detail={detail} loads={loads} load={load} canEdit={canEdit} onChanged={() => setReloadKey((k) => k + 1)} /></div>)
         : detail ? <DailyTimetableTab key={course.id + ":" + load} courseId={course.id} intakes={detail.intakes} canEdit={canEdit} load={load} />

@@ -4,7 +4,7 @@
 // or Manual (staff choose each unit's hours a week); over 40 h is blocked either way. The dates and the week-by-week check follow
 // (voeLayout / voeWeeks) and are saved as the course's VoE calendar (rto_voe_calendar, migration 20261121021000).
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
@@ -12,6 +12,9 @@ import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, voeWeeks, type VoeMethod, type
 import MasterCyclesPanel, { FillSchoolBreaksButton } from "./MasterCyclesPanel";
 import { planTill } from "@/pages/admin/lib/masterCycles";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { listHolidays } from "@/lib/hrmsApi";
+import { DEFAULT_WEEK, addDays as addIso, paceClasses, timeAfter } from "@/pages/admin/lib/masterWeek";
+import { UnitClassesPanel } from "./MasterWeekBar";
 
 interface Row { unitId: string; code: string; name: string; hours: number | null; prerequisites: string[]; endDate: string | null }
 interface Master { saved: boolean; startDate: string | null; endDate: string | null; rows: Row[] }
@@ -107,6 +110,23 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   }, [course.id]);
 
   const isBreak = useMemo(() => (d: string) => breaks.some(b => d >= b.startDate && d <= b.endDate), [breaks]);
+  // VOE-DAY-SCHEDULE (owner, 2026-12-03: "the old one was right: add the day-wise schedule only"): ▾ on a unit shows its classes day by day
+  // at the hours a week this calendar gives it (over Mon–Fri; units running together share the day from 09:00). Nothing else changes.
+  // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
+  const [openDays, setOpenDays] = useState<Set<string>>(new Set());
+  const [holidays, setHolidays] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (!voeStart) return;
+    let live = true;
+    // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+    void Promise.all([listHolidays(voeStart, addIso(voeStart, 1095)), supabase.from("course_holiday_teaching").select("holiday_date").eq("course_id", course.id)]).then(([list, taught]) => {
+      if (!live) return;
+      const teach = new Set(((taught.data ?? []) as { holiday_date: string }[]).map(r => r.holiday_date));
+      // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+      setHolidays(new Map(list.filter(h => h.status === "confirmed" && !h.isOptional && !teach.has(h.date)).map(h => [h.date, h.name])));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [voeStart, course.id]);
   const start = voeStart;
   const units = useMemo(() => {
     // rule-policy: technical voe-like-coe 2026-12-02 owner (VOE-LIKE-COE): VoE unit order and dates edited like the CoE calendar; fixed, no configurable value.
@@ -254,8 +274,8 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
       {start ? <div className="max-h-[42vh] overflow-auto rounded-lg border border-background-200">
         <table className="w-full min-w-[860px] text-sm">
             {/* // rule-policy: technical voe-like-coe 2026-12-02 owner (VOE-LIKE-COE): VoE unit order and dates edited like the CoE calendar; fixed, no configurable value. */}
-          <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>Your RTO hours</th><th className={th}>Hours a week</th><th className={th + " text-right"}>Weeks</th><th className={th}>Starts</th><th className={th}>Ends</th><th className={th}>Runs with</th><th className={th} /></tr></thead>
-          <tbody>{rows.map(r => { const n = units.findIndex(u => u.unitId === r.unitId); return <tr key={r.unitId} className="border-t border-background-100">
+          <thead className="sticky top-0 bg-background-100"><tr><th className={th}>#</th><th className={th}>Unit</th><th className={th + " text-right"}>Your RTO hours</th><th className={th}>Hours a week</th><th className={th + " text-right"}>Weeks</th><th className={th}>Starts</th><th className={th}>Ends</th><th className={th}>Runs with</th><th className={th} /><th className={th}><span className="sr-only">Days</span></th></tr></thead>
+          <tbody>{rows.map(r => { const n = units.findIndex(u => u.unitId === r.unitId); return <Fragment key={r.unitId}><tr className="border-t border-background-100">
             <td className="px-2 py-1.5 text-foreground-500">{n + 1}</td>
             <td className="px-2 py-1.5"><span className="font-semibold text-foreground-950">{r.code}</span><span className="block max-w-[260px] truncate text-xs text-foreground-600" title={names.get(r.unitId)}>{names.get(r.unitId)}</span>
               {r.prerequisites.length ? <span className="block text-xs text-foreground-500">After {r.prerequisites.join(", ")}</span> : null}</td>
@@ -274,7 +294,29 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
               <button type="button" disabled={busy || n === 0} onClick={() => move(r.unitId, -1)} aria-label={`Move ${r.code} up`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-up-line" aria-hidden="true" /></button>
               <button type="button" disabled={busy || n === units.length - 1} onClick={() => move(r.unitId, 1)} aria-label={`Move ${r.code} down`} className="rounded p-1 text-foreground-700 hover:bg-background-200 disabled:opacity-30"><i className="ri-arrow-down-line" aria-hidden="true" /></button>
             </td>
-          </tr>; })}</tbody>
+            {/* // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value. */}
+            <td className="px-1 py-1.5 text-right"><button type="button" aria-expanded={openDays.has(r.unitId)} aria-label={`${openDays.has(r.unitId) ? "Hide" : "Show"} the days of ${r.code}`}
+              onClick={() => setOpenDays(cur => { const s = new Set(cur); if (s.has(r.unitId)) s.delete(r.unitId); else s.add(r.unitId); return s; })}
+              /* // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value. */
+              className="rounded-md border border-background-200 p-1 text-foreground-700 hover:bg-background-200"><i className={openDays.has(r.unitId) ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" /></button></td>
+          </tr>
+          {/* // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value. */}
+          {openDays.has(r.unitId) ? <tr className="border-t border-background-100 bg-primary-50/30"><td colSpan={10} className="px-3 py-3">{(() => {
+            // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE calendar's units shown day by day at their own pace; no configurable value.
+            let lastRate = r.rates[0] ?? VOE_MAX_HOURS;
+            const lay = paceClasses(Number(r.hours) || 0, r.startDate, d => {
+              const on = plan?.log.get(d) ?? [];
+              const k = on.findIndex(x => x.code === r.code);
+              // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+              if (k < 0) return d > r.endDate ? { start: "09:00", hours: lastRate / 5 } : null;
+              lastRate = on[k].rate;
+              // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+              return { start: timeAfter("09:00", on.slice(0, k).reduce((s, x) => s + x.rate / 5, 0)), hours: on[k].rate / 5 };
+            }, d => breaks.find(b => d >= b.startDate && d <= b.endDate)?.label ?? holidays.get(d) ?? null);
+            // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
+            return <UnitClassesPanel layout={lay} hours={Number(r.hours) || null} week={{ ...DEFAULT_WEEK, end: timeAfter("09:00", lastRate / 5) }} own={null} rooms={[]} staff={[]} disabled onOwn={() => undefined} />;
+          })()}</td></tr> : null}
+          </Fragment>; })}</tbody>
         </table>
       </div> : null}
 

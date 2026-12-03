@@ -371,7 +371,10 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
   }, [hoursReady, detail, draftReady, canEdit]);
 
   const set = (key: string, patch: Partial<Row>) => { setRows(list => list.map(r => (r.key === key ? { ...r, ...patch } : r))); setDone(null); };
-  const addClass = (weekday: number) => setRows(list => { const at = list.map(r => r.weekday).lastIndexOf(weekday); const next = [...list]; next.splice(at + 1, 0, blank(weekday)); return next; });
+  // WEEKEND-ADD (hosted e2e 2026-12-03): a Saturday / Sunday row added here is blank, and blank weekend rows show only with the weekend shown,
+  // so "+ another class" on a weekend day added a row nobody could see. Adding one shows the weekend.
+  const addClass = (weekday: number) => { if (weekday > 5) setShowWeekend(true); addRow(weekday); };
+  const addRow = (weekday: number) => setRows(list => { const at = list.map(r => r.weekday).lastIndexOf(weekday); const next = [...list]; next.splice(at + 1, 0, blank(weekday)); return next; });
   const remove = (r: Row) => setRows(list => (list.filter(x => x.weekday === r.weekday).length > 1 ? list.filter(x => x.key !== r.key) : list.map(x => (x.key === r.key ? blank(r.weekday) : x))));
 
   const book = async (list: typeof sessions = sessions) => {

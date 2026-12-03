@@ -12,6 +12,8 @@ import BatchCalendarEditor, { type DraftDates } from "./BatchCalendarEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
+import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
+import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
@@ -188,6 +190,10 @@ export default function CohortsPage() {
     await load();
   };
   // SHRINK-COLUMNS (owner, 2026-12-02: "allow me to shrink all verticals"): Courses, Intakes and Batches fold to a thin strip; remembered.
+  // BATCH-DETAIL-TABS (owner, 2026-12-03: "two views with a button: Session weekly timetable and Sessions delivered, not one after the other").
+  const [detailView, setDetailView] = useState<"week" | "delivered">("week");
+  // BATCH-STUDENTS-POPUP (owner, 2026-12-03): the student count on a batch opens its students and their enrolment view.
+  const [studentsOf, setStudentsOf] = useState<{ id: string; title: string } | null>(null);
   const [shrunk, setShrunk] = useState<{ courses?: boolean; intakes?: boolean; batches?: boolean }>(() => {
     try { return JSON.parse(localStorage.getItem("cohort-columns") ?? "{}") as { courses?: boolean; intakes?: boolean; batches?: boolean }; } catch { return {}; }
   });
@@ -512,7 +518,15 @@ export default function CohortsPage() {
                   <StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>
                 <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
                 {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
-                <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>{c.type === "catch_up" ? `${c.members} student${c.members === 1 ? "" : "s"}` : seatText(c.id, c.members)}</span>
+                <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>
+                  {/* // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the student count opens the batch's students; layout only, no configurable value. */}
+                  {c.members ? <span role="button" tabIndex={0} data-testid="batch-students-open" title="See the students in this batch"
+                    onClick={(ev) => { ev.stopPropagation(); setStudentsOf({ id: c.id, title: c.name || kind }); }}
+                    /* // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the batch students popup with the enrolment view; layout only, no configurable value. */
+                    onKeyDown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.stopPropagation(); setStudentsOf({ id: c.id, title: c.name || kind }); } }}
+                    className="cursor-pointer text-primary-700 underline decoration-dotted underline-offset-2 hover:text-primary-900">
+                    <i className="ri-team-line mr-0.5" aria-hidden="true" />{c.type === "catch_up" ? `${c.members} student${c.members === 1 ? "" : "s"}` : seatText(c.id, c.members)}</span>
+                    : c.type === "catch_up" ? "0 students" : seatText(c.id, c.members)}</span>
                 {c.name ? <span className="block truncate text-[11px] text-foreground-500">{c.name}</span> : null}
                 <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{follows === "Its own dates" ? "Its own dates" : ownCal[c.id] ? "Own calendar" : `Follows ${follows}`}</span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
@@ -575,11 +589,18 @@ export default function CohortsPage() {
                 <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
               </span>
             </div>
+            {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
+            <div className="mb-3 inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Batch view">
+              {([["week", "ri-calendar-schedule-line", "Session weekly timetable"], ["delivered", "ri-checkbox-circle-line", "Sessions delivered"]] as const).map(([id, icon, label]) =>
+                <button key={id} type="button" role="tab" aria-selected={detailView === id} onClick={() => setDetailView(id)}
+                  className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${detailView === id ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}>
+                  <i className={icon} aria-hidden="true" />{label}</button>)}
+            </div>
             {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). */}
-            <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} />
-            {/* CLASS-DELIVERY (owner, 2026-12-02: "add this view also in the last column"): the batch's classes delivered, day by day, with Punch in. */}
-            <section className="rounded-lg border border-background-200 p-3" aria-label="Classes delivered"><h3 className="mb-2 text-sm font-semibold text-foreground-900">Classes delivered</h3>
-              <BatchDelivery key={`d-${c.id}`} batchId={c.id} /></section>
+            {detailView === "week" ? <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} />
+            /* CLASS-DELIVERY (owner, 2026-12-02): the batch's classes delivered, day by day, with Punch in. */
+            : <section className="rounded-lg border border-background-200 p-3" aria-label="Sessions delivered">
+              <BatchDelivery key={`d-${c.id}`} batchId={c.id} /></section>}
           </>;
         })()}
       </div> : null}
@@ -750,6 +771,7 @@ export default function CohortsPage() {
         <Link to={`/admin/lms/courses?course=${encodeURIComponent(stillMissing.courseId)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700">Continue setup</Link>
       </div> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
+      {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
         title={creating?.type === "regular" ? `New cohort${(() => { const code = courses.find((x) => x.id === creating.course)?.code; return code ? ` · ${code}` : ""; })()}` : creating?.assign ? `Catch-up for ${creating.assign.student} · ${creating.assign.code}` : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
@@ -1064,8 +1086,33 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
     return () => { live = false; };
   }, [f.course, type, assignUnit]);
 
+  // CATCH-UP-END-FROM-HOURS (owner, 2026-12-03: "catch-up can't have an open calendar"): a catch-up unit's end follows from its hours
+  // (the student's need when one is assigned, else the unit's hours), its start and the weekly sessions (catch_up_end_for).
+  const cuMode = type === "catch_up";
+  const [cuHours, setCuHours] = useState<number | null>(null);
+  useEffect(() => {
+    if (!cuMode || !f.unit) return;
+    let live = true;
+    // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
+    const read = assign ? supabase.rpc("catch_up_need", { p_enrolment: assign.enrolmentId, p_unit: f.unit }).then(({ data }) => Number((data as { hours?: number } | null)?.hours ?? 0))
+      : supabase.from("cms_course_units").select("slit_hours, nominal_hours").eq("id", f.unit).maybeSingle().then(({ data }) => { const u = data as { slit_hours: number | null; nominal_hours: number | null } | null; return Number(u?.slit_hours || u?.nominal_hours || 0); });
+    void read.then((h) => { if (live) setCuHours(h); });
+    return () => { live = false; };
+  }, [cuMode, f.unit, assign]);
+  useEffect(() => {
+    if (!cuMode || !f.start || !cuHours || !week.length) return;
+    let live = true;
+    const t = window.setTimeout(() => {
+      // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
+      void supabase.rpc("catch_up_end_for", { p_course: f.course, p_from: f.start, p_week: week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end })), p_hours: cuHours })
+        .then(({ data }) => { if (live) setF((x) => ({ ...x, end: (data as string | null) ?? "" })); });
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [cuMode, f.start, f.course, cuHours, week]);
   // AVAILABILITY (owner, 2026-11-30): only free times, rooms and trainers (WeekClassesEditor, shared with the PreReq master calendars).
-  const av = useWeekAvailability(week, f.start, f.end);
+  // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
+  const avUntil = f.end || (() => { const d = new Date(`${f.start}T00:00:00`); d.setDate(d.getDate() + 84); return d.toISOString().slice(0, 10); })();
+  const av = useWeekAvailability(week, f.start, cuMode ? avUntil : f.end);
 
   const create = async () => {
     setBusy(true); setError("");
@@ -1146,11 +1193,16 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
           {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>}
         <label className="text-sm font-medium text-foreground-700">Starts<input type="date" min={today} className={`${input} mt-1`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value, end: f.end < e.target.value ? e.target.value : f.end })} /></label>
         {prereqMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{prereqPlan?.end ? fmt(prereqPlan.end) : "—"}</span><span className="mt-1 block text-xs font-normal text-foreground-500">Worked out from the units</span></p>
+          // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value.
+          : cuMode ? <p className="text-sm font-medium text-foreground-700">Ends<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal" data-testid="onfly-catch-up-end">{f.end ? fmt(f.end) : "—"}</span>
+            <span className="mt-1 block text-xs font-normal text-foreground-500">Worked out: {cuHours ? `${cuHours} h to teach` : "the unit's hours"} with these sessions</span></p>
           : <label className="text-sm font-medium text-foreground-700">Ends<input type="date" min={f.start} max={maxEnd} className={`${input} mt-1`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>}
         {!group ? <><label className="text-sm font-medium text-foreground-700">Seats<input type="number" min={1} className={`${input} mt-1`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} /></label>
         {prereqMode ? <p className="text-sm font-medium text-foreground-700">Name<span className="mt-1 block rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">{f.name || "—"}</span></p>
           : <label className="text-sm font-medium text-foreground-700">Name<input className={`${input} mt-1`} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Unit, kind and start date" /></label>}</> : null}
       </div>
+      {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value. */}
+      {cuMode ? <SessionPlanner av={av} onWeek={setWeek} disabled={busy} /> : null}
       <WeekClassesTable week={week} onChange={setWeek} av={av} />
       {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}

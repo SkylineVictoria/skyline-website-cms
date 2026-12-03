@@ -7,6 +7,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
+import { Link } from "react-router-dom";
+import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetmissPanel";
+
+// rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
+const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
 
 interface Start { date: string; end?: string; units: string }
 interface Side { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: Start[]; prereqStarts: Start[]; hasPrereq: boolean }
@@ -20,8 +25,12 @@ const in3 = (from: string) => { const d = new Date(`${from}T00:00:00Z`); d.setUT
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-export default function EnrolInBatch({ studentId, onDone, onProfile }: { studentId: string; onDone?: () => void; onProfile?: () => void }) {
-  const [open, setOpen] = useState(false);
+export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose }: { studentId: string; onDone?: () => void; onProfile?: () => void;
+  /** Opened from outside (the Students list's Assign batch): no button of its own; onClose when it closes. */
+  open?: boolean; onClose?: () => void }) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = opened ?? ownOpen;
+  const setOpen = (v: boolean) => { if (opened === undefined) setOwnOpen(v); else if (!v) onClose?.(); };
   const [options, setOptions] = useState<Options | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [courseId, setCourseId] = useState("");
@@ -52,7 +61,25 @@ export default function EnrolInBatch({ studentId, onDone, onProfile }: { student
     return () => { live = false; };
   }, [open, studentId]);
 
+  // MISSING-FILL-IN: after a detail is saved, the missing list is read again (the course and picks stay).
+  const [checking, setChecking] = useState(false);
+  const recheck = async () => {
+    setChecking(true);
+    // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): missing details filled in the dialog, then the list is read again; no configurable value.
+    const { data } = await supabase.rpc("intake_enrol_options");
+    setChecking(false);
+    if (data) setOptions(data as Options);
+  };
   const st = options?.students.find((s) => s.studentId === studentId);
+  // STUDENTS-APP-STATUS-ALL (owner, 2026-12-03: "only an Active application can get Assign batch"): the student's application must be Active.
+  const [appActive, setAppActive] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    // rule-policy: technical students-app-status-all 2026-12-03 owner (STUDENTS-APP-STATUS-ALL): every application status listed, only the moves the status rules allow can be picked; Assign batch only for an Active application. No configurable value.
+    void supabase.from("enrollment_applications").select("status").eq("student_id", studentId).then(({ data }) => { if (live) setAppActive(((data ?? []) as { status: string }[]).some((a) => a.status === "enrolled" || a.status === "active")); });
+    return () => { live = false; };
+  }, [open, studentId]);
   const cal = (courseId && st?.chosen?.[courseId]?.calendar) || st?.calendar || "voe";
   const known = !!st && st.courses.includes(courseId);
   const side = options?.sides.find((s) => s.courseId === courseId && s.calendar === cal);
@@ -79,7 +106,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile }: { student
 
   const noApp = !!st && !!courseId && !st.applications.includes(courseId) && !options?.canDirect;
   // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): what blocks Enrol, as the database checks it; no configurable value.
-  const why = !st ? "" : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
+  const why = !st ? "" : appActive === false ? "Only a student whose application is Enrolled or Active can be assigned a batch." : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
     : needsPre && !preStart ? "Pick the PreReq batch first." : !reg ? "No Regular start ahead." : "";
 
   const submit = async () => {
@@ -112,9 +139,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile }: { student
 
   return <>
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
-    <Button icon="ri-user-add-line" onClick={() => setOpen(true)}>Enrol in batch</Button>
+    {opened === undefined ? <Button icon="ri-user-add-line" onClick={() => setOpen(true)}>Enrol in batch</Button> : null}
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
-    <Modal closable={!busy} open={open} title="Enrol in batch" width="max-w-xl" onClose={() => { if (!busy) setOpen(false); }}
+    <Modal closable={!busy} open={open} title="Enrol in batch" width={st?.missing.length ? "max-w-4xl" : "max-w-xl"} onClose={() => { if (!busy) setOpen(false); }}
       footer={<div className="flex items-center justify-between gap-3">
         <span className="text-xs text-amber-800">{done ? "" : why}</span>
         <div className="flex gap-2">
@@ -143,11 +170,26 @@ export default function EnrolInBatch({ studentId, onDone, onProfile }: { student
                 <p className="mt-1 text-xs text-foreground-500">The student has no application or aXcelerate qualification naming a course. {calBadge}</p></>}
           </div>
 
-          {st.missing.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
-            <p className="font-semibold">Complete the student's details first</p>
-            <p className="mt-0.5 text-xs">Missing: {st.missing.join(", ")}.</p>
-            {onProfile ? <button type="button" className="mt-2 text-xs font-semibold text-primary-700 hover:underline" onClick={() => { setOpen(false); onProfile(); }}>Open Profile &amp; applications</button> : null}
-          </div> : side ? <>
+          {/* MISSING-FILL-IN (owner, 2026-12-03: "instead of a warning, show every missing item and let the admin fill them in, then assign the batch"):
+              the student's AVETMISS details are edited right here; after each save the list is checked again and Enrol in batch appears once it is empty. */}
+          {/* // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): missing details filled in the dialog, then the list is read again; no configurable value. */}
+          {appActive === false ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950" data-testid="enrol-needs-active">
+            <b>The application is not Enrolled yet.</b> A batch is assigned once the application is Enrolled (CoE / VoE issued) or Active: move it on in the Application status first.</p>
+          // rule-policy: technical students-app-status-all 2026-12-03 owner (STUDENTS-APP-STATUS-ALL): Assign batch only for an Active application; wording only, no configurable value.
+          : st.missing.length ? <section className="space-y-3" data-testid="enrol-missing">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
+              <p className="font-semibold">Fill in {st.missing.length} missing detail{st.missing.length === 1 ? "" : "s"}, then assign the batch</p>
+              <ul className="mt-1.5 flex flex-wrap gap-1.5">{st.missing.map((m) => <li key={m} className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium">
+                <i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{m}</li>)}</ul>
+              {st.missing.some((m) => PROFILE_ONLY.some((x) => m.includes(x))) ? <p className="mt-2 text-xs">Name, date of birth, address and residency are on the student&rsquo;s Profile:{" "}
+                {onProfile ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => { setOpen(false); onProfile(); }}>open Profile &amp; applications</button>
+                  : <Link to={`/admin/students/${studentId}`} className="font-semibold text-primary-700 hover:underline">open the student page</Link>}.</p> : null}
+            </div>
+            <div className="max-h-[55vh] overflow-y-auto rounded-lg border border-background-200 p-3">
+              <StudentAvetmissPanel studentId={studentId} onSaved={() => void recheck()} />
+            </div>
+            {checking ? <p className="text-xs text-foreground-500">Checking again…</p> : null}
+          </section> : side ? <>
             {needsPre ? <section>
               {step(1, "PreReq batch", "pick the prerequisite run first")}
               {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}

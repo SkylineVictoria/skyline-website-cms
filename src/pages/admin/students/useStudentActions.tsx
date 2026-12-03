@@ -66,7 +66,8 @@ export function useStudentActions(onChanged: () => void) {
   const pickStatus = (row: StudentRow, value: string) => {
     if (value === "__inactive") { setConfirmDisable(row); return; }
     if (value === "__enable") { void changeStudentStatus(row, "Active"); return; }
-    const app = mainApplication(row);
+    // STUDENTS-APP-DROPDOWN (owner, 2026-12-03): a student with only a draft application changes that draft's status.
+    const app = mainApplication(row) ?? row.applicationRows?.[0] ?? null;
     const action = app ? movesFrom(app.status).find((a) => a.to === value) : undefined;
     if (app && action) setMove({ row, applicationId: app.id, action });
   };
@@ -129,6 +130,8 @@ export function useStudentActions(onChanged: () => void) {
       onCancel={() => { if (!busyId) setConfirmDisable(null); }} />
   </>;
 
-  return { busyId, movesFrom, statusLabel, invite, pickStatus, edit: setEditing, askDelete, disable: setConfirmDisable,
+  // STUDENTS-APP-STATUS-ALL (owner, 2026-12-03): every application status in order, for the list's drop-down (moves the rules allow are pickable).
+  const allStatuses = workflow.statuses.filter((s) => s.active && !s.legacy).sort((x, y) => x.sort - y.sort);
+  return { busyId, movesFrom, statusLabel, allStatuses, invite, pickStatus, edit: setEditing, askDelete, disable: setConfirmDisable,
     enable: (row: StudentRow) => void changeStudentStatus(row, "Active"), dialogs };
 }

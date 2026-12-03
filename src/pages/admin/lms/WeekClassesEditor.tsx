@@ -31,6 +31,6 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false 
         <td className="px-2 py-1 text-right">{week.length > 1 && !disabled ? <button type="button" aria-label="Remove this class" className="text-red-700 hover:underline" onClick={() => onChange(week.filter((_, k) => k !== i))}>✕</button> : null}</td>
       </tr>)}</tbody></table>
     {disabled ? null : <button type="button" className="m-2 text-sm font-semibold text-primary-700 hover:underline"
-      onClick={() => onChange(week.length ? [...week, { ...week[week.length - 1], weekday: Math.min(7, week[week.length - 1].weekday + 1) }] : [{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }])}>+ Add a class</button>}
+      onClick={() => onChange(week.length ? [...week, { ...week[week.length - 1], weekday: Math.min(7, week[week.length - 1].weekday + 1) }] : [{ weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: "", trainerId: "" }])}>+ Add a Session</button>}
   </div>;
 }

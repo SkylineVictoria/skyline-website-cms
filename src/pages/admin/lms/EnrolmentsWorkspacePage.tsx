@@ -15,6 +15,7 @@ import EnrolmentsTable from "@/pages/admin/lms/EnrolmentsTable";
 import { mergeEnrolmentRows, TASK_FILTERS, type Row } from "@/pages/admin/lms/enrolmentRows";
 export type { Row } from "@/pages/admin/lms/enrolmentRows";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
+import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import { useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
@@ -505,6 +506,8 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
                   {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours shown only; no configurable value. */}
                   <p className="text-xs text-foreground-700"><b>{hrs(catchUpHours)}</b> to make up · <b>{hrs(cuPerWeek)}</b> a week{cuWeeks ? <> · about <b>{cuWeeks}</b> week{cuWeeks === 1 ? "" : "s"}</> : null}</p>
                 </div>
+                {/* // rule-policy: technical session-planner 2026-12-03 owner (SESSION-PLANNER): a suggested week from free rooms and trainers; no configurable value. */}
+                <SessionPlanner av={cuAv} onWeek={setCuWeek} disabled={busy} />
                 <WeekClassesTable week={cuWeek} onChange={setCuWeek} av={cuAv} disabled={busy} />
               </div> : toCatchUp.length ? null : <p className="rounded-lg bg-background-100 p-2 text-sm">Every missed unit stays in Regular: no catch-up batch is made.</p>}
             </>}
@@ -720,6 +723,8 @@ function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single = false
         {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
         <p className="text-xs text-foreground-700"><b>{hrs(total)}</b> to teach · <b>{hrs(perWeek)}</b> a week{weeks ? <> · about <b>{weeks}</b> week{weeks === 1 ? "" : "s"}</> : null}</p>
       </div>
+      {/* // rule-policy: technical session-planner 2026-12-03 owner (SESSION-PLANNER): a suggested week from free rooms and trainers; no configurable value. */}
+      <SessionPlanner av={av} onWeek={setWeek} disabled={busy} />
       <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} />
       {problems.length ? <ul className="list-disc rounded-md border border-amber-200 bg-amber-50 py-1.5 pl-7 pr-2 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
@@ -853,7 +858,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const missOf = (unitId: string) => missed?.units.find((m) => m.unitId === unitId && m.missedClasses > 0);
   const [stay, setStay] = useState<Record<string, boolean>>({});
   const [consolidating, setConsolidating] = useState<string[] | null>(null);
-  const [newCatchUp, setNewCatchUp] = useState(false);
+  // STUDENTS-LIST-BATCHES (owner, 2026-12-03): "+ Catch-up batch" on the Students list opens the student page with ?catchup=1: the catch-up popup opens.
+  const [newCatchUp, setNewCatchUp] = useState(() => new URLSearchParams(window.location.search).get("catchup") === "1");
   const [ncPick, setNcPick] = useState<string[] | null>(null);
   const [ncSingle, setNcSingle] = useState(false);
   // BY-BATCH (owner, 2026-12-02: "show a batch-wise view: Regular and Catch-up as separate views with start and end dates").

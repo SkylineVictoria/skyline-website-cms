@@ -3,7 +3,8 @@
 // ends; a Catch-up batch can't be picked here"). The student page's enrol dialog, on the same data and call as the Cohorts "Assign batch"
 // popup (intake_enrol_options / intake_enrol_student): the student's calendar (CoE / VoE) is known, the course comes from their
 // application or aXcelerate qualification, and only Regular / PreReq batch starts are offered.
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { ToastContext } from "@/pages/admin/components/toastContext";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -30,6 +31,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   /** Opened from outside (the Students list's Assign batch): no button of its own; onClose when it closes. */
   open?: boolean; onClose?: () => void }) {
   const [ownOpen, setOwnOpen] = useState(false);
+  const toast = useContext(ToastContext);
   const open = opened ?? ownOpen;
   const setOpen = (v: boolean) => { if (opened === undefined) setOwnOpen(v); else if (!v) onClose?.(); };
   const [options, setOptions] = useState<Options | null>(null);
@@ -123,7 +125,10 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     const r = data as { prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number };
     const n = (r.regular ?? 0) + (r.nextCycle ?? 0);
     // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
-    setDone(`Enrolled in the ${course?.code ?? ""} ${cal === "coe" ? "CoE" : "VoE"} batch: ${r.prerequisite ? `${r.prerequisite} PreReq unit${r.prerequisite === 1 ? "" : "s"}, then ` : ""}${n} Regular unit${n === 1 ? "" : "s"} from ${day(reg)}${r.waiting ? ` (${r.waiting} waiting for a later cycle)` : ""}.`);
+    const msg = `Enrolled in the ${course?.code ?? ""} ${cal === "coe" ? "CoE" : "VoE"} batch: ${r.prerequisite ? `${r.prerequisite} PreReq unit${r.prerequisite === 1 ? "" : "s"}, then ` : ""}${n} Regular unit${n === 1 ? "" : "s"} from ${day(reg)}${r.waiting ? ` (${r.waiting} waiting for a later cycle)` : ""}.`;
+    // ENROL-CLOSE-ON-DONE (owner, 2026-12-03: "close the popup once finished"): the dialog closes and the result shows as a message.
+    // rule-policy: technical enrol-close-on-done 2026-12-03 owner (ENROL-CLOSE-ON-DONE): the dialog closes after enrolling; no configurable value.
+    if (toast) { toast.push(msg, "success"); setOpen(false); } else setDone(msg);
     onDone?.();
   };
 

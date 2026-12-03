@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### ENROL-CLOSE-ON-DONE (owner: "close popup once finished")
+- Frontend only. Enrol in batch (student page, Students list's Assign batch, the Cohorts fill-in) closes by itself after a successful enrol; the result ("Enrolled in the … batch: …") shows as a success toast and the screen underneath reloads. Without a toast provider it keeps the old in-dialog message.
+- Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN: needs the lab stack), business rules, AVETMISS gate PASS. NOT RUN: live click-through.
+
 ### DETAILS-BEFORE-ASSIGN (owner: "first ask these details before this; don't let the admin land this far; finish them before Assign batch")
 - Frontend only. Cohorts › "to assign" › Assign batch popup: a student with missing details now shows only step 1 (the missing items and "Fill in details", which opens the Enrol in batch fill-in dialog over the popup: AVETMISS details saved there, then the PreReq / Regular starts and Enrol); the start dates and Assign batch show only once nothing is missing. The old "Complete details" link to the student page is gone; closing the dialog reloads the list.
 - Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN: needs the lab stack), business rules, AVETMISS gate PASS. NOT RUN: preview and live click-through.

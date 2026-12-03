@@ -22,7 +22,8 @@ async function call(action: "get" | "save", data: Record<string, unknown>) {
   return out as PrereqClass;
 }
 
-export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: string; canEdit: boolean }) {
+export default function PrerequisiteClassTab({ courseId, canEdit, onStudent }: { courseId: string; canEdit: boolean;
+  /** The Resource calendar: a student opens in a popup instead of their page. */ onStudent?: (id: string, name: string) => void }) {
   const [data, setData] = useState<PrereqClass | null>(null);
   const [trainerId, setTrainerId] = useState("");
   const [roomId, setRoomId] = useState("");
@@ -119,7 +120,8 @@ export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: 
               </tr></thead>
               <tbody>{data.members.map((m) => (
                 <tr key={m.studentId} className="border-t border-background-200 align-top">
-                  <td className="px-3 py-2"><Link to={`/admin/students/${m.studentId}`} className="font-medium text-primary-700 hover:underline">{m.name}</Link>
+                  <td className="px-3 py-2">{onStudent ? <button type="button" onClick={() => onStudent(m.studentId, m.name)} className="text-left font-medium text-primary-700 hover:underline">{m.name}</button>
+                    : <Link to={`/admin/students/${m.studentId}`} className="font-medium text-primary-700 hover:underline">{m.name}</Link>}
                     <span className="block text-xs text-foreground-500">{m.email}</span></td>
                   <td className="px-3 py-2">{m.intake ?? shortDate(m.intakeStart)}</td>
                   <td className="px-3 py-2">{m.units.map((u) => <span key={u.code + u.start} className="block"><b>{u.code}</b> {u.name}

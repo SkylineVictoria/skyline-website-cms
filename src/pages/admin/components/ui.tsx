@@ -1,5 +1,6 @@
 import LoadingState, { type LoadingVariant } from "@/components/ui/LoadingState";
 import { Toast, ToastAction, ToastContext, useToast } from "./toastContext";
+import { ModalSideContext } from "./sidePopups";
 import {
   createContext,
   useCallback,
@@ -365,7 +366,6 @@ export function SectionTabs({
 /* ------------------------------------------------------------------- Modal */
 
 /** Inside a SidePopups block every Modal (and every Modal its screens open) slides in from the right instead of the centre. */
-const ModalSideContext = createContext(false);
 export function SidePopups({ children }: { children: ReactNode }) {
   return <ModalSideContext.Provider value>{children}</ModalSideContext.Provider>;
 }

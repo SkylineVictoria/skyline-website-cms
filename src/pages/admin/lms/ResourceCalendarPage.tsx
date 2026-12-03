@@ -7,10 +7,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
+import LmsTermBreaksPage from "@/pages/admin/lms/LmsTermBreaksPage";
+import PrerequisiteClassTab from "@/pages/admin/lms/PrerequisiteClassTab";
+import ResourceAvailability, { type ResourceKind, type ResourceOption } from "@/pages/bookings/ResourceAvailability";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { addDays, mondayOf, rto, rtoFlow, shortDate, todayIso, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
-import { trainerAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
+import { bookingRooms, bookingTrainers, roomAvailability, saveRoomAvailability, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
 import { loadClassStudents, type ClassStudent } from "@/pages/admin/lms/timetable/calendarData";
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
@@ -20,13 +23,18 @@ import LoadingState from "@/components/ui/LoadingState";
 type Kind = "coe" | "voe" | "prereq" | "catch_up";
 interface Cls {
   id: string; date: string; start: string; end: string; type: string; status: string; kind: Kind;
-  batch: string; cohortId: string | null; cohortName: string | null; courseCode: string; courseName: string;
+  batch: string; cohortId: string | null; cohortName: string | null; courseId?: string; courseCode: string; courseName: string;
   unitCode: string | null; unitName: string | null; roomId: string | null; room: string | null; campus: string | null;
   trainers: { id: string; name: string }[]; students: number; capacity: number | null; attendance: string | null; needsReschedule: boolean; prerequisite?: boolean;
+  studentList?: { id: string; name: string; email: string | null }[];
 }
 type View = "rooms" | "trainers" | "batches";
 type Span = "day" | "week" | "month";
-type Popup = { kind: "catch_up" } | { kind: "batch"; id: string; name: string } | { kind: "student"; id: string; name: string };
+type Popup = { kind: "catch_up" } | { kind: "holidays" } | { kind: "batch"; id: string; name: string } | { kind: "student"; id: string; name: string }
+  | { kind: "hours"; noun: "room" | "trainer"; id: string | null; name: string } | { kind: "prereq"; courseId: string; name: string };
+// rule-policy: technical resource-calendar-everything 2026-12-03 owner (RESOURCE-CALENDAR-EVERYTHING): rooms' and trainers' Bookings hours and time off, holidays and the prerequisite class open in side popups; no configurable value.
+const ROOM_KIND: ResourceKind = { noun: "room", load: roomAvailability, save: saveRoomAvailability, empty: "No rooms yet." };
+const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
 interface Problem { key: string; cls: Cls; tone: "red" | "amber" | "sky"; title: string; fix: "reschedule" | "cant_run" | "open" }
 
 const KIND: Record<Kind, { label: string; tone: string; chip: string }> = {
@@ -90,6 +98,7 @@ export default function ResourceCalendarPage() {
   }, []);
   // Trainers' Bookings hours and time off, for their load and for classes on a day they are off.
   const [hours, setHours] = useState<Record<string, { avail: AvailabilityRow[]; off: TimeOffRow[] }>>({});
+  const [hoursKey, setHoursKey] = useState(0); // bumped after hours or time off change in the popup
   const trainerIds = useMemo(() => [...new Set((classes ?? []).flatMap((c) => c.trainers.map((t) => t.id)))].sort().join(","), [classes]);
   useEffect(() => {
     for (const id of trainerIds ? trainerIds.split(",") : []) {
@@ -97,7 +106,7 @@ export default function ResourceCalendarPage() {
       void trainerAvailability(id).then((r) => setHours((m) => ({ ...m, [id]: { avail: r.availability, off: r.timeOff } }))).catch(() => setHours((m) => ({ ...m, [id]: { avail: [], off: [] } })));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per trainer
-  }, [trainerIds]);
+  }, [trainerIds, hoursKey]);
 
   const all = useMemo(() => (classes ?? []).filter(live), [classes]);
   const courses = useMemo(() => [...new Map(all.map((c) => [c.courseCode, c.courseName])).entries()].sort(), [all]);
@@ -204,6 +213,14 @@ export default function ResourceCalendarPage() {
       className={`flex h-8 w-full items-center justify-center rounded border border-dashed text-[10px] ${on ? "border-primary-500 bg-primary-50 text-primary-700" : "border-background-200 text-foreground-300 hover:border-primary-300 hover:text-primary-600"}`}>free</button>;
   };
 
+  // A row's name opens its room's or trainer's hours and time off, or its batch's week.
+  const rowButton = (r: { id: string; name: string }) => {
+    const batch = view === "batches" && /^[0-9a-f-]{36}$/.test(r.id);
+    if (!r.id || (view === "batches" && !batch)) return r.name;
+    return <button type="button" className="text-left hover:text-primary-700 hover:underline" title={batch ? "Open the batch's week" : "Hours and time off"}
+      onClick={() => setPopup(batch ? { kind: "batch", id: r.id, name: r.name } : { kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: r.id, name: r.name })}>{r.name}</button>;
+  };
+  const hoursClosed = () => { setPopup(null); setHours({}); setHoursKey((k) => k + 1); void load(); };
   const seg = (cur: string, set: (v: never) => void, opts: [string, string][]) => <div className="flex rounded-lg bg-background-200 p-0.5 text-xs font-semibold">
     {opts.map(([v, l]) => <button key={v} type="button" aria-pressed={cur === v} onClick={() => set(v as never)} className={`rounded-md px-2.5 py-1 ${cur === v ? "bg-white text-foreground-950 shadow-sm" : "text-foreground-600"}`}>{l}</button>)}</div>;
   const tile = (v: string | number, label: string, tone = "") => <div className={`rounded-lg border px-3 py-2 ${tone || "border-background-200 bg-white"}`}><p className="text-lg font-bold leading-tight">{v}</p><p className="text-xs opacity-80">{label}</p></div>;
@@ -219,6 +236,8 @@ export default function ResourceCalendarPage() {
         <button type="button" onClick={() => setAnchor(todayIso())} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold">Today</button>
         {seg(view, setView, [["rooms", "Rooms"], ["trainers", "Trainers"], ["batches", "Batches"]])}
         {seg(span, setSpan, [["day", "Day"], ["week", "Week"], ["month", "Month"]])}
+        <button type="button" onClick={() => setPopup({ kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: null, name: "" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-time-line" /> Hours &amp; time off</button>
+        <button type="button" onClick={() => setPopup({ kind: "holidays" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-sun-line" /> Holidays</button>
         <button type="button" onClick={() => setPopup({ kind: "catch_up" })} className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line" /> Catch-up batch</button>
       </div>
     </div>
@@ -246,7 +265,7 @@ export default function ResourceCalendarPage() {
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
       <div className="min-w-0 overflow-x-auto rounded-xl border border-background-200 bg-white">
         {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton while the classes load; no configurable value. */}
-        {classes === null ? <div className="p-3"><LoadingState variant="table" rows={6} columns={8} label="Loading the classes" /></div> : span === "month" ? <MonthGrid days={days} rows={rows} visible={visible} inRow={inRow} problemIds={problemIds}
+        {classes === null ? <div className="p-3"><LoadingState variant="table" rows={6} columns={8} label="Loading the classes" /></div> : span === "month" ? <MonthGrid days={days} rows={rows} visible={visible} inRow={inRow} problemIds={problemIds} rowButton={rowButton}
           onDay={(d) => { setAnchor(d); setSpan("day"); }} /> :
         <table className={`w-full border-collapse ${span === "week" ? "min-w-[980px]" : "min-w-[560px]"} table-fixed`}>
           <thead><tr className="border-b border-background-200">
@@ -258,7 +277,7 @@ export default function ResourceCalendarPage() {
           <tbody>{rows.map((g) => [
             <tr key={`g${g.group}`}><td colSpan={span === "week" ? 8 : 4} className="bg-background-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{g.group}</td></tr>,
             ...g.items.map((r) => <tr key={`${g.group}${r.id}`} className="border-t border-background-100 align-top">
-              <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-xs font-semibold text-foreground-900">{r.name}{r.sub ? <span className="block text-[10px] font-normal text-foreground-400">{r.sub}</span> : null}</td>
+              <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-xs font-semibold text-foreground-900">{rowButton(r)}{r.sub ? <span className="block text-[10px] font-normal text-foreground-400">{r.sub}</span> : null}</td>
               {span === "week" ? days.map((d) => <td key={d} className={`border-l border-background-100 p-1 ${d === todayIso() ? "bg-primary-50/40" : ""}`}><div className="space-y-1">{PERIODS.map((_, p) => <div key={p}>{cell(r.id, d, p)}</div>)}</div></td>)
                 : PERIODS.map((_, p) => <td key={p} className="border-l border-background-100 p-1">{cell(r.id, anchor, p)}</td>)}
             </tr>)])}
@@ -270,7 +289,7 @@ export default function ResourceCalendarPage() {
 
       <div className="space-y-3" ref={panelRef}>
         {sel ? <ClassPanel c={sel} problems={problems.filter((p) => p.cls.id === sel.id)} onClose={() => pick(null)} onAction={(kind) => setDialog({ kind, cls: sel })} onPopup={setPopup} /> : null}
-        {freeSlot ? <FreePanel slot={freeSlot} view={view} all={all} staff={staff} locations={locations} hours={hours} onClose={() => setFreeSlot(null)}
+        {freeSlot ? <FreePanel slot={freeSlot} view={view} all={all} staff={staff} locations={locations} hours={hours} onClose={() => setFreeSlot(null)} onPopup={setPopup}
           waiting={problems.filter((p) => p.fix === "cant_run").map((p) => p.cls)} onMove={(c) => { setFreeSlot(null); pick(c.id); setDialog({ kind: "reschedule", cls: c }); }} /> : null}
         <div className="rounded-xl border border-background-200 bg-white">
           <p className="flex items-center gap-2 border-b border-background-200 px-3 py-2 text-sm font-semibold text-foreground-950">Needs attention
@@ -288,12 +307,12 @@ export default function ResourceCalendarPage() {
           <p className="text-sm font-semibold text-foreground-950">Trainer load {span === "day" ? "that day" : `this ${span}`}</p>
           {trainerLoad.length ? <div className="mt-2 space-y-1.5 text-xs">{trainerLoad.slice(0, 12).map((t) => {
             const pct = t.avail ? Math.min(100, Math.round((t.h / t.avail) * 100)) : 0;
-            return <button key={t.id} type="button" className="block w-full text-left" onClick={() => setView("trainers")}>
+            return <button key={t.id} type="button" className="block w-full text-left" title="Hours and time off" onClick={() => setPopup({ kind: "hours", noun: "trainer", id: t.id, name: t.name })}>
               <span className="flex justify-between"><span className="truncate">{t.name}</span><span className={t.avail && t.h > t.avail ? "font-semibold text-red-700" : ""}>{Math.round(t.h)}{t.avail ? ` / ${t.avail}` : ""} h</span></span>
               <span className="mt-0.5 block h-1.5 rounded bg-background-100"><span className={`block h-1.5 rounded ${pct >= 100 ? "bg-red-500" : pct >= 85 ? "bg-amber-500" : "bg-primary-500"}`} style={{ width: `${t.avail ? pct : 100}%`, opacity: t.avail ? 1 : 0.25 }} /></span>
             </button>;
           })}</div> : <p className="mt-1 text-xs text-foreground-500">No classes in this range.</p>}
-          <p className="mt-2 text-[10px] text-foreground-400">Booked hours / hours open in Bookings.</p>
+          <p className="mt-2 text-[10px] text-foreground-400">Booked hours / hours open. Click a trainer to change their hours or time off.</p>
         </div>
       </div>
     </div>
@@ -301,6 +320,10 @@ export default function ResourceCalendarPage() {
     {popup?.kind === "batch" ? <Modal open title={`Batch week · ${popup.name}`} width="max-w-5xl" onClose={() => { setPopup(null); void load(); }}>
       <BatchWeekPanel batchId={popup.id} canManage end={null} onSaved={load} /></Modal> : null}
     {popup?.kind === "student" ? <Modal open title={popup.name} width="max-w-4xl" onClose={() => setPopup(null)}><StudentProfilePanel studentId={popup.id} editable={false} /></Modal> : null}
+    {popup?.kind === "hours" ? <HoursPopup noun={popup.noun} id={popup.id} onClose={hoursClosed} /> : null}
+    {popup?.kind === "holidays" ? <Modal open title="Holidays and term breaks" width="max-w-5xl" onClose={() => { setPopup(null); void load(); }}><LmsTermBreaksPage /></Modal> : null}
+    {popup?.kind === "prereq" ? <Modal open title={`Prerequisite class · ${popup.name}`} width="max-w-4xl" onClose={() => { setPopup(null); void load(); }}>
+      <PrerequisiteClassTab courseId={popup.courseId} canEdit onStudent={(id, name) => setPopup({ kind: "student", id, name })} /></Modal> : null}
     {popup?.kind === "catch_up" ? <Modal open title="Catch-up batches" width="max-w-6xl" onClose={() => { setPopup(null); void load(); }}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
     {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
@@ -314,7 +337,8 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
   const [showStudents, setShowStudents] = useState(false);
   useEffect(() => { setStudents(null); setShowStudents(false); }, [c.id]);
   useEffect(() => {
-    if (!showStudents || students || !realId(c)) return;
+    if (!showStudents || students) return;
+    if (!realId(c)) { setStudents((c.studentList ?? []).map((x) => ({ id: x.id, name: x.name, email: x.email, joined: null, carryOver: false, prereqFirst: false, status: "active", mark: null }))); return; }
     let ok = true;
     loadClassStudents(c.id).then((r) => { if (ok) setStudents(r); }).catch(() => { if (ok) setStudents([]); });
     return () => { ok = false; };
@@ -331,10 +355,11 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
     {problems.length ? <ul className="space-y-1 border-b border-background-200 px-3 py-2 text-xs">{problems.map((p) => <li key={p.key} className={p.tone === "red" ? "text-red-700" : p.tone === "amber" ? "text-amber-800" : "text-sky-800"}><i className="ri-error-warning-line mr-1" />{p.title}</li>)}</ul> : null}
     <dl className="grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-1 px-3 py-2 text-sm">
       {row("Unit", c.unitName ?? "—")}
-      {row("Room", c.room ? `${c.room}${c.campus ? ` · ${c.campus}` : ""}` : <span className="text-amber-800">No room</span>)}
-      {row("Trainer", c.trainers.length ? c.trainers.map((t) => t.name).join(", ") : <span className="text-amber-800">No trainer</span>)}
-      {row("Students", <button type="button" disabled={!real || !c.students} onClick={() => setShowStudents((v) => !v)} className="text-left font-semibold text-primary-700 hover:underline disabled:text-foreground-950 disabled:no-underline">
-        {c.students}{c.capacity ? ` of ${c.capacity}` : ""}{real && c.students ? (showStudents ? " · hide" : " · show") : ""}</button>)}
+      {row("Room", c.room ? <button type="button" title="Hours and time off" className="text-left hover:text-primary-700 hover:underline" onClick={() => c.roomId && onPopup({ kind: "hours", noun: "room", id: c.roomId, name: c.room ?? "" })}>{c.room}{c.campus ? ` · ${c.campus}` : ""}</button> : <span className="text-amber-800">No room</span>)}
+      {row("Trainer", c.trainers.length ? <span className="flex flex-wrap gap-x-2">{c.trainers.map((t) => <button key={t.id} type="button" title="Hours and time off" className="text-left hover:text-primary-700 hover:underline"
+        onClick={() => onPopup({ kind: "hours", noun: "trainer", id: t.id, name: t.name })}>{t.name}</button>)}</span> : <span className="text-amber-800">No trainer</span>)}
+      {row("Students", <button type="button" disabled={!c.students} onClick={() => setShowStudents((v) => !v)} className="text-left font-semibold text-primary-700 hover:underline disabled:text-foreground-950 disabled:no-underline">
+        {c.students}{c.capacity ? ` of ${c.capacity}` : ""}{c.students ? (showStudents ? " · hide" : " · show") : ""}</button>)}
       {row("Register", c.attendance ? (c.attendance === "final" ? "Final" : c.attendance) : c.date <= todayIso() ? "Not marked yet" : "Not due yet")}
     </dl>
     {showStudents ? <ul className="mx-3 mb-2 max-h-40 divide-y divide-background-100 overflow-y-auto rounded border border-background-200 text-xs">
@@ -347,13 +372,14 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
         <button type="button" onClick={() => onAction("register")} disabled={c.date > todayIso() || !c.unitCode} title={c.date > todayIso() ? "The register opens on the day" : ""} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-checkbox-circle-line" />Register</button>
         <button type="button" disabled={!c.cohortId} onClick={() => c.cohortId && onPopup({ kind: "batch", id: c.cohortId, name: `${c.courseCode} · ${c.cohortName ?? c.batch}` })} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-team-line" />Batch week</button>
         <button type="button" onClick={() => onAction("cant_run")} className={`${btn} border border-red-200 text-red-700 hover:bg-red-50`}><i className="ri-calendar-close-line" />Can&rsquo;t run…</button>
-      </> : <p className="col-span-2 text-xs text-foreground-600">A late joiners&rsquo; prerequisite class: it is set in its course&rsquo;s weekly timetable.</p>}
+      </> : <><p className="col-span-2 text-xs text-foreground-600">A late joiners&rsquo; prerequisite class: its trainer, room and weekly times are set on the course&rsquo;s prerequisite class.</p>
+        <button type="button" disabled={!c.courseId} onClick={() => c.courseId && onPopup({ kind: "prereq", courseId: c.courseId, name: `${c.courseCode} ${c.courseName}` })} className={`${btn} col-span-2 bg-primary-600 text-white hover:bg-primary-700`}><i className="ri-settings-3-line" />Prerequisite class</button></>}
     </div>
   </div>;
 }
 
-function FreePanel({ slot, view, all, staff, locations, hours, waiting, onClose, onMove }: { slot: { row: string; date: string; period: number }; view: View; all: Cls[]; staff: StaffOption[]; locations: LocationRooms[];
-  hours: Record<string, { avail: AvailabilityRow[]; off: TimeOffRow[] }>; waiting: Cls[]; onClose: () => void; onMove: (c: Cls) => void }) {
+function FreePanel({ slot, view, all, staff, locations, hours, waiting, onClose, onMove, onPopup }: { slot: { row: string; date: string; period: number }; view: View; all: Cls[]; staff: StaffOption[]; locations: LocationRooms[];
+  hours: Record<string, { avail: AvailabilityRow[]; off: TimeOffRow[] }>; waiting: Cls[]; onClose: () => void; onMove: (c: Cls) => void; onPopup: (p: Popup) => void }) {
   const p = PERIODS[slot.period], lo = p.from, hi = PERIODS[slot.period + 1]?.from ?? 24 * 60;
   const busy = all.filter((c) => c.date === slot.date && toMin(c.start) < hi && toMin(c.end) > lo);
   const wd = isoDow(slot.date);
@@ -369,18 +395,20 @@ function FreePanel({ slot, view, all, staff, locations, hours, waiting, onClose,
       <button type="button" aria-label="Close" onClick={onClose} className="text-foreground-400"><i className="ri-close-line text-lg" /></button></div>
     <div className="px-3 py-2 text-sm">
       <p className="text-xs font-semibold text-foreground-600">{view === "rooms" ? "Trainers free then" : "Rooms free then"} ({list.length})</p>
-      <p className="mt-1 text-xs text-foreground-800">{list.slice(0, 12).map((x) => x.name).join(", ") || "None"}{list.length > 12 ? ` and ${list.length - 12} more` : ""}</p>
+      <p className="mt-1 flex flex-wrap gap-1 text-xs text-foreground-800">{list.length ? list.slice(0, 12).map((x) => <button key={x.id} type="button" title="Hours and time off"
+        onClick={() => onPopup({ kind: "hours", noun: view === "rooms" ? "trainer" : "room", id: x.id, name: x.name })} className="rounded border border-background-200 px-1.5 py-0.5 hover:border-primary-300 hover:text-primary-700">{x.name}</button>) : "None"}{list.length > 12 ? <span className="py-0.5">and {list.length - 12} more</span> : null}</p>
       {view === "rooms" ? <p className="mt-1 text-[10px] text-foreground-400">Trainers with no hours in Bookings are listed too; the move checks them.</p> : null}
       {waiting.length ? <><p className="mt-3 text-xs font-semibold text-foreground-600">Move a class waiting for a new time here</p>
         <ul className="mt-1 space-y-1">{waiting.slice(0, 6).map((c) => <li key={c.id}><button type="button" onClick={() => onMove(c)} className="w-full rounded border border-background-200 px-2 py-1 text-left text-xs hover:border-primary-300">
           <b>{c.unitCode ?? c.courseCode}</b> · {c.cohortName ?? c.batch} · was {dayLabel(c.date)} {clock(c.start)}</button></li>)}</ul></> : null}
       <p className="mt-3 text-[11px] text-foreground-500">To put a class here, open it and choose Reschedule: the new time, room and trainer are offered only where they are free.</p>
+      <button type="button" onClick={() => onPopup({ kind: "catch_up" })} className={`${btn} mt-2 w-full border border-primary-300 bg-primary-50 text-primary-800 hover:bg-primary-100`}><i className="ri-add-line" />New catch-up batch</button>
     </div>
   </div>;
 }
 
-function MonthGrid({ days, rows, visible, inRow, problemIds, onDay }: { days: string[]; rows: { group: string; items: { id: string; name: string; sub: string }[] }[]; visible: Cls[];
-  inRow: (rowId: string, c: Cls) => boolean; problemIds: Set<string>; onDay: (d: string) => void }) {
+function MonthGrid({ days, rows, visible, inRow, problemIds, onDay, rowButton }: { days: string[]; rows: { group: string; items: { id: string; name: string; sub: string }[] }[]; visible: Cls[];
+  inRow: (rowId: string, c: Cls) => boolean; problemIds: Set<string>; onDay: (d: string) => void; rowButton: (r: { id: string; name: string }) => React.ReactNode }) {
   return <table className="w-full min-w-[1100px] table-fixed border-collapse text-[10px]">
     <thead><tr className="border-b border-background-200"><th className="sticky left-0 z-10 w-36 bg-white" />
       {days.map((d) => <th key={d} className={`border-l border-background-100 py-1 font-semibold text-foreground-700 ${d === todayIso() ? "bg-primary-50" : ""}`}>
@@ -388,10 +416,29 @@ function MonthGrid({ days, rows, visible, inRow, problemIds, onDay }: { days: st
     <tbody>{rows.map((g) => [
       <tr key={`g${g.group}`}><td colSpan={days.length + 1} className="bg-background-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{g.group}</td></tr>,
       ...g.items.map((r) => <tr key={`${g.group}${r.id}`} className="border-t border-background-100">
-        <td className="sticky left-0 z-10 truncate bg-white px-2 py-1 text-xs font-semibold text-foreground-900">{r.name}</td>
+        <td className="sticky left-0 z-10 truncate bg-white px-2 py-1 text-xs font-semibold text-foreground-900">{rowButton(r)}</td>
         {days.map((d) => { const list = visible.filter((c) => c.date === d && inRow(r.id, c)); const bad = list.some((c) => problemIds.has(c.id));
           return <td key={d} className="border-l border-background-100 p-0.5 text-center">{list.length ? <button type="button" onClick={() => onDay(d)} title={`${list.length} class${list.length === 1 ? "" : "es"}`}
             className={`flex w-full flex-wrap justify-center gap-0.5 rounded py-0.5 ${bad ? "ring-1 ring-red-400" : ""}`}>{list.slice(0, 3).map((c) => <span key={c.id} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip}`} />)}{list.length > 3 ? <span>+{list.length - 3}</span> : null}</button> : null}</td>; })}
       </tr>)])}</tbody>
   </table>;
+}
+
+/** A room's or trainer's weekly hours and time off (the same Bookings screen), in a side popup; its own list switches between them. */
+function HoursPopup({ noun, id, onClose }: { noun: "room" | "trainer"; id: string | null; onClose: () => void }) {
+  const [opts, setOpts] = useState<{ canEdit: boolean; options: ResourceOption[] } | null>(null);
+  const [msg, setMsg] = useState(""); const [err, setErr] = useState("");
+  useEffect(() => {
+    let ok = true;
+    (noun === "room" ? bookingRooms().then((r) => ({ canEdit: r.canEdit, options: r.rooms.map((x) => ({ id: x.id, name: x.name, group: x.location, detail: [x.capacity ? `${x.capacity} seats` : "", x.openDays ? "" : "no hours set"].filter(Boolean).join(" · ") })) }))
+      : bookingTrainers().then((r) => ({ canEdit: r.canEdit, options: r.trainers.map((x) => ({ id: x.id, name: x.name, group: "Trainers", detail: x.openDays ? "" : "no hours set" })) })))
+      .then((o) => { if (ok) setOpts(o); }).catch((e) => { if (ok) { setErr(e instanceof Error ? e.message : "Could not load"); setOpts({ canEdit: false, options: [] }); } });
+    return () => { ok = false; };
+  }, [noun]);
+  return <Modal open title={noun === "room" ? "Room hours and time off" : "Trainer hours and time off"} width="max-w-3xl" onClose={onClose}>
+    {msg ? <p role="status" className="mb-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{msg}</p> : null}
+    {err ? <p role="alert" className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{err}</p> : null}
+    {opts === null ? <LoadingState variant="panel" label="Loading the hours" /> : <ResourceAvailability kind={noun === "room" ? ROOM_KIND : TRAINER_KIND} options={opts.options} canEdit={opts.canEdit} initial={id}
+      onSaved={(m) => { setErr(""); setMsg(m); }} onError={(e) => { setMsg(""); setErr(e instanceof Error ? e.message : "Could not save"); }} />}
+  </Modal>;
 }

@@ -5,6 +5,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { generateClassSessions, loadClassSessions, rto, type RtoCourse, type RtoIntake } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import VicBreaksReview from "./VicBreaksReview";
+import { useSidePopups } from "@/pages/admin/components/sidePopups";
 
 /** Every break belongs to one course (owner, 2026-11-26; migration 20261127040517). courseId null only on a database without course_id. */
 interface BreakRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null; locationId: string | null }
@@ -19,6 +20,7 @@ const inputClass = "w-full rounded-lg border border-background-300 bg-background
 
 /** Term breaks: no classes are generated on these days. RTO Managers add, change and remove them; other staff can view. */
 export default function LmsTermBreaksPage() {
+  const inPopup = useSidePopups(); // a side popup already shows the title
   const [rows, setRows] = useState<BreakRow[]>([]);
   const [canEdit, setCanEdit] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -120,8 +122,8 @@ export default function LmsTermBreaksPage() {
   return <div className="mx-auto max-w-5xl space-y-5 pb-12">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
-        <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Term breaks</h1>
+        {inPopup ? null : <><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
+        <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Term breaks</h1></>}
         <p className="mt-2 text-sm text-foreground-600">No classes are held on these days. Each break is for one course only. When you add, change or delete a break, every running cohort's classes move automatically. Public holidays come from HR (confirmed holidays only) and are skipped too.</p>
       </div>
       <div className="flex flex-wrap gap-2">

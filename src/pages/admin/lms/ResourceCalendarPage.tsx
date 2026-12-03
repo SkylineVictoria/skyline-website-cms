@@ -4,7 +4,10 @@
 // clashes, classes without a trainer, trainers on time off, rooms over capacity and classes waiting for a new time, each with Fix.
 // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a view of the classes and the existing class actions; no configurable value.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Modal } from "@/pages/admin/components/ui";
+import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
+import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
+import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { addDays, mondayOf, rto, rtoFlow, shortDate, todayIso, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import { trainerAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
@@ -23,6 +26,7 @@ interface Cls {
 }
 type View = "rooms" | "trainers" | "batches";
 type Span = "day" | "week" | "month";
+type Popup = { kind: "catch_up" } | { kind: "batch"; id: string; name: string } | { kind: "student"; id: string; name: string };
 interface Problem { key: string; cls: Cls; tone: "red" | "amber" | "sky"; title: string; fix: "reschedule" | "cant_run" | "open" }
 
 const KIND: Record<Kind, { label: string; tone: string; chip: string }> = {
@@ -64,6 +68,10 @@ export default function ResourceCalendarPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [freeSlot, setFreeSlot] = useState<{ row: string; date: string; period: number } | null>(null);
   const [dialog, setDialog] = useState<null | { kind: "reschedule" | "cant_run" | "register"; cls: Cls }>(null);
+  // RESOURCE-CALENDAR-POPUPS (owner, 2026-12-03: "don't move users to other screens, use popups"): a batch's week, a student and the
+  // catch-up batches open over the calendar; nothing here leaves the page.
+  // rule-policy: technical resource-calendar-popups 2026-12-03 owner (RESOURCE-CALENDAR-POPUPS): popups instead of links; no configurable value.
+  const [popup, setPopup] = useState<Popup | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
   const [from, to] = span === "day" ? [anchor, anchor] : span === "week" ? [mondayOf(anchor), addDays(mondayOf(anchor), 6)] : [monthStart(anchor), monthEnd(anchor)];
@@ -211,7 +219,7 @@ export default function ResourceCalendarPage() {
         <button type="button" onClick={() => setAnchor(todayIso())} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold">Today</button>
         {seg(view, setView, [["rooms", "Rooms"], ["trainers", "Trainers"], ["batches", "Batches"]])}
         {seg(span, setSpan, [["day", "Day"], ["week", "Week"], ["month", "Month"]])}
-        <Link to="/admin/lms/unit-batches?type=catchup" className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line" /> Catch-up batch</Link>
+        <button type="button" onClick={() => setPopup({ kind: "catch_up" })} className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line" /> Catch-up batch</button>
       </div>
     </div>
 
@@ -261,7 +269,7 @@ export default function ResourceCalendarPage() {
       </div>
 
       <div className="space-y-3" ref={panelRef}>
-        {sel ? <ClassPanel c={sel} problems={problems.filter((p) => p.cls.id === sel.id)} onClose={() => pick(null)} onAction={(kind) => setDialog({ kind, cls: sel })} /> : null}
+        {sel ? <ClassPanel c={sel} problems={problems.filter((p) => p.cls.id === sel.id)} onClose={() => pick(null)} onAction={(kind) => setDialog({ kind, cls: sel })} onPopup={setPopup} /> : null}
         {freeSlot ? <FreePanel slot={freeSlot} view={view} all={all} staff={staff} locations={locations} hours={hours} onClose={() => setFreeSlot(null)}
           waiting={problems.filter((p) => p.fix === "cant_run").map((p) => p.cls)} onMove={(c) => { setFreeSlot(null); pick(c.id); setDialog({ kind: "reschedule", cls: c }); }} /> : null}
         <div className="rounded-xl border border-background-200 bg-white">
@@ -290,6 +298,10 @@ export default function ResourceCalendarPage() {
       </div>
     </div>
 
+    {popup?.kind === "batch" ? <Modal open title={`Batch week · ${popup.name}`} width="max-w-5xl" onClose={() => { setPopup(null); void load(); }}>
+      <BatchWeekPanel batchId={popup.id} canManage end={null} onSaved={load} /></Modal> : null}
+    {popup?.kind === "student" ? <Modal open title={popup.name} width="max-w-4xl" onClose={() => setPopup(null)}><StudentProfilePanel studentId={popup.id} editable={false} /></Modal> : null}
+    {popup?.kind === "catch_up" ? <Modal open title="Catch-up batches" width="max-w-6xl" onClose={() => { setPopup(null); void load(); }}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
     {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "register" ? <TrainerAttendanceDialog sessionId={dialog.cls.id} title={`${dayLabel(dialog.cls.date)} ${clock(dialog.cls.start)}–${clock(dialog.cls.end)} · ${dialog.cls.unitCode ?? ""} · ${dialog.cls.courseCode} ${dialog.cls.cohortName ?? dialog.cls.batch}`}
@@ -297,7 +309,7 @@ export default function ResourceCalendarPage() {
   </div>;
 }
 
-function ClassPanel({ c, problems, onClose, onAction }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register") => void }) {
+function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register") => void; onPopup: (p: Popup) => void }) {
   const [students, setStudents] = useState<ClassStudent[] | null>(null);
   const [showStudents, setShowStudents] = useState(false);
   useEffect(() => { setStudents(null); setShowStudents(false); }, [c.id]);
@@ -327,16 +339,15 @@ function ClassPanel({ c, problems, onClose, onAction }: { c: Cls; problems: Prob
     </dl>
     {showStudents ? <ul className="mx-3 mb-2 max-h-40 divide-y divide-background-100 overflow-y-auto rounded border border-background-200 text-xs">
       {students === null ? <li className="px-2 py-1.5"><LoadingState variant="inline" label="Loading the students" /></li> : students.map((s) => <li key={s.id} className="flex justify-between gap-2 px-2 py-1">
-        <Link to={`/admin/students/${s.id}`} className="truncate text-primary-700 hover:underline">{s.name}</Link>{s.mark ? <span className="capitalize text-foreground-500">{s.mark}</span> : null}</li>)}
+        <button type="button" onClick={() => onPopup({ kind: "student", id: s.id, name: s.name })} className="truncate text-left text-primary-700 hover:underline">{s.name}</button>{s.mark ? <span className="capitalize text-foreground-500">{s.mark}</span> : null}</li>)}
     </ul> : null}
     <div className="grid grid-cols-2 gap-1.5 border-t border-background-200 p-3">
       {real ? <>
         <button type="button" onClick={() => onAction("reschedule")} className={`${btn} bg-primary-600 text-white hover:bg-primary-700`}><i className="ri-calendar-event-line" />Reschedule</button>
         <button type="button" onClick={() => onAction("register")} disabled={c.date > todayIso() || !c.unitCode} title={c.date > todayIso() ? "The register opens on the day" : ""} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-checkbox-circle-line" />Register</button>
-        {c.cohortId ? <Link to={`/admin/lms/cohorts?batch=${c.cohortId}`} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-team-line" />Open batch</Link>
-          : <Link to="/admin/lms/cohorts" className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-team-line" />Batches</Link>}
+        <button type="button" disabled={!c.cohortId} onClick={() => c.cohortId && onPopup({ kind: "batch", id: c.cohortId, name: `${c.courseCode} · ${c.cohortName ?? c.batch}` })} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-team-line" />Batch week</button>
         <button type="button" onClick={() => onAction("cant_run")} className={`${btn} border border-red-200 text-red-700 hover:bg-red-50`}><i className="ri-calendar-close-line" />Can&rsquo;t run…</button>
-      </> : <Link to="/admin/lms/courses" className={`${btn} col-span-2 border border-background-300 hover:bg-background-100`}>Late joiners&rsquo; prerequisite class: open the course</Link>}
+      </> : <p className="col-span-2 text-xs text-foreground-600">A late joiners&rsquo; prerequisite class: it is set in its course&rsquo;s weekly timetable.</p>}
     </div>
   </div>;
 }

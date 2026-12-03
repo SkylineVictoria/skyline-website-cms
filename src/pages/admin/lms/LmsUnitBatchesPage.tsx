@@ -22,13 +22,15 @@ const LABEL: Record<BType, string> = { prerequisite: "Prerequisite", regular: "R
 const STYLE: Record<BType, string> = { prerequisite: "bg-amber-100 text-amber-800", regular: "bg-primary-100 text-primary-800", catchup: "bg-purple-100 text-purple-800" };
 
 /** LMS > Batches (one unit each): courses | units | available batches | batch details, students, trainer and delivery sessions. */
-export default function LmsUnitBatchesPage() {
+// RESOURCE-CALENDAR-POPUPS (owner, 2026-12-03: "don't move users to other screens, use popups"): the Resource calendar opens this page in a popup with `type`.
+// rule-policy: technical resource-calendar-popups 2026-12-03 owner (RESOURCE-CALENDAR-POPUPS): the starting filter only; no configurable value.
+export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
   const { courses, unfinished, role, courseId, setCourseId, search, setSearch, error, setError } = useCoursesAndRole();
   const [rows, setRows] = useState<Batch[]>([]);
   const [loadedFor, setLoadedFor] = useState("");
   const [unitId, setUnitId] = useState("");
   // Cohort / Intake › Batches › Catch-up batches opens this page with ?type=catchup (MENU-REARRANGE, owner 2026-12-01).
-  const [filter, setFilter] = useState<"all" | BType>(() => { const q = new URLSearchParams(window.location.search).get("type"); return q === "catchup" || q === "prerequisite" || q === "regular" ? q : "all"; });
+  const [filter, setFilter] = useState<"all" | BType>(() => { if (type) return type; const q = new URLSearchParams(window.location.search).get("type"); return q === "catchup" || q === "prerequisite" || q === "regular" ? q : "all"; });
   const [batchId, setBatchId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);

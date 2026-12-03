@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### RESOURCE-CALENDAR-POPUPS (owner: "don't move users to different screens, put popups")
+- Frontend only. Resource calendar no longer navigates away: "+ Catch-up batch" opens the Catch-up batches screen in a popup (LmsUnitBatchesPage takes an optional `type`), "Batch week" in a class panel opens that batch's week (BatchWeekPanel) in a popup, a student name opens the student profile read only in a popup; closing a popup reloads the calendar. Prerequisite classes have no batch link (plain text).
+- Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN: needs the lab stack), business rules, AVETMISS gate PASS; mocked preview: page stays on /admin/lms/resource-calendar, Catch-up popup renders. NOT RUN: live click-through as an Admin.
+
 ### RESOURCE-CALENDAR (owner: "one resource allocation calendar so the admin can do the job from here without going everywhere")
 - Migration 20261203220000_resource_calendar APPLIED hosted with history row (commit c3deb664): resource_calendar(from, to), read only, Admins and RTO Managers. Fresh lab first: every suite passes, continuous_enrolment 172/172 (3 new resource-calendar checks), phase4 1024/1024, phase2_authorization_red 476/477 known; rolled-back hosted probe: this week 116 classes listed = 116 in class_sessions (CoE 31, VoE 60, PreReq 22, Catch-up 3). Hosted = repo: 834 / 834, highest 20261203220000.
 - Screen LMS › Resource calendar (/admin/lms/resource-calendar, menu item above Attendance): rows by Rooms / Trainers / Batches, Day / Week / Month; classes coloured CoE / VoE / PreReq / Catch-up; filters (location, course, kind, only problems, free slots); tiles (classes, room use, trainer hours, clashes, no trainer, waiting for a new time); a class opens its panel (students, Reschedule, Register, Open batch, Can't run…); a free slot lists who is free and the classes waiting to move; Needs attention (room / trainer clash, trainer time off from Bookings, no trainer / room, over capacity, waiting for a new time) with Fix; trainer load against Bookings hours. Cohorts opens ?batch=<id>.

@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### FIRST-LOAD-NO-SAMPLE-COURSES (found in the clean-lab e2e)
+- Frontend only (highest migration still 20261203050000). On an empty database the CMS's first load pushed its sample website content including 12 sample courses (CPC30620 among them); the AVETMISS publish guard refused them, so nothing was saved (no pages, no settings, a lasting "Could not save" banner) and a sample CPC30620 would have clashed with a course made in the setup wizard. The first load now leaves the sample courses (and their revisions) out; courses come from the setup wizard. Hosted is not affected (it has content). Seen in the lab: pages 13, settings 1, courses 0, green status.
+
 ### BATCH-DRAG-ORDER + BATCH-UNIT-DATES + NO-BATCH-LABEL (owner: "drag and drop like the master, change the unit number to move a unit, change start and end dates like the master"; "remove the calendar icons from CoE and VoE"; "it should be No batch")
 - Frontend only (highest migration still 20261203050000). BatchCalendarEditor (New batch / own calendar): rows drag by a grip handle, an Order box takes a typed place (Enter), with a hint bar above the table; refused when a started unit changes place or a unit comes before one it needs. Start / end date boxes per unit as on the master (end sets the unit's weeks; start moves the end of the unit before; the first unit's start is the cycle start).
 - Cohorts: the calendar icons on the CoE / VoE intakes are removed. Students list: the "No intake" badge and filter read "No batch".

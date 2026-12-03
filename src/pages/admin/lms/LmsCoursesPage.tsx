@@ -753,11 +753,14 @@ export default function LmsCoursesPage() {
         nextStep={wizard.step === "prereq-coe"
           ? { label: "Save and next: VoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
           // INTAKES-AT-FINISH: the last screen creates the intakes and batches (the course goes live when everything is set).
-          : { label: "Finish: create the intakes and batches", onClick: () => {
+          : { label: "Finish: create the intakes and batches", onClick: (week) => {
             const id = wizard.courseId;
-            if (drafts?.courseId === id && drafts.startDate) { void finishWizard(id, drafts.startDate, drafts).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
+            // FINISH-LAST-WEEK (hosted e2e 2026-12-03): the VoE PreReq week on screen is handed over with the click; `drafts` here is the copy
+            // from before it, so without this the VoE PreReq week was never saved and the intakes were refused ("Save the VoE PreReq calendar").
+            const kept = drafts?.courseId === id ? { ...drafts, ...(week ? { prereqVoe: week } : {}) } : null;
+            if (kept?.startDate) { void finishWizard(id, kept.startDate, kept).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
             // The weeks were booked earlier (the wizard was resumed): only the intakes are made (with the PreReq weeks kept here).
-            void createIntakes(id, drafts?.courseId === id ? { coe: drafts.prereqCoe, voe: drafts.prereqVoe } : undefined);
+            void createIntakes(id, kept ? { coe: kept.prereqCoe, voe: kept.prereqVoe } : (week ? { voe: week } : undefined));
           } }} /> : null}
     {selected ? <DangerDialog open={deleteOpen} title={`Delete ${selected.code} and everything in it?`} intro={`${selected.name}. Students and applications stay; they lose this course.`} busy={saving || deletePreview === null} error={deleteError}
       items={deletePreview === null ? ["Checking what is in this course…"] : deletePreview.length ? deletePreview : ["Only the course itself"]}

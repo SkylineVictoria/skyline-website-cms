@@ -575,18 +575,20 @@ export function AdminLoading({ label = "Loading your content…", variant = "pag
   return <LoadingState variant={variant} label={label} rows={rows} />;
 }
 
-export function AdminError({ message, onRetry }: { message?: string; onRetry: () => void }) {
+/** compact: a small version for a panel or a table row (less padding, "loading this" heading, small button). */
+// rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+export function AdminError({ message, onRetry, compact = false }: { message?: string; onRetry: () => void; compact?: boolean }) {
   return (
-    <div className="flex flex-col items-center justify-center py-20 text-center" role="alert">
+    <div className={`flex flex-col items-center justify-center text-center ${compact ? "py-6" : "py-20"}`} role="alert">
       <span className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-primary-50 text-primary-600">
         <i className="ri-error-warning-line text-2xl" aria-hidden="true" />
       </span>
-      <p className="font-heading text-base font-semibold text-foreground-900">Something went wrong loading the CMS</p>
+      <p className="font-heading text-base font-semibold text-foreground-900">{compact ? "Something went wrong loading this" : "Something went wrong loading the CMS"}</p>
       <p className="mt-1 max-w-sm text-sm text-foreground-500">
         {message || "We couldn't load your content. Please try again."}
       </p>
       <div className="mt-4">
-        <Button icon="ri-refresh-line" onClick={onRetry}>
+        <Button icon="ri-refresh-line" size={compact ? "sm" : undefined} onClick={onRetry}>
           Try again
         </Button>
       </div>

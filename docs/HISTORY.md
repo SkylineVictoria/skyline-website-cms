@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### LOADING-STATES follow-up: timesheet punches error (owner: "the timesheet punches row should show the friendly error with Try again when its fetch fails")
+- HR timesheets: a failed punches fetch for an opened employee now shows the friendly error with Try again inside that row (retries only the punches) instead of staying on the loading skeleton; the page's top alert is no longer used for it. AdminError has a compact option (smaller padding and button, "Something went wrong loading this") for panels and rows.
+- Frontend only. Checks: type-check, lint, build, offline test:* (11), deno check 44 functions, business rules, AVETMISS gate PASS; migrations 834 (none added).
+
 ### FREE-DAYS-ONLY (owner: "the calendar only allows a slot to be seen when rooms and trainers are available, fix everywhere")
 - Frontend only. Reschedule a class (also reached from Class can't run › Pick a time myself, the Resource calendar and Needs attention › Fix): the phone date picker is replaced by buttons for only the days, up to the unit's end, with a start where a room and a trainer are both free for the whole class (15 shown, "More days"); "From here on" greys out weekdays with nothing free; a preselected day that is not free is cleared. Read over every date to the unit's end (a weekday busy on any of them counts as busy). The other date fields (catch-up / batch start dates) choose a batch's dates, and their weekly grids already offer only free slots (FREE-ONLY-EVERYWHERE).
 - Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN: needs the lab stack), business rules, AVETMISS gate PASS; mocked preview on a phone width (free days only; Sat / Sun greyed). NOT RUN: live click-through.

@@ -151,6 +151,63 @@ export function paceClasses(hours: number, from: string, slot: (date: string) =>
   // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
   return { startDate: classes[0]?.date ?? from, endDate, classes, planned: classes.reduce((n, c) => n + c.hours, 0), skipped: skipped.filter((x) => x.date <= endDate) };
 }
+/**
+ * VOE-FROM-WEEKLY (owner, 2026-12-03: "make master VoE use the weekly VoE calendar for the daily schedule"): a unit's classes day by day from
+ * the sessions `segs` gives it on each date (null = not a class day for it), any day of the week; dates in a term break or a public holiday
+ * are skipped; until its hours are reached, the last class cut short. A date changed on its own (dayOf) keeps its own sessions.
+ */
+// rule-policy: technical voe-from-weekly 2026-12-03 owner (VOE-FROM-WEEKLY): VoE units laid out from the Weekly VoE calendar's sessions; no configurable value.
+export function sessionClasses(hours: number, from: string, segs: (date: string) => DaySession[] | null, off: (date: string) => string | null,
+  dayOf: (date: string) => DaySession[] | undefined = () => undefined): UnitLayout {
+  const classes: MasterClass[] = []; const skipped: { date: string; why: string }[] = [];
+  let left = Math.round(hours * 60);
+  let d = from;
+  for (let guard = 0; left > 0 && guard < 3700; guard++, d = addDays(d, 1)) {
+    const own = dayOf(d);
+    const list = own ?? segs(d);
+    if (!list) continue;
+    if (!own) { const why = off(d); if (why) { skipped.push({ date: d, why }); continue; } }
+    if (own && !own.length) { skipped.push({ date: d, why: "No class (changed)" }); continue; }
+    for (const x of [...list].sort((a, b) => a.start.localeCompare(b.start))) {
+      if (left <= 0) break;
+      const m = Math.min(left, sessionMinutes(x));
+      if (!m) continue;
+      left -= m;
+      classes.push({ date: d, start: x.start, end: hhmm(toMin(x.start) + m), hours: m / 60, last: left === 0, kind: x.kind, roomId: x.roomId, trainerId: x.trainerId, edited: !!own });
+    }
+  }
+  const endDate = classes.length ? classes[classes.length - 1].date : from;
+  return { startDate: classes[0]?.date ?? from, endDate, classes, planned: classes.reduce((n, c) => n + c.hours, 0), skipped: skipped.filter((x) => x.date <= endDate) };
+}
+
+/**
+ * VOE-FROM-WEEKLY: a date's sessions of the Weekly VoE calendar shared by the units running that day, in order: each unit takes its hours a
+ * week over the week's hours of the day's class time (one unit at 40 h takes all of it, two at 20 h take half each), the sessions cut where
+ * one unit's share ends and the next begins.
+ */
+// rule-policy: technical voe-from-weekly 2026-12-03 owner (VOE-FROM-WEEKLY): the day's weekly sessions shared by the units by their hours a week; no configurable value.
+export function shareDay(week: MasterWeek, weekday: number, units: { key: string; rate: number }[]): Map<string, DaySession[]> {
+  const out = new Map<string, DaySession[]>();
+  const day = sessionsOf(week).filter((x) => x.weekday === weekday && sessionMinutes(x) > 0).sort((a, b) => a.start.localeCompare(b.start));
+  const total = day.reduce((n, x) => n + sessionMinutes(x), 0);
+  const per = Math.max(weekHoursOf(week), units.reduce((n, u) => n + u.rate, 0));
+  if (!total || !(per > 0)) return out;
+  let si = 0, used = 0;
+  for (const u of units) {
+    let want = Math.round((total * u.rate) / per);
+    const mine: DaySession[] = [];
+    while (want > 0 && si < day.length) {
+      const x = day[si], take = Math.min(want, sessionMinutes(x) - used);
+      const start = hhmm(toMin(x.start) + used);
+      mine.push({ kind: x.type, start, end: hhmm(toMin(start) + take), roomId: x.roomId, trainerId: x.trainerId });
+      want -= take; used += take;
+      if (used >= sessionMinutes(x)) { si++; used = 0; }
+    }
+    if (mine.length) out.set(u.key, mine);
+  }
+  return out;
+}
+
 // rule-policy: technical voe-day-schedule 2026-12-03 owner (VOE-DAY-SCHEDULE): the VoE units shown day by day from 09:00 at their own pace; no configurable value.
 export const timeAfter = (start: string, hours: number) => hhmm(toMin(start) + Math.round(hours * 60));
 

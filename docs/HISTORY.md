@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### BATCHES-FOLLOW-MASTER (owner: "batch is the place holder of students and inherits the master calendar"; "go ahead")
+- Migration `20261203013000_batches_follow_master` APPLIED on hosted (history row recorded; highest hosted and local migration 20261203013000). Saving a CoE / VoE master calendar now moves the live Regular batches that follow it instead of refusing: units not started take the new dates, started ones keep theirs, and the batch's classes are rebuilt from tomorrow (delivered, past, hand-changed and cancelled classes stay). No frontend or Edge change.
+- Before: the save was refused ("The cohort … follows these … master calendar dates"), so a batch could not drift but the master could not change either. The middle copy (intake_batch_units) stays for now as the batch's unit index; removing it is a later step.
+- Lab (fresh `up`, all migrations replayed): continuous_enrolment 150/151 run directly (the 4 new `batches-follow-master` checks pass; the 1 is the existing "19 NOT RUN"; the runner prints 0/? for this non-TAP suite), the other suites as before. Known: phase2_authorization_red 476/477, phase4_authorization_positive 139/1022. qualification_brief 64/65 (#60 "PAUSE the attendance roster lists In Progress students only") also fails with the new triggers removed, so it is not caused by this change; looks date-dependent, not fixed.
+- Hosted probe (rolled back) on MSF30422: VoE row moved in place 2–7 Aug 2028 -> 9–14 Aug (unit matches, 8 classes from 9 Aug); CoE row deleted and inserted 7 days later 8–18 Jan 2029 -> 15–25 Jan (linked to the new row, 9 classes from 15 Jan); 0 deviations. After the apply: 9,728 classes unchanged, 0 CoE batch units differ from their master. check-migration-sync NOT RUN (token rejected since 2026-11-27); history and folder compared by hand.
+
 ### WEEK-SESSION-NUMBERS (owner: "current view is great, just add session")
 - Cohort / Intake batch card, week table: each row shows "Session 1, 2, 3…" under the day, in order (day, then start time; display only, not stored). Edit week unchanged.
 - No migration, no Edge change. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS PASS; e2e NOT RUN.

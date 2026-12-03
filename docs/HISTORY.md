@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### BATCH-CALENDAR-LIKE-MASTER (owner: "you can't give an open calendar; copy the master calendar view which follows dates")
+- Frontend only (highest migration still 20261203050000). The own-calendar editor (New batch and the batch's "Its calendar" tab) no longer has free date pickers: per cycle a start date, then each unit's weeks in order; the dates are worked out like the master (round(weeks x 7) teaching days, term-break days skipped, each unit the day after the one before, as course_master_layout). Up / down for the order (a unit stays after the units it needs); started units keep their start, finished units their weeks. Saved through batch_calendar_save as before.
+- Checks: type-check, lint, build, offline test:*, business rules PASS; seen at phone width with mocked data (2 weeks on the first unit moved the rest past the term break).
+
 ### NEW-BATCH-MASTER-READ-ONLY (owner: "Regular batch: display the master calendar read only")
 - Frontend only (highest migration still 20261203050000). In New batch › another Regular batch › "Follow the master calendar", the unit calendar is shown read only (the master's dates the new batch follows); "Its own calendar" keeps the editable copy. Checks: type-check, lint, build, offline test:*, business rules PASS; read-only view seen at phone width with mocked data.
 

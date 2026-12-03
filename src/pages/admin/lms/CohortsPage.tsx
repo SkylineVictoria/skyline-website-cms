@@ -886,7 +886,7 @@ export default function CohortsPage() {
           {nb.type === "regular" ? <fieldset className="space-y-1.5" data-testid="new-batch-calendar"><legend className="mb-1 text-sm font-semibold text-foreground-900">Calendar</legend>
             {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): follow the master or keep its own calendar; the server checks it. No configurable value. */}
             {([[false, `Follow the master ${newBatch.cal === "coe" ? "CoE" : "VoE"} calendar`, "Its unit dates move when the master calendar is saved."],
-              [true, "Its own calendar", newBatch.regularId ? "Starts as a copy of the first batch's dates: change any unit's dates below." : "Starts as a copy of the master's dates: change them on the batch once it is made."]] as const).map(([v, label, help]) =>
+              [true, "Its own calendar", newBatch.regularId ? "Starts as a copy of the first batch's dates: set its start date and each unit's weeks below, as on the master calendar." : "Starts as a copy of the master's dates: change them on the batch once it is made."]] as const).map(([v, label, help]) =>
               <label key={String(v)} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 text-sm ${!!nb.own === v ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
                 <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy} checked={!!nb.own === v} onChange={() => { setNb((s) => ({ ...s, own: v })); setDraft([]); }} />
                 <span><b>{label}</b><span className="block text-xs text-foreground-600">{help}</span></span></label>)}

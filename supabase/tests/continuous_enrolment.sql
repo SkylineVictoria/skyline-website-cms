@@ -854,7 +854,7 @@ do $wh$ declare r jsonb; v_e text; ses jsonb; begin
  begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe', 'week', jsonb_build_object('sessions',
    '[{"weekday":1,"start":"07:00","end":"22:00","type":"theory"},{"weekday":2,"start":"07:00","end":"22:00","type":"theory"},{"weekday":3,"start":"07:00","end":"19:00","type":"theory"}]'::jsonb))); v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
- perform pg_temp.chk('weekly-hours', 'a VoE week above 40 h is refused in words', v_e like 'A VoE week has 40 hours at most%42 h%', v_e);
+ perform pg_temp.chk('weekly-hours', 'a VoE week above 40 h is refused in words', v_e = 'A VoE week is 40 h: this one gives 42 h.', v_e);
  r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe', 'week', jsonb_build_object('sessions',
    '[{"weekday":1,"start":"07:00","end":"22:00","type":"theory"},{"weekday":2,"start":"07:00","end":"22:00","type":"theory"},{"weekday":3,"start":"07:00","end":"17:00","type":"theory"}]'::jsonb)));
  perform pg_temp.chk('weekly-hours', 'a VoE week of 40 h with 15 h days is saved', jsonb_array_length(r->'week'->'sessions') = 3, left(r::text, 200));
@@ -862,6 +862,14 @@ do $wh$ declare r jsonb; v_e text; ses jsonb; begin
    '[{"weekday":1,"start":"09:00","end":"13:00","type":"theory"},{"weekday":1,"start":"12:00","end":"14:00","type":"theory"}]'::jsonb))); v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('weekly-hours', 'two sessions that overlap on a day are refused', v_e like 'Two sessions overlap%', v_e);
+ -- WEEK-HOURS-EXACT (owner 2026-12-03, 20261203240000): CoE exactly 20 h, VoE exactly 40 h, PreReq too
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions',
+   '[{"weekday":1,"start":"09:00","end":"22:00","type":"theory"},{"weekday":2,"start":"09:00","end":"13:00","type":"theory"},{"weekday":3,"start":"09:00","end":"17:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours', 'a CoE week of 25 h is refused (exactly 20 h)', v_e = 'A CoE week is 20 h: this one gives 25 h.', v_e);
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe_prereq', 'week', jsonb_build_object('weekdays', '[1,2,3,4,5]'::jsonb, 'start', '09:00', 'end', '13:00'))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours', 'a VoE PreReq week of 20 h is refused (exactly 40 h)', v_e = 'A VoE PreReq week is 40 h: this one gives 20 h.', v_e);
  r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe_prereq', 'week', jsonb_build_object('weekdays', '[1,2,3,4,5]'::jsonb, 'start', '09:00', 'end', '13:00')));
  perform pg_temp.chk('weekly-hours', 'a week without sessions (one start and end every class day) still saves', r->'week'->'sessions' = '[]'::jsonb and r->'week'->>'end' = '13:00', left(r::text, 200));
  perform set_config('request.jwt.claims', '', true);

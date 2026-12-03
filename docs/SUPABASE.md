@@ -1718,3 +1718,10 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
   (`trainer_open_for`), no time off, not teaching then (`session_trainer_ids_b`); no other class of the intake then; each slot confirmed
   with `class_reschedule_problem`. Screen: RescheduleClassDialog (One time offers only these days, starts, rooms and trainers; From here
   on offers the weekdays and starts that have a slot). Test: continuous_enrolment.sql `reschedule-slots`.
+
+## Week hours exact (WEEK-HOURS-EXACT, 20261203240000)
+- `week_hours_problem(calendar, hours)`: null when the week's hours are exactly lms.coe_weekly_study_hours (20) for coe / coe_prereq
+  and lms.voe_weekly_study_hours (40) for voe / voe_prereq, else the message ("A CoE week is 20 h: this one gives 25 h.").
+  master_week save (the week and each unit's own week, sessions or days with one start and end) and prereq_calendar save refuse
+  any other total (23514). Screens: MasterWeekBar, MasterClassesSection, MasterTimetableTab, QuickCalendarsSetup, PrereqCalendarEditor
+  block Save with the same message. Test: continuous_enrolment.sql weekly-hours.

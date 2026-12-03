@@ -273,9 +273,9 @@ select ok(not (public.portal_my_qualifications() -> 0 ? 'reason') and not (publi
 select is(pg_temp.try($$select public.qualification_document_get((select id from qdoc))$$), 'ok', 'my qualification: the student opens their CoE copy');
 select pg_temp.as_postgres();
 -- ---------------------------------------------------------------- STATUS-OVERRIDES (20261128012517): the Admin overrides follow the proper path
-select is((select count(*)::int from public.application_status_transitions where action_key like 'set\_%' and is_active
+select is((select count(*)::int from public.application_status_transitions where action_key like 'set\_%' and action_key <> 'set_active' and is_active
   and (to_status in ('coe_issued', 'enrolled', 'active', 'under_review', 'completed') or from_status in ('coe_issued', 'enrolled', 'active', 'completed'))), 0,
-  'overrides: none into CoE issued / Enrolled / Active / Under review, none out of CoE issued / Enrolled / Active');
+  'overrides: none into CoE issued / Enrolled / Active / Under review, none out of CoE issued / Enrolled / Active (Admin Set to Active excepted: MANUAL-SET-ACTIVE 20261203150000)');
 select ok((select count(*) from public.application_status_transitions where action_key like 'set\_%' and is_active and from_status = 'submitted' and to_status = 'draft') = 1,
   'overrides: corrections between the early statuses stay');
 select ok(exists (select 1 from public.application_status_transitions where action_key = 'issue_coe' and is_active) and exists (select 1 from public.application_status_transitions where action_key = 'enrol' and is_active),

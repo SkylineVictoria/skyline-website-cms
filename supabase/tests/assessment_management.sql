@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(800);
+select plan(801);
 select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
@@ -1732,6 +1732,7 @@ select throws_ok(format($$select public.asm_qual_override('{"assessmentId": "%s"
 select lives_ok(format($$select public.asm_qual_override('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "availableFrom": "2026-06-01T00:00:00+10:00", "dueAt": "2026-06-30T23:59:00+10:00", "reason": "Approved extension"}')$$, pg_temp.v('assessment')), 'QUAL an admin overrides one student''s dates with a reason');
 select pg_temp.as_postgres();
 select is(to_char(public.asm_due_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-06-30 23:59', 'QUAL the override wins');
+select is(to_char(public.asm_late_until_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-07-03 23:59', 'QUAL an override''s late until = the new due + the grace days (ASM-OVERRIDE-LATE-GRACE), not the batch rule');
 update public.intake_units set end_date = date '2026-12-18' where intake_id = 'f5000000-0000-0000-0000-000000000011' and unit_id = 'unit-asm-1';
 select is(to_char(public.asm_due_for(pg_temp.v('qa'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-06-30 23:59', 'QUAL an overridden student''s dates stay when the calendar moves');
 select ok(not public.asm_trainer_on_assignment(pg_temp.v('qa'), 'b5000000-0000-0000-0000-000000000003'), 'QUAL an intake trainer who does not teach the student''s class for the unit is not their assessor');

@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### USI-EDIT (owner: "allow edit button so I can insert USI")
+- Frontend only. AVETMISS details panel (student page and the Enrol in batch fill-in): USI has an edit pencil (hidden once the USI is verified): 10 characters, no 0 / 1 / I / O, saved on the student record's details.usi_number (what avetmiss_student_missing checks), so the missing USI clears and Enrol in batch continues. A USI imported from aXcelerate (details.usi) is offered with Save. Hosted checked read-only: admins may update enrollment_students.details (policy enrollment_students_update).
+- Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN: needs the lab stack), business rules, AVETMISS gate PASS. NOT RUN: live click-through.
+
 ### ENROL-CLOSE-ON-DONE (owner: "close popup once finished")
 - Frontend only. Enrol in batch (student page, Students list's Assign batch, the Cohorts fill-in) closes by itself after a successful enrol; the result ("Enrolled in the … batch: …") shows as a success toast and the screen underneath reloads. Without a toast provider it keeps the old in-dialog message.
 - Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN: needs the lab stack), business rules, AVETMISS gate PASS. NOT RUN: live click-through.

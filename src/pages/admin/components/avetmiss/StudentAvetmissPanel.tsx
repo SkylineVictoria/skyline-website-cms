@@ -127,6 +127,16 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
     return supabase.from("student_prior_education").insert(next.map((r) => ({ student_id: studentId, prior_education_code: r.code, recognition_code: r.recognition, qualification_name: r.name.trim() || null })));
   }, "Prior education saved.");
   // rule-policy: technical student-study-reason 2026-12-01 owner (STUDENT-STUDY-REASON): saved through student_set_study_reason (AVETMISS code checked); no configurable value.
+  // USI-EDIT (owner, 2026-12-03: "allow an edit button so I can insert the USI"): the USI is typed here and kept on the student record's
+  // details (usi_number, what avetmiss_student_missing checks); the format is checked first (10 characters, no 0, 1, I or O). A USI imported
+  // from aXcelerate (details.usi) is offered to save as is.
+  // rule-policy: technical usi-edit 2026-12-03 owner (USI-EDIT): the USI saved on the student record in the USI format; no configurable value.
+  const saveUsi = (value: string) => run("usi", async () => {
+    const cur = await supabase.from("enrollment_students").select("details").eq("id", studentId).maybeSingle();
+    if (cur.error) return cur;
+    const details = { ...(((cur.data as { details?: Record<string, unknown> } | null)?.details) ?? {}), usi_number: value, has_usi: "Yes" };
+    return supabase.from("enrollment_students").update({ details }).eq("id", studentId);
+  }, "USI saved.");
   const saveMainReason = (value: string) => run("main-study-reason", async () => supabase.rpc("student_set_study_reason", { p_student: studentId, p_code: value }), "Study reason saved.");
   const saveEnrolment = (id: string, column: "study_reason_code" | "funding_source_code", value: string) =>
     run(`enr-${id}-${column}`, async () => supabase.from("intake_enrolments").update({ [column]: value || null }).eq("id", id), "Saved.");
@@ -160,6 +170,15 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
           <dd className="text-foreground-900" data-testid="avetmiss-usi">
             {usi?.usi || String(app?.values.usi_number ?? "") ? <span className="font-mono">{usi?.usi || String(app?.values.usi_number ?? "")}</span> : <span className="text-foreground-500">Not given</span>}
             {!usi?.usi && !app?.values.usi_number ? missingBadge : null}
+            {usi?.status !== "valid" && editing !== "usi" ? <button type="button" className="ml-1 cursor-pointer rounded p-0.5 text-foreground-500 hover:bg-background-100 hover:text-foreground-900" aria-label="Edit USI"
+              onClick={() => { setEditing("usi"); setDraft(String(usi?.usi || app?.values.usi_number || app?.values.usi || "")); }} data-testid="avetmiss-edit-usi"><i className="ri-pencil-line" aria-hidden="true" /></button> : null}
+            {editing === "usi" ? <span className="mt-1 flex flex-wrap items-center gap-2">
+              <input aria-label="USI" className={`${BOX} w-40 font-mono`} value={draft} maxLength={10} placeholder="10 characters" autoFocus onChange={(e) => setDraft(e.target.value.toUpperCase().replace(/\s/g, ""))} />
+              <Button size="sm" disabled={busy === "usi" || !USI_FORMAT.test(draft)} onClick={() => void saveUsi(draft)}>{busy === "usi" ? "Saving…" : "Save"}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+              {draft && !USI_FORMAT.test(draft) ? <span className="w-full text-xs text-red-700">A USI is 10 letters and numbers (no 0, 1, I or O).</span> : null}
+            </span> : !usi?.usi && !app?.values.usi_number && typeof app?.values.usi === "string" && USI_FORMAT.test(app.values.usi) ? (
+              <PendingNote text={`From aXcelerate: ${app.values.usi}`} busy={busy === "usi"} onSave={() => void saveUsi(String(app.values.usi))} />) : null}
             {usi?.status ? <span className="ml-2"><Badge tone={usi.status === "valid" ? "success" : usi.status === "stale" ? "muted" : "warn"}>{USI_LABEL[usi.status] ?? usi.status}</Badge></span>
               : usi?.usi || app?.values.usi_number ? <span className="ml-2 text-xs text-foreground-500">not checked yet</span> : null}
             {usi?.verifiedAt ? <span className="block text-xs text-foreground-500">Checked {new Date(usi.verifiedAt).toLocaleDateString("en-AU")}{usi.environment === "test" ? " (test service)" : ""}</span> : null}
@@ -271,6 +290,7 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
   );
 }
 
+const USI_FORMAT = /^[A-HJ-NP-Z2-9]{10}$/;
 const USI_LABEL: Record<string, string> = { valid: "Verified", mismatch: "Details do not match", not_found: "Not found", deactivated: "Deactivated", stale: "Needs a new check" };
 
 function PendingNote({ text, busy, onSave }: { text: string; busy: boolean; onSave: () => void }) {

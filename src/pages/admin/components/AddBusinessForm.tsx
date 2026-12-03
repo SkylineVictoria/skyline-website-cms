@@ -19,6 +19,7 @@ import { BranchList, MapsSearchBox } from "@/pages/admin/components/OfficeLocati
 import { saveAdminMarn, saveKeyPeople, saveOffices, type KeyPerson, type OfficeLocation } from "@/pages/admin/lib/offices";
 import KeyPeopleList from "@/pages/admin/components/KeyPeopleList";
 import { formatPhone, normalizePhone, phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
+import { dbErrorText, userErrorMessage } from "@/lib/dbErrors";
 
 type Errors = AgencyFormErrors & { form?: string; givenName?: string; familyName?: string; legalEntity?: string; tradingName?: string; postcode?: string; override?: string; officePostcode?: string; website?: string };
 
@@ -357,8 +358,8 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       onCreated({ agencyId: id, businessId: id, name: form.name.trim(), message: message + omaraNote + branchNote });
     } catch (e) {
       if (isEmailTakenError(e)) { setErrors({}); setEmailError(e); return; }
-      const text = e instanceof Error ? e.message : "";
-      setErrors({ form: /agencies_abn_unique|duplicate key|already exists/i.test(text) ? text.includes("code") ? "This agency code is already used. Edit the details and choose another code." : "A business with this ABN already exists. Open it from Businesses." : text || "We could not create this business." });
+      const text = dbErrorText(e);
+      setErrors({ form: /agencies_abn_unique|duplicate key|already exists/i.test(text) ? text.includes("code") ? "This agency code is already used. Edit the details and choose another code." : "A business with this ABN already exists. Open it from Businesses." : (e instanceof Error && e.message ? userErrorMessage(e) : "We could not create this business.") });
     } finally {
       setSaving(false);
     }

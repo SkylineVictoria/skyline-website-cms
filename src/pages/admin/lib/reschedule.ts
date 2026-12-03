@@ -2,6 +2,7 @@
 // can't run (public.class_reschedule).
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
+import { isMissingDbObject } from "@/lib/dbErrors";
 
 export type StepType = "other_trainer" | "other_room" | "same_day_other_time" | "another_day" | "join_other_intake" | "spread" | "online";
 export interface Step {
@@ -64,8 +65,8 @@ export const DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export async function reschedule<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   const { data: out, error } = await supabase.rpc("class_reschedule", { p_action: action, p_data: data });
-  if (error) throw new Error(/class_reschedule|schema cache|does not exist/i.test(error.message)
-    ? "Class rescheduling needs the database update CLASS-RESCHEDULE (migration 20261120211741) first." : friendlyDbError(error.message));
+  if (error) throw new Error(isMissingDbObject(error, "class_reschedule")  // rule-policy: technical friendly-errors a missing RPC reads as an update not applied yet
+    ? "Class rescheduling needs the database update CLASS-RESCHEDULE (migration 20261120211741) first." : friendlyDbError(error));  // rule-policy: technical friendly-errors other errors in plain words
   return out as T;
 }
 

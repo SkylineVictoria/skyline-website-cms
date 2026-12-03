@@ -37,7 +37,7 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
     setError(""); setDone("");
     void supabase.rpc("rto_readd_options", { p_student: studentId }).then(({ data, error: e }) => {
       if (!live) return;
-      if (e) { setError(friendlyDbError(e.message)); return; }
+      if (e) { setError(friendlyDbError(e)); return; }
       const o = data as Options;
       setOptions(o);
       // Start with an application that lost its course, and an intake of the course it names (else the first one).
@@ -61,7 +61,7 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
       ? await supabase.rpc("rto_staff_place", { p_batch: intake, p_student: studentId, p_type: chosen?.load === "voe" ? "VoE" : "CoE", p_on: joinOn || null, p_reason: reason.trim() })
       : await supabase.rpc("rto_readd_to_intake", { p_student: studentId, p_application: application, p_intake: intake, p_reason: reason.trim(), p_on: joinOn || null });
     setBusy(false);
-    if (e) { setError(friendlyDbError(e.message)); return; }
+    if (e) { setError(friendlyDbError(e)); return; }
     const r = data as { batch?: string; joinedOn?: string } | null;
     // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value.
     setDone(`Enrolled in ${chosen?.ongoing ? `${chosen.courseCode} (${chosen.load === "coe" ? "CoE" : "VoE"})` : r?.batch ?? chosen?.name ?? "the course"}${r?.joinedOn ? `, joining ${shortDate(r.joinedOn)}` : ""}.`);

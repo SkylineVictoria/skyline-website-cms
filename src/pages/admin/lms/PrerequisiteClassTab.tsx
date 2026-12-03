@@ -17,7 +17,7 @@ const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"
 
 async function call(action: "get" | "save", data: Record<string, unknown>) {
   const { data: out, error } = await supabase.rpc("prereq_class_admin", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as PrereqClass;
 }
 

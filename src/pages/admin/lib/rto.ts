@@ -2,6 +2,7 @@
 // public.rto_admin, which checks the role (RTO Manager edits; Admin enrols; any CMS user reads and edits website settings).
 import { supabase } from "@/pages/admin/lib/supabase";
 import { onRules, ruleKey, ruleList, ruleNumber, ruleObject, ruleText } from "@/lib/businessRules";
+import { dbErrorText, isMissingDbObject, userErrorMessage } from "@/lib/dbErrors";
 
 /** The database refuses duplicate LMS rows (migration 20261119184213_no_duplicate_lms_rows); say which one in plain words. */
 const DUPLICATES: Array<[RegExp, string]> = [
@@ -22,9 +23,11 @@ const intakeWords = (message: string) => message
   .replace(/\bbatches\b/g, "intakes").replace(/\bBatches\b/g, "Intakes")
   .replace(/\ba batch\b/g, "an intake").replace(/\bA batch\b/g, "An intake")
   .replace(/\bbatch\b/g, "intake").replace(/\bBatch\b/g, "Intake");
-export function friendlyDbError(message: string): string {
-  if (!/duplicate key|unique constraint/i.test(message)) return intakeWords(message);
-  return DUPLICATES.find(([re]) => re.test(message))?.[1] ?? "This is already saved: duplicates are not allowed.";
+/** A database error in plain words: a duplicate row by its constraint, system wording as FRIENDLY_ERROR (FRIENDLY-ERRORS), else its own message. */
+export function friendlyDbError(error: unknown): string {
+  const text = dbErrorText(error);
+  if (/duplicate key|unique constraint/i.test(text)) return DUPLICATES.find(([re]) => re.test(text))?.[1] ?? "This is already saved: duplicates are not allowed.";  // rule-policy: technical friendly-errors a duplicate row named by its constraint
+  return intakeWords(userErrorMessage(error));
 }
 
 export type FeeType = "application" | "registration" | "enrolment" | "material" | "tuition" | "other" | "oshc" | "initial_deposit" | "monthly" | "discount" | "administrative";
@@ -138,14 +141,14 @@ export const stepPath = (courseId: string, step: CourseStep) => `/admin/courses/
 
 export async function rtoFlow<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   const { data: out, error } = await supabase.rpc("rto_course_flow", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as T;
 }
 
 /** Seats, automatic new batches and course class defaults (public.rto_batch_place). */
 export async function rtoPlace<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   const { data: out, error } = await supabase.rpc("rto_batch_place", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as T;
 }
 /** Does a batch's weekly timetable give enough class hours to finish the course by the intake's end? (public.rto_batches_hours_check) */
@@ -162,7 +165,7 @@ export interface UnplacedStudent { studentId: string; name: string; intakeId: st
 
 export async function rto<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   const { data: out, error } = await supabase.rpc("rto_admin", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as T;
 }
 
@@ -286,7 +289,7 @@ export async function listBreaks(courseId?: string | null): Promise<AcademicBrea
     await supabase.from("academic_breaks").select("label, start_date, end_date, course_id").order("start_date");
   // Before the COURSE-BREAKS update (migration 20261116140000) there is no course_id: every break is for every course.
   if (res.error && /course_id/i.test(res.error.message)) res = await supabase.from("academic_breaks").select("label, start_date, end_date").order("start_date");
-  if (res.error) throw new Error(friendlyDbError(res.error.message));
+  if (res.error) throw new Error(friendlyDbError(res.error));
   return ((res.data ?? []) as Row[]).map(b => ({ label: b.label, startDate: b.start_date, endDate: b.end_date, courseId: b.course_id ?? null }))
     .filter(b => !courseId || !b.courseId || b.courseId === courseId);
 }
@@ -349,13 +352,13 @@ export function shownHours(saved: UnitHours | undefined, nominalHours: number | 
 }
 export async function loadUnitHours(courseId: string): Promise<UnitHours[]> {
   const { data, error } = await supabase.rpc("rto_unit_hours_list", { p_course_id: courseId });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return (data ?? []) as UnitHours[];
 }
 export async function saveUnitHours(unitId: string, h: HoursSplit): Promise<UnitHours> {
   const { data, error } = await supabase.rpc("rto_unit_hours_save", { p_unit_id: unitId, p_slit: h.slitHours, p_theory: h.theoryHours,
     p_practical: h.practicalHours, p_assessment: h.assessmentHours });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return data as UnitHours;
 }
 
@@ -371,7 +374,7 @@ export interface GenerateResult { created: number; kept: number; from: string; e
 /** Sessions between two dates (YYYY-MM-DD) for one batch, or every batch when batchId is null. */
 export async function loadClassSessions(batchId: string | null, from: string, to: string): Promise<ClassSession[]> {
   const { data, error } = await supabase.rpc("rto_class_sessions_list", { p_batch: batchId, p_from: from, p_to: to });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return (data ?? []) as ClassSession[];
 }
 /** CoE intakes have 20 class hours a week, VoE intakes 40. */
@@ -402,34 +405,34 @@ export function intakeDefaultName(courseCode: string, load: StudyLoad, startDate
 export const isDefaultIntakeName = (name: string) => /Intake_Batch_(COE|VOE)(_\d+)?$/.test(name) || /^Intake_Batch_(COE|VOE)_/.test(name) || /^Intake \d+$/.test(name);
 /** Minimum class hours a week for a course timing template. */
 export const TEMPLATE_MIN_HOURS = 20;
-const missingLoad = (m: string) => /rto_intake_load|study_load|schema cache|does not exist/i.test(m);
+const missingLoad = (e: unknown) => isMissingDbObject(e) || /rto_intake_load|study_load/i.test(dbErrorText(e));
 /** Study load per intake ({intakeId: "coe" | "voe"}); every intake reads as CoE until the INTAKE-STUDY-LOAD update is applied. */
 export async function loadIntakeLoads(courseId?: string): Promise<Record<string, StudyLoad>> {
   const { data, error } = await supabase.rpc("rto_intake_loads", { p_course: courseId ?? null });
-  if (error) { if (missingLoad(error.message)) return {}; throw new Error(friendlyDbError(error.message)); }
+  if (error) { if (missingLoad(error)) return {}; throw new Error(friendlyDbError(error)); }
   return (data ?? {}) as Record<string, StudyLoad>;
 }
 /** Sets an intake to CoE or VoE and lays its unit timeline out again at that rate. */
 export async function setIntakeLoad(intakeId: string, load: StudyLoad): Promise<{ endDate: string | null }> {
   const { data, error } = await supabase.rpc("rto_intake_load_set", { p_intake: intakeId, p_load: load });
-  if (error) throw new Error(missingLoad(error.message) ? "CoE / VoE needs the database update INTAKE-STUDY-LOAD (migration 20261116130000) first." : error.message);
+  if (error) throw new Error(missingLoad(error) ? "CoE / VoE needs the database update INTAKE-STUDY-LOAD (migration 20261116130000) first." : friendlyDbError(error));
   return data as { endDate: string | null };
 }
 /** Deletes every dated class of the batch (past, cancelled and changed ones too) and, with `regenerate`, builds the calendar again from the intake start. */
 export async function resetClassSessions(batchId: string, regenerate: boolean): Promise<Partial<GenerateResult> & { removed: number }> {
   const { data, error } = await supabase.rpc("rto_class_sessions_reset", { p_batch: batchId, p_regenerate: regenerate });
-  if (error) throw new Error(/rto_class_sessions_reset|schema cache|does not exist/i.test(error.message)
-    ? "Removing and recreating a calendar needs the database update CLASS-SESSIONS-RESET (migration 20261116120000) first." : error.message);
+  if (error) throw new Error(isMissingDbObject(error, "rto_class_sessions_reset")
+    ? "Removing and recreating a calendar needs the database update CLASS-SESSIONS-RESET (migration 20261116120000) first." : friendlyDbError(error));
   return data as Partial<GenerateResult> & { removed: number };
 }
 export async function generateClassSessions(batchId: string): Promise<GenerateResult> {
   const { data, error } = await supabase.rpc("rto_class_sessions_generate", { p_batch: batchId });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return data as GenerateResult;
 }
 export async function updateClassSession(id: string, change: Partial<{ status: "scheduled" | "cancelled"; roomId: string | null; date: string; startTime: string; endTime: string }>): Promise<{ id: string; clashes: SessionClash[] }> {
   const { data, error } = await supabase.rpc("rto_class_session_update", { p_id: id, p_data: change });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return data as { id: string; clashes: SessionClash[] };
 }
 

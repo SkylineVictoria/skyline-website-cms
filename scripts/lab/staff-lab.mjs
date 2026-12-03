@@ -32,6 +32,8 @@
 //                                           and public-assistant-index functions (mock embeddings), cache, spoofed / unverified / unknown hosts,
 //                                           a tenant document in another institution's storage refused, unpublish reflected (needs a fresh `up`)
 //   node scripts/lab/staff-lab.mjs sql      runs every supabase/tests/*.sql suite on the lab database
+//   node scripts/lab/staff-lab.mjs status   lists the repo / live/main migrations the running lab is missing (exit 1 when behind); every
+//                                           other command but up / down prints a warning first when the lab is behind
 //   node scripts/lab/staff-lab.mjs down     stops the lab stack (no backup)
 //
 // Work files live in the OS temp dir (never the repo). The repo's migrations do not replay on a fresh stack because a few objects
@@ -168,6 +170,72 @@ export function psql(sql) {
   if (res.status !== 0) throw new Error(`psql failed: ${res.stderr || res.stdout}`);
   return res.stdout.trim();
 }
+/* ------------------------------------------------------------------ migration order (shared by up and the drift check) */
+
+// Maps a migration file name to the version the lab replays it under (hosted applied these after later-numbered files).
+const HOSTED_LATER = {
+  "20261112144811_main_site_host.sql": "20261113320001_main_site_host.sql",
+  // The two Master Data fee migrations alter course_fee_setups (created by 20261113270000) and application_letter_course
+  // (20261113320000); hosted applied them after those, and course_management (20261113340000) syncs total_fee from them.
+  "20261112172429_course_fees_master_data.sql": "20261113320002_course_fees_master_data.sql",
+  "20261112172731_course_fees_three_columns.sql": "20261113320003_course_fees_three_columns.sql",
+  // Business onboarding and staff signed documents read hr.sign_requests.subject_id, which the envelopes migration
+  // (20261113140000) adds; hosted applied them after it.
+  "20261113025808_business_onboarding.sql": "20261113140001_business_onboarding.sql",
+  "20261113031341_staff_signed_documents.sql": "20261113140002_staff_signed_documents.sql",
+  // The CRICOS-tuition letter patch: hosted applied it after the offer-letter rewrite (20261116150000), which redefines
+  // application_letter_course; replayed in version order the rewrite drops it and 20261128161517's anchor is missing (lab 2026-11-29).
+  "20261116111454_letter_fees_cricos_tuition_and_face_to_face.sql": "20261116150001_letter_fees_cricos_tuition_and_face_to_face.sql",
+  // Hosted-only AVETMISS files (pulled into the repo 2026-11-25) that read the LMS-BATCHES tables (batch_students, 20261125030517+).
+  "20261125024946_avetmiss_rto_hours_and_batch_location.sql": "20261125050518_avetmiss_rto_hours_and_batch_location.sql",  // rule-policy: technical lab-replay-order replays a hosted-later file after the tables it reads
+  "20261125025533_avetmiss_results_withdrawals_enrolment_rules.sql": "20261125050519_avetmiss_results_withdrawals_enrolment_rules.sql",  // rule-policy: technical lab-replay-order replays a hosted-later file after the tables it reads
+  // MIGRATION-SYNC (2026-11-27): these files carry the version hosted recorded (an MCP apply, stamped with the real UTC time); the
+  // repo kept them under a later version until then, and the lab replays them where it always did.
+  "20261117143512_batch_hours_check.sql": "20261118170000_batch_hours_check.sql",  // rule-policy: technical lab-replay-order Maps a migration file name to the version the lab replays it under.
+  "20261120021703_support_attachment_count.sql": "20261121001517_support_attachment_count.sql",
+  "20261123030147_lms_bulk_resources.sql": "20261123081000_lms_bulk_resources.sql",
+  "20261123093839_student_practice.sql": "20261123173000_student_practice.sql",
+  // Stage 6.1 (2026-11-29): an MCP apply stamped 121521 that reads the unified batch columns (20261129220000); hosted ran it after
+  // 20261129320000, before 20261129330000.
+  "20261129121521_stage61_autolink_regular_batches.sql": "20261129320001_stage61_autolink_regular_batches.sql",  // rule-policy: technical lab-replay-order 2026-11-29 owner (MIGRATION-SYNC): maps a migration file name to the version the lab replays it under.
+};
+// MIGRATION-SYNC (2026-11-27): hosted ran these first drafts through MCP (versions = the real UTC time) and then the finished file
+// under the repo version, which carries all of their SQL (20261118234157 has rto_direct_application, the rto_batch_pick change and the
+// prerequisites-first logic; 20261119003517 ... 20261119050311 are the same SQL with comments). The repo keeps both versions so its
+// list matches hosted's; the lab replays only the finished file (a draft run at its own version would find functions not made yet).
+const LAB_SKIP = new Set([
+  "20261118004743_prereq_first_then_running_intake.sql", "20261118004823_direct_application_offered_intake.sql",
+  "20261118004948_prereq_first_return_same_intake.sql", "20261118010015_portal_course_options_offered.sql",
+  "20261118011634_intake_delete_application_unlock.sql", "20261118012832_prereq_started_counts_as_missed.sql",
+  "20261118013558_allocations_permanent_except_test.sql", "20261118013921_course_without_intake_gets_next_month.sql",
+]);
+
+/** The version the lab records for a repo migration file, or null when the lab never replays it (LAB_SKIP). */
+const labVersionOf = (file) => LAB_SKIP.has(file) ? null : (HOSTED_LATER[file] ?? file).split("_")[0];
+
+/**
+ * LAB-DRIFT (2026-12-03, "Could not find the function public.delivery_overview ... in the schema cache" on localhost:3001 pointed at a
+ * lab two days behind main): the repo migrations (this folder and the local live/main ref) the running lab has no history row for.
+ */
+export function labMissingMigrations() {
+  const files = new Set(fs.readdirSync(path.join(REPO, "supabase", "migrations")).filter((f) => f.endsWith(".sql")));
+  const tree = spawnSync("git", ["ls-tree", "--name-only", "live/main", "supabase/migrations/"], { cwd: REPO, encoding: "utf8" });
+  if (tree.status === 0) for (const line of tree.stdout.split(/\r?\n/)) if (line.endsWith(".sql")) files.add(path.basename(line));  // rule-policy: technical lab-drift reads the live/main migration list when the ref exists
+  const have = new Set(psql("select version from supabase_migrations.schema_migrations;").split(/\r?\n/));
+  return [...files].sort().filter((file) => { const v = labVersionOf(file); return v !== null && !have.has(v); });
+}
+
+/** Prints a warning when the running lab is behind main's migrations (screens then fail on missing functions). Never throws. */
+function warnIfLabBehind() {
+  let missing;
+  try { missing = labMissingMigrations(); } catch { return; } // the lab is not running: the command reports that itself
+  if (!missing.length) return;
+  const list = missing.length > 6 ? [...missing.slice(0, 3), "...", ...missing.slice(-2)] : missing;
+  console.warn(`WARNING: the lab is ${missing.length} migration(s) behind main (${list.join(", ")}). Screens that call their functions fail ` +
+    `("Could not find the function ... in the schema cache"). Fresh lab: node scripts/lab/staff-lab.mjs up (drops lab data); or apply the files in ` +
+    `order with psql --single-transaction, insert their schema_migrations rows, then notify pgrst, 'reload schema'.`);
+}
+
 const labFile = path.join(WORK, "lab.json");
 const readLab = () => {
   if (!fs.existsSync(labFile)) throw new Error("The lab is not up. Run: node scripts/lab/staff-lab.mjs up");
@@ -248,32 +316,6 @@ async function up() {
   for (const [file, sql] of Object.entries(LAB_SHIMS)) fs.writeFileSync(path.join(migrations, file), `-- LAB ONLY (scripts/lab/staff-lab.mjs)\n${sql}`);
   // Hosted applied these after 20261113320000 although their versions sort earlier (they rewrite functions that later files define):
   // the lab replays them in the hosted order, under a lab-only version just after 20261113320000.
-  const HOSTED_LATER = {
-    "20261112144811_main_site_host.sql": "20261113320001_main_site_host.sql",
-    // The two Master Data fee migrations alter course_fee_setups (created by 20261113270000) and application_letter_course
-    // (20261113320000); hosted applied them after those, and course_management (20261113340000) syncs total_fee from them.
-    "20261112172429_course_fees_master_data.sql": "20261113320002_course_fees_master_data.sql",
-    "20261112172731_course_fees_three_columns.sql": "20261113320003_course_fees_three_columns.sql",
-    // Business onboarding and staff signed documents read hr.sign_requests.subject_id, which the envelopes migration
-    // (20261113140000) adds; hosted applied them after it.
-    "20261113025808_business_onboarding.sql": "20261113140001_business_onboarding.sql",
-    "20261113031341_staff_signed_documents.sql": "20261113140002_staff_signed_documents.sql",
-    // The CRICOS-tuition letter patch: hosted applied it after the offer-letter rewrite (20261116150000), which redefines
-    // application_letter_course; replayed in version order the rewrite drops it and 20261128161517's anchor is missing (lab 2026-11-29).
-    "20261116111454_letter_fees_cricos_tuition_and_face_to_face.sql": "20261116150001_letter_fees_cricos_tuition_and_face_to_face.sql",
-    // Hosted-only AVETMISS files (pulled into the repo 2026-11-25) that read the LMS-BATCHES tables (batch_students, 20261125030517+).
-    "20261125024946_avetmiss_rto_hours_and_batch_location.sql": "20261125050518_avetmiss_rto_hours_and_batch_location.sql",
-    "20261125025533_avetmiss_results_withdrawals_enrolment_rules.sql": "20261125050519_avetmiss_results_withdrawals_enrolment_rules.sql",
-    // MIGRATION-SYNC (2026-11-27): these files carry the version hosted recorded (an MCP apply, stamped with the real UTC time); the
-    // repo kept them under a later version until then, and the lab replays them where it always did.
-    "20261117143512_batch_hours_check.sql": "20261118170000_batch_hours_check.sql",  // rule-policy: technical lab-replay-order Maps a migration file name to the version the lab replays it under.
-    "20261120021703_support_attachment_count.sql": "20261121001517_support_attachment_count.sql",
-    "20261123030147_lms_bulk_resources.sql": "20261123081000_lms_bulk_resources.sql",
-    "20261123093839_student_practice.sql": "20261123173000_student_practice.sql",
-    // Stage 6.1 (2026-11-29): an MCP apply stamped 121521 that reads the unified batch columns (20261129220000); hosted ran it after
-    // 20261129320000, before 20261129330000.
-    "20261129121521_stage61_autolink_regular_batches.sql": "20261129320001_stage61_autolink_regular_batches.sql",  // rule-policy: technical lab-replay-order 2026-11-29 owner (MIGRATION-SYNC): maps a migration file name to the version the lab replays it under.
-  };
   // Lab copy only: the CLI replays every migration in ONE session, where a pg_temp function made by an earlier file still exists.
   // Hosted applied these files one by one, so the repo files stay as they are.
   const LAB_TWEAKS = {
@@ -283,18 +325,8 @@ async function up() {
     "20261125080517_email_one_role.sql": [["select 'agent', 'agents', g.id::text, g.name, 'an agent of '", "select 'agent', 'agents', g.id::text, g.full_name, 'an agent of '"]],
     "20261124235517_staff_offer_full_part_time.sql": [["  raise exception 'Run 20261124001517_staff_offer_variables first (the staff offer letter must use placeholders).' using errcode = '55000';", "  return; -- (lab) the hand-inserted hosted template is not in the lab"]],
   };
-  // MIGRATION-SYNC (2026-11-27): hosted ran these first drafts through MCP (versions = the real UTC time) and then the finished file
-  // under the repo version, which carries all of their SQL (20261118234157 has rto_direct_application, the rto_batch_pick change and the
-  // prerequisites-first logic; 20261119003517 ... 20261119050311 are the same SQL with comments). The repo keeps both versions so its
-  // list matches hosted's; the lab replays only the finished file (a draft run at its own version would find functions not made yet).
-  const LAB_SKIP = new Set([
-    "20261118004743_prereq_first_then_running_intake.sql", "20261118004823_direct_application_offered_intake.sql",
-    "20261118004948_prereq_first_return_same_intake.sql", "20261118010015_portal_course_options_offered.sql",
-    "20261118011634_intake_delete_application_unlock.sql", "20261118012832_prereq_started_counts_as_missed.sql",
-    "20261118013558_allocations_permanent_except_test.sql", "20261118013921_course_without_intake_gets_next_month.sql",
-  ]);
   for (const file of fs.readdirSync(path.join(REPO, "supabase", "migrations")).filter((f) => f.endsWith(".sql")).sort()) {
-    if (LAB_SKIP.has(file)) continue;
+    if (labVersionOf(file) === null) continue;
     // Line ends, lab copy only: hosted function bodies are CRLF (Windows `db push`) or LF (SQL editor / MCP), and each in-place
     // patch anchors on what hosted had (20261118234157 spells E'...\r\n...', 20261120063419 E'\n...', 20261119003517 a literal
     // multi-line string). The lab makes every file LF, and in files that patch function definitions turns the escape \r\n into
@@ -2556,6 +2588,7 @@ function sqlSuites() {
 }
 
 const command = process.argv[2] ?? "up";
+if (!["up", "down", "status"].includes(command)) warnIfLabBehind();  // rule-policy: technical lab-drift every lab command but up / down / status warns when behind
 try {
   if (["apply", "onboard", "emails", "offer", "activate", "retention", "flow", "wizard", "e2e"].includes(command)) { await startMockPostmark(); await startMockReader(); await startMockGeoscape(); }
   if (command === "assistant") await startMockReader();
@@ -2581,8 +2614,13 @@ try {
   }
   else if (command === "assistant") await assistant();
   else if (command === "sql") sqlSuites();
+  else if (command === "status") {  // rule-policy: technical lab-drift status command lists missing lab migrations
+    const missing = labMissingMigrations();
+    console.log(missing.length ? `BEHIND: ${missing.length} migration(s) not in the lab:\n  ${missing.join("\n  ")}` : "Lab is up to date with main's migrations.");
+    if (missing.length) failures++;
+  }
   else if (command === "down") { const r = supabase(["stop", "--no-backup"]); console.log(r.code === 0 ? "Lab stopped." : r.out); }
-  else throw new Error(`unknown command ${command} (up | apply | onboard | emails | offer | activate | retention | holidays | flow | wizard | e2e | sql | down)`);
+  else throw new Error(`unknown command ${command} (up | apply | onboard | emails | offer | activate | retention | holidays | flow | wizard | e2e | sql | status | down)`);
 } catch (error) {
   console.error(`ERROR ${error instanceof Error ? error.message : error}`);
   await stopMockPostmark(); await stopMockReader(); await stopMockGeoscape(); await stopMockHolidaySources();

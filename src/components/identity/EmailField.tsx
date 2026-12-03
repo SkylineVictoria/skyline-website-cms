@@ -57,7 +57,8 @@ export default function EmailField({
   const inputId = id ?? `email-${autoId}`;
   const messageId = `${inputId}-message`;
   const normalized = normalizeEmail(value);
-  const [live, setLive] = useState<{ value: string; status: EmailFieldStatus }>({ value: "", status: "idle" });
+  // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (owner 2026-12-03): a live "taken" may carry the save's detail (shown in the Admin CMS only); no configurable value.
+  const [live, setLive] = useState<{ value: string; status: EmailFieldStatus; details?: string | null }>({ value: "", status: "idle" });
   // A submit error is pinned to the value that was submitted; typing a different email clears it.
   const pin = (err: unknown) => { const t = emailTakenFrom(err); return t ? { value: normalized, message: t.message, details: t.details } : null; };
   const [submitTaken, setSubmitTaken] = useState<{ value: string; message: string; details: string | null } | null>(() => pin(serverError));
@@ -79,7 +80,7 @@ export default function EmailField({
     const timer = window.setTimeout(() => {
       setLive({ value: normalized, status: "checking" });
       (checkerRef.current ?? ((e: string) => checkEmailAvailable(e, kind, recordId)))(normalized)
-        .then((r) => { if (!cancelled) setLive({ value: normalized, status: r.available ? "available" : "taken" }); })
+        .then((r) => { if (!cancelled) setLive({ value: normalized, status: r.available ? "available" : "taken", details: !r.available && "details" in r ? r.details ?? null : null }); }) // rule-policy: technical student-email-step-one-role a live refusal keeps the save's detail; no configurable value.
         .catch(() => { if (!cancelled) setLive({ value: normalized, status: "error" }); });
     }, EMAIL_CHECK_DEBOUNCE_MS);
     return () => { cancelled = true; window.clearTimeout(timer); };
@@ -121,7 +122,7 @@ export default function EmailField({
         : status === "available"
           ? h("i", { className: "ri-check-line absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-600", "aria-hidden": "true" })
           : null),
-    taken ? h(EmailInUseMessage, { id: messageId, context, message: takenBySubmit ? submitTaken?.message : null, details: takenBySubmit ? submitTaken?.details : null, action: takenAction }) : null,
+    taken ? h(EmailInUseMessage, { id: messageId, context, message: takenBySubmit ? submitTaken?.message : null, details: takenBySubmit ? submitTaken?.details : live.value === normalized ? live.details ?? null : null, action: takenAction }) : null,
     status === "available"
       ? h("div", { id: messageId, className: "mt-1 text-xs text-emerald-700", "data-testid": "email-available" }, availableNote ?? "Email available")
       : null);

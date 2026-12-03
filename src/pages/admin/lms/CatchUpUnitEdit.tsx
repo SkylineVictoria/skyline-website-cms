@@ -4,6 +4,8 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
+import { useClosedDays } from "@/pages/admin/lib/closedDays";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import { autoWeek, useWeekAvailability, weekHours, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
@@ -68,6 +70,7 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
     const x = r as { made: number; removed: number; classes: number; from: string; end: string };
     onDone(`${data?.code ?? "Unit"}: ${fmt(start)} – ${fmt(x.end)}, ${x.classes} class${x.classes === 1 ? "" : "es"} (${x.made} laid out from ${fmt(x.from)}; earlier classes stay).`);
   };
+  const closed = useClosedDays(data?.today?.slice(0, 10) ?? "", 365);
   if (!data) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="panel" label="Loading the unit" />;
   // CATCH-UP-CLEAN-VIEW (owner, 2026-12-03: "fix the catch-up batch also"): numbered steps (dates, weekly sessions), the hours in one line,
   // what still blocks the save under it, and one short line on what stays.
@@ -79,8 +82,9 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
   return <div className="w-full space-y-4" data-testid="catch-up-unit-edit">
     <section>{step(1, "Dates", !!start && !!end)}
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs font-medium text-foreground-700">Start date<input type="date" className={`${input} mt-1`} value={start} max={data.firstHeld?.slice(0, 10) ?? undefined}
-          min={data.firstHeld ? undefined : data.today.slice(0, 10)} onChange={(e) => setStart(e.target.value)} /></label>
+        {/* // rule-policy: technical closed-days 2026-12-03 owner (CLOSED-DAYS): only teaching days can be picked (no holiday, no term break, not past); no configurable value. */}
+        <div className="text-xs font-medium text-foreground-700">Start date<div className="mt-1"><BreakDateField label="Start date" value={start} onChange={setStart} breaks={closed}
+          breakNote="no class that day" today={data.firstHeld ? undefined : data.today.slice(0, 10)} max={data.firstHeld?.slice(0, 10) ?? undefined} lateNote="after the first class already held" /></div></div>
         {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */}
         <div className="text-xs font-medium text-foreground-700">End date <span className="font-normal text-foreground-500">· worked out from the hours</span>
           <p className="mt-1 rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm font-semibold text-foreground-900" data-testid="catch-up-end">{end ? fmt(end) : "—"}</p></div>

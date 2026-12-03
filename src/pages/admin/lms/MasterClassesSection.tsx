@@ -142,7 +142,10 @@ export default function MasterClassesSection({ courseId, calendar, weekOnly = fa
     {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
     {missing ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">The weekly timetable is kept once its database change is released; until then this shows Mon–Fri {defaultWeekFor(calendar).start}–{defaultWeekFor(calendar).end}.</p> : null}
     {!start && !weekOnly ? <p className="text-sm text-foreground-500">Set and save the calendar's start date below first: the classes are laid out from it.</p> : null}
-    {weekOnly ? null : !units.length ? <p className="py-6 text-center text-sm text-foreground-500">This calendar has no units yet.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
+    {/* // rule-policy: technical week-then-units 2026-12-03 owner (WEEK-THEN-UNITS): the week first, the units once it has its exact hours; no configurable value. */}
+    {weekOnly ? null : Math.abs(weekHoursOf(week) - weeklyTarget(calendar)) > 0.01 ? <p className="rounded-lg border border-dashed border-background-300 bg-background-100/60 px-3 py-6 text-center text-sm text-foreground-600" data-testid="units-wait-for-week">
+      Step 1: set the week above to {weeklyTarget(calendar)} h ({isVoe(calendar) ? "VoE" : "CoE"}). Step 2, every unit with its classes from that week, opens here then.</p>
+    : !units.length ? <p className="py-6 text-center text-sm text-foreground-500">This calendar has no units yet.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[820px] text-sm">
         <thead className="border-b border-background-200 bg-background-100"><tr>
           {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}

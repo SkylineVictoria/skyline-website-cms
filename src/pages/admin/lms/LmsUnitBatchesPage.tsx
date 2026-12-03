@@ -5,6 +5,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, CourseColumn, FourColumn, Pick } from "./FourColumn";
 import { btn, btnPrimary, fmtDate, fmtTime, inputClass, useCoursesAndRole } from "./fourColumnKit";
 import UnitDocumentsPanel from "./UnitDocumentsPanel";
+import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
+import { useClosedDays } from "@/pages/admin/lib/closedDays";
 
 type BType = "prerequisite" | "regular" | "catchup";
 interface Batch {
@@ -36,6 +38,9 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [form, setForm] = useState({ open: false, type: "catchup" as "prerequisite" | "catchup", start: "", end: "", capacity: "" });
+  // CLOSED-DAYS: today (Melbourne date of this browser) and the closed days of the year ahead, for the batch date pickers
+  const todayIso = useMemo(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }, []);
+  const closed = useClosedDays(todayIso, 400, courseId || null);
   const [gen, setGen] = useState({ open: false, calendar: "both" as "voe" | "coe" | "both", months: "12" });
   // BATCH-ADMIN-CONTROL: Admins and RTO Managers edit a batch and place, move or remove students by hand (every change is recorded with its reason).
   const canManage = role.rtoManager || role.admin;
@@ -161,7 +166,9 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
         </div>
         {form.open ? <div className="space-y-2 rounded-lg border border-background-200 p-2">
           <select className={inputClass} value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value as "prerequisite" | "catchup" })}><option value="catchup">Catch-up batch</option><option value="prerequisite">Prerequisite batch</option></select>
-          <div className="grid grid-cols-2 gap-2"><input className={inputClass} type="date" aria-label="Start" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /><input className={inputClass} type="date" aria-label="End" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></div>
+          {/* // rule-policy: technical closed-days 2026-12-03 owner (CLOSED-DAYS): only teaching days from today can be picked; no configurable value. */}
+          <div className="grid grid-cols-2 gap-2"><BreakDateField label="Start" value={form.start} onChange={(d) => setForm({ ...form, start: d, end: form.end && form.end < d ? "" : form.end })} breaks={closed} breakNote="no class that day" today={todayIso} />
+            <BreakDateField label="End" value={form.end} onChange={(d) => setForm({ ...form, end: d })} breaks={closed} breakNote="no class that day" today={form.start || todayIso} earlyNote="before the start" /></div>
           <input className={inputClass} type="number" min={1} placeholder="Seats" value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} />
           <button disabled={busy || !form.start || !form.end} onClick={() => void create()} className={btnPrimary}>Create for this unit</button>
         </div> : null}
@@ -189,8 +196,9 @@ export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
           {edit ? <div className="space-y-2 rounded-lg border border-background-200 p-3" aria-label="Edit batch">
             <label className="block text-xs font-medium text-foreground-700">Name<input id="batch-edit-name" className={`${inputClass} mt-1`} value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="Optional" /></label>
             <div className="grid grid-cols-2 gap-2">
-              <label className="text-xs font-medium text-foreground-700">Start<input id="batch-edit-start" type="date" className={`${inputClass} mt-1`} value={edit.start} onChange={(e) => setEdit({ ...edit, start: e.target.value })} /></label>
-              <label className="text-xs font-medium text-foreground-700">End<input id="batch-edit-end" type="date" className={`${inputClass} mt-1`} value={edit.end} onChange={(e) => setEdit({ ...edit, end: e.target.value })} /></label>
+              {/* // rule-policy: technical closed-days 2026-12-03 owner (CLOSED-DAYS): only teaching days can be picked; no configurable value. */}
+              <div className="text-xs font-medium text-foreground-700">Start<div className="mt-1"><BreakDateField label="Start" value={edit.start} onChange={(d) => setEdit({ ...edit, start: d })} breaks={closed} breakNote="no class that day" /></div></div>
+              <div className="text-xs font-medium text-foreground-700">End<div className="mt-1"><BreakDateField label="End" value={edit.end} onChange={(d) => setEdit({ ...edit, end: d })} breaks={closed} breakNote="no class that day" today={edit.start || undefined} earlyNote="before the start" /></div></div>
             </div>
             <label className="block text-xs font-medium text-foreground-700">Trainer<SearchableSelect id="batch-edit-trainer" className={`${inputClass} mt-1`} value={edit.trainer} onChange={(e) => setEdit({ ...edit, trainer: e.target.value })}>
               <option value="">Not assigned</option>{options.trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</SearchableSelect></label>

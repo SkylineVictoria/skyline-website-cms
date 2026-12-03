@@ -13,6 +13,7 @@ import ViewAsPicker from "@/components/base/ViewAsPicker";
 import ManageRulesLink from "@/pages/admin/businessRules/ManageRulesLink";
 import CommPopup from "@/pages/admin/components/CommPopup";
 import MasterTimetableDue from "@/pages/admin/components/MasterTimetableDue";
+import TrainerOffPopup from "@/pages/admin/components/TrainerOffPopup";
 import { useTestingModeOn } from "@/lib/testingMode";
 
 /** Form and text pages read better at a set width; tables, timelines and boards use the full width. */
@@ -144,6 +145,8 @@ export default function AdminLayout() {
               {user.role === "Admin" ? <><ManageRulesLink /><CommPopup /></> : null}
               {/* Weekly: courses whose last scheduled cycle ends within a year. */}
               {user.role === "Admin" ? <MasterTimetableDue weeklyPopup /> : null}
+              {/* CLASS-DELIVERY-AUTOMATIC: classes whose trainer is off, to reschedule (empty for anyone who is not an Admin / RTO Manager). */}
+              <TrainerOffPopup />
               <button
                 type="button"
                 onClick={() => setUserMenu((v) => !v)}

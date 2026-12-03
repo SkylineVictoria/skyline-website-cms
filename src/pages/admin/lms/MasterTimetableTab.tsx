@@ -279,6 +279,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
   /** The most class hours a week an intake can have (VoE hours a week). */
   const maxWeek = LOAD_HOURS.voe;
   // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
+  const weekOk = Math.abs(weekHoursOf(week) - weeklyTarget(calendar)) <= 0.01;
   const blocked = busy || !start || !order.length || order.some(row => !(row.weeks > 0)) || master.problems.length > 0 || Math.abs(weekHoursOf(week) - weeklyTarget(calendar)) > 0.01;
 
   const small = "inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-foreground-700 hover:bg-background-100 disabled:opacity-50";
@@ -329,9 +330,16 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
 
     <CourseHolidaysPanel courseId={courseId} courseCode={courseCode} from={start} to={planTill(start, master.endDate, cycles, plan).till} canEdit={canEdit} />
     {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit dates from hours and the weekly timetable; no configurable value. */}
+    {/* WEEK-THEN-UNITS (owner, 2026-12-03: "combine the weekly calendar with the master table: ask the 7 days first, then attach it to all
+        units"; chose "Step: week first, then units"): step 1 is the 7-day week (exactly 20 h CoE / 40 h VoE); step 2, the units table, opens
+        once the week is right, every unit taking its classes from it. */}
+    {/* // rule-policy: technical week-then-units 2026-12-03 owner (WEEK-THEN-UNITS): the week first, the units once it has its exact hours; no configurable value. */}
+    <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground-600"><span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] ${weekOk ? "bg-green-600 text-white" : "bg-primary-600 text-white"}`}>{weekOk ? "✓" : "1"}</span>Step 1 · The week (7 days)</p>
     <MasterWeekBar week={week} onChange={weekChanged} rooms={rooms} staff={staff} disabled={!canEdit || busy} target={weeklyTarget(calendar)} voe={isVoe(calendar)} />
-
-    {!order.length ? <p className="py-10 text-center text-sm text-foreground-500">This course has no active units. Add units first.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
+    <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground-600"><span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] ${weekOk ? "bg-primary-600 text-white" : "bg-background-200 text-foreground-600"}`}>2</span>Step 2 · Every unit on this week</p>
+    {!weekOk ? <p className="rounded-lg border border-dashed border-background-300 bg-background-100/60 px-3 py-6 text-center text-sm text-foreground-600" data-testid="units-wait-for-week">
+      Set the week to {weeklyTarget(calendar)} h first ({isVoe(calendar) ? "VoE" : "CoE"}): then every unit gets its classes from it here.</p>
+    : !order.length ? <p className="py-10 text-center text-sm text-foreground-500">This course has no active units. Add units first.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[700px] text-sm">
         <thead className="sticky top-0 z-[1] border-b border-background-200 bg-background-100"><tr>
           <th className={th + " w-10"}>#</th><th className={th}>Unit</th>

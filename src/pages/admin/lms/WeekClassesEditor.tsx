@@ -61,6 +61,11 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
   // on opening (once Bookings are read) and when the dates change: every session that is not free is picked again
   const [adjusted, setAdjusted] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
+  // ONE-FIELD-AT-A-TIME (owner, 2026-12-03: "you can't open all drop-downs: one at a time, which is available based on the input, next"): the
+  // session editor shows the chosen fields as chips and one drop-down: the first one not chosen, or the chip tapped to change it.
+  // rule-policy: technical one-field-at-a-time 2026-12-03 owner (ONE-FIELD-AT-A-TIME): one drop-down at a time, each with only what is free; no configurable value.
+  const [step, setStep] = useState<keyof WeekRow | null>(null);
+  useEffect(() => { setStep(null); }, [open]);
   const fitted = useRef("");
   useEffect(() => {
     if (!autoFit || disabled || !av.loaded || !week.length) return;
@@ -174,20 +179,28 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e));
     const withCurrent = (list: string[], v: string) => (v && !list.includes(v) && !autoFit ? [v, ...list] : list);
     const field = (label: string, el: ReactNode) => <label className="block text-xs font-semibold text-foreground-700">{label}<span className="mt-1 block font-normal">{el}</span></label>;
+    const freeDays = WEEK_DAYS.map((_, k) => k + 1).filter((d) => d === w.weekday || av.startTimes({ ...w, weekday: d, start: "", end: "", roomId: "", trainerId: "" }, i).length > 0);
+    const steps: { key: keyof WeekRow; label: string; shown: string | null; select: ReactNode }[] = [
+      { key: "weekday", label: "Day", shown: WEEK_DAYS[w.weekday - 1] ?? null, select: <select aria-label="Day" className={input} value={w.weekday} onChange={(ev) => { setRow(i, { weekday: Number(ev.target.value) }); setStep(null); }}>{freeDays.map((d) => <option key={d} value={d}>{WEEK_DAYS[d - 1]}</option>)}</select> },
+      { key: "type", label: "Type", shown: KIND[w.type] ?? w.type, select: <select aria-label="Kind" className={input} value={w.type} onChange={(ev) => { setRow(i, { type: ev.target.value as WeekRow["type"] }); setStep(null); }}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select> },
+      { key: "start", label: "Starts", shown: w.start ? clock(w.start) : null, select: <select aria-label="Start time" className={input} value={w.start} onChange={(ev) => { setRow(i, { start: ev.target.value }); setStep(null); }}>
+          <option value="">{starts.length ? "Pick a start" : "No free time this day"}</option>{withCurrent(starts, w.start).map((t) => <option key={t} value={t}>{t}</option>)}</select> },
+      { key: "end", label: "Ends", shown: w.end ? clock(w.end) : null, select: <select aria-label="End time" className={input} value={w.end} onChange={(ev) => { setRow(i, { end: ev.target.value }); setStep(null); }}>
+          <option value="">{ends.length ? "Pick an end" : "No free end"}</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select> },
+      { key: "roomId", label: "Location", shown: w.roomId ? roomName(w, i) ?? "Room" : null, select: <select aria-label="Room" className={input} value={w.roomId} onChange={(ev) => { setRow(i, { roomId: ev.target.value }); setStep(null); }}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
+          {freeRooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select> },
+      { key: "trainerId", label: "Trainer", shown: w.trainerId ? trainerName(w, i) ?? "Trainer" : null, select: <select aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => { setRow(i, { trainerId: ev.target.value }); setStep(null); }}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
+          {freeStaff.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select> },
+    ];
+    const current = step ?? steps.find((x) => !x.shown)?.key ?? null;
+    const at = current ? steps.findIndex((x) => x.key === current) : steps.length;
     return <div className="space-y-3 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="week-session-editor">
       {head}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {field("Day", <select aria-label="Day" className={input} value={w.weekday} onChange={(ev) => setRow(i, { weekday: Number(ev.target.value) })}>{WEEK_DAYS.map((d, k) => <option key={d} value={k + 1}>{d}</option>)}</select>)}
-        {field("Type", <select aria-label="Kind" className={input} value={w.type} onChange={(ev) => setRow(i, { type: ev.target.value as WeekRow["type"] })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select>)}
-        {field("Starts", <select aria-label="Start time" className={input} value={w.start} onChange={(ev) => setRow(i, { start: ev.target.value })}>
-          <option value="">{starts.length ? "Pick a start" : "No free time"}</option>{withCurrent(starts, w.start).map((t) => <option key={t} value={t}>{t}</option>)}</select>)}
-        {field("Ends", <select aria-label="End time" className={input} value={w.end} disabled={!w.start} onChange={(ev) => setRow(i, { end: ev.target.value })}>
-          <option value="">—</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select>)}
-        {field("Location", <select aria-label="Room" className={input} value={w.roomId} disabled={!w.end} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{!w.end ? "—" : freeRooms.length ? "Pick a room" : "No room free then"}</option>
-          {freeRooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>)}
-        {field("Trainer", <select aria-label="Trainer" className={input} value={w.trainerId} disabled={!w.roomId} onChange={(ev) => setRow(i, { trainerId: ev.target.value })}><option value="">{!w.roomId ? "—" : freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
-          {freeStaff.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>)}
-      </div>
+      <div className="flex flex-wrap gap-1.5" data-testid="week-session-chips">{steps.slice(0, at).map((x) => <button key={x.key} type="button" onClick={() => setStep(x.key)}
+        className="inline-flex items-center gap-1 rounded-full border border-background-300 bg-white px-2.5 py-1 text-xs text-foreground-800 hover:border-primary-400">
+        <span className="text-foreground-500">{x.label}</span><b className="max-w-[9rem] truncate font-semibold">{x.shown}</b><i className="ri-pencil-line text-foreground-400" aria-hidden="true" /></button>)}</div>
+      {current ? <div data-testid="week-session-step">{field(steps[at].label, steps[at].select)}
+        {step ? <p className="mt-1 text-[11px] text-foreground-500">Changing it clears the fields after it; each comes back with only what is free.</p> : null}</div> : null}
       <div className="flex items-center gap-2">
         {week.length > 1 ? <button type="button" className="text-sm font-semibold text-red-700 hover:underline" onClick={() => { onChange(week.filter((_, k) => k !== i)); setOpen(null); }}>Remove this session</button> : null}
         <button type="button" onClick={() => setOpen(null)} className="ml-auto rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700">Done</button>

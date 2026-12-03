@@ -3,6 +3,7 @@
 // delivered against its RTO hours, and the unit's class days with Punch in (class_done; the hours come from the timetable, nothing is typed).
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 
 interface UnitRow { id: string; code: string; name: string; start: string | null; end: string | null; needed: number | null; planned: number; delivered: number; classCount: number; done: number; toMark: number }
 interface ClassRow { id: string; date: string; start: string; end: string; hours: number; cancelled: boolean; trainer: string | null; done: boolean; auto: boolean;
@@ -25,6 +26,7 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [moving, setMoving] = useState("");
 
   const loadUnits = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("delivery_batch", { p_batch: batchId });
@@ -65,7 +67,7 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
   if (!units) return <p className="text-sm text-foreground-500">{error || "Loading…"}</p>;
   return <div className="space-y-2 text-sm" data-testid="batch-delivery">
     {/* // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY-UPCOMING): delivery text shown only; the database checks it; no configurable value. */}
-    <p className="text-xs text-foreground-600">A unit completes only when SLIT has delivered its RTO hours and the assessment and office use are done. Punch in each class (or mark an upcoming one delivered); the hours come from the timetable.</p>
+    <p className="text-xs text-foreground-600">A unit completes only when SLIT has delivered its RTO hours and the assessment and office use are done. Punch in each class once it has started; an upcoming class can be rescheduled (one time or from here on). The hours come from the timetable.</p>
     {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     {notice ? <p role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
     {!units.length ? <p className="text-foreground-500">No units in this batch yet.</p> : null}
@@ -87,13 +89,18 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
             : c.done ? <span className="flex flex-wrap items-center gap-2"><span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
                 <span className="text-xs text-foreground-500">{c.auto ? "before punch in started" : `${c.doneBy ?? ""}${c.doneAt ? ` · ${new Date(c.doneAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`}</span>
                 {unit.canUndo && !c.auto ? <button type="button" className="rounded-md border border-background-300 px-2 py-1 text-xs font-semibold hover:bg-background-100" disabled={!!busy} onClick={() => void undo(c)}>Undo</button> : null}</span>
-            // CLASS-DELIVERY-UPCOMING (owner, 2026-12-02): an upcoming class can be marked delivered too
-            : c.canMark ? <button type="button" data-testid="class-punch-in" className={`rounded-md px-4 py-2 text-sm font-semibold disabled:opacity-50 ${c.started ? "bg-primary-500 text-background-50" : "border border-primary-500 bg-background-50 text-primary-700"}`} disabled={!!busy} onClick={() => void punch(c)}>{busy === c.id ? "Saving…" : c.started ? "Punch in" : "Mark delivered"}</button>
+            // CLASS-RESCHEDULE-FROM-HERE (owner, 2026-12-03: "Mark delivered needs to change to Reschedule"): a class that has started is
+            // punched in; an upcoming one is rescheduled (one time or from here on).
+            // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): an upcoming class is rescheduled (one time or from here on) instead of marked delivered; no configurable value.
+            : c.started && c.canMark ? <button type="button" data-testid="class-punch-in" className="rounded-md bg-primary-500 px-4 py-2 text-sm font-semibold text-background-50 disabled:opacity-50" disabled={!!busy} onClick={() => void punch(c)}>{busy === c.id ? "Saving…" : "Punch in"}</button>
+            : !c.started ? <button type="button" data-testid="class-reschedule" className="inline-flex items-center gap-1 rounded-md border border-primary-500 bg-background-50 px-4 py-2 text-sm font-semibold text-primary-700 hover:bg-primary-50 disabled:opacity-50" disabled={!!busy} onClick={() => { setNotice(""); setError(""); setMoving(c.id); }}><i className="ri-calendar-event-line" aria-hidden="true" />Reschedule</button>
             : <span className={`${tag} bg-amber-100 text-amber-900`}>Not punched in</span>}
         </li>)}
         {!unit.classes.length ? <li className="p-3 text-center text-foreground-500">No classes in this unit.</li> : null}</ul>
         <p className="mt-1 text-xs text-foreground-500">Classes before {fmt(unit.ruleFrom)} count as delivered.</p>
       </div> : null}
     </li>)}</ul>
+    {/* // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): an upcoming class is rescheduled (one time or from here on) instead of marked delivered; no configurable value. */}
+    {moving ? <RescheduleClassDialog sessionId={moving} onClose={() => setMoving("")} onDone={(msg) => { setMoving(""); setNotice(msg); void Promise.all([loadUnit(), loadUnits()]); }} /> : null}
   </div>;
 }

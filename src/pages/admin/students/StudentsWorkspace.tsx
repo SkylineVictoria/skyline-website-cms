@@ -370,7 +370,7 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
                       {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the application status is always a drop-down (drafts too; no application offers Start an application); only the moves the status rules allow can be picked. No configurable value. */}
                       {actions.allStatuses.filter((x) => x.value !== appRow.status).map((x) => { const ok = actions.movesFrom(appRow.status).some((a) => a.to === x.value);
                         return <option key={x.value} value={x.value} disabled={!ok} title={ok ? "" : `Not allowed from ${actions.statusLabel(appRow.status)} by the status rules (Manage Rules)`}>
-                          {x.value === "active" ? "Active (choose intake)" : x.label}{ok ? "" : " · not from here"}</option>; })}
+                          {x.label}{ok ? "" : " · not from here"}</option>; })}
                       <option value="__inactive">Inactive (switch off student)</option></SearchableSelect>
                     : s ? <SearchableSelect aria-label={`Application for ${s.name || s.email}`} value="" disabled={off}
                       onChange={(ev) => { if (ev.target.value === "__start") navigate("/admin/applications/new"); }}

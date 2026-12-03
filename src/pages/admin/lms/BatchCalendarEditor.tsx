@@ -24,7 +24,13 @@ const weeksLabel = (value: number) => (Number.isInteger(value) ? String(value) :
 const input = "rounded-lg border border-background-300 bg-background-50 px-2 py-1 text-sm";
 const th = "px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-foreground-500";
 
-export default function BatchCalendarEditor({ batchId, canEdit, onSaved }: { batchId: string; canEdit: boolean; onSaved?: () => void }) {
+/** A unit's dates in a draft (the new batch is matched to it by unit and cycle when it is made). */
+export interface DraftDates { unitId: string; cycle: number | null; start: string; end: string }
+
+/** batchId: the batch shown. With onDraft (the New batch window), it is the batch the new one copies: nothing is saved here; every
+ *  change is handed to onDraft and saved on the new batch once it is made. */
+export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft }: { batchId: string; canEdit: boolean; onSaved?: () => void;
+  onDraft?: (changed: DraftDates[]) => void }) {
   const [cal, setCal] = useState<Cal | null>(null);
   const [dates, setDates] = useState<Record<string, { start: string; end: string }>>({});
   const [showDone, setShowDone] = useState(false);
@@ -56,6 +62,13 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved }: { bat
     return [...out.entries()].sort((a, b) => (a[1][0]?.start ?? "").localeCompare(b[1][0]?.start ?? ""));
   }, [cal, dates]);
   const changed = (cal?.rows ?? []).filter((r) => dates[r.unitBatchId] && (dates[r.unitBatchId].start !== r.start || dates[r.unitBatchId].end !== r.end));
+  const changedKey = changed.map((r) => `${r.unitBatchId}:${dates[r.unitBatchId].start}:${dates[r.unitBatchId].end}`).join(",");
+  useEffect(() => {
+    if (!onDraft || !cal) return;
+    onDraft(cal.rows.filter((r) => dates[r.unitBatchId] && (dates[r.unitBatchId].start !== r.start || dates[r.unitBatchId].end !== r.end))
+      .map((r) => ({ unitId: r.unitId, cycle: r.cycle, start: dates[r.unitBatchId].start, end: dates[r.unitBatchId].end })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the changed dates only
+  }, [changedKey]);
   const today = cal?.today ?? iso(Date.now());
 
   /** Moves the units after `index` in the cycle that have not started by `by` days. */
@@ -125,21 +138,63 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved }: { bat
   const hidden = cycles.length - shown.length;
   return <div className="space-y-3" data-testid="batch-calendar-editor">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2">
-      <p className="text-xs text-foreground-600"><b className="text-foreground-900">This batch&rsquo;s own calendar</b> · the master {cal.calendar?.toUpperCase() ?? ""} calendar is not changed.</p>
+      <p className="text-xs text-foreground-600"><b className="text-foreground-900">{onDraft ? "The new batch's own calendar" : "This batch’s own calendar"}</b> · {onDraft ? "a copy of the first batch's dates; change any unit, it is saved when you create the batch" : `the master ${cal.calendar?.toUpperCase() ?? ""} calendar is not changed`}.</p>
       <div className="flex items-center gap-2">
         {hidden || showDone ? <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setShowDone(!showDone)}>{showDone ? "Hide finished cycles" : `Show finished cycles (${hidden})`}</button> : null}
-        {canEdit ? <>
+        {canEdit && !onDraft ? <>
           <span className="text-xs text-foreground-500" role="status">{changed.length ? `${changed.length} unsaved change${changed.length === 1 ? "" : "s"}` : "Saved"}</span>
           {changed.length ? <button type="button" disabled={busy} onClick={() => { setDates(Object.fromEntries(cal.rows.map((r) => [r.unitBatchId, { start: r.start, end: r.end }]))); setError(""); }}
             className="rounded-lg border border-background-300 px-3 py-1.5 text-sm font-semibold">Undo</button> : null}
           <button type="button" disabled={busy || !changed.length} onClick={() => void save()}
             className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
         </> : null}
+        {onDraft && changed.length ? <button type="button" onClick={() => setDates(Object.fromEntries(cal.rows.map((r) => [r.unitBatchId, { start: r.start, end: r.end }])))}
+          className="rounded-lg border border-background-300 px-3 py-1.5 text-sm font-semibold">Undo {changed.length} change{changed.length === 1 ? "" : "s"}</button> : null}
       </div>
     </div>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
-    {!cal.rows.length ? <p className="py-6 text-center text-sm text-foreground-500">No units in this batch yet.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
+    {/* PHONE-LAYOUT (owner works on a phone): one card per unit with its dates; the table from sm up. */}
+    {cal.rows.length ? <div className="space-y-3 sm:hidden" data-testid="batch-calendar-cards">{shown.map(([key, list]) => {
+      const used = new Set<string>();
+      return <section key={key} className="space-y-2">
+        <p className="rounded-md bg-background-100 px-2 py-1 text-xs font-semibold uppercase text-foreground-600">{key === "-" ? "Cycle 1" : `Cycle ${key}`}</p>
+        {list.map((r, index) => {
+          const d = dates[r.unitBatchId] ?? { start: r.start, end: r.end };
+          const weeks = Math.round((teaching(d.start, d.end) / 7) * 10) / 10;
+          const perWeek = r.hours && weeks > 0 ? r.hours / weeks : null;
+          const before = breaks.filter((b) => !used.has(b.id) && b.startDate < d.start && b.endDate >= (index ? dates[list[index - 1].unitBatchId]?.start ?? "" : addDays(d.start, -60)));
+          before.forEach((b) => used.add(b.id));
+          const edited = d.start !== r.start || d.end !== r.end;
+          return <Fragment key={r.unitBatchId}>
+            {before.map((b) => <p key={key + b.id} className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
+              <i className="ri-calendar-close-line mr-1" aria-hidden="true" /><b>{b.label}</b> · term break · {shortDate(b.startDate)} – {shortDate(b.endDate)}</p>)}
+            <div className={`rounded-lg border p-2.5 ${edited ? "border-primary-300 bg-primary-50" : "border-background-200"} ${r.finished ? "opacity-60" : ""}`}>
+              <div className="flex items-start gap-2">
+                <span className="mt-0.5 w-5 shrink-0 text-xs tabular-nums text-foreground-500">{r.finished ? "✓" : index + 1}</span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm"><b>{r.code}</b>{r.started && !r.finished ? <span className="ml-1.5 rounded-full bg-green-100 px-1.5 py-px text-2xs font-semibold text-green-800">Running</span> : null}</p>
+                  <p className="truncate text-xs text-foreground-600">{r.name}</p>
+                  <p className="text-[11px] text-foreground-500">{r.hours ?? "—"} h · {weeksLabel(weeks)} wk{perWeek ? <> · <span className={perWeek > maxWeek ? "font-semibold text-red-700" : ""}>{perWeek.toFixed(1).replace(/\.0$/, "")} h/wk</span></> : null}
+                    {r.prerequisites.length ? ` · after ${r.prerequisites.join(", ")}` : ""}</p>
+                </div>
+                {canEdit ? <span className="flex shrink-0 flex-col">
+                  <button type="button" disabled={busy || swapBlocked(list, index, -1)} onClick={() => swap(list, index, -1)} aria-label={`Move ${r.code} up`} className="rounded px-1.5 text-foreground-700 disabled:opacity-30"><i className="ri-arrow-up-line" aria-hidden="true" /></button>
+                  <button type="button" disabled={busy || swapBlocked(list, index, 1)} onClick={() => swap(list, index, 1)} aria-label={`Move ${r.code} down`} className="rounded px-1.5 text-foreground-700 disabled:opacity-30"><i className="ri-arrow-down-line" aria-hidden="true" /></button>
+                </span> : null}
+              </div>
+              {canEdit && !r.finished ? <div className="mt-2 grid grid-cols-2 gap-2">
+                <label className="text-[11px] font-medium text-foreground-600">Starts<input type="date" aria-label={`${r.code} start date`} className={input + " mt-0.5 w-full"} value={d.start} min={today} disabled={busy || r.started}
+                  onChange={(e) => changeStart(list, index, e.target.value)} /></label>
+                <label className="text-[11px] font-medium text-foreground-600">Ends<input type="date" aria-label={`${r.code} end date`} className={input + " mt-0.5 w-full"} value={d.end} min={d.start > today ? d.start : today} disabled={busy}
+                  onChange={(e) => changeEnd(list, index, e.target.value)} /></label>
+              </div> : <p className="mt-1 text-xs font-medium">{shortDate(d.start)} – {shortDate(d.end)}</p>}
+            </div>
+          </Fragment>;
+        })}
+      </section>;
+    })}</div> : null}
+    {!cal.rows.length ? <p className="py-6 text-center text-sm text-foreground-500">No units in this batch yet.</p> : <div className="hidden overflow-x-auto rounded-lg border border-background-200 sm:block">
       <table className="w-full min-w-[700px] text-sm">
         <thead className="border-b border-background-200 bg-background-100"><tr>
           <th className={th + " w-10"}>#</th><th className={th}>Unit</th>
@@ -151,7 +206,7 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved }: { bat
           const used = new Set<string>();
           return <Fragment key={key}>
             <tr className="border-b border-background-200 bg-background-100/70"><td colSpan={canEdit ? 8 : 7} className="px-2 py-1.5 text-xs font-semibold uppercase text-foreground-600">
-              {key === "-" ? "Units" : `Cycle ${key}`} · {shortDate(dates[list[0].unitBatchId]?.start ?? list[0].start)} – {shortDate(list.reduce((m, r) => (dates[r.unitBatchId]?.end ?? r.end) > m ? dates[r.unitBatchId]?.end ?? r.end : m, ""))}</td></tr>
+              {key === "-" ? "Cycle 1" : `Cycle ${key}`} · {shortDate(dates[list[0].unitBatchId]?.start ?? list[0].start)} – {shortDate(list.reduce((m, r) => (dates[r.unitBatchId]?.end ?? r.end) > m ? dates[r.unitBatchId]?.end ?? r.end : m, ""))}</td></tr>
             {list.map((r, index) => {
               const d = dates[r.unitBatchId] ?? { start: r.start, end: r.end };
               const weeks = Math.round((teaching(d.start, d.end) / 7) * 10) / 10;

@@ -8,7 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import { ImportSetupNotice } from "@/components/axcelerate/AxcelerateRecordImport";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
-import BatchCalendarEditor from "./BatchCalendarEditor";
+import BatchCalendarEditor, { type DraftDates } from "./BatchCalendarEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
@@ -65,6 +65,18 @@ const btnPrimary = "rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold 
 
 /** LMS › Cohorts (owner, 2026-11-30): by course, three kinds of batch side by side. Regular follows the CoE / VoE master calendar and the
  * weekly class times; Prerequisite and Catch-up are made by hand for one unit with their own dates and classes. Students join any of them. */
+/** Saves a draft made before the batch existed: the new batch's units take the draft's dates (matched by unit and cycle). */
+async function saveDraftCalendar(batchId: string, draft: DraftDates[]) {
+  if (!draft.length) return null;
+  const { data, error } = await supabase.rpc("batch_calendar_get", { p_batch: batchId });
+  if (error) return error.message;
+  const rows = ((data as { rows?: { unitBatchId: string; unitId: string; cycle: number | null; start: string; end: string }[] }).rows ?? []).map((r) => ({ r, d: draft.find((x) => x.unitId === r.unitId && x.cycle === r.cycle) }))
+    .filter(({ r, d }) => d && (d.start !== r.start || d.end !== r.end)).map(({ r, d }) => ({ unitBatchId: r.unitBatchId, start: d!.start, end: d!.end }));
+  if (!rows.length) return null;
+  const saved = await supabase.rpc("batch_calendar_save", { p_batch: batchId, p_rows: rows });
+  return saved.error ? saved.error.message : null;
+}
+
 export default function CohortsPage() {
   const [rows, setRows] = useState<Cohort[]>([]);
   const [courses, setCourses] = useState<RtoCourse[]>([]);
@@ -109,7 +121,7 @@ export default function CohortsPage() {
   const openNewBatch = (x: NewBatch) => {
     const type = x.canRegular ? "regular" : x.showPre && x.canPre ? "prerequisite" : "catch_up";
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
-    setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setPWeek(null); setPProblems([]); setPSeats("10"); setNewBatch(x);
+    setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setDraft([]); setPWeek(null); setPProblems([]); setPSeats("10"); setNewBatch(x);
   };
   /** The batch of that type the step just made in the intake side gets the typed name. */
   const nameNew = async (group: string, type: string, name: string) => {
@@ -122,9 +134,11 @@ export default function CohortsPage() {
   };
   // BATCH-CALENDAR-CHOICE (owner, 2026-12-03: "give the user the option to inherit the master or create their own"): a new Regular batch can
   // start with its own calendar (a copy of the master's dates that it then keeps).
+  const [draft, setDraft] = useState<DraftDates[]>([]);
   const makeOwn = async (batchId: string) => {
     const { error: e } = await supabase.rpc("batch_calendar_choose", { p_batch: batchId, p_own: true });
-    return e ? e.message : null;
+    if (e) return e.message;
+    return draft.length ? saveDraftCalendar(batchId, draft) : null;
   };
   const createBatch = async () => {
     if (!newBatch) return;
@@ -872,7 +886,7 @@ export default function CohortsPage() {
           {nb.type === "regular" ? <fieldset className="space-y-1.5" data-testid="new-batch-calendar"><legend className="mb-1 text-sm font-semibold text-foreground-900">Calendar</legend>
             {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): follow the master or keep its own calendar; the server checks it. No configurable value. */}
             {([[false, `Follow the master ${newBatch.cal === "coe" ? "CoE" : "VoE"} calendar`, "Its unit dates move when the master calendar is saved."],
-              [true, "Its own calendar", "Starts as a copy of the master's dates; you then change its unit dates on the batch."]] as const).map(([v, label, help]) =>
+              [true, "Its own calendar", newBatch.regularId ? "Starts as a copy of the first batch's dates: change any unit's dates below." : "Starts as a copy of the master's dates: change them on the batch once it is made."]] as const).map(([v, label, help]) =>
               <label key={String(v)} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 text-sm ${!!nb.own === v ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
                 <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy} checked={!!nb.own === v} onChange={() => setNb((s) => ({ ...s, own: v }))} />
                 <span><b>{label}</b><span className="block text-xs text-foreground-600">{help}</span></span></label>)}
@@ -889,6 +903,10 @@ export default function CohortsPage() {
             <ParallelWeekForm key={nb.type} sourceId={(nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string} end={newBatch.end ?? null}
               week={pWeek} onChange={setPWeek} onProblems={setPProblems} />
           </> : null}
+          {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-OWN-CALENDAR-EDITOR): the new batch's own unit dates, saved when it is made; the server checks them. No configurable value. */}
+          {nb.type === "regular" && nb.own && newBatch.regularId ? <div data-testid="new-batch-own-calendar">
+            <p className="mb-1 text-sm font-semibold text-foreground-900">Its unit calendar</p>
+            <BatchCalendarEditor key={newBatch.regularId} batchId={newBatch.regularId} canEdit={!nb.busy} onDraft={setDraft} /></div> : null}
           {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
           <div className="flex justify-end gap-2">
             <button type="button" disabled={nb.busy} onClick={() => setNewBatch(null)} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold">Cancel</button>

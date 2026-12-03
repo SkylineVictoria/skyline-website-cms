@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### NEW-BATCH-UNIT-CALENDAR (owner: "still not showing unit calendar", screenshot of New batch › Its own calendar)
+- Frontend only (no migration; highest hosted and local migration 20261203050000). The New batch window now shows the unit calendar under "Its own calendar" (another Regular batch: a copy of the first batch's units and dates, editable before creating); the changes are saved on the new batch when it is made (matched by unit and cycle, batch_calendar_save). First Regular batch of a course: its calendar opens on the batch after it is made. Phone layout: one card per unit with start / end; table from tablet width up. Cycle 1 is labelled.
+- Checks: type-check, lint, build, offline test:*, business rules PASS. Seen in a phone-width preview with mocked data (real AUR30620 dates): renders, an end date change moves the later units. NOT RUN: creating a batch from the live screen.
+
 ### BATCH-OWN-CALENDAR-EDITOR (owner: "its own calendar must allow a custom timetable for each unit: the same view as the master calendar, a custom calendar for this batch")
 - Migration `20261203050000_batch_calendar_save` APPLIED on hosted (history row recorded; highest hosted and local migration 20261203050000, 819 = 819 files). Frontend: new BatchCalendarEditor on Cohorts.
 - An own-calendar Regular batch's "Its calendar" tab shows the master calendar's layout for the batch: per cycle, units in order with hours, weeks, hrs / wk, start / end pickers, term breaks, up / down. End moves the units after it; start moves the unit and those after it; started units keep their start. Save sends all changes at once (`batch_calendar_save`: date limits, prerequisites in the same cycle, classes rebuilt from tomorrow, audited); the master is untouched. A new own-calendar batch opens on it after + Batch. The per-unit "Change dates" button is replaced by this view.

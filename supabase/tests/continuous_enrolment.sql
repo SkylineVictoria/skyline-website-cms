@@ -139,6 +139,14 @@ begin
  perform pg_temp.chk('3', 'the dependent unit starts after the prerequisite batch ends', exists (select 1 from public.batch_allocations a join public.intake_batch_units b on b.id = a.batch_id where a.enrolment_id = eB and a.unit_id = bq and b.start_date > (select end_date from public.intake_batch_units where id = b_bp)));
  perform pg_temp.chk('20', 'one student can hold enrolments in two courses at once, independently', (select count(*) from public.intake_enrolments where student_id = (select student_id from public.intake_enrolments where id = eB) and status = 'active') = 2);
 
+ -- REGULAR-GUARD-UNIT-BATCH-FIX (20261203170000): a signed-in change to a unit batch passes regular_master_guard (it read class_sessions' unit_batch_id)
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ begin
+   update public.intake_batch_units set status = status where id = b_bp; t := 'accepted';
+ exception when others then t := sqlerrm;
+ end;
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('31', 'a signed-in change to a unit batch is not broken by the Regular master guard', t = 'accepted', t);
  -- 18 / 26 / 27 / 30: all units completed -> nothing left to place; reporting guards still clean; enrolment type unchanged.
  select id into v_loc from public.locations limit 1;
  if v_loc is null then begin insert into public.locations(name) values ('ZZ CE location') returning id into v_loc; exception when others then perform pg_temp.chk('18', 'fixture: a location could not be created: ' || sqlerrm, false); end; end if;

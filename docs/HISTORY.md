@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### FREE-SLOTS-ONLY (owner: "only show what is available and don't allow a click where it isn't, on all weekly calendars")
+- The weekly session grid (WeekClassesEditor, used by every weekly calendar: Weekly CoE / VoE / PreReq, course setup's one-screen calendars, batch week, catch-up unit, unit timetables) offers + in an empty morning / afternoon / evening only when a session can start then with a free room and trainer (Bookings, other calendars, the week's own sessions); otherwise the cell is greyed "Not free" and cannot be clicked. A new session starts at the period's first free time.
+- Frontend only, no migration. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; preview with trainers free Mon-Fri 09-17 only: weekends and evenings "Not free" (22), the rest + (10). NOT RUN: live click-through.
+
 ### CALENDARS-ONE-SCREEN (owner: "ask for start date and cycles and on the same page the weekly timetables of CoE, PreReq CoE, VoE and PreReq VoE")
 - Course setup › Calendars (QuickCalendarsSetup.tsx) is one screen: 1. start date, 2. cycles, 3. Weekly timetables (Weekly CoE, CoE PreReq, VoE, VoE PreReq; PreReq only when the course has prereq units) as session grids, each with its hours badge (CoE 20 h, VoE 40 h at most) and "Fill with AI" (autoWeek, avoiding the other cards' rooms / trainers), plus "Fill all with AI".
 - "Create the calendars" saves the weekly timetables (master_week save, keeping each calendar's unit weeks and changed days) and then lays out the master calendars; blocked while a week is over its limit. Frontend only, no migration (highest 20261203210000).

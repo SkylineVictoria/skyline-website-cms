@@ -114,8 +114,17 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
   const trainerName = (w: WeekRow, i: number) => av.staff.find((t) => t.id === w.trainerId)?.name ?? labels?.(i).trainer ?? null;
   const at = (day: number, p: number) => week.map((w, i) => ({ w, i })).filter(({ w }) => w.weekday === day && periodOf(w) === p).sort((a, b) => a.w.start.localeCompare(b.w.start));
   const show = (i: number) => { setOpen((o) => (o === i ? null : i)); if (open !== i) onOpen?.(i); };
+  // FREE-SLOTS-ONLY (owner, 2026-12-03: "only show what is available and don't allow a click where it isn't, on all weekly calendars"): an
+  // empty period offers + only when a session can start in it (a time, a room and a trainer free then, per Bookings); otherwise it is greyed.
+  // rule-policy: technical free-slots-only 2026-12-03 owner (FREE-SLOTS-ONLY): which empty periods can take a session; no configurable value.
+  const freeStarts = (day: number, p: number) => {
+    const lo = PERIODS[p].from, hi = PERIODS[p + 1]?.from ?? 24 * 60;
+    return av.startTimes({ weekday: day, start: "", end: "", type: "theory", roomId: "", trainerId: "" }, week.length).filter((t) => toMin(t) >= lo && toMin(t) < hi);
+  };
   const add = (day: number, p: number) => {
-    const base: WeekRow = { weekday: day, start: PERIODS[p].start, end: "", type: week[week.length - 1]?.type ?? "theory", roomId: "", trainerId: "" };
+    const first = freeStarts(day, p);
+    const pref = first.includes(PERIODS[p].start) ? PERIODS[p].start : first[0] ?? PERIODS[p].start;
+    const base: WeekRow = { weekday: day, start: pref, end: "", type: week[week.length - 1]?.type ?? "theory", roomId: "", trainerId: "" };
     const fit = autoFit ? fitRow(week.length, { ...base, end: hhmm(toMin(base.start) + DEFAULT_MINUTES) }) : { ...base, end: hhmm(toMin(base.start) + DEFAULT_MINUTES) };
     onChange([...week, fit]); setOpen(week.length); onOpen?.(week.length);
   };
@@ -133,7 +142,9 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     const items = at(day, p);
     return <div className="flex min-h-[3.25rem] flex-col gap-1">
       {items.map(({ w, i }) => box(w, i))}
-      {editable && !items.length ? <button type="button" onClick={() => add(day, p)} aria-label={`Add a session on ${WEEK_DAYS[day - 1]} ${PERIODS[p].label.toLowerCase()}`}
+      {editable && !items.length && !freeStarts(day, p).length ? <div aria-disabled="true" data-testid="week-slot-unavailable" title="No time, room and trainer free then (Bookings)"
+        className="flex min-h-[3.25rem] w-full cursor-not-allowed items-center justify-center rounded-md bg-background-100 text-[11px] text-foreground-400">Not free</div>
+      : editable && !items.length ? <button type="button" onClick={() => add(day, p)} aria-label={`Add a session on ${WEEK_DAYS[day - 1]} ${PERIODS[p].label.toLowerCase()}`}
         className="flex min-h-[3.25rem] w-full items-center justify-center rounded-md border border-dashed border-background-300 text-lg text-foreground-400 hover:border-primary-400 hover:text-primary-600">+</button> : null}
     </div>;
   };

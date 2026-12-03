@@ -6,7 +6,8 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { asmAdmin } from "@/pages/admin/lib/assessments";
+import { asmAdmin, studentExtensionSources } from "@/pages/admin/lib/assessments";
+import { extensionLabel, unitExtension, type ExtensionSource } from "@/lib/assessment/extension";
 import AttemptPdfButton from "@/pages/admin/assessments/panels/AttemptPdfButton";
 import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
@@ -15,6 +16,7 @@ import EnrolmentsTable from "@/pages/admin/lms/EnrolmentsTable";
 import { mergeEnrolmentRows, TASK_FILTERS, type Row } from "@/pages/admin/lms/enrolmentRows";
 export type { Row } from "@/pages/admin/lms/enrolmentRows";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
+import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import { useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
@@ -505,7 +507,9 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
                   {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours shown only; no configurable value. */}
                   <p className="text-xs text-foreground-700"><b>{hrs(catchUpHours)}</b> to make up · <b>{hrs(cuPerWeek)}</b> a week{cuWeeks ? <> · about <b>{cuWeeks}</b> week{cuWeeks === 1 ? "" : "s"}</> : null}</p>
                 </div>
-                <WeekClassesTable week={cuWeek} onChange={setCuWeek} av={cuAv} disabled={busy} />
+                {/* // rule-policy: technical session-planner 2026-12-03 owner (SESSION-PLANNER): a suggested week from free rooms and trainers; no configurable value. */}
+                <SessionPlanner av={cuAv} onWeek={setCuWeek} disabled={busy} />
+                <WeekClassesTable week={cuWeek} onChange={setCuWeek} av={cuAv} disabled={busy} fitKey={cuStart} />
               </div> : toCatchUp.length ? null : <p className="rounded-lg bg-background-100 p-2 text-sm">Every missed unit stays in Regular: no catch-up batch is made.</p>}
             </>}
             {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
@@ -720,7 +724,9 @@ function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single = false
         {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
         <p className="text-xs text-foreground-700"><b>{hrs(total)}</b> to teach · <b>{hrs(perWeek)}</b> a week{weeks ? <> · about <b>{weeks}</b> week{weeks === 1 ? "" : "s"}</> : null}</p>
       </div>
-      <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} />
+      {/* // rule-policy: technical session-planner 2026-12-03 owner (SESSION-PLANNER): a suggested week from free rooms and trainers; no configurable value. */}
+      <SessionPlanner av={av} onWeek={setWeek} disabled={busy} />
+      <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} />
       {problems.length ? <ul className="list-disc rounded-md border border-amber-200 bg-amber-50 py-1.5 pl-7 pr-2 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
       <p className="text-xs text-foreground-500">The units run back to back from the start date, each until its hours are taught; term breaks are skipped. The database checks the student, trainers and rooms before it makes the batch, named Student_Catchup_Unit.</p>
@@ -778,6 +784,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const results = new Map((qualification?.units ?? []).map((x) => [x.unitId, x]));
   const sched = new Map((extra?.units ?? []).map((x) => [x.unitId, x]));
   // OFFICIAL-PDF-DOWNLOAD (owner 2026-12-02): each unit's latest marked attempt per assessment, for its PDF download
+  // ASM-EXTENSION-SHOW (owner 2026-12-03): the student's assessment due dates, to show an extension next to the unit's dates
+  const [extensionRows, setExtensionRows] = useState<ExtensionSource[]>([]);
   const [unitAttempts, setUnitAttempts] = useState<Record<string, { id: string; attemptNo: number; state: string; title: string; attempts: number }[]>>({});
   // QUAL-ATTEMPTS (owner 2026-12-02): the Attempts column counts the unit's submitted assessment attempts (all rounds, not drafts or voids)
   const attemptsOf = (unitId: string): number | null => { const list = unitAttempts[unitId]; return list && list.length ? list.reduce((n, x) => n + (x.attempts ?? 0), 0) : null; };
@@ -814,6 +822,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     void asmAdmin<{ units: { unitId: string; assessments: { title: string; attempts?: number; latest: { id: string; attemptNo: number; state: string } | null }[] }[] }>("student_progress", { studentId })
       .then((p) => { if (live) setUnitAttempts(Object.fromEntries(p.units.map((u) => [u.unitId, u.assessments.filter((x) => x.latest).map((x) => ({ ...x.latest!, title: x.title, attempts: x.attempts ?? 0 }))]))); })
       .catch(() => undefined);
+    void studentExtensionSources(studentId).then((rows) => { if (live) setExtensionRows(rows); }).catch(() => undefined);
     return () => { live = false; };
   }, [studentId]);
   const resultOf = (unitId: string, outcome?: string | null) => { const r = results.get(unitId);
@@ -845,6 +854,9 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const [moving, setMoving] = useState<string | null>(null);
   // MISSED-HOURS (owner, 2026-12-01): what a deferral / suspension made the student miss, per unit, in classes and hours.
   const [missed, setMissed] = useState<Missed | null>(null);
+  // CATCH-UP-DEFERRED-ONLY (owner, 2026-12-03: "catch-up batches only for a deferred student"): offered for a unit missed during a deferral.
+  // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value.
+  const cuEligible = (unitId: string) => !!missed?.pauses.some((p) => p.kind === "deferral") && !!missed?.units.some((m) => m.unitId === unitId && m.classes > 0 && (m as { missedClasses?: number }).missedClasses! > 0);
   useEffect(() => {
     let live = true;
     supabase.rpc("enrolment_missed", { p_enrolment: enrolmentId }).then(({ data }) => { if (live) setMissed((data ?? null) as Missed | null); });
@@ -853,7 +865,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const missOf = (unitId: string) => missed?.units.find((m) => m.unitId === unitId && m.missedClasses > 0);
   const [stay, setStay] = useState<Record<string, boolean>>({});
   const [consolidating, setConsolidating] = useState<string[] | null>(null);
-  const [newCatchUp, setNewCatchUp] = useState(false);
+  // STUDENTS-LIST-BATCHES (owner, 2026-12-03): "+ Catch-up batch" on the Students list opens the student page with ?catchup=1: the catch-up popup opens.
+  const [newCatchUp, setNewCatchUp] = useState(() => new URLSearchParams(window.location.search).get("catchup") === "1");
   const [ncPick, setNcPick] = useState<string[] | null>(null);
   const [ncSingle, setNcSingle] = useState(false);
   // BY-BATCH (owner, 2026-12-02: "show a batch-wise view: Regular and Catch-up as separate views with start and end dates").
@@ -953,7 +966,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         {([[true, "By batch"], [false, "By date"]] as const).map(([v, label]) => <button key={label} type="button" aria-pressed={byBatch === v} onClick={() => setByBatch(v)}
           className={`px-2.5 py-1 ${byBatch === v ? "bg-primary-600 text-white" : "bg-white text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
       </div>
-      {cal.intake && remaining.length ? <button type="button" onClick={() => setNewCatchUp(true)} className="ml-auto rounded-md border border-primary-300 bg-white px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-50">
+      {/* // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value. */}
+      {cal.intake && remaining.some((u) => cuEligible(u.unitId)) ? <button type="button" onClick={() => setNewCatchUp(true)} className="ml-auto rounded-md border border-primary-300 bg-white px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-50">
         <i className="ri-add-line" aria-hidden="true" /> New catch-up batch…</button> : null}
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
@@ -998,7 +1012,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
             <AttemptPdfButton attemptId={t.id} state={t.state} compact fileStem={u.code} /></div>)}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}
             <button type="button" className="ml-1 font-semibold text-primary-700 hover:underline" onClick={() => { setError(""); setFixing(fixing?.unitId === u.unitId ? null : { unitId: u.unitId, code: u.code, start: "", end: (u.resultDate ?? "").slice(0, 10), reason: "" }); }}>Edit dates</button></>
-          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}</td>
+          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}
+          <ExtensionLine rows={extensionRows} unitId={u.unitId} unitEnd={u.end ?? u.nextEnd} /></td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? "—" : u.nextStart ? <>{fmtD(u.nextStart)} – {fmtD(u.nextEnd)}{u.start && u.nextStart < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>}</td>
         {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
         {/* CHANGE-EVERY-UNIT (owner, 2026-12-02: "allow it to change also"): every unit not finished has Change… (replaces SAME-AS-MASTER of 2026-12-01). */}
@@ -1091,11 +1106,13 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
                 <span><b>Join {o.batch}</b><span className="block text-xs text-foreground-600">Catch-up · {fmtD(o.start)} – {fmtD(o.end)} · {o.classes} classes, {hrs(o.hours)}{o.clashes ? ` · ${o.clashes} clash(es)` : ""}</span></span>
                 <i className="ri-arrow-right-line" aria-hidden="true" /></button>)}
               {/* CATCH-UP-PER-UNIT (owner, 2026-12-02: "give this option next to each unit for full flexibility"): a new catch-up batch from this unit */}
-              {cal.intake ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); setNcSingle(false); setNcPick([u.unitId]); }}>
+              {/* // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value. */}
+              {cal.intake && cuEligible(u.unitId) ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); setNcSingle(false); setNcPick([u.unitId]); }}>
                 {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
                 <span><b>Multiple unit catch-up batch…</b><span className="block text-xs text-foreground-600">This unit and others you add, back to back on a week of classes you choose (Monday to Friday, any free hours)</span></span>
                 <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
-              {cal.intake ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); setNcSingle(true); setNcPick([u.unitId]); }}>
+              {/* // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value. */}
+              {cal.intake && cuEligible(u.unitId) ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); setNcSingle(true); setNcPick([u.unitId]); }}>
                 {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
                 <span><b>Single unit catch-up batch…</b><span className="block text-xs text-foreground-600">This unit only, on a week of classes you choose (Monday to Friday, any free hours)</span></span>
                 <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
@@ -1106,7 +1123,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       </Modal>;
     })() : null}
     {(newCatchUp || ncPick) && cal.intake ? <NewCatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} initial={ncPick ?? undefined} single={ncSingle}
-      units={remaining.filter((u) => u.batchType !== "catch_up" || ncPick?.includes(u.unitId)).map((u) => ({ unitId: u.unitId, code: u.code, name: u.name }))}
+      // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value.
+      units={remaining.filter((u) => (u.batchType !== "catch_up" || ncPick?.includes(u.unitId)) && cuEligible(u.unitId)).map((u) => ({ unitId: u.unitId, code: u.code, name: u.name }))}
       onClose={() => { setNewCatchUp(false); setNcPick(null); setNcSingle(false); }} onDone={(msg) => { setNewCatchUp(false); setNcPick(null); setNcSingle(false); onChanged(msg); }} /> : null}
     {moving && cal.intake ? <CatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} catchUpName="a catch-up batch of its own"
       unit={cal.units.find((x) => x.unitId === moving)!} onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); onChanged(msg); }} /> : null}
@@ -1130,4 +1148,13 @@ function OfficeUseLine({ row }: { row?: OfficeUseRow & { exception?: UnitExcepti
   return row.status === "awaiting"
     ? <a href={`/admin/assessments?tab=office-use&officeUse=${row.id}`} className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:underline" data-testid="unit-office-awaiting">{awaitingLabel(row)}</a>
     : <div className="mt-1 text-[11px] text-foreground-600" data-testid="unit-office-done">{doneLabel(row)}</div>;
+}
+
+/** ASM-EXTENSION-SHOW (owner 2026-12-03): "Assessment extended to dd/mm/yyyy" under the unit's dates, the reason on hover. Staff screens only. */
+function ExtensionLine({ rows, unitId, unitEnd }: { rows: ExtensionSource[]; unitId: string; unitEnd: string | null }) {
+  const e = unitExtension(rows, unitId, unitEnd);
+  if (!e) return null;
+  const { text, hover } = extensionLabel(e, rows.filter((r) => r.unitId === unitId).length > 1);
+  return <div className="mt-1 inline-flex cursor-help items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-900" title={hover} data-testid="unit-assessment-extended">
+    <i className="ri-time-line" aria-hidden="true" />{text}<span className="sr-only"> ({hover})</span></div>;
 }

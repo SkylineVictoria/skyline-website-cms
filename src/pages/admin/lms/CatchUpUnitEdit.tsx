@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
-import { useWeekAvailability, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { autoWeek, useWeekAvailability, weekHours, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
 interface UnitWeek { code: string; start: string; end: string; firstHeld: string | null; today: string; students: number;
   week: { weekday: number; start: string; end: string; type: WeekRow["type"]; roomId: string | null; trainerId: string | null }[] }
@@ -30,22 +30,42 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
     });
     return () => { live = false; };
   }, [unitBatchId]);
+  // CATCH-UP-END-FROM-HOURS (owner, 2026-12-03: "catch-up batches can't have an open calendar: they are need based"): the admin picks the
+  // start and the weekly sessions; the end date follows from the hours to teach (the hours the student missed, else the whole unit).
+  const [plan, setPlan] = useState<{ hours: number | null; held: number; left: number; end: string | null } | null>(null);
+  useEffect(() => {
+    if (!start || !week.length) { setPlan(null); return; }
+    let live = true;
+    const t = window.setTimeout(() => {
+      // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value.
+      void supabase.rpc("catch_up_unit_plan", { p_unit_batch: unitBatchId, p_start: start,
+        p_week: week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null })) })
+        // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught; the database refuses another end. No configurable value.
+        .then(({ data: d }) => { if (!live) return; const x = d as { hours: number | null; held: number; left: number; end: string | null } | null; setPlan(x); setEnd(x?.end?.slice(0, 10) ?? ""); });
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [unitBatchId, start, week]);
+  // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value.
+  const [perWeek, setPerWeek] = useState(8);
   // its own classes are not busy while they are changed
   const own = useMemo<Reserved[]>(() => (data?.week ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId ?? "", trainerId: w.trainerId ?? "" })), [data]);
-  const av = useWeekAvailability(week, start, end, [], own);
+  // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value.
+  const avUntil = (() => { if (end) return end; if (!start) return ""; const d = new Date(`${start}T00:00:00`); d.setDate(d.getDate() + 84); return d.toISOString().slice(0, 10); })();
+  const av = useWeekAvailability(week, start, avUntil, [], own);
   const problems = [
-    ...(!start || !end || end < start ? ["Choose the start date and an end date on or after it."] : []),
+    // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value.
+    ...(!start ? ["Choose the start date."] : week.length && plan && !plan.end ? [`These sessions don't teach the ${Math.round((plan.left ?? 0) * 10) / 10} hours left within a year: add sessions.`] : []),
     ...(data?.firstHeld && start > data.firstHeld.slice(0, 10) ? [`Classes were already held from ${fmt(data.firstHeld)}: the start can't be after that.`] : []),
     ...(!week.length ? ["Add at least one class in the week."] : weekProblems(week, av)),
   ];
   const save = async () => {
     setBusy(true); setError("");
     const p_week = week.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null }));
-    const { data: r, error: e } = await supabase.rpc("catch_up_unit_edit", { p_unit_batch: unitBatchId, p_start: start, p_end: end, p_week });
+    const { data: r, error: e } = await supabase.rpc("catch_up_unit_edit", { p_unit_batch: unitBatchId, p_start: start, p_end: null, p_week });
     setBusy(false);
     if (e) { setError(e.message); return; }
-    const x = r as { made: number; removed: number; classes: number; from: string };
-    onDone(`${data?.code ?? "Unit"}: ${fmt(start)} – ${fmt(end)}, ${x.classes} class${x.classes === 1 ? "" : "es"} (${x.made} laid out from ${fmt(x.from)}; earlier classes stay).`);
+    const x = r as { made: number; removed: number; classes: number; from: string; end: string };
+    onDone(`${data?.code ?? "Unit"}: ${fmt(start)} – ${fmt(x.end)}, ${x.classes} class${x.classes === 1 ? "" : "es"} (${x.made} laid out from ${fmt(x.from)}; earlier classes stay).`);
   };
   if (!data) return <p className="text-sm text-foreground-500">{error || "Loading…"}</p>;
   return <div className="w-full space-y-3 rounded-lg border border-primary-200 bg-background-50 p-3" data-testid="catch-up-unit-edit">
@@ -53,9 +73,22 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-xs font-medium text-foreground-700">Start date<input type="date" className={`${input} mt-1`} value={start} max={data.firstHeld?.slice(0, 10) ?? undefined}
         min={data.firstHeld ? undefined : data.today.slice(0, 10)} onChange={(e) => setStart(e.target.value)} /></label>
-      <label className="text-xs font-medium text-foreground-700">End date<input type="date" className={`${input} mt-1`} value={end} min={start || data.today.slice(0, 10)} onChange={(e) => setEnd(e.target.value)} /></label>
+      {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */}
+      <div className="text-xs font-medium text-foreground-700">End date <span className="font-normal text-foreground-500">(worked out)</span>
+        <p className="mt-1 rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm font-semibold text-foreground-900" data-testid="catch-up-end">{end ? fmt(end) : "—"}</p></div>
     </div>
-    <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} />
+    {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */}
+    {plan ? <p className="text-xs text-foreground-700" data-testid="catch-up-hours"><b>{plan.hours ?? "—"} h</b> to make up{plan.held ? <> · <b>{plan.held} h</b> already held</> : null} · <b>{plan.left} h</b> left · <b>{weekHours(week)} h</b> a week of sessions</p> : null}
+    {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */}
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50/60 px-3 py-2 text-xs">
+      <i className="ri-magic-line text-primary-700" aria-hidden="true" /><b className="text-primary-900">Session planner</b>
+      {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught; the database refuses another end. No configurable value. */}
+      <label className="inline-flex items-center gap-1">hours a week<input type="number" min={1} max={40} value={perWeek} onChange={(e) => setPerWeek(Math.max(1, Math.min(40, Number(e.target.value) || 1)))} className="w-14 rounded border border-background-300 bg-white px-1 py-0.5 text-center" /></label>
+      <button type="button" disabled={busy || !av.loaded} onClick={() => { const w = autoWeek(av, perWeek); if (w.length) setWeek(w); else setError("No free room and trainer were found for those hours: try fewer hours a week."); }}
+        className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{av.loaded ? "Suggest sessions" : "Reading Bookings…"}</button>
+      <span className="text-foreground-600">picks free rooms and trainers from Bookings; change anything after.</span>
+    </div>
+    <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} />
     {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="flex justify-end gap-2">

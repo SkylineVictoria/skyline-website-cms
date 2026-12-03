@@ -7,6 +7,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import { loadIntakeLoads, rto, type CourseDetail, type RtoCourse, type StudyLoad } from "@/pages/admin/lib/rto";
 import WeeklyClassesPanel from "./WeeklyClassesPanel";
 import MasterTimetableTab from "./MasterTimetableTab";
+import MasterClassesSection from "./MasterClassesSection";
 import { VoeTab } from "./VoeCalendarEditor";
 import { DailyTimetableTab } from "./CourseWeeklyTimetable";
 
@@ -94,7 +95,9 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
     </section> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!course ? (courses ? null : <p className="text-sm text-foreground-500">Loading…</p>) : <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
-      {kind === "master" && prereq ? <PrereqCalendarEditor key={course.id + ":" + prereq} course={course} calendar={prereq} inline mode="calendar" />
+      {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): the weekly timetable on the VoE and PreReq master calendars; no configurable value. */}
+      {kind === "master" && prereq ? <div className="space-y-4"><MasterClassesSection key={course.id + ":mc:" + prereq} courseId={course.id} calendar={prereq === "coe" ? "coe_prereq" : "voe_prereq"} />
+        <PrereqCalendarEditor key={course.id + ":" + prereq} course={course} calendar={prereq} inline mode="calendar" /></div>
         : kind === "classes" && prereq ? <PrereqCalendarEditor key={course.id + ":b:" + prereq} course={course} calendar={prereq} inline mode="batch" />
         : kind === "master"
         ? (load === "coe" ? <MasterTimetableTab key={course.id + ":coe"} courseId={course.id} courseCode={course.code} />

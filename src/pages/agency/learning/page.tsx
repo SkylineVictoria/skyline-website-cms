@@ -10,6 +10,7 @@ import AiTutor from "./AiTutor";
 import MyAttendance from "./MyAttendance";
 import { RateBadge } from "@/pages/admin/lms/AttendanceSummary";
 import type { AttendanceCounts } from "@/pages/admin/lms/attendanceRate";
+import { isMissingDbObject } from "@/lib/dbErrors";
 
 type Item = { id: string; kind: "text" | "link" | "video" | "file"; title: string; body: string; url: string | null; path: string | null; fileName: string | null; sizeBytes: number | null };
 type Unit = { unitId: string; code: string; name: string; startDate: string | null; endDate: string | null; items: Item[] };
@@ -62,7 +63,7 @@ export default function StudentLearningPage() {
     void listResources(unitId).then(rows => {
       if (active) setImports(old => ({ ...old, [unitId]: rows.filter(r => r.published_at && r.audience === "student_staff") }));
     }).catch(e => {
-      if (active && !/function.*lms_bulk_resources|schema cache/i.test(String(e))) setError("Published resources could not be loaded.");
+      if (active && !isMissingDbObject((e as Error)?.cause ?? e, "lms_bulk_resources")) setError("Published resources could not be loaded.");
     });
     return () => { active = false; };
   }, [open]);

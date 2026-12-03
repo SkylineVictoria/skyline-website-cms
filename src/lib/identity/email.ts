@@ -121,7 +121,7 @@ export function takenDetailsFor(context: EmailFieldContext, details: string | nu
   return context === "admin" && details ? details : null;
 }
 
-export type EmailAvailability ={ available: true; message: null } | { available: false; message: string };
+export type EmailAvailability ={ available: true; message: null } | { available: false; message: string; details?: string | null };
 
 /** Live check for signed-in forms. `ref` is the record being edited, so a person's own email is not flagged. */
 export async function checkEmailAvailable(email: string, kind: IdentityKind, ref?: string | null): Promise<EmailAvailability> {

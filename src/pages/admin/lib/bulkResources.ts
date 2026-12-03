@@ -42,7 +42,7 @@ export async function bulkAdmin<T>(action: string, data: Record<string, unknown>
 }
 export async function listResources(unit: string | null): Promise<Resource[]> {
   const result = await supabase.rpc("lms_bulk_resources", { p_unit: unit });
-  if (result.error) throw new Error(result.error.message);
+  if (result.error) throw new Error(result.error.message, { cause: result.error });
   return result.data as Resource[];
 }
 export async function downloadResource(path: string, name: string) {

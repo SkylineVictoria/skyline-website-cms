@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { reportFunctionError, reportIfFunctionFailed } from "@/lib/functionErrorReport";
+import { FRIENDLY_ERROR, friendlyErrorBody, logTechnicalError } from "@/lib/dbErrors";
 
 /**
  * Single shared Supabase client for the whole app (singleton).
@@ -17,6 +18,35 @@ if (!supabaseUrl || !supabaseAnonKey) {
 /** Reports an Edge Function 5xx seen outside the shared client (raw fetch / XHR callers), as an anonymous or signed-in reporter. */
 export function reportFunctionFailure(name: string, status: number, errorText: string, authorization?: string | null): void {
   reportFunctionError(name, status, errorText, { supabaseUrl, apikey: supabaseAnonKey, authorization });
+}
+
+/** FRIENDLY-ERRORS (2026-12-03): data, file and Edge Function answers get friendly error text (src/lib/dbErrors.ts); sign-in answers do not. */
+const FRIENDLY_AREA = /\/(rest|storage|functions)\/v1\//;
+// A page being left (reload, link, sign-out redirect) cuts its requests off: that is not a failure to report. Reset when it is shown again (back / forward cache).
+let leavingPage = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { leavingPage = true; });
+  window.addEventListener("beforeunload", () => { leavingPage = true; });
+  window.addEventListener("pageshow", () => { leavingPage = false; });
+}
+const apiPath = (url: string) => { try { return new URL(url).pathname; } catch { return url.split("?")[0]; } };
+
+/** A failed answer whose error text is system wording: the same status and headers, the body's message made friendly, the original logged. */
+async function friendlyFailure(url: string, response: Response): Promise<Response> {
+  if (!(response.headers.get("Content-Type") ?? "").includes("json")) {
+    if (response.status < 500) return response;  // rule-policy: technical friendly-errors only gateway 5xx text pages are replaced
+    // A gateway's HTML / text error page (502, 504): never shown as it is.
+    logTechnicalError(`${response.status} ${apiPath(url)}`, await response.clone().text().catch(() => ""));  // rule-policy: technical friendly-errors the raw gateway page goes to the console
+    return new Response(JSON.stringify({ code: `HTTP${response.status}`, message: FRIENDLY_ERROR, details: null, hint: null }), { status: response.status, statusText: response.statusText, headers: { "Content-Type": "application/json" } });  // rule-policy: technical friendly-errors the friendly body keeps the HTTP status
+  }
+  let body: unknown;
+  try { body = await response.clone().json(); } catch { return response; }
+  const friendly = friendlyErrorBody(body);
+  if (!friendly) return response;
+  logTechnicalError(`${response.status} ${apiPath(url)}`, body);
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Length");
+  return new Response(JSON.stringify(friendly), { status: response.status, statusText: response.statusText, headers });
 }
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
@@ -37,11 +67,21 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
         const limit = AbortSignal.timeout(20000);
         signal = signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, limit]) : signal ?? limit;
       }
-      const response = await fetch(input, { ...init, headers, signal });
+      const friendlyArea = FRIENDLY_AREA.test(rawUrl);
+      let response: Response;
+      try {
+        response = await fetch(input, { ...init, headers, signal });
+      } catch (cause) {
+        // FRIENDLY-ERRORS: a dropped connection on a data call reads "Couldn't load this page..." instead of "TypeError: Failed to fetch".
+        // Auth calls keep the network error (the library retries on it); a caller's own abort stays an abort.
+        if (!friendlyArea || leavingPage || (cause instanceof DOMException && cause.name === "AbortError" && init?.signal?.aborted)) throw cause;
+        logTechnicalError(`request failed: ${apiPath(rawUrl)}`, cause);
+        return new Response(JSON.stringify({ code: "NETWORK", message: FRIENDLY_ERROR, details: null, hint: null, technical: String(cause) }),
+          { status: 503, headers: { "Content-Type": "application/json" } });  // rule-policy: technical friendly-errors a dropped connection answers as a 503
+      }
       // An Edge Function that answered 5xx / 546 is reported for the daily health check (2026-11-20), as the same signed-in person.
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      reportIfFunctionFailed(url, response, { supabaseUrl, apikey: supabaseAnonKey, authorization: headers.get("Authorization") });
-      return response;
+      reportIfFunctionFailed(rawUrl, response, { supabaseUrl, apikey: supabaseAnonKey, authorization: headers.get("Authorization") });
+      return friendlyArea && !response.ok ? friendlyFailure(rawUrl, response) : response;
     },
   },
   auth: {

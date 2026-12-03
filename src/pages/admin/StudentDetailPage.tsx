@@ -17,6 +17,7 @@ import StudentProgressPanel from "@/pages/admin/assessments/panels/StudentProgre
 import { AgencyStatusBadge, ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
 import ApplicationsList from "@/pages/admin/components/ApplicationsList";
 import ReAddToIntake from "@/pages/admin/components/ReAddToIntake";
+import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import DeleteForTesting from "@/pages/admin/components/DeleteForTesting";
 import { ListMessage } from "@/pages/admin/components/ListControls";
 import { getStudent, sendStudentInvitation, studentLoginLabel, type StudentDetail } from "@/pages/admin/lib/businessData";
@@ -62,8 +63,10 @@ export default function StudentDetailPage() {
   const [enrolmentRows, setEnrolmentRows] = useState<EnrolmentRow[]>([]);
   useEffect(() => {
     let live = true;
-    void listQualifications({ studentId: id }).then((rows) => { if (live) { setQuals(rows); setTabState((t) => t ?? (rows.length ? "qualification" : "profile")); } },
-      () => { if (live) { setQuals([]); setTabState((t) => t ?? "profile"); } });
+    // ENROL-IN-BATCH (owner, 2026-12-03: "a student with no batch lands on Qualification"): the page always opens on Qualification, where
+    // a student with no batch gets Enrol in batch.
+    void listQualifications({ studentId: id }).then((rows) => { if (live) { setQuals(rows); setTabState((t) => t ?? "qualification"); } },
+      () => { if (live) { setQuals([]); setTabState((t) => t ?? "qualification"); } });
     // the list row (intake, agent, USI, expected end) the Qualification card shows
     // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
     void supabase.rpc("enrolments_workspace").then(({ data }) => { if (live) setEnrolmentRows(((data ?? []) as EnrolmentRow[]).filter((r) => r.studentId === id)); });
@@ -159,9 +162,16 @@ export default function StudentDetailPage() {
         : <Card className="p-5" data-testid="student-qualifications">
           {quals === null ? <p className="text-sm text-foreground-500">Loading…</p> : <>
           {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
-          <p className="text-sm font-semibold text-foreground-900">Not enrolled in a course yet</p>
-          <p className="mt-1 text-sm text-foreground-600">A Qualification is created when an application is marked Enrolled, or with Enrol in course.</p>
-          <div className="mt-3"><ReAddToIntake studentId={id} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /></div></>}
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xl text-primary-700"><i className="ri-team-line" aria-hidden="true" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-foreground-900">Not in a batch yet</p>
+              {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+              <p className="mt-0.5 text-sm text-foreground-600">Enrol the student in their course's batch: the PreReq run first when the course has one, then a Regular start.</p>
+            </div>
+            {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+            <EnrolInBatch studentId={id} onProfile={() => setTab("profile")} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} />
+          </div></>}
         </Card>)
       : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} />
       : tab === "progress" ? <>

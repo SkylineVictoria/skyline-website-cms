@@ -139,6 +139,14 @@ begin
  perform pg_temp.chk('3', 'the dependent unit starts after the prerequisite batch ends', exists (select 1 from public.batch_allocations a join public.intake_batch_units b on b.id = a.batch_id where a.enrolment_id = eB and a.unit_id = bq and b.start_date > (select end_date from public.intake_batch_units where id = b_bp)));
  perform pg_temp.chk('20', 'one student can hold enrolments in two courses at once, independently', (select count(*) from public.intake_enrolments where student_id = (select student_id from public.intake_enrolments where id = eB) and status = 'active') = 2);
 
+ -- REGULAR-GUARD-UNIT-BATCH-FIX (20261203170000): a signed-in change to a unit batch passes regular_master_guard (it read class_sessions' unit_batch_id)
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ begin
+   update public.intake_batch_units set status = status where id = b_bp; t := 'accepted';
+ exception when others then t := sqlerrm;
+ end;
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('31', 'a signed-in change to a unit batch is not broken by the Regular master guard', t = 'accepted', t);
  -- 18 / 26 / 27 / 30: all units completed -> nothing left to place; reporting guards still clean; enrolment type unchanged.
  select id into v_loc from public.locations limit 1;
  if v_loc is null then begin insert into public.locations(name) values ('ZZ CE location') returning id into v_loc; exception when others then perform pg_temp.chk('18', 'fixture: a location could not be created: ' || sqlerrm, false); end; end if;
@@ -558,7 +566,7 @@ begin
    and v_me->'units'->0->>'type' = 'prerequisite' and (v_me->'units'->0->>'attended')::int = 1 and v_me->'units'->0->'classes'->0->>'mark' = 'late', left(v_me::text, 300));
   perform set_config('request.jwt.claims', '', true);
   -- CATCH-UP-EDIT (owner 2026-12-02): a catch-up unit's dates and weekly classes change; held classes stay, the new ones follow the week
-  declare kc uuid; uc uuid; wd int := extract(isodow from v_today + 2)::int; v_wk jsonb; v_held uuid; v_exp int; v_e text; begin
+  declare kc uuid; uc uuid; wd int := extract(isodow from v_today + 2)::int; v_wk jsonb; v_held uuid; v_exp int; v_e text; v_end date; begin
    insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
     values (ia, 'ZZCU', 'ZZ CE catch-up', cB, 'catch_up', 'voe', ga, 'running', v_today - 1) returning id into kc;
    insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (kc, bq, 'catchup', cB, v_today - 1, v_today + 6) returning id into uc;
@@ -566,26 +574,31 @@ begin
     values (v_today - 1, '14:00', '16:00', 'theory', bq, 'scheduled', v_tr, v_room, uc, ia, kc) returning id into v_held;
    insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, room_id, unit_batch_id, intake_id, batch_id)
     values (v_today + 3, '14:00', '16:00', 'theory', bq, 'scheduled', v_tr, v_room, uc, ia, kc);
-   v_wk := jsonb_build_array(jsonb_build_object('weekday', wd, 'start', '17:00', 'end', '19:00', 'type', 'practical', 'roomId', v_room, 'trainerId', v_tr));
+   v_wk := jsonb_build_array(jsonb_build_object('weekday', wd, 'start', '06:00', 'end', '08:00', 'type', 'practical', 'roomId', v_room, 'trainerId', v_tr));
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
    perform pg_temp.chk('catch-up-edit', 'the unit''s week is read back from its classes',
     jsonb_array_length(public.catch_up_unit_get(uc)->'week') = 1 and (public.catch_up_unit_get(uc)->>'firstHeld')::date = v_today - 1);
-   begin perform public.catch_up_unit_edit(uc, v_today + 1, v_today + 20, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   begin perform public.catch_up_unit_edit(uc, v_today + 1, null, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
    perform pg_temp.chk('catch-up-edit', 'the start can''t move after a class already held', v_e like 'Classes were already held from%', v_e);
-   r := public.catch_up_unit_edit(uc, v_today - 1, v_today + 20, v_wk);
-   select count(*) into v_exp from generate_series(v_today + 1, v_today + 20, interval '1 day') x where extract(isodow from x)::int = wd
+   -- CATCH-UP-END-FROM-HOURS (20261203130000): the end date follows from the hours left and the week; a chosen other end is refused
+   v_end := (public.catch_up_unit_plan(uc, v_today - 1, v_wk)->>'end')::date;
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, v_end + 7, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-edit', 'a chosen end date other than the one the hours give is refused', v_end is not null and v_e like 'The end date follows from the%', v_e);
+   r := public.catch_up_unit_edit(uc, v_today - 1, null, v_wk);
+   select count(*) into v_exp from generate_series(v_today + 1, v_end, interval '1 day') x where extract(isodow from x)::int = wd
      and not exists (select 1 from public.academic_breaks h where x::date between h.start_date and h.end_date and (h.course_id is null or h.course_id = cB));
    perform pg_temp.chk('catch-up-edit', 'held class kept, old future class gone, new classes on the new week, unit dates moved',
     exists (select 1 from public.class_sessions where id = v_held) and (r->>'removed')::int = 1 and (r->>'made')::int = v_exp
-    and not exists (select 1 from public.class_sessions s where s.unit_batch_id = uc and s.session_date > v_today and (s.start_time <> '17:00' or extract(isodow from s.session_date)::int <> wd))
-    and (select end_date from public.intake_batch_units where id = uc) = v_today + 20 and (select end_date from public.intake_batches where id = kc) = v_today + 20, r::text);
+    and not exists (select 1 from public.class_sessions s where s.unit_batch_id = uc and s.session_date > v_today and (s.start_time <> '06:00' or extract(isodow from s.session_date)::int <> wd))
+    and (select end_date from public.intake_batch_units where id = uc) = v_end and (select end_date from public.intake_batches where id = kc) = v_end, r::text);
    -- the trainer is busy elsewhere at the new time
    insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
     values (v_today + 22 + ((wd - extract(isodow from v_today + 22)::int + 7) % 7), '18:00', '20:00', 'theory', bp, 'scheduled', v_tr, ua, ia, pa);
-   begin perform public.catch_up_unit_edit(uc, v_today - 1, v_today + 40, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   -- the new time: the same weekday, 18:30 to 20:30 (the unit's own classes are at 06:00 now, so the busy class above does not touch them)
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, null, jsonb_set(jsonb_set(v_wk, '{0,start}', '"18:30"'), '{0,end}', '"20:30"')); v_e := 'none'; exception when others then v_e := sqlerrm; end;
    perform pg_temp.chk('catch-up-edit', 'a busy trainer is refused', v_e like 'A trainer is already teaching%', v_e);
    perform set_config('request.jwt.claims', '', true);
-   begin perform public.catch_up_unit_edit(uc, v_today - 1, v_today + 20, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   begin perform public.catch_up_unit_edit(uc, v_today - 1, null, v_wk); v_e := 'none'; exception when others then v_e := sqlerrm; end;
    perform pg_temp.chk('catch-up-edit', 'only an Admin or RTO Manager edits', v_e like 'Only an Admin or RTO Manager%', v_e);
   end;
   -- CLASS-DELIVERY (owner 2026-12-02): a final result waits until SLIT has delivered the unit's hours (Class done); student attendance does not matter
@@ -809,11 +822,36 @@ begin
  exception when others then
   perform pg_temp.chk('batches-follow-master', 'scenario ran', false, sqlerrm);
  end;
+ -- INTAKE-NAME-LIVE-ONLY (owner 2026-12-03): an archived intake's name can be used again; a live duplicate is refused in words
+ declare n1 uuid; n2 uuid; v_e text; begin
+  insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-name', 'zz-ce-name', 'ZZCEN', 'ZZ CE name course', 'Draft');
+  insert into public.course_intakes(course_id, start_date, name) values ('zz-ce-name', current_date + 5, 'ZZ CE same name') returning id into n1;
+  update public.course_intakes set archived_at = now() where id = n1;
+  insert into public.course_intakes(course_id, start_date, name) values ('zz-ce-name', current_date + 6, 'ZZ CE same name') returning id into n2;
+  perform pg_temp.chk('intake-name', 'an archived intake''s name can be used again', n2 is not null);
+  -- INTAKE-GROUP-NEEDS-MEMBER (owner 2026-12-03): a dated (not ongoing) intake with no members gets no Microsoft 365 group yet
+  insert into public.intake_groups(intake_id, mail_nickname) values (n2, 'zzce-name-' || left(replace(n2::text, '-', ''), 6)) on conflict (intake_id) do nothing;
+  perform pg_temp.chk('intake-group', 'an intake with no active member is not sent to Microsoft 365',
+   not (select ongoing from public.course_intakes where id = n2) and jsonb_array_length(public.intake_group_m365_work(n2)) = 0,
+   (select count(*)::text from public.intake_groups where intake_id = n2) || ' group rows; work ' || public.intake_group_m365_work(n2)::text);
+  begin update public.course_intakes set archived_at = null where id = n1; v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('intake-name', 'a live duplicate name is refused in words', v_e like 'This course already has an intake named "ZZ CE same name"%', v_e);
+ exception when others then
+  perform pg_temp.chk('intake-name', 'scenario ran', false, sqlerrm);
+ end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 
-select scenario, name, ok, detail from ce_results order by n;
-select count(*) filter (where ok) as passed, count(*) filter (where not ok) as failed, count(*) as total from ce_results;
+-- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
+-- "#" line, outside the plan, so it is reported but never counted as passed or failed.
+create temp table ce_tap as
+ select row_number() over (order by n) as k, r.* from ce_results r where r.name not like 'NOT RUN:%';
+select '1..' || count(*) from ce_tap;
+select case when ok then 'ok ' else 'not ok ' end || k || ' - ' || scenario || ': ' || name
+       || case when not ok and detail is not null then E'\n# ' || replace(left(detail, 300), E'\n', ' ') else '' end
+  from ce_tap order by k;
+select '# ' || scenario || ': ' || name || coalesce(' (' || detail || ')', '') from ce_results where name like 'NOT RUN:%' order by n;
+select '# passed ' || count(*) filter (where ok) || ', failed ' || count(*) filter (where not ok) || ' of ' || count(*) from ce_tap;
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

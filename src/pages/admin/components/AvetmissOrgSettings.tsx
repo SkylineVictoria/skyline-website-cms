@@ -6,6 +6,7 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { lookupAbnDetails } from "@/lib/signingApi";
 import { invokePortalUsers } from "@/pages/agency/lib/portalData";
 import type { AgencyAbnDetails } from "../../../../supabase/functions/_shared/validation/abn";
+import { dbErrorText, userErrorMessage } from "@/lib/dbErrors";
 
 /**
  * AVETMISS-UI (2026-11-25): Settings › Organisation › AVETMISS / NCVER. The training organisation details the NCVER files carry
@@ -172,7 +173,7 @@ export default function AvetmissOrgSettings() {
     for (const k of ORG_KEYS) if (org[k] !== savedOrg[k]) patch[k] = (k === "org_acn" ? org[k].replace(/\s/g, "") : org[k].trim()) || null;
     const { error: e } = await supabase.from("cms_settings").update(patch).eq("id", rowId);
     setBusy(false);
-    if (e) { push(e.message.includes("check") ? `The database refused a value: ${e.message}` : e.message, "error"); return; }
+    if (e) { push(/violates check constraint|_check\b/.test(dbErrorText(e)) ? "One of the values is not accepted. Check the fields and save again." : userErrorMessage(e), "error"); return; }
     const trimmed = Object.fromEntries(KEYS.map((k) => [k, values[k].trim()])) as Values;
     const orgTrim = Object.fromEntries(ORG_KEYS.map((k) => [k, k === "org_acn" ? org[k].replace(/\s/g, "") : org[k].trim()])) as OrgValues;
     setOrg(orgTrim); setSavedOrg(orgTrim);

@@ -183,7 +183,11 @@ select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'd
 
 -- ---------------------------------------------------------------- existing behaviour and the one-step CoE
 select pg_temp.as_postgres();
-select ok(pg_get_functiondef('public.trainer_session_attendance(uuid)'::regprocedure) !~ '''deferred''', 'PAUSE the attendance roster lists In Progress students only');
+-- PHASE4-REGISTERS (20261130060000): the markable roster comes from class_session_roll (In Progress students only); suspended and deferred
+-- students of the cohort are listed apart under offRegister, greyed out, so the trainer sees why they are missing.
+select ok(split_part(pg_get_functiondef('public.trainer_session_attendance(uuid)'::regprocedure), '''offRegister''', 1) !~ '''deferred'''
+  and pg_get_functiondef('public.trainer_session_attendance(uuid)'::regprocedure) ~ 'class_session_roll'
+  and pg_get_functiondef((select oid from pg_proc where proname = 'class_session_roll' and pronamespace = 'public'::regnamespace)) !~ '''deferred''', 'PAUSE the attendance roster lists In Progress students only');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000003', 'coe', 'E3333333', current_date, 'coe.pdf', encode(convert_to(E'%PDF-1.4
 1 0 obj<<>>endobj

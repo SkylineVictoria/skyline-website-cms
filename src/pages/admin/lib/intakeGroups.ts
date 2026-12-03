@@ -22,7 +22,7 @@ export interface GroupDetail extends GroupRow { canManage: boolean; members: Gro
 
 export async function intakeGroup<T>(action: string, data: Record<string, unknown> = {}): Promise<T> {
   const { data: out, error } = await supabase.rpc("intake_group", { p_action: action, p_data: data });
-  if (error) throw new Error(friendlyDbError(error.message));
+  if (error) throw new Error(friendlyDbError(error));
   return out as T;
 }
 

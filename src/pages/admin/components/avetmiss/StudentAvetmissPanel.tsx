@@ -8,6 +8,7 @@ import { avetmissLabel, avetmissOptions, useAvetmissCodes, type AvetmissCodeSet,
 import { usiState, type UsiState } from "@/lib/usi";
 import { DisabilityTypesInput, PriorEducationInput } from "./AvetmissInputs";
 import { parseCodeList, parsePriorEducation, priorEducationProblem, type PriorEducationRow } from "./avetmissValues";
+import { dbErrorText, userErrorMessage } from "@/lib/dbErrors";
 
 /**
  * AVETMISS-UI (2026-11-25, owner): a student's AVETMISS details on the CMS student page. Every code field with its label, missing
@@ -48,7 +49,7 @@ const FIELDS: Array<{ column: keyof Student; label: string; set?: AvetmissCodeSe
 const missingBadge = <span className="ml-2 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-2xs font-semibold uppercase text-amber-900">Missing</span>;
 const BOX = "rounded-md border border-background-300 bg-background-50 px-2 py-1 text-sm text-foreground-900 focus:border-primary-500 focus:outline-none";
 
-export default function StudentAvetmissPanel({ studentId }: { studentId: string }) {
+export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId: string; /** ENROL-IN-BATCH: told after every save (the Enrol in batch dialog checks again). */ onSaved?: () => void }) {
   const { codes, error: codesError } = useAvetmissCodes();
   const { push } = useToast();
   const [student, setStudent] = useState<Student | null>(null);
@@ -101,12 +102,13 @@ export default function StudentAvetmissPanel({ studentId }: { studentId: string 
     setBusy(key);
     try {
       const result = await work();
-      if (result && result.error) throw new Error(result.error.message);
+      if (result && result.error) throw new Error(result.error.message, { cause: result.error });
       push(done);
       setEditing(null);
       await load();
+      onSaved?.();
       return true;
-    } catch (e) { push(friendly(e instanceof Error ? e.message : "The change could not be saved."), "error"); return false; }
+    } catch (e) { push(e instanceof Error ? friendly(e) : "The change could not be saved.", "error"); return false; }
     finally { setBusy(""); }
   };
   const saveColumn = (column: keyof Student, value: string) =>
@@ -295,9 +297,10 @@ function CodeSelect({ label, set, codes, value, busy, onSave, optional = false }
 }
 
 /** Database refusals in plain words. */
-function friendly(message: string): string {
+function friendly(error: unknown): string {
+  const message = dbErrorText(error);
   if (/row-level security|permission denied/i.test(message)) return "You do not have permission to change this.";
   if (/_check|violates check/i.test(message)) return "That value is not accepted. Choose one from the list.";
   if (/duplicate key/i.test(message)) return "That entry is already recorded.";
-  return message;
+  return userErrorMessage(error);
 }

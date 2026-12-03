@@ -14,11 +14,25 @@ import { ENROLMENT_LABEL, ENROLMENT_ORDER, listStudents, PORTAL_ACCESS_LABEL, ty
 import { formatQualificationDate, listQualifications, openQualificationTasks, qualificationTone, type OpenQualificationTask } from "@/lib/qualification";
 import { mergeEnrolmentRows, TASK_FILTERS, type Row as EnrolmentRow } from "@/pages/admin/lms/enrolmentRows";
 import { canInvite, draftsOnly, mainApplication, studentDisabled, useStudentActions } from "./useStudentActions";
+import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
+import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
+import { ChangeStatusDialog } from "@/pages/admin/components/QualificationRecord";
+import { getQualification, type QualificationDetail } from "@/lib/qualification";
+import { useToast } from "@/pages/admin/components/toastContext";
+import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
+
+// STUDENTS-LIST-BATCHES (owner, 2026-12-03): "No batch" becomes an Assign batch button (the Enrol in batch popup: Regular / PreReq only,
+// CoE or VoE from the student); the Course · intake column becomes Batch (every batch the student is in, + Catch-up opens the catch-up
+// popup on the student page); the enrolment status is a drop-down (the Qualification status moves); Units shows the unit running now;
+// To do and Agent are removed; the sign-in link is always there (Invite / Resend, or Send sign-in link once they can sign in).
+interface Placement { batches: { id: string; name: string; type: string }[]; current: string[] }
+const BATCH_TONE: Record<string, string> = { regular: "border-primary-200 bg-primary-50 text-primary-800", prerequisite: "border-violet-200 bg-violet-50 text-violet-800", catch_up: "border-sky-200 bg-sky-50 text-sky-800" };
+const BATCH_KIND: Record<string, string> = { regular: "Regular", prerequisite: "PreReq", catch_up: "Catch-up" };
 
 type StatusTab = "all" | "not_enrolled" | "tentative" | "active" | "deferred" | "suspended" | "withdrawn" | "completed";
 // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): the list's tabs, chips and columns show what the database sends; no configurable value.
 const TABS: { id: StatusTab; label: string }[] = [
-  { id: "all", label: "All" }, { id: "not_enrolled", label: "Not enrolled yet" }, { id: "active", label: "In progress" }, { id: "tentative", label: "Pending" },
+  { id: "all", label: "All" }, { id: "active", label: "In progress" }, { id: "tentative", label: "Pending" },
   { id: "deferred", label: "Deferred" }, { id: "suspended", label: "Suspended" }, { id: "withdrawn", label: "Cancelled" }, { id: "completed", label: "Completed" },
 ];
 const ACCESS_TONE: Record<PortalAccess, string> = { active: "border-emerald-200 bg-emerald-50 text-emerald-800", invited: "border-sky-200 bg-sky-50 text-sky-800",
@@ -38,6 +52,38 @@ const nameOf = (i: Item) => i.student?.name || i.enrolment?.studentName || "";
 const accessOf = (i: Item): PortalAccess | null => (i.student ? (studentDisabled(i.student) ? "disabled" : i.student.portalAccess ?? "not_invited") : null);
 const courseOf = (i: Item) => i.enrolment?.courseCode ?? (i.student ? mainApplication(i.student)?.course ?? i.student.applicationRows?.[0]?.course ?? null : null);
 const agentOf = (i: Item) => i.enrolment?.agentName ?? i.student?.agentName ?? null;
+
+/** Every live batch place per enrolment (batch names and kinds) and the units running today. */
+async function loadPlacements(): Promise<Map<string, Placement>> {
+  // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value.
+  const { data: places } = await supabase.from("batch_students").select("enrolment_id, batch_id, unit_id").is("archived_at", null).is("left_on", null).limit(20000);
+  const rows = (places ?? []) as { enrolment_id: string; batch_id: string; unit_id: string | null }[];
+  const ids = [...new Set(rows.map((r) => r.batch_id))];
+  if (!ids.length) return new Map();
+  const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const [{ data: batches }, { data: running }] = await Promise.all([
+    supabase.from("intake_batches").select("id, name, cohort_type").in("id", ids),
+    supabase.from("intake_batch_units").select("batch_id, unit_id").in("batch_id", ids).lte("start_date", today).gte("end_date", today)]);
+  const runningUnits = (running ?? []) as { batch_id: string; unit_id: string }[];
+  const unitIds = [...new Set(runningUnits.map((r) => r.unit_id))];
+  const { data: units } = unitIds.length ? await supabase.from("cms_course_units").select("id, code").in("id", unitIds) : { data: [] };
+  const code = new Map(((units ?? []) as { id: string; code: string }[]).map((u) => [u.id, u.code]));
+  const batch = new Map(((batches ?? []) as { id: string; name: string; cohort_type: string }[]).map((b) => [b.id, b]));
+  const now = new Set(runningUnits.map((r) => `${r.batch_id}:${r.unit_id}`));
+  const out = new Map<string, Placement>();
+  for (const r of rows) {
+    const b = batch.get(r.batch_id);
+    if (!b) continue;
+    const p = out.get(r.enrolment_id) ?? { batches: [], current: [] };
+    if (!p.batches.some((x) => x.id === b.id)) p.batches.push({ id: b.id, name: b.name, type: b.cohort_type });
+    const c = r.unit_id && now.has(`${r.batch_id}:${r.unit_id}`) ? code.get(r.unit_id) : undefined;
+    if (c && !p.current.includes(c)) p.current.push(c);
+    out.set(r.enrolment_id, p);
+  }
+  const order = ["regular", "prerequisite", "catch_up"];
+  for (const p of out.values()) p.batches.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name));
+  return out;
+}
 
 async function loadAllStudents(): Promise<StudentRow[]> {
   const out: StudentRow[] = [];
@@ -75,6 +121,13 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
   const [page, setPage] = useState(0);
   const [menuFor, setMenuFor] = useState("");
   const [statusFor, setStatusFor] = useState<StudentRow | null>(null);
+  const [assignFor, setAssignFor] = useState("");
+  const [placements, setPlacements] = useState<Map<string, Placement>>(new Map());
+  const [moveMenu, setMoveMenu] = useState<{ key: string; q: QualificationDetail | null } | null>(null);
+  const [changing, setChanging] = useState<{ q: QualificationDetail; to: string } | null>(null);
+  const [linkBusy, setLinkBusy] = useState("");
+  const [unitsFor, setUnitsFor] = useState<{ enrolmentId: string; studentId: string; name: string } | null>(null);
+  const { push } = useToast();
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -92,6 +145,7 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
       ...TASK_FILTERS.map(({ kind }) => openQualificationTasks(kind)),
     ] as const);
     if (mine !== request.current) return;
+    void loadPlacements().then((m) => { if (mine === request.current) setPlacements(m); }, () => undefined);
     setStudents(s.status === "fulfilled" ? s.value : []);
     setEnrolments(mergeEnrolmentRows(e.status === "fulfilled" ? e.value : [], q.status === "fulfilled" ? q.value : []));
     setNoIntake(new Map((w.status === "fulfilled" ? w.value : []).map((r) => [r.student_id, { reason: r.reason, course: r.course_code }])));
@@ -152,7 +206,7 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
   const enrolledTodo = (items ?? []).filter(needsAttention).length;
   const chips = [
     { id: "attention", label: "Needs attention", count: enrolledTodo, on: attention, toggle: () => setParam("attention", attention ? "" : "1"), testid: "filter-attention" },
-    { id: "nointake", label: "No intake", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
+    { id: "nointake", label: "No batch", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
     ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => setParam("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
   ];
   const waiting = task ? (tasks[task.kind] ?? []).filter((x) => !x.enrolmentId) : [];
@@ -160,6 +214,14 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
     <button type="button" onClick={() => { setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : false })); setPage(0); }} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-foreground-900">
       {label}{sort.key === k ? <i className={sort.desc ? "ri-arrow-down-s-line" : "ri-arrow-up-s-line"} aria-hidden="true" /> : null}</button></th>;
 
+  /** Invite / Resend the sign-in invitation; once the student can sign in, email them a link to set a new password (they forgot it). */
+  const signInLink = async (s: StudentRow, acc: PortalAccess | null) => {
+    if (acc !== "active") { await actions.invite(s); return; }
+    setLinkBusy(s.id);
+    const { error: e } = await supabase.auth.resetPasswordForEmail(s.email, { redirectTo: portalPasswordResetUrl() });
+    setLinkBusy("");
+    if (e) push(e.message, "error"); else push(`Sign-in link sent to ${s.email}.`);
+  };
   const rowMenu = (i: Item) => {
     const s = i.student;
     if (!s) return [];
@@ -178,7 +240,7 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
   };
 
   return (
-    <div className="space-y-4" onClick={() => setMenuFor("")}>
+    <div className="space-y-4" onClick={() => { setMenuFor(""); setMoveMenu(null); }}>
       <section className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm">
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="Status">
           {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-testid={`students-tab-${t.id}`} onClick={() => setParam("status", t.id === "all" ? "" : t.id)}
@@ -231,52 +293,108 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
         </div>
         <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm" aria-label="Students">
           <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>
-            {head("student", "Student")}{head("course", "Course · intake")}{head("status", "Status")}{head("units", "Units")}{head("todo", "To do")}{head("access", "Sign-in")}{head("agent", "Agent")}<th className="w-10" />
+            {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+            {head("student", "Student")}{head("course", "Batch")}{head("status", "Student status")}<th className="px-3 py-2 font-semibold uppercase">Application</th>{head("units", "Units")}{head("access", "Sign-in")}<th className="w-10" />
           </tr></thead>
-          <tbody>{!items ? <tr><td colSpan={8} className="p-8 text-center text-sm text-foreground-500">Loading students…</td></tr> : slice.map((i, n) => {
+          <tbody>{!items ? <tr><td colSpan={7} className="p-8 text-center text-sm text-foreground-500">Loading students…</td></tr> : slice.map((i, n) => {
             const s = i.student, e = i.enrolment;
             const g = groupOf(i);
             const newGroup = group !== "none" && (n === 0 || groupOf(slice[n - 1]) !== g);
             const acc = accessOf(i);
             const app = s ? mainApplication(s) : null;
+            // STUDENTS-APP-DROPDOWN: the application the drop-down changes (a draft too, when the student has only drafts)
+            const appRow = app ?? s?.applicationRows?.[0] ?? null;
             const off = s ? studentDisabled(s) : false;
-            const todo = todoOf(e);
+            const place = e ? placements.get(e.id) : undefined;
             const pct = e?.unitsTotal ? Math.round((e.unitsDone / e.unitsTotal) * 100) : 0;
             const lone = noIntake.get(i.studentId);
             const menu = rowMenu(i);
             return <Fragment key={i.key}>
-              {newGroup ? <tr className="bg-background-100/70"><td colSpan={8} className="px-3 py-1.5 text-xs font-bold text-foreground-800">{g} <span className="font-normal text-foreground-500">({ordered.filter((x) => groupOf(x) === g).length})</span></td></tr> : null}
+              {newGroup ? <tr className="bg-background-100/70"><td colSpan={7} className="px-3 py-1.5 text-xs font-bold text-foreground-800">{g} <span className="font-normal text-foreground-500">({ordered.filter((x) => groupOf(x) === g).length})</span></td></tr> : null}
               <tr onClick={() => open(i)} data-testid="students-row" className={`cursor-pointer border-t border-background-100 hover:bg-primary-50 ${off ? "bg-background-100/60 opacity-70" : ""}`}>
                 <td className="px-3 py-2">
                   <span className="font-semibold text-foreground-950">{nameOf(i) || <span className="italic text-foreground-500">Name not read from passport yet</span>}</span>
                   {e?.studentNumber ? <span className="ml-1 text-xs text-foreground-500">{e.studentNumber}</span> : null}
                   {s ? <span onClick={(ev) => ev.stopPropagation()}><PersonMessageIcon phone={s.phone} name={s.name} email={s.email} /></span> : null}
+                  {/* // rule-policy: technical no-batch-label 2026-12-03 owner (NO-BATCH-LABEL): the badge reads "No batch"; label only, no configurable value. */}
                   {e?.onCatchUp ? <span className="ml-1.5 rounded-full bg-sky-100 px-1.5 text-[11px] font-semibold text-sky-800">Catch-up</span> : null}
-                  {lone ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title={lone.reason === "not_placed" ? `enrolled${lone.course ? ` in ${lone.course}` : ""}, not placed in an intake` : "not enrolled in a course"}>No intake</span> : null}
+                  {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+                  {/* // rule-policy: technical students-app-status-all 2026-12-03 owner (STUDENTS-APP-STATUS-ALL): every application status listed, only the moves the status rules allow can be picked; Assign batch only for an Active application. No configurable value. */}
+                  {lone && ((s?.applicationRows ?? []).length === 0 || app?.status === "enrolled" || app?.status === "active") ? <button type="button" data-testid="students-assign-batch" onClick={(ev) => { ev.stopPropagation(); setAssignFor(i.studentId); }}
+                    /* // rule-policy: technical students-app-status-all 2026-12-03 owner (STUDENTS-APP-STATUS-ALL): Assign batch only for an Active application; wording only, no configurable value. */
+                    title={lone.reason === "not_placed" ? `enrolled${lone.course ? ` in ${lone.course}` : ""}, not placed in a batch` : "not enrolled in a course yet"}
+                    className="ml-1.5 inline-flex items-center gap-1 rounded-full border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-user-add-line" aria-hidden="true" />Assign batch</button> : null}
                   <div className="truncate text-xs text-foreground-500">{s?.email || e?.email || ""}</div>
                 </td>
-                <td className="px-3 py-2 text-xs"><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>
-                  <div className="max-w-[14rem] truncate text-foreground-500">{e ? e.homeCohort ?? "No intake" : app ? "from the application" : "no application"}</div></td>
-                <td className="px-3 py-2" onClick={(ev) => { if (!e) ev.stopPropagation(); }}>
-                  {e ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${qualificationTone(e.status)}`}>{e.label}</span>
+                <td className="px-3 py-2 text-xs" onClick={(ev) => { if (place?.batches.length) ev.stopPropagation(); }}><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>
+                  {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+                  {place?.batches.length ? <div className="mt-0.5 flex max-w-[18rem] flex-wrap gap-1">{place.batches.map((b) => <span key={b.id} title={`${BATCH_KIND[b.type] ?? b.type} · ${b.name}`}
+                    className={`max-w-[17rem] truncate rounded border px-1.5 py-px text-[10px] font-semibold ${BATCH_TONE[b.type] ?? "border-background-300 bg-background-100"}`}>{BATCH_KIND[b.type] ?? b.type} · {b.name}</span>)}</div>
+                    : <div className="text-foreground-500">{e ? "no batch" : app ? "from the application" : "no application"}</div>}
+                  {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+                  {e && ["active", "tentative"].includes(e.status) && place?.batches.length ? <button type="button" onClick={(ev) => { ev.stopPropagation(); navigate(`/admin/students/${i.studentId}?enrolment=${e.id}&catchup=1`); }}
+                    className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-sky-700 hover:underline"><i className="ri-add-line" aria-hidden="true" />Catch-up batch</button> : null}</td>
+                <td className="relative px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
+                  {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                  {e ? <button type="button" aria-haspopup="listbox" aria-expanded={moveMenu?.key === i.key} data-testid="students-status-menu"
+                    /* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */
+                    onClick={() => { if (moveMenu?.key === i.key) { setMoveMenu(null); return; } setMoveMenu({ key: i.key, q: null }); void getQualification(e.id).then((q) => setMoveMenu((m) => (m?.key === i.key ? { key: i.key, q } : m)), (err) => { setMoveMenu(null); push(err instanceof Error ? err.message : String(err), "error"); }); }}
+                    className="inline-flex w-36 items-center justify-between gap-1 rounded-md border border-background-300 bg-white px-2 py-1 text-left text-xs font-semibold text-foreground-900 shadow-sm hover:border-primary-400">
+                    {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                    <span className="inline-flex min-w-0 items-center gap-1.5"><span className={`h-2.5 w-2.5 shrink-0 rounded-full border ${qualificationTone(e.status)}`} /><span className="truncate">{e.label}</span></span>
+                    <i className="ri-arrow-down-s-line text-foreground-500" aria-hidden="true" /></button>
+                    // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value.
                     : s && off ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE.disabled}`}>Switched off</span>
-                    : s && draftsOnly(s) ? <Link to={`/admin/applications/${s.applicationRows![0].id}`} className="text-xs font-semibold text-primary-700 hover:underline">Draft · finish application</Link>
-                    : s && app ? <SearchableSelect aria-label={`Status for ${s.name || s.email}`} value={app.status} disabled={actions.busyId === s.id} onChange={(ev) => actions.pickStatus(s, ev.target.value)}
-                        className={`max-w-[12rem] cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-semibold ${APP_TONE}`}>
-                        <option value={app.status}>{actions.busyId === s.id ? "Saving…" : actions.statusLabel(app.status)}</option>
-                        {actions.movesFrom(app.status).map((a) => <option key={a.action} value={a.to ?? ""}>{a.to === "active" ? "Active (choose intake)" : actions.statusLabel(a.to ?? "")}</option>)}
-                        <option value="__inactive">Inactive (switch off student)</option></SearchableSelect>
-                    : <span className="rounded-full border border-background-300 bg-background-100 px-2 py-0.5 text-[11px] font-semibold text-foreground-600">No application</span>}
+                    : <span className="text-xs text-foreground-400">Not enrolled</span>}
+                  {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                  {moveMenu?.key === i.key ? <div role="listbox" className="absolute left-3 top-[calc(100%-4px)] z-30 w-44 overflow-hidden rounded-md border border-background-300 bg-white py-1 text-left shadow-lg">
+                    {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                    <p className="px-3 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground-500">Change to</p>
+                    {!moveMenu.q ? <p className="px-3 py-1.5 text-xs text-foreground-500">Loading…</p> : moveMenu.q.moves.length ? moveMenu.q.moves.map((m) => <button key={m.status} type="button" role="option" aria-selected={false}
+                      /* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */
+                      onClick={() => { const q = moveMenu.q as QualificationDetail; setMoveMenu(null); setChanging({ q, to: m.status }); }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-foreground-800 hover:bg-primary-50"><span className={`h-2.5 w-2.5 rounded-full border ${qualificationTone(m.status)}`} />{m.label}</button>)
+                      // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value.
+                      : <p className="px-3 py-1.5 text-xs text-foreground-500">No change from here.</p>}
+                  </div> : null}
                 </td>
-                <td className="px-3 py-2">{e ? <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-16 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></span>
-                  <span className="text-xs tabular-nums text-foreground-600">{e.unitsDone}/{e.unitsTotal}</span></span> : <span className="text-xs text-foreground-400">not enrolled</span>}</td>
-                <td className="px-3 py-2">{todo ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800" title={e ? [e.problems ? `${e.problems} problem${e.problems === 1 ? "" : "s"}` : "", e.openTasks ? `${e.openTasks} open task${e.openTasks === 1 ? "" : "s"}` : "", e.outsidePending ? `${e.outsidePending} aXcelerate unit${e.outsidePending === 1 ? "" : "s"} to decide` : ""].filter(Boolean).join(" · ") : ""}>{todo}</span> : <span className="text-xs text-foreground-400">—</span>}</td>
+                <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
+                  {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                  {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the application status is always a drop-down (drafts too; no application offers Start an application); only the moves the status rules allow can be picked. No configurable value. */}
+                  {s && appRow ? <SearchableSelect aria-label={`Application status for ${s.name || s.email}`} value={appRow.status} disabled={actions.busyId === s.id || off}
+                      onChange={(ev) => { const v = ev.target.value; if (v === "__finish") navigate(`/admin/applications/${appRow.id}`); else actions.pickStatus(s, v); }}
+                      className={`w-40 cursor-pointer rounded-md border px-2 py-1 text-xs font-semibold ${APP_TONE}`}>
+                      {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the current status and Finish the application for a draft; no configurable value. */}
+                      <option value={appRow.status}>{actions.busyId === s.id ? "Saving…" : actions.statusLabel(appRow.status)}</option>
+                      {appRow.status === "draft" ? <option value="__finish">Finish the application…</option> : null}
+                      {/* // rule-policy: technical students-app-dropdown 2026-12-03 owner (STUDENTS-APP-DROPDOWN): the application status is always a drop-down (drafts too; no application offers Start an application); only the moves the status rules allow can be picked. No configurable value. */}
+                      {actions.allStatuses.filter((x) => x.value !== appRow.status).map((x) => { const ok = actions.movesFrom(appRow.status).some((a) => a.to === x.value);
+                        return <option key={x.value} value={x.value} disabled={!ok} title={ok ? "" : `Not allowed from ${actions.statusLabel(appRow.status)} by the status rules (Manage Rules)`}>
+                          {x.label}{ok ? "" : " · not from here"}</option>; })}
+                      <option value="__inactive">Inactive (switch off student)</option></SearchableSelect>
+                    : s ? <SearchableSelect aria-label={`Application for ${s.name || s.email}`} value="" disabled={off}
+                      onChange={(ev) => { if (ev.target.value === "__start") navigate("/admin/applications/new"); }}
+                      className="w-40 cursor-pointer rounded-md border border-background-300 bg-white px-2 py-1 text-xs font-semibold text-foreground-500">
+                      <option value="">No application</option>
+                      <option value="__start">Start an application…</option></SearchableSelect>
+                    : <span className="text-xs text-foreground-400">No application</span>}
+                </td>
+                {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                <td className="px-3 py-2" onClick={(ev) => { if (e) { ev.stopPropagation(); setUnitsFor({ enrolmentId: e.id, studentId: i.studentId, name: nameOf(i) }); } }}>
+                  {e ? <button type="button" data-testid="students-units-open" title="See the units: Regular, PreReq and catch-up batches"
+                    className="group inline-flex flex-col items-start rounded-md px-1 py-0.5 text-left hover:bg-primary-50">
+                    <span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-16 rounded-full bg-background-200"><span className="block h-1.5 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></span>
+                      <span className="text-xs font-semibold tabular-nums text-primary-800 underline decoration-dotted underline-offset-2 group-hover:text-primary-900">{e.unitsDone} of {e.unitsTotal} finished</span></span>
+                    {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                    {place?.current.length ? <span className="mt-0.5 text-[11px] text-foreground-700"><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-green-500 align-middle" />Now: <b>{place.current.join(", ")}</b></span> : <span className="mt-0.5 text-[11px] text-foreground-400">no unit running today</span>}
+                  {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+                  </button> : <span className="text-xs text-foreground-400">not enrolled</span>}</td>
                 <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>{acc ? <span className="inline-flex flex-wrap items-center gap-1.5">
                   <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE[acc]}`}>{PORTAL_ACCESS_LABEL[acc]}</span>
-                  {s && canInvite(s) ? <button type="button" disabled={actions.busyId === s.id} onClick={() => void actions.invite(s)} className="text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50">{acc === "invited" ? "Resend" : "Invite"}</button> : null}
+                  {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+                  {s && s.email && acc !== "disabled" ? <button type="button" disabled={actions.busyId === s.id || linkBusy === s.id} onClick={() => void signInLink(s, acc)}
+                    className="text-xs font-semibold text-primary-700 hover:underline disabled:opacity-50">{linkBusy === s.id ? "Sending…" : acc === "active" ? "Send sign-in link" : acc === "invited" ? "Resend" : "Invite"}</button> : null}
                 </span> : <span className="text-xs text-foreground-400">—</span>}</td>
-                <td className="px-3 py-2 text-xs"><div className="text-foreground-800">{agentOf(i) ?? <span className="text-foreground-400">Not assigned</span>}</div>
-                  {s?.businessName ? <div className="truncate text-foreground-500">{s.businessName}</div> : null}</td>
                 <td className="relative px-2 py-2 text-right" onClick={(ev) => ev.stopPropagation()}>
                   {menu.length ? <button type="button" aria-label={`Actions for ${nameOf(i) || "student"}`} aria-haspopup="menu" aria-expanded={menuFor === i.key} data-testid="students-row-menu"
                     onClick={() => setMenuFor(menuFor === i.key ? "" : i.key)} className="rounded-md border border-background-300 px-2 py-0.5 font-bold text-foreground-600 hover:bg-background-100">⋯</button> : null}
@@ -289,7 +407,7 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
               </tr>
             </Fragment>;
           })}
-            {items && !slice.length ? <tr><td colSpan={8} className="p-8 text-center text-sm text-foreground-500">{items.length ? "No students match. Check the spelling, or choose another tab or filter." : "No students yet. Add a student, or import them from aXcelerate."}</td></tr> : null}</tbody>
+            {items && !slice.length ? <tr><td colSpan={7} className="p-8 text-center text-sm text-foreground-500">{items.length ? "No students match. Check the spelling, or choose another tab or filter." : "No students yet. Add a student, or import them from aXcelerate."}</td></tr> : null}</tbody>
         </table></div>
         {pages > 1 ? <div className="flex items-center justify-end gap-2 border-t border-background-200 px-3 py-2 text-xs">
           <button type="button" disabled={at === 0} onClick={() => setPage(at - 1)} className="rounded-md border border-background-300 px-2 py-1 font-semibold disabled:opacity-40">Previous</button>
@@ -307,6 +425,16 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
         </Modal>;
       })() : null}
       {actions.dialogs}
+      {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
+      {unitsFor ? <Modal open title={`Units · ${unitsFor.name || "Student"}`} width="max-w-6xl" onClose={() => { setUnitsFor(null); setReload((n) => n + 1); }}>
+        <div className="mb-2 flex justify-end"><Link to={`/admin/students/${unitsFor.studentId}?enrolment=${unitsFor.enrolmentId}`} className="inline-flex items-center gap-1 text-sm font-semibold text-primary-700 hover:underline">
+          <i className="ri-external-link-line" aria-hidden="true" />Open student page</Link></div>
+        {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+        <EnrolmentDetail key={unitsFor.enrolmentId} id={unitsFor.enrolmentId} compact onChanged={async () => { setReload((n) => n + 1); }} />
+      </Modal> : null}
+      {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
+      {assignFor ? <EnrolInBatch key={assignFor} studentId={assignFor} open onClose={() => setAssignFor("")} onDone={() => setReload((n) => n + 1)} /> : null}
+      {changing ? <ChangeStatusDialog q={changing.q} initial={changing.to} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); push(msg); setReload((n) => n + 1); }} /> : null}
     </div>
   );
 }

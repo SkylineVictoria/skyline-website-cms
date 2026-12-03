@@ -1679,3 +1679,10 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - Assessor rule (`asm_trainer_on_assignment`, `asm_can_assess`): on a per-student row the student's class trainer for the unit (`asm_qual_class_trainers`) or a named assessor. `asm_admin` assignment_create / auto_assign_set and `asm_assign_single_student` refuse API callers; the batch-date trigger is dropped.
 - Admin: `asm_qual_list`, `asm_qual_override`, `asm_qual_exclude`, `asm_qual_assessors` / `_set`, `asm_qual_preview(unit)`; students: `asm_student_assignment_for` (old link -> own row). `asm_qual_convert(apply)`: dry run (Admin) / apply (release role only; moves attempts with `asm.converting`).
 - The result-notice catch-up and the conversion are audited as system (actor-less audit rows are system actions only).
+
+## Hosted e2e fixes (20261203170000-20261203173000, released 2026-12-03)
+- 20261203170000_regular_guard_unit_batch_fix: regular_master_guard reads unit_batch_id through to_jsonb (the trigger also runs on intake_batch_units, which has no such column).
+- 20261203171000_asm_override_late_grace: public.asm_late_grace_days(assessment) (the assessment's grace days, 0-90, default 0); asm_student_dates_override uses it for from_qualification assignments.
+- 20261203172000_intake_name_live_only: course_intakes_name_no_duplicate covers unarchived intakes only; trigger course_intakes_name_check refuses a live duplicate with 23505 and a message.
+- 20261203173000_intake_group_needs_member: intake_group_m365_work / intake_groups_dispatch make an intake's Microsoft 365 group only once it has an active member (no ongoing-only exception).
+- 20261203190000_student_email_step_one_role (released 2026-12-03): find_student_by_email returns {"status": "in_use", "message", "detail"} when another role holds the email (email_used_where for a new enrollment_students row; detail for CMS staff only), so the email step and aa_email_one_role_guard agree.

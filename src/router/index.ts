@@ -1,6 +1,7 @@
 import { createElement, useEffect } from "react";
 import { createBrowserRouter, Outlet, useNavigate, type NavigateFunction } from "react-router-dom";
 import routes from "./config";
+import RouteErrorFallback from "@/components/base/RouteErrorFallback";
 
 let navigateResolver: (navigate: ReturnType<typeof useNavigate>) => void;
 
@@ -28,4 +29,4 @@ function RouterShell() {
  * A data router (not <BrowserRouter>), because only a data router provides useBlocker: that is what lets the CMS warn about unsaved
  * changes on the browser Back/Forward buttons and on programmatic navigation, not just on link clicks.
  */
-export const appRouter = createBrowserRouter([{ element: createElement(RouterShell), children: routes }], { basename: __BASE_PATH__ });
+export const appRouter = createBrowserRouter([{ element: createElement(RouterShell), errorElement: createElement(RouteErrorFallback), children: routes }], { basename: __BASE_PATH__ });

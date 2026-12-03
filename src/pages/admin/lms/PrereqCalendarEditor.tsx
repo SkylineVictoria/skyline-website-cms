@@ -29,7 +29,7 @@ interface Props {
   calendar: Calendar;
   /** In the course setup wizard: the step's label, and Next / Back. Without it the calendar shows on its own page (inline). */
   stepLabel?: string;
-  nextStep?: { label: string; onClick: () => void };
+  nextStep?: { label: string; onClick: (week?: WeekRow[]) => void };
   backStep?: { label: string; onClick: () => void };
   inline?: boolean;
   onClose?: () => void;
@@ -220,12 +220,13 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const footer = <div className="flex flex-wrap items-center justify-end gap-2">
     {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => { if (draft && units?.length) draft.onDraft(week); later(); }}>Save and finish later</Button> : null}
     {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
-    {nextStep && !asBatch ? <Button icon="ri-arrow-right-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
+    {nextStep && !asBatch ? <Button icon="ri-arrow-right-line" onClick={() => nextStep.onClick()}>{nextStep.label}</Button>
       : nextStep
       ? draft
         // rule-policy: technical wizard-temp 2026-12-02 owner (WIZARD-TEMP): in the wizard the week is kept, not saved, until Finish; fixed.
         ? <Button icon="ri-arrow-right-line" disabled={busy || (units !== null && units.length > 0 && problems.length > 0)}
-            onClick={() => { if (units?.length) draft.onDraft(week); nextStep.onClick(); }}>{nextStep.label}</Button>
+            // FINISH-LAST-WEEK (hosted e2e 2026-12-03): the week on screen goes to the next step too; the parent's kept copy updates only on its next render.
+            onClick={() => { if (units?.length) draft.onDraft(week); nextStep.onClick(units?.length ? week : undefined); }}>{nextStep.label}</Button>
       : <Button icon="ri-save-line" disabled={busy || (units !== null && units.length > 0 && (blocked && (dirty || !savedAt)))}
           onClick={() => { if (!units?.length || (savedAt && !dirty)) nextStep.onClick(); else void save().then((ok) => { if (ok) nextStep.onClick(); }); }}>{busy ? "Saving…" : nextStep.label}</Button>
       : asBatch ? <Button icon="ri-save-line" disabled={blocked || (!dirty && savedAt)} onClick={() => void save()}>{busy ? "Saving…" : `Save the ${calendar === "coe" ? "CoE" : "VoE"} PreReq batch week`}</Button> : null}

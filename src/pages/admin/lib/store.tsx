@@ -101,8 +101,11 @@ export function AdminStoreProvider({ children }: { children: ReactNode }) {
       ]).finally(() => window.clearTimeout(timer));
       if (result.isEmpty) {
         // First run: push the existing website content into the database.
+        // Without the sample courses (LAB-E2E 2026-12-03): courses are made through the course setup wizard with their AVETMISS
+        // values, and the AVETMISS publish guard refuses the samples, which made the whole first save fail on a fresh database.
         syncedRef.current = emptyAdminData();
-        setData(buildSeed());
+        const seed = buildSeed();
+        setData({ ...seed, courses: [], revisions: seed.revisions.filter((r) => r.entity !== "course") });
       } else {
         syncedRef.current = result.data;
         setData(result.data);

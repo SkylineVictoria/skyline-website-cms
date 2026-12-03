@@ -56,6 +56,8 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
 
   const checkEmail = useCallback(async (value: string): Promise<EmailAvailability> => {
     const result = await findStudentByEmail(value);
+    // STUDENT-EMAIL-STEP-ONE-ROLE: an email of another role is refused here with the save's own words, so the step and the save agree
+    if (result.status === "in_use") return { available: false, message: result.message, details: result.detail }; // rule-policy: technical student-email-step-one-role the live check shows the save's words; no configurable value.
     return result.status === "taken" || result.status === "student"
       ? { available: false, message: "A student with this email already exists. Start their application from Applications." }
       : { available: true, message: null };
@@ -110,6 +112,8 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
     const notes: string[] = [];
     try {
       const existing = await findStudentByEmail(address);
+      // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (owner 2026-12-03): Add refuses another role's email with the save's words; no configurable value.
+      if (existing.status === "in_use") { setError(existing.detail ? `${existing.message} ${existing.detail}` : existing.message); return; }
       if (existing.status !== "free") { setError("A student with this email already exists. Start their application from Applications."); return; }
       if (business.status !== "Active") {
         await setBusinessStatus(business.id, "Active");

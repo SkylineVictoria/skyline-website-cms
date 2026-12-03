@@ -1360,3 +1360,75 @@ test("find my documents: the detector asks whether the document is the student's
   assert.ok(score("IMG_2041.jpg") > score("IMG_2041.jpg", old), "newer first");
   assert.ok(score("icon.png", recent, 4_000) < score("IMG_2041.jpg"), "tiny images (icons) last");
 });
+
+import { FRIENDLY_ERROR, dbErrorText, friendlyErrorBody, isMissingDbObject, isTechnicalDbError, userErrorMessage } from "../src/lib/dbErrors.ts";
+test("FRIENDLY-ERRORS: system wording is replaced, messages written for people stay, codes and the raw text are kept", () => {
+  const schemaCache = { code: "PGRST202", message: "Could not find the function public.delivery_overview without parameters in the schema cache", details: "Searched for the function public.delivery_overview without parameters", hint: null };
+  const out = friendlyErrorBody(schemaCache)!;
+  assert.equal(out.message, FRIENDLY_ERROR);
+  assert.equal(out.code, "PGRST202", "the code stays for callers that check it");
+  assert.equal(out.details, null);
+  assert.match(String(out.technical), /delivery_overview/, "the raw text is kept for logs and mapping");
+  assert.ok(isMissingDbObject(out), "a missing function is still recognised by its code");
+  for (const raw of [
+    { code: "42883", message: "function public.x(uuid) does not exist" },
+    { code: "42P01", message: 'relation "public.x" does not exist' },
+    { code: "23505", message: 'duplicate key value violates unique constraint "intake_units_no_duplicate_unit"' },
+    { code: "23514", message: 'new row for relation "x" violates check constraint "x_check"' },
+    { code: "42501", message: "permission denied for function delivery_overview" },
+    { code: "57014", message: "canceling statement due to statement timeout" },
+    { code: "22P02", message: 'invalid input syntax for type uuid: "abc"' },
+    { code: "", message: "TypeError: Failed to fetch" },
+    { code: "P0001", message: "" },
+  ]) assert.ok(isTechnicalDbError(raw), raw.message || "(empty)");
+  for (const own of [
+    { code: "42501", message: "Only staff see Hours delivered." },
+    { code: "23514", message: "Enter the student's date of birth (AVETMISS)." },
+    { code: "P0001", message: "This student does not exist in this intake." },
+    { code: "40001", message: "Someone else changed this rule: reload and try again." },
+    { code: "23505", message: "This email already signs in to the portal." },
+  ]) {
+    assert.ok(!isTechnicalDbError(own), own.message);
+    assert.equal(friendlyErrorBody(own), null, "left as it is");
+  }
+  // PGRST116 keeps its details: maybeSingle() reads "0 rows" there.
+  assert.equal(friendlyErrorBody({ code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned", details: "The result contains 0 rows" })!.details, "The result contains 0 rows");
+  // Edge Function bodies: a machine code stays, a raw sentence is replaced, a body without text is the caller's.
+  assert.equal(friendlyErrorBody({ error: "email_taken" }), null);
+  assert.equal(friendlyErrorBody({ error: 'duplicate key value violates unique constraint "x"' })!.error, FRIENDLY_ERROR);
+  assert.equal(friendlyErrorBody({ ok: false, reason: "expired" }), null);
+  // Callers that map a refusal still see the raw text, through cause too.
+  const dup = friendlyErrorBody({ code: "23505", message: 'duplicate key value violates unique constraint "intake_units_no_duplicate_unit"' })!;
+  assert.match(dbErrorText(new Error(String(dup.message), { cause: dup })), /intake_units_no_duplicate_unit/);
+  const quiet = console.error; console.error = () => undefined;
+  try {
+    assert.equal(userErrorMessage(new Error("TypeError: Failed to fetch")), FRIENDLY_ERROR);
+    assert.equal(userErrorMessage(new Error("Choose a unit first.")), "Choose a unit first.");
+  } finally { console.error = quiet; }
+});
+
+import { extensionLabel, extensionOf, unitExtension, type ExtensionSource } from "../src/lib/assessment/extension.ts";
+test("ASM-EXTENSION-SHOW: an extension is a due date later than the student would have had; the reason goes to the hover text", () => {
+  const qual = (over: Partial<ExtensionSource>): ExtensionSource => ({ unitId: "u1", title: "CPCCPD2012 Workbook", dueAt: "2027-02-10T12:59:00Z", assignmentDueAt: null, fromQualification: true, override: true, reason: "Medical certificate", ...over });
+  // Qualification row: overridden and due after the unit's end (Melbourne day: 10 Feb 2027 23:59 AEDT)
+  const e = extensionOf(qual({}), "2027-01-29");
+  assert.equal(e?.dueDay, "2027-02-10");
+  assert.deepEqual(extensionLabel(e!), { text: "Assessment extended to 10/02/2027", hover: "Reason: Medical certificate" });
+  assert.equal(extensionOf(qual({ override: false }), "2027-01-29"), null, "unit dates only: no extension");
+  assert.equal(extensionOf(qual({}), "2027-02-10"), null, "an override due on the unit's last day is not an extension");
+  assert.equal(extensionOf(qual({ dueAt: "2027-01-20T12:59:00Z" }), "2027-01-29"), null, "an earlier due date is not an extension");
+  assert.equal(extensionOf(qual({}), null), null, "no unit end yet: nothing to compare with");
+  assert.equal(extensionOf(qual({ unitEnd: "2027-01-29" }), null)?.dueDay, "2027-02-10", "the row's own unit end (Qualification list) when the profile row has none");
+  assert.equal(extensionOf(qual({ unitEnd: "2027-02-10" }), "2027-01-29"), null, "the row's own unit end wins over the profile's");
+  assert.equal(extensionOf(qual({ dueAt: "2027-01-29T14:00:00Z" }), "2027-01-29")?.dueDay, "2027-01-30", "compared on the Melbourne day, not the UTC day");
+  // Older batch assignment: the student's own due date after the assignment's
+  const batch = qual({ fromQualification: false, override: false, assignmentDueAt: "2027-02-01T12:59:00Z", reason: null });
+  assert.equal(extensionLabel(extensionOf(batch, null)!).hover, "No reason recorded");
+  assert.equal(extensionOf({ ...batch, dueAt: "2027-02-01T12:59:00Z" }, null), null, "same as the class: not an extension");
+  // Two assessments in a unit: the latest extension, its title in the hover text
+  const two = [qual({}), qual({ title: "Practical", dueAt: "2027-02-20T12:59:00Z", reason: "Site closed" }), qual({ unitId: "u2" })];
+  const latest = unitExtension(two, "u1", "2027-01-29")!;
+  assert.equal(latest.dueDay, "2027-02-20");
+  assert.equal(extensionLabel(latest, true).hover, "Practical · Reason: Site closed");
+  assert.equal(unitExtension(two, "u3", "2027-01-29"), null);
+});

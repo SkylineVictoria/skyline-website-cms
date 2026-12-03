@@ -10,7 +10,7 @@ import CourseHolidaysPanel from "./CourseHolidaysPanel";
 import { COE_HOURS, CyclesUnavailable, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
 import { listHolidays } from "@/lib/hrmsApi";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
-import { addDays, defaultWeekFor, isVoe, weeklyTarget, layoutMaster, masterWeekCall, sameWeek, type MasterCalendar, type MasterWeek, type MasterWeekSet, type UnitLayout, type DaySession } from "@/pages/admin/lib/masterWeek";
+import { addDays, weekHoursOf, defaultWeekFor, isVoe, weeklyTarget, layoutMaster, masterWeekCall, sameWeek, type MasterCalendar, type MasterWeek, type MasterWeekSet, type UnitLayout, type DaySession } from "@/pages/admin/lib/masterWeek";
 import MasterWeekBar, { UnitClassesPanel } from "./MasterWeekBar";
 import MasterDayDialog from "./MasterDayDialog";
 
@@ -33,6 +33,8 @@ async function call(action: "get" | "preview" | "save", data: Record<string, unk
 const days = (from: string, to: string) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000) + 1;
 // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): how a timetable's days and hours are named; no configurable value.
 const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// WEEKLY-HOURS: a timetable is shown by its days and its hours a week (no hours a day).
+const fmtWeek = (h: number) => (Math.round(h * 100) / 100).toString();
 const daysLabel = (days: number[]) => { const s = [...days].sort((a, b) => a - b); return s.length > 2 && s.every((d, i) => i === 0 || d === s[i - 1] + 1) ? `${DAY[s[0] - 1]}–${DAY[s[s.length - 1] - 1]}` : s.map(d => DAY[d - 1]).join(", "); };
 const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
 const weeksLabel = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
@@ -376,7 +378,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
             const ok = lay && line.row.hours != null && Math.abs(lay.planned - line.row.hours) < 0.01;
             return <>
               {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
-              <td className="px-2 py-2.5"><span className="block whitespace-nowrap text-foreground-900">{daysLabel(w.weekdays)} · {w.start}–{w.end}</span>
+              <td className="px-2 py-2.5"><span className="block whitespace-nowrap text-foreground-900">{daysLabel(w.weekdays)} · {fmtWeek(weekHoursOf(w))} h a week</span>
                 {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
                 <span className={"block text-xs font-semibold " + (mine ? "text-primary-700" : "text-foreground-500")}>{mine ? "Own timetable" : "Weekly timetable"}</span></td>
               <td className="px-2 py-2.5 text-right tabular-nums">{lay?.classes.length ?? "—"}</td>

@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import { useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
-import { dayHours, type DaySession, type MasterClass, type MasterWeek } from "@/pages/admin/lib/masterWeek";
+import { hoursOn, sessionsOf, type DaySession, type MasterClass, type MasterWeek } from "@/pages/admin/lib/masterWeek";
 
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const isoDow = (iso: string) => { const d = new Date(iso + "T00:00:00Z").getUTCDay(); return d === 0 ? 7 : d; };
@@ -25,14 +25,15 @@ export default function MasterDayDialog({ date, unitCode, unitHours, classes, we
   const wd = isoDow(date);
   const [rows, setRows] = useState<WeekRow[]>(() => classes.length
     ? classes.map((c) => ({ weekday: wd, start: c.start, end: c.end, type: c.kind, roomId: c.roomId, trainerId: c.trainerId }))
-    : [{ weekday: wd, start: week.start, end: week.end, type: "theory", roomId: week.roomId, trainerId: week.trainerId }]);
+    // WEEKLY-HOURS: that weekday's sessions of the weekly timetable.
+    : sessionsOf(week).filter((x) => x.weekday === wd).map((x) => ({ ...x, weekday: wd })));
   const [scope, setScope] = useState<Scope>("one");
   const dates = useMemo(() => [...new Set(scope === "one" ? [date] : scope === "unit" ? [date, ...unitDates] : [date, ...calendarDates])].sort(), [scope, date, unitDates, calendarDates]);
   // Free for every date it is used on: Bookings and classes from the first to the last of them.
   const av = useWeekAvailability(rows, dates[0], dates[dates.length - 1]);
   const problems = av.loaded ? weekProblems(rows, av) : [];
   const incomplete = rows.some((r) => !r.start || !r.end);
-  const hours = weekHours(rows), usual = dayHours(week);
+  const hours = weekHours(rows), usual = hoursOn(week, wd);
   const name = DAY_NAMES[wd - 1];
   const apply = (sessions: DaySession[] | null) => { onApply(dates, sessions); onClose(); };
   const radio = "flex items-center gap-2.5 text-sm";

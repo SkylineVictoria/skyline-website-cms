@@ -9,7 +9,12 @@ import { COE_HOURS, VOE_MAX_HOURS } from "@/pages/admin/lib/masterDates";
 
 export type MasterCalendar = "coe" | "voe" | "coe_prereq" | "voe_prereq";
 /** ISO weekdays (1 = Monday), one start and end time ("HH:MM") for every class day, a room and a trainer. */
-export interface MasterWeek { weekdays: number[]; start: string; end: string; roomId: string; trainerId: string }
+export interface MasterWeek { weekdays: number[]; start: string; end: string; roomId: string; trainerId: string;
+  /** WEEKLY-HOURS (owner, 2026-12-03: "CoE is 20 h a week and VoE 40 h at most a week, not daily hours"): the week's sessions, each day with
+   *  its own times; when set, they replace the one start / end of every class day (weekdays, start, end, room and trainer follow from them). */
+  sessions?: WeekSession[] }
+/** One session of the weekly timetable (the same shape as a batch's week row). */
+export interface WeekSession { weekday: number; start: string; end: string; type: "theory" | "practical" | "assessment"; roomId: string; trainerId: string }
 /** MASTER-DAY-CLASSES (owner, 2026-12-03: "click a day: kind, room, start, end, trainer in a popup; copy to every Monday"): one date's own
  *  sessions in place of the weekly timetable (an empty list = no class that day). */
 // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
@@ -34,19 +39,32 @@ export const weeklyTarget = (cal: MasterCalendar) => (isVoe(cal) ? VOE_MAX_HOURS
 export const defaultWeekFor = (cal: MasterCalendar): MasterWeek => ({ ...DEFAULT_WEEK, end: hhmm(9 * 60 + Math.round((weeklyTarget(cal) / 5) * 60)) });
 export const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
 const isoDow = (iso: string) => { const d = new Date(iso + "T00:00:00Z").getUTCDay(); return d === 0 ? 7 : d; };
-/** Class hours of one day of this timetable. */
-// rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
-export const dayHours = (w: MasterWeek) => (w.end > w.start ? (toMin(w.end) - toMin(w.start)) / 60 : 0);
-export const weekHoursOf = (w: MasterWeek) => dayHours(w) * w.weekdays.length;
-export const sameWeek = (a: MasterWeek, b: MasterWeek) => a.start === b.start && a.end === b.end && a.roomId === b.roomId && a.trainerId === b.trainerId
-  && [...a.weekdays].sort().join() === [...b.weekdays].sort().join();
+/** The week's sessions: its own list, else one session on every class day from start to end. */
+export const sessionsOf = (w: MasterWeek): WeekSession[] => (w.sessions?.length ? w.sessions
+  : w.weekdays.map((d) => ({ weekday: d, start: w.start, end: w.end, type: "theory" as const, roomId: w.roomId, trainerId: w.trainerId })));
+/** A week from its sessions: class days, the earliest start, the latest end, the first room and trainer (for the summary and the server). */
+export const weekFromSessions = (list: WeekSession[]): MasterWeek => {
+  const ok = list.filter((x) => x.start && x.end && x.end > x.start).sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
+  return { weekdays: [...new Set(ok.map((x) => x.weekday))].sort((a, b) => a - b), start: ok.reduce((m, x) => (x.start < m ? x.start : m), ok[0]?.start ?? "09:00"),
+    end: ok.reduce((m, x) => (x.end > m ? x.end : m), ok[0]?.end ?? "13:00"), roomId: ok.find((x) => x.roomId)?.roomId ?? "", trainerId: ok.find((x) => x.trainerId)?.trainerId ?? "", sessions: list };
+};
+const sessionMinutes = (x: { start: string; end: string }) => (x.start && x.end && x.end > x.start ? toMin(x.end) - toMin(x.start) : 0);
+/** Class hours of one weekday of this timetable (all its sessions). */
+export const hoursOn = (w: MasterWeek, weekday: number) => sessionsOf(w).filter((x) => x.weekday === weekday).reduce((n, x) => n + sessionMinutes(x), 0) / 60;
+/** Class hours of the timetable's longest day (shown when a day is changed on its own). */
+export const dayHours = (w: MasterWeek) => Math.max(0, ...[1, 2, 3, 4, 5, 6, 7].map((d) => hoursOn(w, d)));
+// WEEKLY-HOURS: the week counts, as the sum of its sessions; no hours a day.
+export const weekHoursOf = (w: MasterWeek) => sessionsOf(w).reduce((n, x) => n + sessionMinutes(x), 0) / 60;
+const sessionKey = (w: MasterWeek) => sessionsOf(w).map((x) => [x.weekday, x.start, x.end, x.type, x.roomId, x.trainerId].join("|")).sort().join(";");
+export const sameWeek = (a: MasterWeek, b: MasterWeek) => sessionKey(a) === sessionKey(b);
 
 /**
  * One unit's classes from `from`: every class day of the timetable that is not in a term break or a public holiday, until the hours are
  * reached; the last class is cut short to land on the hours exactly (to the minute).
  */
 export function unitClasses(hours: number, from: string, w: MasterWeek, off: (date: string) => string | null, dayOf: (date: string) => DaySession[] | undefined = () => undefined): UnitLayout {
-  const per = dayHours(w);
+  const list = sessionsOf(w);
+  const days = new Set(list.map((x) => x.weekday));
   const classes: MasterClass[] = []; const skipped: { date: string; why: string }[] = [];
   // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
   let left = Math.round(hours * 60);
@@ -59,7 +77,7 @@ export function unitClasses(hours: number, from: string, w: MasterWeek, off: (da
     const own = dayOf(d);
     if (own) {
       // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
-      if (!own.length) { if (w.weekdays.includes(isoDow(d))) skipped.push({ date: d, why: "No class (changed)" }); continue; }
+      if (!own.length) { if (days.has(isoDow(d))) skipped.push({ date: d, why: "No class (changed)" }); continue; }
       for (const s of [...own].sort((a, b) => a.start.localeCompare(b.start))) {
         if (left <= 0) break;
         // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
@@ -72,14 +90,17 @@ export function unitClasses(hours: number, from: string, w: MasterWeek, off: (da
       continue;
     }
     // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
-    if (!(per > 0) || !w.weekdays.includes(isoDow(d))) continue;
+    const today = list.filter((x) => x.weekday === isoDow(d) && sessionMinutes(x) > 0).sort((x, y) => x.start.localeCompare(y.start));
+    if (!today.length) continue;
     const why = off(d);
     if (why) { skipped.push({ date: d, why }); continue; }
-    // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
-    const mins = Math.min(left, Math.round(per * 60));
-    left -= mins;
-    // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
-    classes.push({ date: d, start: w.start, end: hhmm(toMin(w.start) + mins), hours: mins / 60, last: left === 0, kind: "theory", roomId: w.roomId, trainerId: w.trainerId, edited: false });
+    // rule-policy: technical weekly-hours 2026-12-03 owner (WEEKLY-HOURS): each session of the weekly timetable on its day until the unit's hours are reached; no configurable value.
+    for (const x of today) {
+      if (left <= 0) break;
+      const mins = Math.min(left, sessionMinutes(x));
+      left -= mins;
+      classes.push({ date: d, start: x.start, end: hhmm(toMin(x.start) + mins), hours: mins / 60, last: left === 0, kind: x.type, roomId: x.roomId, trainerId: x.trainerId, edited: false });
+    }
   }
   const endDate = classes.length ? classes[classes.length - 1].date : from;
   // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
@@ -172,7 +193,8 @@ export async function masterWeekCall(action: "get" | "save", data: Record<string
     throw new Error(error.message);
   }
   const set = out as MasterWeekSet;
-  const norm = (w: MasterWeek) => ({ ...w, roomId: w.roomId ?? "", trainerId: w.trainerId ?? "" });
+  const norm = (w: MasterWeek) => ({ ...w, roomId: w.roomId ?? "", trainerId: w.trainerId ?? "",
+    sessions: Array.isArray(w.sessions) && w.sessions.length ? w.sessions.map((x) => ({ ...x, roomId: x.roomId ?? "", trainerId: x.trainerId ?? "" })) : undefined });
   // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value.
   const days = Object.fromEntries(Object.entries(set.days ?? {}).map(([d, list]) => [d, (list ?? []).map((s) => ({ ...s, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "", unitId: s.unitId ?? undefined }))]));
   return { canEdit: set.canEdit, week: set.week ? norm(set.week) : null, units: (set.units ?? []).map((u) => ({ ...norm(u), unitId: u.unitId })), days };

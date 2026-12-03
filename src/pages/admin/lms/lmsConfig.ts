@@ -91,6 +91,11 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" },
     { route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" },
     { route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" },
+    // WEEKLY-CALENDARS (owner, 2026-12-03): each master calendar's week of sessions (weekly hours only, no hours a day).
+    { route: "/admin/lms/weekly-calendar?load=coe", label: "Weekly CoE calendar" },
+    { route: "/admin/lms/weekly-calendar?load=voe", label: "Weekly VoE calendar" },
+    { route: "/admin/lms/weekly-calendar?load=coe-prereq", label: "Weekly CoE PreReq calendar" },
+    { route: "/admin/lms/weekly-calendar?load=voe-prereq", label: "Weekly VoE PreReq calendar" },
   ] },
   { id: "cohorts", label: "Cohorts", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
     // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the batch pages sit straight under Cohort / Intake.

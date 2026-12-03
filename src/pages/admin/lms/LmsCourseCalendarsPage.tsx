@@ -47,7 +47,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
     if (courses?.length && !courses.some((c) => c.id === courseId)) setParams((p) => { p.set("course", courses[0].id); return p; }, { replace: true });
   }, [courses, courseId, setParams]);
   useEffect(() => {
-    if (!courseId || kind === "master") { setDetail(null); return; }
+    if (!courseId || kind === "master" || kind === "weekly") { setDetail(null); return; }
     let live = true;
     setDetail(null); setLoads(null);
     Promise.all([rto<CourseDetail>("course_get", { courseId }), loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>))])
@@ -60,11 +60,11 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   const load: "coe" | "voe" = loadParam === "coe" || loadParam === "voe" ? loadParam : course?.cricos ? "coe" : "voe";
   // MENU-REARRANGE / PREREQ-MASTER-CALENDARS (owner, 2026-12-01): Calendars › Master CoE, VoE, CoE PreReq and VoE PreReq calendars.
   // PREREQ-BATCH-PAGES (owner, 2026-12-01): Cohort / Intake › CoE / VoE PreReq batches are the batch pages with load=coe-prereq / voe-prereq.
-  const prereq: "coe" | "voe" | null = kind !== "weekly" && (loadParam === "coe-prereq" || loadParam === "voe-prereq") ? (loadParam.slice(0, 3) as "coe" | "voe") : null;
+  const prereq: "coe" | "voe" | null = loadParam === "coe-prereq" || loadParam === "voe-prereq" ? (loadParam.slice(0, 3) as "coe" | "voe") : null;
   // CALENDAR-SWITCH-GONE (owner, 2026-12-01): the menu chooses the calendar (Master CoE / VoE / CoE PreReq / VoE PreReq, CoE / VoE batches);
   // the page has no CoE / VoE switch of its own.
   const calName = `${(prereq ?? load) === "voe" ? "VoE" : "CoE"}${prereq ? " PreReq" : ""}`;
-  const title = kind === "master" ? `Master ${calName} calendar` : kind === "classes" ? `${calName} batches` : "Weekly calendar";
+  const title = kind === "master" ? `Master ${calName} calendar` : kind === "classes" ? `${calName} batches` : `Weekly ${calName} calendar`;
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-wrap items-end justify-between gap-3">
@@ -73,7 +73,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
         <p className="text-sm text-foreground-500">{kind === "master"
           ? "Each course's cycles and unit dates: CoE and VoE (without the prerequisite units), and the CoE and VoE PreReq calendars of the prerequisite units. Its intakes and batches follow them."
           : kind === "classes" ? "Each course's CoE and VoE Regular batch week: kind, room, trainer and times for every day, booked together."
-          : "The week of each course's open intakes: days, times, rooms and trainers."}</p>
+          : "The course's week of sessions: any sessions on any day, each with its own times, kind, room and trainer. Only the week's hours count (CoE 20 h a week, VoE 40 h at most); there is no limit on hours a day. Every unit of the master calendar is laid out from it."}</p>
       </div>
     </header>
     <section className="flex flex-wrap items-end gap-3 rounded-2xl border border-background-200 bg-background-50 p-4 shadow-sm">
@@ -96,7 +96,9 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!course ? (courses ? null : <p className="text-sm text-foreground-500">Loading…</p>) : <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
       {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): the weekly timetable on the VoE and PreReq master calendars; no configurable value. */}
-      {kind === "master" && prereq ? <div className="space-y-4"><MasterClassesSection key={course.id + ":mc:" + prereq} courseId={course.id} calendar={prereq === "coe" ? "coe_prereq" : "voe_prereq"} />
+      {/* // rule-policy: technical weekly-calendars 2026-12-03 owner (WEEKLY-CALENDARS): the weekly timetable of each master calendar on its own page; no configurable value. */}
+      {kind === "weekly" ? <MasterClassesSection key={course.id + ":wk:" + (prereq ?? load)} courseId={course.id} calendar={prereq ? (prereq === "coe" ? "coe_prereq" : "voe_prereq") : load} weekOnly />
+        : kind === "master" && prereq ? <div className="space-y-4"><MasterClassesSection key={course.id + ":mc:" + prereq} courseId={course.id} calendar={prereq === "coe" ? "coe_prereq" : "voe_prereq"} />
         <PrereqCalendarEditor key={course.id + ":" + prereq} course={course} calendar={prereq} inline mode="calendar" /></div>
         : kind === "classes" && prereq ? <PrereqCalendarEditor key={course.id + ":b:" + prereq} course={course} calendar={prereq} inline mode="batch" />
         : kind === "master"

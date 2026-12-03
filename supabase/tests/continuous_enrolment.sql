@@ -842,6 +842,31 @@ begin
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 
+-- WEEKLY-HOURS (owner 2026-12-03, 20261203200000): a master weekly timetable is a set of sessions checked on the week's total only
+do $wh$ declare r jsonb; v_e text; ses jsonb; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-wh', 'zz-ce-wh', 'ZZCEWH', 'ZZ CE weekly hours', 'Draft');
+ -- 10 h on Monday and 10 h on Tuesday: 20 h a week, more than any one-start-and-end day would allow
+ ses := '[{"weekday":1,"start":"08:00","end":"13:00","type":"theory"},{"weekday":1,"start":"13:30","end":"18:30","type":"practical"},{"weekday":2,"start":"08:00","end":"18:00","type":"theory"}]';
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions', ses)));
+ perform pg_temp.chk('weekly-hours', 'a CoE week of 20 h in two long days is saved with its sessions and no daily limit',
+  jsonb_array_length(r->'week'->'sessions') = 3 and r->'week'->'weekdays' = '[1,2]'::jsonb and r->'week'->>'start' = '08:00' and r->'week'->>'end' = '18:30', left(r::text, 300));
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe', 'week', jsonb_build_object('sessions',
+   '[{"weekday":1,"start":"07:00","end":"22:00","type":"theory"},{"weekday":2,"start":"07:00","end":"22:00","type":"theory"},{"weekday":3,"start":"07:00","end":"19:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours', 'a VoE week above 40 h is refused in words', v_e like 'A VoE week has 40 hours at most%42 h%', v_e);
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'voe', 'week', jsonb_build_object('sessions',
+   '[{"weekday":1,"start":"07:00","end":"22:00","type":"theory"},{"weekday":2,"start":"07:00","end":"22:00","type":"theory"},{"weekday":3,"start":"07:00","end":"17:00","type":"theory"}]'::jsonb)));
+ perform pg_temp.chk('weekly-hours', 'a VoE week of 40 h with 15 h days is saved', jsonb_array_length(r->'week'->'sessions') = 3, left(r::text, 200));
+ begin perform public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe', 'week', jsonb_build_object('sessions',
+   '[{"weekday":1,"start":"09:00","end":"13:00","type":"theory"},{"weekday":1,"start":"12:00","end":"14:00","type":"theory"}]'::jsonb))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('weekly-hours', 'two sessions that overlap on a day are refused', v_e like 'Two sessions overlap%', v_e);
+ r := public.master_week('save', jsonb_build_object('courseId', 'zz-ce-wh', 'calendar', 'coe_prereq', 'week', jsonb_build_object('weekdays', '[1,2,3,4,5]'::jsonb, 'start', '09:00', 'end', '13:00')));
+ perform pg_temp.chk('weekly-hours', 'a week without sessions (one start and end every class day) still saves', r->'week'->'sessions' = '[]'::jsonb and r->'week'->>'end' = '13:00', left(r::text, 200));
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('weekly-hours', 'scenario ran', false, sqlerrm);
+end $wh$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

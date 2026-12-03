@@ -15,6 +15,8 @@ import MasterDayDialog from "./MasterDayDialog";
 interface Unit { unitId: string; code: string; name: string; hours: number | null; startDate: string | null; endDate: string | null }
 const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): how a timetable's days and hours are named; no configurable value.
+// WEEKLY-HOURS: a timetable is shown by its days and its hours a week (no hours a day).
+const fmtWeek = (h: number) => (Math.round(h * 100) / 100).toString();
 const daysLabel = (days: number[]) => { const s = [...days].sort((a, b) => a - b); return s.length > 2 && s.every((d, i) => i === 0 || d === s[i - 1] + 1) ? `${DAY[s[0] - 1]}–${DAY[s[s.length - 1] - 1]}` : s.map((d) => DAY[d - 1]).join(", "); };
 const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
 const th = "px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-foreground-500";
@@ -47,7 +49,9 @@ async function loadUnits(courseId: string, calendar: MasterCalendar): Promise<{ 
   return { start: side?.startDate || rows[0]?.startDate || "", units: rows.map((r) => ({ unitId: r.unitId, code: r.code, name: r.name, hours: r.hours, startDate: r.startDate, endDate: r.endDate })) };
 }
 
-export default function MasterClassesSection({ courseId, calendar }: { courseId: string; calendar: MasterCalendar }) {
+// WEEKLY-CALENDARS (owner, 2026-12-03: "add weekly calendars under Calendars: Weekly CoE, VoE, CoE PreReq and VoE PreReq"): weekOnly shows
+// the calendar's weekly timetable alone (its sessions and the week's hours), saved with the units' own timetables and changed days kept.
+export default function MasterClassesSection({ courseId, calendar, weekOnly = false }: { courseId: string; calendar: MasterCalendar; weekOnly?: boolean }) {
   const [start, setStart] = useState("");
   const [units, setUnits] = useState<Unit[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
@@ -136,8 +140,8 @@ export default function MasterClassesSection({ courseId, calendar }: { courseId:
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
     {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
     {missing ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">The weekly timetable is kept once its database change is released; until then this shows Mon–Fri {defaultWeekFor(calendar).start}–{defaultWeekFor(calendar).end}.</p> : null}
-    {!start ? <p className="text-sm text-foreground-500">Set and save the calendar's start date below first: the classes are laid out from it.</p> : null}
-    {!units.length ? <p className="py-6 text-center text-sm text-foreground-500">This calendar has no units yet.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
+    {!start && !weekOnly ? <p className="text-sm text-foreground-500">Set and save the calendar's start date below first: the classes are laid out from it.</p> : null}
+    {weekOnly ? null : !units.length ? <p className="py-6 text-center text-sm text-foreground-500">This calendar has no units yet.</p> : <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[820px] text-sm">
         <thead className="border-b border-background-200 bg-background-100"><tr>
           {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
@@ -157,7 +161,7 @@ export default function MasterClassesSection({ courseId, calendar }: { courseId:
               {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
               <td className="px-2 py-2.5 text-right tabular-nums">{u.hours ?? "—"}</td>
               {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
-              <td className="px-2 py-2.5"><span className="block whitespace-nowrap">{daysLabel(w.weekdays)} · {w.start}–{w.end}</span>
+              <td className="px-2 py-2.5"><span className="block whitespace-nowrap">{daysLabel(w.weekdays)} · {fmtWeek(weekHoursOf(w))} h a week</span>
                 {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
                 <span className={"block text-xs font-semibold " + (mine ? "text-primary-700" : "text-foreground-500")}>{mine ? "Own timetable" : "Weekly timetable"}</span></td>
               <td className="px-2 py-2.5 text-right tabular-nums">{lay?.classes.length ?? "—"}</td>

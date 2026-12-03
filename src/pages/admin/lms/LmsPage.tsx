@@ -104,7 +104,8 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "units") return <LmsUnitsPage />;
   if (area === "master-calendar") return <LmsCourseCalendarsPage key="master" kind="master" />;
   // SIMPLE-MENU (owner 2026-11-29): the Weekly calendar (the old intake week) opens the Timetable; the Master calendar opens the Course calendar.
-  if (area === "weekly-calendar") return <Navigate to="/admin/lms/timetable" replace />;
+  // WEEKLY-CALENDARS (owner, 2026-12-03): Calendars › Weekly CoE / VoE / CoE PreReq / VoE PreReq calendar (?load=); without a calendar it opens the Timetable.
+  if (area === "weekly-calendar") return new URLSearchParams(window.location.search).get("load") ? <LmsCourseCalendarsPage key="weekly" kind="weekly" /> : <Navigate to="/admin/lms/timetable" replace />;
   // The intake list is the same screen as Courses › Intakes; old ?intake= links open that intake in its sheet.
   // CONTINUOUS-ENROLMENT 6 F1: the old Intakes and intake Batches screens open Unit batches.
   // rule-policy: technical continuous-enrolment-6-f1 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F1): the old Intakes and Batches screens are hidden; their addresses open Unit batches; fixed, no configurable value.

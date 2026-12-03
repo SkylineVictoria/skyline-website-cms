@@ -771,6 +771,29 @@ begin
   set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
   perform pg_temp.chk('batches-follow-master', 'a started unit keeps its dates when the master moves',
    (select start_date = public.course_intake_today() - 1 from public.intake_batch_units where id = fu));
+  -- BATCH-CALENDAR-CHOICE (20261203030000): own calendar -> master saves leave it alone, its unit dates change on the batch; follow again
+  fr := public.batch_calendar_choose(fb, true);
+  perform pg_temp.chk('batch-calendar-choice', 'own calendar: the batch lets go of the master rows',
+   (select own_calendar from public.intake_batches where id = fb) and (select coe_schedule_id is null from public.intake_batch_units where id = fu), fr::text);
+  fr := public.batch_unit_dates(fu, f0 + 21, f0 + 27);
+  perform pg_temp.chk('batch-calendar-choice', 'own calendar: a unit''s dates change and its classes follow',
+   (select start_date = f0 + 21 and end_date = f0 + 27 from public.intake_batch_units where id = fu)
+   and (select count(*) > 0 and min(session_date) >= f0 + 21 and max(session_date) <= f0 + 27 from public.class_sessions where unit_batch_id = fu and status <> 'cancelled'), fr::text);
+  begin
+   fr := public.rto_master_timetable('save', jsonb_build_object('courseId', fc, 'startDate', f0, 'rows', f_rows));
+   set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
+   v_e := 'saved';
+  exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-calendar-choice', 'own calendar: saving the master leaves the batch''s dates as they are',
+   v_e = 'saved' and (select start_date = f0 + 21 from public.intake_batch_units where id = fu), v_e);
+  fr := public.batch_calendar_choose(fb, false);
+  perform pg_temp.chk('batch-calendar-choice', 'follow again: the unit is linked to the master and takes its dates',
+   not (select own_calendar from public.intake_batches where id = fb)
+   and (select u.start_date = m.start_date and u.end_date = m.end_date from public.intake_batch_units u join public.course_coe_units m on m.id = u.coe_schedule_id where u.id = fu), fr::text);
+  begin perform public.batch_unit_dates(fu, f0 + 28, f0 + 30); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-calendar-choice', 'a batch that follows the master refuses its own unit dates', v_e like '%follows the master calendar%', v_e);
+  begin perform public.batch_calendar_choose((select id from public.intake_batches where cohort_type = 'catch_up' limit 1), true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batch-calendar-choice', 'a catch-up batch has no master to follow', v_e like '%Only a Regular batch%' or v_e like '%not found%', v_e);
   perform set_config('request.jwt.claims', '', true);
  exception when others then
   perform pg_temp.chk('batches-follow-master', 'scenario ran', false, sqlerrm);

@@ -144,7 +144,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
             <div className="mt-2 flex items-center justify-between text-xs"><span><b>{h(unit.delivered)}</b> delivered</span><span className="text-foreground-500">{unit.needed ? (unit.delivered >= unit.needed ? "all delivered" : `${h(Number(unit.needed) - unit.delivered)} to go`) : ""}</span></div>
             <div className="mt-1"><Bar value={unit.delivered} of={unit.needed} /></div>
           </div>
-          {short > 0 ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">The timetable gives {h(unit.planned)}, short of the {h(unit.needed)} needed by {h(short)}. An Admin adds a class to this batch (Cohort / Intake › Edit week, or Edit dates &amp; classes for a catch-up).</p> : null}
+          {short > 0 ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">The timetable gives {h(unit.planned)}, short of the {h(unit.needed)} needed by {h(short)}. An Admin adds a class to this batch (Cohorts › Edit week, or Edit dates &amp; classes for a catch-up).</p> : null}
           <div className="flex gap-1" role="tablist">
             {([["classes", `Class days (${unit.classCount})`], ["students", `Students (${unit.students.length})`]] as const).map(([k, l]) =>
               <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`rounded-md px-3 py-1.5 text-xs font-semibold ${tab === k ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{l}</button>)}

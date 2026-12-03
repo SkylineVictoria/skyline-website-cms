@@ -201,7 +201,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
         {lastEnd ? <p className="mt-1 text-xs text-foreground-600">The last run ends {shortDate(lastEnd)}.</p> : null}
       </section>}
       {!asBatch ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">The {calendar === "coe" ? "CoE" : "VoE"} PreReq batch follows these dates; its week of classes is set on{" "}
-        <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(course.id)}&load=${calendar}-prereq`}>Cohort / Intake › {calendar === "coe" ? "CoE" : "VoE"} PreReq batches</Link>.</p> : <>
+        <Link className="font-semibold text-primary-700 hover:underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(course.id)}&load=${calendar}-prereq`}>Cohorts › {calendar === "coe" ? "CoE" : "VoE"} PreReq batches</Link>.</p> : <>
       <section>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-foreground-950">Prerequisite batch: classes each week <span className="font-normal text-foreground-500">({weekLoad})</span></h3>

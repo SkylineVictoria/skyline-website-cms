@@ -34,7 +34,7 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "setup-rooms", label: "Rooms", route: "/admin/lms/locations", icon: "ri-door-open-line", dependencies: [] },
   { id: "setup-compliance", label: "Compliance settings", route: "/admin/lms/setup-compliance", icon: "ri-shield-check-line", dependencies: [] },
   // LMS-RESTRUCTURE phase 2: cohorts (home cohort per student; regular cohorts follow the CoE / VoE master calendar).
-  { id: "cohorts", label: "Cohort / Intake", route: "/admin/lms/cohorts", icon: "ri-group-line", dependencies: ["course"] },
+  { id: "cohorts", label: "Cohorts", route: "/admin/lms/cohorts", icon: "ri-group-line", dependencies: ["course"] },
   { id: "unit-batches", label: "Unit batches", route: "/admin/lms/unit-batches", icon: "ri-stack-line", dependencies: ["course"] },
   { id: "enrolments", label: "Qualification / Enrolment", route: "/admin/lms/enrolments", icon: "ri-user-follow-line", dependencies: ["course"] },
   // Timetable: three links (TIMETABLE-TIDY, owner 2026-11-28: "remove all garbage calendars"): one calendar of every class, Create
@@ -92,7 +92,7 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" },
     { route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" },
   ] },
-  { id: "cohorts", label: "Cohort / Intake", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
+  { id: "cohorts", label: "Cohorts", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
     // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the batch pages sit straight under Cohort / Intake.
     // BATCH-CALENDARS (owner, 2026-12-01: "move calendars under batches so users know these batches inherit the calendar; Holidays separate;
     // remove Calendars"): each batch lists the master calendar it inherits under it.

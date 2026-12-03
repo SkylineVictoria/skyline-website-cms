@@ -197,7 +197,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {result ? <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
         <p className="font-semibold">The calendars are created from {shortDate(start)}, {cycles} cycle{cycles === 1 ? "" : "s"}.</p>
         <p>Master CoE calendar until {result.coeEnd ? shortDate(result.coeEnd) : "—"} · Master VoE calendar until {result.voeEnd ? shortDate(result.voeEnd) : "—"}{prereq?.length ? " · the PreReq calendars follow them" : ""}.</p>
-        <p className="mt-1 text-xs">Next: each batch's week of classes (CoE, VoE, then the PreReq batches). The calendars are under Cohort / Intake › batches if you want to check them.</p>
+        <p className="mt-1 text-xs">Next: each batch's week of classes (CoE, VoE, then the PreReq batches). The calendars are under Cohorts › batches if you want to check them.</p>
       </div> : null}
     </div>
   </Modal>;

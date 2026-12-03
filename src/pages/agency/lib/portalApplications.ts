@@ -3,6 +3,7 @@ import { RejectedDocumentError, uploadValidatedDocument } from "@/lib/validatedD
 import { documentFileProblem, documentLimits, DOCUMENT_LIMITS, type DocumentLimits } from "../../../../supabase/functions/_shared/validation/person";
 import { onRules, ruleList, ruleNumber } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { EMAIL_TAKEN_MESSAGE } from "@/lib/identity/email";
 import { countPortalMetric } from "@/pages/agency/lib/devMetrics";
 import type { ApplicationStatus } from "@/pages/agency/lib/portalData";
 
@@ -537,12 +538,16 @@ export async function searchStudents(query: string, limit = 12): Promise<Student
  * The application email step (20261113230000): free = a new student; student = one the caller may start an application for
  * (reuse it, never a second one); taken = another student the caller cannot see (only the generic message is shown).
  */
-export type StudentEmailLookup = { status: "free" } | { status: "student"; id: string; fullName: string } | { status: "taken" };
+export type StudentEmailLookup = { status: "free" } | { status: "student"; id: string; fullName: string } | { status: "taken" } // rule-policy: technical student-email-step-one-role the email step's answers (free / student / taken / in_use); no configurable value.
+  // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (20261203190000): another role holds the email; the save's own sentence (and, for CMS staff, where); no configurable value.
+  | { status: "in_use"; message: string; detail: string | null };
 export async function findStudentByEmail(email: string): Promise<StudentEmailLookup> {
   const { data, error } = await supabase.rpc("find_student_by_email", { p_email: email });
   if (error) throw new Error(error.message, { cause: error });
   const row = (data ?? {}) as Record<string, unknown>;
   if (row.status === "student" && row.id) return { status: "student", id: str(row.id), fullName: str(row.full_name) };
+  // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (owner 2026-12-03): the step shows the save's words; no configurable value.
+  if (row.status === "in_use") return { status: "in_use", message: str(row.message) || EMAIL_TAKEN_MESSAGE, detail: row.detail ? str(row.detail) : null };
   return row.status === "free" ? { status: "free" } : { status: "taken" };
 }
 

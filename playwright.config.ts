@@ -16,7 +16,9 @@ export default defineConfig({
   timeout: 90_000,
   expect: { timeout: 15_000 },
   reporter: [["list"]],
-  use: { baseURL: `http://127.0.0.1:${E2E_PORT}`, trace: "retain-on-failure", screenshot: "only-on-failure" },
+  // E2E-FAIL-FAST (owner 2026-12-03): a click / fill on a button or field that never appears fails after 30 seconds with the locator
+  // named, instead of waiting out the whole test (long tests set their own test timeout; an explicit { timeout } still wins).
+  use: { baseURL: `http://127.0.0.1:${E2E_PORT}`, trace: "retain-on-failure", screenshot: "only-on-failure", actionTimeout: 30_000, navigationTimeout: 30_000 },
   webServer: {
     command: `npx vite --host 127.0.0.1 --port ${E2E_PORT} --strictPort`,
     url: `http://127.0.0.1:${E2E_PORT}/login`,

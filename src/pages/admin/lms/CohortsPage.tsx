@@ -300,12 +300,10 @@ export default function CohortsPage() {
     setNotice(`${n.student} placed in the catch-up class for ${n.code}.`);
     await load();
   };
-  const removeGroup = async (g: CohortGroup) => {
-    setError(""); setNotice("");
+  /** Removes one intake with its batches; returns the refusal, if any (the caller shows it). */
+  const removeGroup = async (g: CohortGroup): Promise<string> => {
     const { error: e } = await supabase.rpc("cohort_group_delete", { p_group: g.id });
-    if (e) { setError(e.message); return; }
-    setNotice(`${g.name} was removed.`);
-    await load();
+    return e ? `${g.name}: ${e.message}` : "";
   };
   /** A cohort: its three batches side by side; units are added to its Prerequisite and Catch-up batches. */
   // INTAKE-CARDS (owner, 2026-12-01: "two intakes, one regular and one imported, each with its 3 batches inside, and make them shrinkable"):
@@ -441,9 +439,17 @@ export default function CohortsPage() {
     const rollAll = async () => { for (const g of sides) await rollForward(g); };
     // NO-ORPHANS (owner, 2026-12-01: "deleting the intake must delete its sub-batches too"): the intake's batches go with it (cohort_group_delete),
     // and so do the course's leftover batches outside any intake that nobody is in.
+    // REMOVE-ALL-ERRORS (owner 2026-12-03, hosted e2e finding): every refusal is shown (it was ignored), with what was removed.
     const removeAll = async () => {
-      for (const g of sides) await removeGroup(g);
-      for (const r of rows.filter((x) => x.courseId === courseId && !grouped.has(x.id) && !x.members)) await supabase.rpc("cohort_delete", { p_cohort: r.id });
+      setError(""); setNotice("");
+      const refused: string[] = [], removed: string[] = [];
+      for (const g of sides) { const why = await removeGroup(g); if (why) refused.push(why); else removed.push(g.name); }
+      for (const r of rows.filter((x) => x.courseId === courseId && !grouped.has(x.id) && !x.members)) {
+        const { error: e } = await supabase.rpc("cohort_delete", { p_cohort: r.id });
+        if (e) refused.push(`${r.name}: ${e.message}`); else removed.push(r.name);
+      }
+      if (removed.length) setNotice(`Removed: ${removed.join(", ")}.`);
+      if (refused.length) setError(`Not removed: ${refused.join(" · ")}`);
       await load();
     };
     const cal = pickIntake[courseId] ?? (coe || !voe ? "coe" : "voe");

@@ -727,6 +727,54 @@ begin
   perform pg_temp.chk('view-as-all-people', 'a login on another email is refused', v_e like '%not this staff member%', v_e);
   end if;
  end;
+ -- BATCHES-FOLLOW-MASTER (20261203013000): saving the CoE master moves the live Regular batch that follows it (not refused); a unit
+ -- that has not started takes the new dates and its classes are laid out again; a started unit keeps its dates.
+ declare fc text := 'zz-ce-course-b'; fi uuid; fg uuid; fb uuid; fu uuid; fm uuid; fr jsonb; f0 date; v_e text;
+  f_rows jsonb := jsonb_build_array(jsonb_build_object('unitId', 'zz-ce-bq', 'weeks', 2), jsonb_build_object('unitId', 'zz-ce-bz', 'weeks', 1), jsonb_build_object('unitId', 'zz-ce-bp', 'weeks', 1));
+ begin
+  f0 := public.course_intake_today() + 15 - extract(isodow from public.course_intake_today() + 14)::integer;
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  fr := public.rto_master_timetable('save', jsonb_build_object('courseId', fc, 'startDate', f0, 'rows', f_rows));
+  select id into fm from public.course_coe_units where course_id = fc and unit_id = 'zz-ce-bq' order by cycle limit 1;
+  select id into fg from public.cohort_groups where course_id = fc and calendar = 'coe' and archived_at is null limit 1;
+  if fg is null then insert into public.cohort_groups(course_id, calendar, name, start_date) values (fc, 'coe', 'ZZ CE follow', f0) returning id into fg; end if;
+  set local session_replication_role = replica; -- setup only: the course lock and week guards are not what this case tests
+  insert into public.course_intakes(course_id, start_date, study_load, status) values (fc, f0, 'coe', 'open') returning id into fi;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+   values (fi, 'ZZFM', 'ZZ CE follow master', fc, 'regular', 'coe', fg, 'planned', f0) returning id into fb;
+  insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type)
+   values (fi, fb, 1, 'am', '09:00', '13:00', 'theory'), (fi, fb, 3, 'am', '09:00', '13:00', 'theory');
+  set local session_replication_role = origin;
+  perform set_config('lms.master_sync', 'on', true);
+  insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, coe_schedule_id, cycle)
+   select fb, unit_id, 'regular', fc, start_date, end_date, id, cycle from public.course_coe_units where id = fm returning id into fu;
+  perform public.regular_batch_rebuild(fb, public.course_intake_today() + 1, '[]'::jsonb);
+  perform set_config('lms.master_sync', '', true);
+  begin
+   fr := public.rto_master_timetable('save', jsonb_build_object('courseId', fc, 'startDate', f0 + 7, 'rows', f_rows));
+   set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
+   v_e := 'saved';
+  exception when others then v_e := sqlerrm; end;
+  perform pg_temp.chk('batches-follow-master', 'saving the master is not refused while a Regular batch follows it', v_e = 'saved', v_e);
+  perform pg_temp.chk('batches-follow-master', 'the batch unit moves to the new master dates and stays linked',
+   (select u.start_date = m.start_date and u.end_date = m.end_date and u.start_date = f0 + 7
+     from public.intake_batch_units u join public.course_coe_units m on m.id = u.coe_schedule_id where u.id = fu),
+   (select start_date || ' – ' || end_date from public.intake_batch_units where id = fu));
+  perform pg_temp.chk('batches-follow-master', 'its classes are laid out again on the new dates',
+   (select count(*) > 0 and min(session_date) >= f0 + 7 from public.class_sessions where unit_batch_id = fu and status <> 'cancelled'),
+   (select count(*) || ' from ' || coalesce(min(session_date)::text, '-') from public.class_sessions where unit_batch_id = fu));
+  -- a unit that has started keeps its dates when the master row is changed in place
+  perform set_config('lms.master_sync', 'on', true);
+  update public.intake_batch_units set start_date = public.course_intake_today() - 1 where id = fu;
+  perform set_config('lms.master_sync', '', true);
+  update public.course_coe_units set start_date = start_date + 7, end_date = end_date + 7 where id = (select coe_schedule_id from public.intake_batch_units where id = fu);
+  set constraints master_follow_apply immediate; set constraints master_follow_apply deferred;
+  perform pg_temp.chk('batches-follow-master', 'a started unit keeps its dates when the master moves',
+   (select start_date = public.course_intake_today() - 1 from public.intake_batch_units where id = fu));
+  perform set_config('request.jwt.claims', '', true);
+ exception when others then
+  perform pg_temp.chk('batches-follow-master', 'scenario ran', false, sqlerrm);
+ end;
  perform pg_temp.chk('19', 'NOT RUN: required electives are not modelled yet', false, 'not implemented');
 end $suite$;
 

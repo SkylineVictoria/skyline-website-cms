@@ -887,6 +887,35 @@ do $rc$ declare r jsonb; v_e text; n int; begin
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('resource-calendar', 'scenario ran', false, sqlerrm);
 end $rc$;
+-- CLASS-RESCHEDULE-SLOTS (owner 2026-12-03, 20261203230000): Reschedule offers only the slots the save accepts
+do $rs$ declare r jsonb; v_e text; v_id uuid; sl jsonb; rm jsonb; tr jsonb; bad int := 0; n int := 0; d date; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ select x.id into v_id from public.class_sessions x where x.status = 'scheduled' and x.session_date > current_date order by x.session_date, x.start_time limit 1;
+ if v_id is null then
+   perform pg_temp.chk('reschedule-slots', 'NOT RUN: no future class in this lab', false, 'no class');
+ else
+   r := public.class_reschedule_slots(v_id);
+   for sl in select * from jsonb_array_elements(r->'slots') limit 40 loop
+     n := n + 1;
+     for rm in select * from jsonb_array_elements(sl->'rooms') loop
+       if public.class_reschedule_problem(v_id, (sl->>'date')::date, (sl->>'start')::time, (sl->>'end')::time, (rm#>>'{}')::uuid, (sl->'trainers'->>0)::uuid) is not null then bad := bad + 1; end if;
+     end loop;
+     for tr in select * from jsonb_array_elements(sl->'trainers') loop
+       if public.class_reschedule_problem(v_id, (sl->>'date')::date, (sl->>'start')::time, (sl->>'end')::time, (sl->'rooms'->>0)::uuid, (tr#>>'{}')::uuid) is not null then bad := bad + 1; end if;
+     end loop;
+   end loop;
+   perform pg_temp.chk('reschedule-slots', 'every listed date, time, room and trainer is accepted by the save', bad = 0, 'slots checked=' || n || ' refused=' || bad);
+   select min(g::date) into d from generate_series((r->>'from')::date, least((r->>'to')::date, (r->>'from')::date + 61), interval '1 day') g where not public.rto_is_teaching_day(g::date);
+   perform pg_temp.chk('reschedule-slots', 'no slot on a holiday or term break', d is null or not exists (select 1 from jsonb_array_elements(r->'slots') x where (x->>'date')::date = d), coalesce(d::text, 'no holiday in window'));
+ end if;
+ perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+ if v_id is not null then
+   begin perform public.class_reschedule_slots(v_id); v_e := 'listed'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('reschedule-slots', 'someone who cannot reschedule the class is refused', v_e = 'Not allowed.', v_e);
+ end if;
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('reschedule-slots', 'scenario ran', false, sqlerrm);
+end $rs$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

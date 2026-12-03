@@ -1709,3 +1709,12 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
   intake_batches.cohort_type and calendar, else course_intakes.study_load), `cohortId` / `cohortName` (the class's intake_batches row),
   `needsReschedule` and the room's `capacity`. No table, no write. Screen: LMS › Resource calendar (ResourceCalendarPage.tsx); its
   problems (clashes, no trainer / room, trainer time off from Bookings, over capacity, waiting for a new time) are worked out in the browser.
+
+## Reschedule slots (CLASS-RESCHEDULE-SLOTS, 20261203230000)
+- `class_reschedule_slots(p_session)` (read only, security definer; same access as the Reschedule dialog: `intake_group_can_manage()` or
+  `class_reschedule_can`): every teaching date of the class's reschedule window (`class_reschedule_window`, at most 62 days) and every
+  start from 07:00 in half hours (same length, ending by 22:00) the save accepts, as `{from, to, minutes, slots: [{date, start, end,
+  rooms, trainers}]}`. Rooms: active, open (`room_open_for`), no time off, enough seats, not used then; trainers: active staff, open
+  (`trainer_open_for`), no time off, not teaching then (`session_trainer_ids_b`); no other class of the intake then; each slot confirmed
+  with `class_reschedule_problem`. Screen: RescheduleClassDialog (One time offers only these days, starts, rooms and trainers; From here
+  on offers the weekdays and starts that have a slot). Test: continuous_enrolment.sql `reschedule-slots`.

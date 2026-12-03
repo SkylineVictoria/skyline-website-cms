@@ -62,7 +62,9 @@ export default function PdfMarking({ attemptId, initial }: { attemptId: string; 
   const rowVersion = useRef(cur.rowVersion ?? 1);
   // ASM-DATES: the marking / result date, from the student's attempt date up to today (refused otherwise by the database), today by default
   const today = melbourneDay(new Date().toISOString());
-  const attemptDay = melbourneDay(cur.snapshot?.record?.submittedAt ?? cur.submittedAt ?? new Date().toISOString());
+  // ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): the attempt's official date (attempt 1: the unit end date or the submission day when earlier;
+  // attempts 2 and 3: the student's date); attempts submitted before 2026-12-03 have none and use the submission day
+  const attemptDay = cur.attemptOn ? cur.attemptOn.slice(0, 10) : melbourneDay(cur.snapshot?.record?.submittedAt ?? cur.submittedAt ?? new Date().toISOString());
   const [markedOn, setMarkedOn] = useState(cur.markedOn ?? (today < attemptDay ? attemptDay : today));
   const markedRef = useRef(markedOn);
   const open = cur.state === "submitted" || cur.state === "marking";

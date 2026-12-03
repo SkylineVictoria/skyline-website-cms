@@ -6,6 +6,8 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 export interface OfficeUsePdf {
   initials: string | null; doneName: string | null; officeDate: string | null; doneAt: string | null; signaturePng: string | null; outcome: "C" | "NYC" | string;
   attempts: { attemptNo: number; outcome: string | null; attemptOn: string | null; markedOn: string | null; markedBy: string | null }[];
+  /** ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): dates were corrected after the newest stored office-use copy: a new copy is due. */
+  copyDue?: { reason: string | null; at: string; by: string | null } | null;
 }
 const day = (v: string | null | undefined) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v ?? "");

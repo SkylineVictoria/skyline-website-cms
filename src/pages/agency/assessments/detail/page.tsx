@@ -28,7 +28,16 @@ interface Opened {
   attempt: Attempt; history: Attempt[];
   /** ASM-END-DATE-RESET: the administrator's resets of this student's attempts (no reason shown to the student). */
   resets?: { id: string; at: string; mode: "keep" | "remove"; afterAttemptNo: number }[];
+  /** ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): attempt 1 = the unit end date (or today when earlier); attempts 2 and 3 = the student's date. */
+  attemptDate?: AttemptDateRule | null;
 }
+type AttemptDateRule =
+  | { kind: "unit_end"; attemptNo: 1; unitEnd: string | null; previousMarkedOn: string | null; date: string }
+  | { kind: "student"; attemptNo: number; min: string | null; max: string; previousMarkedOn: string | null }
+  | { kind: "set"; date: string };
+
+/** A calendar day (yyyy-mm-dd) as 18 Dec 2026. */
+const fmtDay = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 export default function StudentAssessmentPage() {
   const { id = "" } = useParams();
@@ -56,6 +65,7 @@ export default function StudentAssessmentPage() {
   const [pdfSigs, setPdfSigs] = useState<PdfSignature[]>([]);
   const [pdfChecked, setPdfChecked] = useState(false);
   const [prevPdf, setPrevPdf] = useState<PdfBundle | null>(null);
+  const [attemptOn, setAttemptOn] = useState("");
   const [, tick] = useState(0);
   useEffect(() => { const t = window.setInterval(() => tick((n) => n + 1), 20_000); return () => window.clearInterval(t); }, []);
 
@@ -162,12 +172,31 @@ export default function StudentAssessmentPage() {
 
   /* ---------------- the draft attempt: the wizard over the workbook ---------------- */
   const studentName = history?.student?.name ?? "";
+  // ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): the date printed with the student's signature (the database checks it again)
+  const rule = data.attemptDate ?? null;
+  const pickedOn = rule?.kind === "student" ? attemptOn || rule.max : "";
+  const dateProblem = rule?.kind !== "student" ? "" : !pickedOn ? "Pick your attempt date."
+    : rule.min && pickedOn < rule.min ? `Your attempt date cannot be before ${fmtDay(rule.min)}, the day attempt ${rule.attemptNo - 1} was marked.`
+    : pickedOn > rule.max ? "Your attempt date cannot be after today." : "";
+  const attemptDateBox = rule?.kind === "unit_end"
+    ? <p className="rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-700" data-testid="attempt-date-fixed">
+        Your attempt date: <b>{fmtDay(rule.date)}</b>{rule.unitEnd && rule.date === rule.unitEnd ? " (the unit end date)" : rule.unitEnd ? ` (today; the unit ends ${fmtDay(rule.unitEnd)})` : ""}. It is printed with your signature.</p>
+    : rule?.kind === "student"
+    ? <label className="block rounded-xl border border-background-200 bg-background-50 p-3 text-sm text-foreground-700" data-testid="attempt-date-pick">
+        <span className="font-semibold text-foreground-900">Your attempt date</span> (printed with your signature)
+        <input type="date" className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-base" value={pickedOn} min={rule.min ?? undefined} max={rule.max}
+          onChange={(e) => setAttemptOn(e.target.value)} data-testid="attempt-date-input" />
+        <span className="mt-1 block text-xs text-foreground-500">{rule.min ? `From ${fmtDay(rule.min)} (when attempt ${rule.attemptNo - 1} was marked) to today.` : "Up to today."}</span>
+        {dateProblem ? <span className="mt-1 block text-xs font-semibold text-primary-700" role="alert">{dateProblem}</span> : null}</label>
+    : null;
   const submitPdf = async () => {
     setPdfErrors([]);
+    if (dateProblem) { setPdfErrors([dateProblem]); return; }
     if (!(await autosave.flush())) { setPdfErrors([unsavedReason()]); return; }
     setBusy(true);
     try {
       const out = await asmStudent<{ ok: boolean; errors?: ValidationError[]; receiptNo?: string }>("submit", { attemptId: attempt.id, responses, rowVersion: rowVersionRef.current,
+        attemptOn: rule?.kind === "student" ? pickedOn : undefined,
         declaration: { signature: (studentName || "Student").trim(), agreed: true }, requestId: (submitRequestId.current ??= crypto.randomUUID()) });
       if (!out.ok) { setPdfErrors((out.errors ?? []).map((e) => e.message)); return; }
       submitRequestId.current = null; setReceipt(out.receiptNo ?? ""); await load();
@@ -183,7 +212,8 @@ export default function StudentAssessmentPage() {
       Your attempts were reset on {fmtDate(lastReset.at)}: this is attempt {attempt.attemptNo} of {data.settings.maxAttempts}.{lastReset.mode === "keep" ? " Your earlier attempts stay in your history." : ""}</p> : null}
     <PdfWizard previous={prevPdf ? previousOf(prevPdf) : null} locks={locksOf(attempt.carry)} template={pdfTpl.template} pdfBytes={pdfTpl.bytes} responses={responses} onChange={change}
       saveClass={saveTone(autosave.status)} saveAction={signInAgain} savedLabel={autosave.status.state === "idle" ? "" : savedLabel}
-      dueLabel={`Due ${fmtDate(due)}`} signatures={pdfSigs} busy={busy} serverErrors={pdfErrors} onSubmit={submitPdf}
+      // rule-policy: technical asm-attempt-date-rules ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): passes the attempt date box to the submit page; no value of its own.
+      dueLabel={`Due ${fmtDate(due)}`} submitExtra={attemptDateBox} signatures={pdfSigs} busy={busy} serverErrors={pdfErrors} onSubmit={submitPdf}
       onSign={async (slot, v, statement) => { await pdfSign(attempt.id, slot, v ? (v.method === "saved" ? "saved" : v.method) : "saved", v?.png ?? null, statement); if (v) await keepSignature({ ...v, keep: true }); setPdfSigs(await pdfSignatures(attempt.id)); }}
       record={{ studentName, studentRef: history?.student?.ref ?? "", studentEmail: history?.student?.email ?? "", trainer: (history?.trainers ?? []).join(", "),
         unitCode, unitName, qualificationCode: history?.assessment?.qualification?.code ?? "", qualificationName: history?.assessment?.qualification?.name ?? "" }} />

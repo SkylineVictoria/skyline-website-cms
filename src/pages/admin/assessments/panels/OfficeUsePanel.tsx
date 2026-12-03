@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, EmptyState, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import SignaturePad from "@/components/signing/SignaturePad";
-import { ensureOfficeUseCopy, loadPdfAttempt } from "@/lib/assessment/pdfTemplate/api";
+import { ensureOfficeUseCopy, loadPdfAttempt, reissueOfficeUseCopy } from "@/lib/assessment/pdfTemplate/api";
 import { attemptDatesCorrect, awaitingLabel, doneLabel, officeUseConfirm, officeUseGet, officeUseQueue, type OfficeUseDetail, type OfficeUseFilters, type OfficeUseRow } from "@/pages/admin/lib/officeUse";
 
 const fail = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -11,8 +11,9 @@ const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australi
 
 /**
  * ASM-OFFICE-USE (owner 2026-12-01): every final unit result waiting for office use (or done), with filters. Opening one shows its
- * attempts with their attempt and marking dates (editable), initials, signature and the office-use date. Done ones can be corrected later
- * with a reason. The database keeps the date order: marking n >= attempt n, attempt n+1 >= marking n.
+ * attempts with their attempt and marking dates (editable at office use and later, ASM-ATTEMPT-DATE-RULES 2026-12-03: each changed attempt
+ * with its reason, logged old -> new, a new official copy stored), initials, signature and the office-use date. The database keeps the
+ * date order: marking n >= attempt n (not after today), attempt n+1 >= marking n, office-use date >= the final marking date.
  */
 export default function OfficeUsePanel({ initialId }: { initialId?: string | null }) {
   // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
@@ -64,13 +65,13 @@ export default function OfficeUsePanel({ initialId }: { initialId?: string | nul
 export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
   const { push } = useToast();
   const [d, setD] = useState<OfficeUseDetail | null>(null);
-  const [dates, setDates] = useState<Record<string, { attemptOn: string; markedOn: string }>>({});
+  // ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): every attempt's dates are editable at office use and later; each changed attempt has its reason
+  const [dates, setDates] = useState<Record<string, { attemptOn: string; markedOn: string; reason: string }>>({});
   const [initials, setInitials] = useState("");
   const [signature, setSignature] = useState<string | null>(null);
   const [officeDate, setOfficeDate] = useState(today());
   const [inPerson, setInPerson] = useState(false);
   const [note, setNote] = useState("");
-  const [reason, setReason] = useState("");
   // UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02): the unit start date and delivery location when the unit has none (no batch, or no dates)
   const [startDate, setStartDate] = useState("");
   const [locationId, setLocationId] = useState("");
@@ -82,7 +83,7 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
       // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
       if (x.status === "done") void storeOfficeCopy(x).catch(() => undefined);
       setD(x);
-      setDates(Object.fromEntries(x.attempts.map((t) => [t.id, { attemptOn: t.attemptOn ?? "", markedOn: t.markedOn ?? "" }])));
+      setDates(Object.fromEntries(x.attempts.map((t) => [t.id, { attemptOn: t.attemptOn ?? "", markedOn: t.markedOn ?? "", reason: "" }])));
       setStartDate(x.activity?.firstAttemptDate ?? "");
       setLocationId(x.activity?.suggestedLocationId ?? "");
     }).catch((e) => setError(fail(e)));
@@ -99,32 +100,41 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
       // rule-policy: technical asm-office-use ASM-OFFICE-USE (owner 2026-12-01): the attempt / marking date order, also checked by the database; no value of its own.
       if (prevMark && a && a < prevMark) return `Attempt ${t.attemptNo} cannot be dated before attempt ${prevNo}'s marking (${dayText(prevMark)}).`;
       if (m && a && m < a) return `Attempt ${t.attemptNo}'s marking cannot be before its attempt date.`;
+      if (m && m > today()) return `Attempt ${t.attemptNo}'s marking date cannot be after today.`;
       if (m) { prevMark = m; prevNo = t.attemptNo; }
     }
     return "";
   })();
+  // rule-policy: technical asm-attempt-date-rules ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): every date edit needs a reason, also checked by the database; no value of its own.
+  const reasonMissing = changed.filter((t) => (dates[t.id]?.reason ?? "").trim().length < 3);
+  const set = (id: string, k: "attemptOn" | "markedOn" | "reason", v: string) => setDates((x) => ({ ...x, [id]: { ...x[id], [k]: v } }));
   const act = awaiting ? d.activity ?? null : null;
   const fillsRow = !!act && act.missing.length > 0 && !(act.missing.includes("unit_row") && act.axcelerateLinked);
-  // the unit start: not after the first attempt date (office use changes no attempt dates)
-  const firstOnScreen = d.attempts.map((t) => t.attemptOn ?? "").filter(Boolean).sort()[0] ?? act?.firstAttemptDate ?? "";
+  // the unit start: not after the first attempt date (as edited on screen)
+  const firstOnScreen = d.attempts.map((t) => dates[t.id]?.attemptOn || t.attemptOn || "").filter(Boolean).sort()[0] ?? act?.firstAttemptDate ?? "";
   // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the unit start date order shown before saving, also checked by the database; no value of its own.
   const startError = fillsRow && act!.needsStart ? (!startDate ? "Enter the unit start date." : firstOnScreen && startDate > firstOnScreen ? `The unit start date cannot be after the first attempt date (${dayText(firstOnScreen)}).` : "") : "";
   const activityOk = !fillsRow || (!startError && (!act!.needsLocation || !!locationId));
   // ASM-OFFICE-IN-PERSON (owner 2026-12-02): the office-use date runs from the final marking date to today (Melbourne); the server checks it too
-  const finalMark = d.attempts.map((t) => t.markedOn ?? "").filter(Boolean).sort().pop() ?? "";
+  const finalMark = d.attempts.map((t) => dates[t.id]?.markedOn || t.markedOn || "").filter(Boolean).sort().pop() ?? "";
   const dateError = awaiting && officeDate ? (officeDate > today() ? "The office-use date cannot be after today." : finalMark && officeDate < finalMark ? `The office-use date cannot be before the final marking date (${dayText(finalMark)}).` : "") : "";
-  const ready = awaiting ? /^[A-Za-z]{1,5}$/.test(initials.trim()) && !!signature && !!officeDate && !dateError && inPerson && activityOk : changed.length > 0 && reason.trim().length >= 3 && !orderError;
+  const datesOk = !orderError && reasonMissing.length === 0;
+  const ready = awaiting ? /^[A-Za-z]{1,5}$/.test(initials.trim()) && !!signature && !!officeDate && !dateError && inPerson && activityOk && datesOk : changed.length > 0 && datesOk;
+  const edits = changed.map((t) => ({ attemptId: t.id, attemptOn: dates[t.id].attemptOn, markedOn: dates[t.id].markedOn, reason: dates[t.id].reason.trim() }));
   const save = async () => {
     setBusy(true); setError("");
     try {
       if (awaiting) {
-        await officeUseConfirm({ officeUseId: d.id, initials: initials.trim(), signature: `data:image/png;base64,${signature}`, officeDate, note: note.trim() || undefined, inPersonConfirmed: true,
+        await officeUseConfirm({ officeUseId: d.id, initials: initials.trim(), signature: `data:image/png;base64,${signature}`, officeDate, note: note.trim() || undefined, inPersonConfirmed: true, dates: edits.length ? edits : undefined,
           activity: fillsRow ? { startDate: act!.needsStart ? startDate : undefined, locationId: act!.needsLocation ? locationId : undefined } : undefined });
         push(`Office use done for ${d.student?.name} · ${d.unit?.code}.`);
         try { await storeOfficeCopy(d); push("The office-use copy of the final PDF is stored."); } catch (e) { push(`Office use is done, but its PDF copy was not stored: ${fail(e)} Open it again to retry.`); }
       } else {
-        for (const t of changed) await attemptDatesCorrect({ attemptId: t.id, attemptOn: dates[t.id].attemptOn, markedOn: dates[t.id].markedOn, reason: reason.trim() });
+        for (const e of edits) await attemptDatesCorrect(e);
         push(`Dates corrected for ${d.student?.name} · ${d.unit?.code}.`);
+        // ASM-ATTEMPT-DATE-RULES: a correction produces a new stored official copy (the earlier copies stay)
+        try { await storeOfficeCopy(d, `Dates corrected: ${edits.map((e) => e.reason).join("; ")}`); push("A new official copy with the corrected dates is stored."); }
+        catch (e) { push(`The dates are corrected, but the new official copy was not stored: ${fail(e)} Open it again to retry.`); }
       }
       onDone();
     } catch (e) { setError(fail(e)); } finally { setBusy(false); }
@@ -140,13 +150,15 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
             <tr key={t.id} className="border-t border-background-100 align-top">
               <td className="p-2">{t.attemptNo}<div className="text-[11px] text-foreground-500">submitted {dayText(t.submittedAt)}</div></td>
               <td className="p-2">{t.outcome === "S" ? "Satisfactory" : t.outcome === "NYS" ? "Not yet satisfactory" : t.state}{t.markedBy ? <div className="text-[11px] text-foreground-500">by {t.markedBy}</div> : null}</td>
-              {/* ASM-OFFICE-IN-PERSON (owner 2026-12-02): office use changes no dates; a done record's dates are corrected with a reason */}
-              <td className="p-2">{awaiting ? <span data-testid="office-attempt-on-text">{dayText(t.attemptOn ?? t.submittedAt)}</span> : <TextInput type="date" value={dates[t.id]?.attemptOn ?? ""} max={today()} onChange={(e) => setDates((x) => ({ ...x, [t.id]: { ...x[t.id], attemptOn: e.target.value } }))} data-testid="office-attempt-on" />}</td>
-              <td className="p-2">{awaiting ? <span data-testid="office-marked-on-text">{dayText(t.markedOn)}</span> : <TextInput type="date" value={dates[t.id]?.markedOn ?? ""} max={today()} onChange={(e) => setDates((x) => ({ ...x, [t.id]: { ...x[t.id], markedOn: e.target.value } }))} data-testid="office-marked-on" />}
-                {t.changes.length ? <ul className="mt-1 space-y-0.5 text-[11px] text-foreground-500">{t.changes.map((c, i) => <li key={i}>{c.field === "attempt_on" ? "Attempt" : "Marking"} {dayText(c.old)} → {dayText(c.new)} · {c.by ?? ""} {c.kind === "correction" ? `(correction: ${c.reason ?? ""})` : "(office use)"}</li>)}</ul> : null}</td>
+              {/* ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): the attempt and marking dates are editable at office use and later, each change with its reason */}
+              <td className="p-2"><TextInput type="date" value={dates[t.id]?.attemptOn ?? ""} onChange={(e) => set(t.id, "attemptOn", e.target.value)} data-testid="office-attempt-on" /></td>
+              <td className="p-2"><TextInput type="date" value={dates[t.id]?.markedOn ?? ""} max={today()} onChange={(e) => set(t.id, "markedOn", e.target.value)} data-testid="office-marked-on" />
+                {changed.some((c) => c.id === t.id) ? <TextInput className="mt-1" value={dates[t.id]?.reason ?? ""} placeholder={`Why attempt ${t.attemptNo}'s dates change`} onChange={(e) => set(t.id, "reason", e.target.value)} data-testid="office-date-reason" /> : null}
+                {t.changes.length ? <ul className="mt-1 space-y-0.5 text-[11px] text-foreground-500">{t.changes.map((c, i) => <li key={i}>{c.field === "attempt_on" ? "Attempt" : "Marking"} {dayText(c.old)} → {dayText(c.new)} · {c.by ?? ""} {c.kind === "correction" ? `(correction: ${c.reason ?? ""})` : `(office use${c.reason ? `: ${c.reason}` : ""})`}</li>)}</ul> : null}</td>
             </tr>))}</tbody>
         </table></div>
-        {orderError ? <p className="text-primary-700" role="alert" data-testid="office-order-error">{orderError}</p> : null}
+        <p className="text-xs text-foreground-600">Attempt n+1 is on or after attempt n's marking date; a marking date is on or after its attempt date and not after today; the office-use date is on or after the final marking date. Each changed attempt needs a reason; the change is logged old → new and a new official copy is stored.</p>
+        {orderError ? <p className="text-primary-700" role="alert" data-testid="office-order-error">{orderError}</p> : reasonMissing.length ? <p className="text-amber-800" data-testid="office-reason-missing">Say why attempt {reasonMissing.map((t) => t.attemptNo).join(", ")}'s dates change.</p> : null}
         {act && (act.kinds.length > 0) ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3" data-testid="office-use-activity">
           {/* // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): explains the exception recorded at office use; no value of its own. */}
           <p className="font-semibold text-amber-900">This unit finishes as an exception</p>
@@ -185,17 +197,22 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
           <Field label="Your signature" required><SignaturePad onChange={setSignature} /></Field>
           <Field label="Note (optional)"><TextArea rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
-        </> : <Field label="Why are the dates corrected?" required hint="Recorded in the audit with the old and new dates."><TextArea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="office-correct-reason" /></Field>}
+        </> : null}
         {error ? <p className="text-primary-700" role="alert">{error}</p> : null}
       </div>
     </Modal>
   );
 }
 
-/** ASM-OFFICE-USE: the office-use copy of the result's final attempt (stamped workbook + Office use page), stored once. */
-async function storeOfficeCopy(d: OfficeUseDetail): Promise<void> {
+/**
+ * ASM-OFFICE-USE: the office-use copy of the result's final attempt (stamped workbook), stored once. ASM-ATTEMPT-DATE-RULES (owner
+ * 2026-12-03): after a date correction (the server says copyDue) the next revision is stored with the reason; earlier copies stay.
+ */
+async function storeOfficeCopy(d: OfficeUseDetail, reason?: string): Promise<void> {
   const final = [...d.attempts].reverse().find((t) => t.state === "final");
   if (!final) return;
   const bundle = await loadPdfAttempt(final.id);
-  if (bundle) await ensureOfficeUseCopy(bundle);
+  if (!bundle) return;
+  if (await ensureOfficeUseCopy(bundle)) return;
+  if (bundle.officeUse?.copyDue) await reissueOfficeUseCopy(bundle, reason ?? `Dates corrected: ${bundle.officeUse.copyDue.reason ?? ""}`.trim());
 }

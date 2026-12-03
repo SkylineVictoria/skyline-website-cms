@@ -10,7 +10,7 @@
  * The live drawing (buildStampedPdf) stamps office use into the workbook's own boxes (no attempt-history page: the history stays on
  * staff screens); the separate office-use page only for a workbook with no office-use box found.
  */
-import { buildStampedPdf, downloadOutput, ensureOfficeUseCopy, loadPdfAttempt } from "@/lib/assessment/pdfTemplate/api";
+import { buildStampedPdf, downloadOutput, ensureOfficeUseCopy, loadPdfAttempt, reissueOfficeUseCopy } from "@/lib/assessment/pdfTemplate/api";
 import type { PdfBundle, StoredPdf } from "@/lib/assessment/pdfTemplate/output";
 
 export const OFFICIAL_ORDER: NonNullable<StoredPdf["kind"]>[] = ["office_use", "acknowledged", "final"];
@@ -38,7 +38,12 @@ export async function attemptPdf(bundle: PdfBundle, opts: { store?: boolean } = 
     if (missingOfficeCopy && opts.store) {
       try { if (await ensureOfficeUseCopy(b)) { b = (await loadPdfAttempt(a.id)) ?? b; a = current(b) ?? a; } } catch { /* drawn live below */ }
     }
-    const stillMissing = !!b.officeUse && !(a.outputs ?? []).some((o) => o.kind === "office_use");
+    // ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): dates corrected after the stored copy: staff screens store the next revision first
+    // (the old copies stay); until it is stored the PDF is drawn live with the corrected dates
+    if (b.officeUse?.copyDue && opts.store && !missingOfficeCopy) {
+      try { await reissueOfficeUseCopy(b, `Dates corrected: ${b.officeUse.copyDue.reason ?? ""}`.trim()); b = (await loadPdfAttempt(a.id)) ?? b; a = current(b) ?? a; } catch { /* drawn live below */ }
+    }
+    const stillMissing = !!b.officeUse && (!(a.outputs ?? []).some((o) => o.kind === "office_use") || !!b.officeUse.copyDue);
     const out = stillMissing ? null : officialOutput(a.outputs);
     if (out) return { bytes: await downloadOutput(out.path), stored: out, bundle: b };
   }

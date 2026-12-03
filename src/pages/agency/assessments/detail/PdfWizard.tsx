@@ -54,7 +54,7 @@ function groupSteps(steps: WizardStep[]): Group[] {
   return groups;
 }
 
-export default function PdfWizard({ template, pdfBytes, responses, onChange, savedLabel, saveClass, saveAction = null, record, signatures, onSign, onSubmit, busy, serverErrors, dueLabel, previous = null, locks = null }: {
+export default function PdfWizard({ template, pdfBytes, responses, onChange, savedLabel, saveClass, saveAction = null, record, signatures, onSign, onSubmit, busy, serverErrors, dueLabel, previous = null, locks = null, submitExtra = null }: {
   template: PdfTemplate; pdfBytes: Uint8Array | null; responses: Responses; onChange: (r: Responses) => void; savedLabel: string;
   /** The save indicator's colour (green saved, amber offline, red not saved) and, when signed out, its Sign in again button. */
   saveClass: string; saveAction?: ReactNode;
@@ -64,6 +64,8 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
   previous?: PreviousAttempt | null;
   locks?: CarryLocks | null;
   onSubmit: () => Promise<void>; busy: boolean; serverErrors: string[]; dueLabel: string;
+  /** ASM-ATTEMPT-DATE-RULES (owner 2026-12-03): the attempt date shown / picked above the Submit button. */
+  submitExtra?: ReactNode;
 }) {
   const { pdf, error } = usePdf(pdfBytes);
   const steps = useMemo(() => wizardSteps(template), [template]);
@@ -168,7 +170,7 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
             {/* // rule-policy: technical asm-resubmission-carry ASM-RESUBMISSION-CARRY (owner 2026-11-30): implements the approved resubmission rule (Satisfactory carried and locked, Not Satisfactory open, a reset round fresh); no configurable value. */}
             <StepView step={step} template={template} pdf={pdf} a={a} record={record} recordValue={recordValue} setValue={setValue} setChoice={setChoice}
               signatures={signatures} onSign={onSign} previous={previous} locks={locks} saveStatus={<div className="flex items-center gap-2">{saveStatus}{saveAction}</div>}
-              missing={missing} goMissing={(m) => go(stepOfMissing(m))} onSubmit={onSubmit} busy={busy} serverErrors={serverErrors}
+              missing={missing} goMissing={(m) => go(stepOfMissing(m))} onSubmit={onSubmit} busy={busy} serverErrors={serverErrors} submitExtra={submitExtra}
               status={statusOf(step)} position={positionOf(steps, template, step)} groups={groups} statusOf={statusOf} go={go} />
           </div> : null}
           <div className="sticky bottom-0 z-20 -mx-4 flex items-center justify-between gap-3 border-t border-background-200/80 bg-white/90 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-1 lg:backdrop-blur-none">
@@ -254,12 +256,12 @@ function AnswerText({ id, label, value, onChange, required, boxes, minRows }: { 
   </div>;
 }
 
-function StepView({ step, template, pdf, a, record, recordValue, setValue, setChoice, signatures, onSign, missing, goMissing, onSubmit, busy, serverErrors, previous, locks, saveStatus, status, position, groups, statusOf, go }: {
+function StepView({ step, template, pdf, a, record, recordValue, setValue, setChoice, signatures, onSign, missing, goMissing, onSubmit, busy, serverErrors, previous, locks, saveStatus, status, position, groups, statusOf, go, submitExtra = null }: {
   step: WizardStep; template: PdfTemplate; pdf: PdfHandle; a: PdfAnswers; record: PdfRecord; recordValue: (f: TemplateField) => string;
   setValue: (f: TemplateField, v: string) => void; setChoice: (g: string, o: string) => void;
   signatures: PdfSignature[]; onSign: (slot: string, v: SignatureValue | null, statement: string) => Promise<void>; previous: PreviousAttempt | null; locks: CarryLocks | null;
   missing: Missing[]; goMissing: (m: Missing) => void; onSubmit: () => Promise<void>; busy: boolean; serverErrors: string[]; saveStatus: ReactNode;
-  status: StepStatus; position: string; groups: Group[]; statusOf: (s: WizardStep) => StepStatus; go: (i: number) => void;
+  status: StepStatus; position: string; groups: Group[]; statusOf: (s: WizardStep) => StepStatus; go: (i: number) => void; submitExtra?: ReactNode;
 }) {
   const taskTitle = (n: number | null) => { const t = template.tasks.find((x) => Number(x.number) === n); return t ? `Task ${t.number} · ${t.title}` : ""; };
   const boxesOf = (fs: TemplateField[]): FitBox[] => fs.map((f) => { const s = pdf.sizes[f.page - 1] ?? { w: 595, h: 842 }; return { page: f.page, wPt: f.w * s.w, hPt: f.h * s.h }; });
@@ -409,6 +411,7 @@ function StepView({ step, template, pdf, a, record, recordValue, setValue, setCh
         <ul className="mt-2 space-y-1.5">{shownMissing.map((m, i) => <li key={i} className="flex gap-2"><i className="ri-arrow-right-up-line mt-0.5 text-amber-600" aria-hidden="true" /><button type="button" className="cursor-pointer text-left text-sm text-amber-900 underline decoration-amber-300 underline-offset-2 hover:text-amber-950" onClick={() => goMissing(m)} data-testid="missing-item">{m.message}</button></li>)}</ul>
       </div> : null}
     <SignOnce template={template} signatures={signatures} onSign={onSign} />
+    {submitExtra}
     {serverErrors.length ? <ul role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{serverErrors.map((e) => <li key={e}>{e}</li>)}</ul> : null}
     <div className="flex flex-col-reverse items-stretch gap-3 border-t border-background-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="text-sm text-foreground-600">When you submit, your answers are locked and you get a receipt number. The learner evaluation is optional.</p>
@@ -499,10 +502,10 @@ function DeclSign({ slot, signed, onSign, where }: { slot: string; signed: PdfSi
   </div>;
 }
 
-/** ASM-DATES: a student date field is filled in by the system with the submission date (never typed, no date picker). */
+/** ASM-DATES: a student date field is filled in by the system with the attempt date (ASM-ATTEMPT-DATE-RULES: attempt 1 the unit end date or the submission day when earlier; attempts 2 and 3 the date the student picks when submitting). */
 function AutoDate({ f }: { f: TemplateField }) {
   return <div data-field={f.id} data-testid="auto-date"><p className="block text-base font-semibold text-foreground-900">{f.label}</p>
-    <p className="mt-1.5 flex items-center gap-2 rounded-lg bg-background-100 px-3 py-2.5 text-sm text-foreground-700"><i className="ri-calendar-check-line text-base text-foreground-500" aria-hidden="true" />Filled in with your submission date</p></div>;
+    <p className="mt-1.5 flex items-center gap-2 rounded-lg bg-background-100 px-3 py-2.5 text-sm text-foreground-700"><i className="ri-calendar-check-line text-base text-foreground-500" aria-hidden="true" />Filled in with your attempt date</p></div>;
 }
 
 /** A table: a grid on wide screens; on a phone each row is a card with one labelled input per column (the row's printed name as its title). */

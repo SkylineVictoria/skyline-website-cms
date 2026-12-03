@@ -235,6 +235,11 @@ export default function CohortsPage() {
     setEnrolOpts(eo.error ? null : eo.data as EnrolOptions);
     if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); setLoadState((s) => s === "done" ? s : "failed"); return; }
     setRows((data ?? []) as Cohort[]);
+    // RESOURCE-CALENDAR (owner 2026-12-03): "Open batch" from the Resource calendar opens /admin/lms/cohorts?batch=<id> on that batch.
+    // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a link straight to a batch; no configurable value.
+    const want = new URLSearchParams(window.location.search).get("batch");
+    const hit = want ? ((data ?? []) as Cohort[]).find((r) => r.id === want) : undefined;
+    if (hit) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! })); setSelected(hit.id); }
     const list = (g.data ?? []) as CohortGroup[];
     setCohortGroups(list);
     setLoadState("done");

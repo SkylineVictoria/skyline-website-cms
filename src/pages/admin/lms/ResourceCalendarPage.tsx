@@ -1,0 +1,386 @@
+// RESOURCE-CALENDAR (owner, 2026-12-03: "one resource allocation calendar so the admin can do the job from here without going everywhere").
+// Every class of a day, week or month by room, trainer or batch (resource_calendar, migration 20261203220000), coloured by its batch kind
+// (CoE, VoE, PreReq, Catch-up). A class opens its panel (students, Reschedule, Can't run, register, open batch); "Needs attention" lists
+// clashes, classes without a trainer, trainers on time off, rooms over capacity and classes waiting for a new time, each with Fix.
+// rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a view of the classes and the existing class actions; no configurable value.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { addDays, mondayOf, rto, rtoFlow, shortDate, todayIso, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
+import { trainerAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
+import { loadClassStudents, type ClassStudent } from "@/pages/admin/lms/timetable/calendarData";
+import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
+import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
+import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
+import LoadingState from "@/components/ui/LoadingState";
+
+type Kind = "coe" | "voe" | "prereq" | "catch_up";
+interface Cls {
+  id: string; date: string; start: string; end: string; type: string; status: string; kind: Kind;
+  batch: string; cohortId: string | null; cohortName: string | null; courseCode: string; courseName: string;
+  unitCode: string | null; unitName: string | null; roomId: string | null; room: string | null; campus: string | null;
+  trainers: { id: string; name: string }[]; students: number; capacity: number | null; attendance: string | null; needsReschedule: boolean; prerequisite?: boolean;
+}
+type View = "rooms" | "trainers" | "batches";
+type Span = "day" | "week" | "month";
+interface Problem { key: string; cls: Cls; tone: "red" | "amber" | "sky"; title: string; fix: "reschedule" | "cant_run" | "open" }
+
+const KIND: Record<Kind, { label: string; tone: string; chip: string }> = {
+  coe: { label: "CoE", tone: "border-sky-400 bg-sky-50 text-sky-950", chip: "border-sky-400 bg-sky-100" },
+  voe: { label: "VoE", tone: "border-emerald-400 bg-emerald-50 text-emerald-950", chip: "border-emerald-400 bg-emerald-100" },
+  prereq: { label: "PreReq", tone: "border-violet-400 bg-violet-50 text-violet-950", chip: "border-violet-400 bg-violet-100" },
+  catch_up: { label: "Catch-up", tone: "border-amber-400 bg-amber-50 text-amber-950", chip: "border-amber-400 bg-amber-100" },
+};
+// rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): Morning before 12:00, Afternoon to 17:00, Evening after (as the weekly grids); display only.
+const PERIODS = [{ label: "Morning", short: "AM", from: 0 }, { label: "Afternoon", short: "PM", from: 12 * 60 }, { label: "Evening", short: "Eve", from: 17 * 60 }];
+const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + (m || 0); };
+const periodOf = (t: string) => (toMin(t) >= PERIODS[2].from ? 2 : toMin(t) >= PERIODS[1].from ? 1 : 0);
+const clock = (t: string) => { const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
+const hrs = (c: { start: string; end: string }) => (toMin(c.end) - toMin(c.start)) / 60;
+const dayLabel = (iso: string, long = false) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", long ? { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" } : { weekday: "short", day: "numeric", timeZone: "UTC" });
+const isoDow = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`).getUTCDay(); return d; };
+const monthStart = (iso: string) => `${iso.slice(0, 7)}-01`;
+const monthEnd = (iso: string) => { const d = new Date(`${monthStart(iso)}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
+const overlap = (a: Cls, b: Cls) => a.id !== b.id && a.date === b.date && a.start < b.end && b.start < a.end;
+const live = (c: Cls) => c.status !== "cancelled";
+const realId = (c: Cls) => !c.prerequisite && !c.id.startsWith("prereq:");
+const btn = "inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50";
+
+export default function ResourceCalendarPage() {
+  const narrow = typeof window !== "undefined" && window.matchMedia?.("(max-width: 640px)").matches;
+  const [view, setView] = useState<View>("rooms");
+  const [span, setSpan] = useState<Span>(narrow ? "day" : "week");
+  const [anchor, setAnchor] = useState(todayIso());
+  const [classes, setClasses] = useState<Cls[] | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [locations, setLocations] = useState<LocationRooms[]>([]);
+  const [staff, setStaff] = useState<StaffOption[]>([]);
+  const [location, setLocation] = useState("");
+  const [course, setCourse] = useState("");
+  const [kinds, setKinds] = useState<Record<Kind, boolean>>({ coe: true, voe: true, prereq: true, catch_up: true });
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  const [showFree, setShowFree] = useState(true);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [freeSlot, setFreeSlot] = useState<{ row: string; date: string; period: number } | null>(null);
+  const [dialog, setDialog] = useState<null | { kind: "reschedule" | "cant_run" | "register"; cls: Cls }>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const [from, to] = span === "day" ? [anchor, anchor] : span === "week" ? [mondayOf(anchor), addDays(mondayOf(anchor), 6)] : [monthStart(anchor), monthEnd(anchor)];
+  const days = useMemo(() => { const out: string[] = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; }, [from, to]);
+
+  const load = useCallback(async () => {
+    setError("");
+    const { data, error: e } = await supabase.rpc("resource_calendar", { p_from: from, p_to: to });
+    if (e) { setError(e.message); setClasses([]); return; }
+    setClasses((data ?? []) as Cls[]);
+  }, [from, to]);
+  useEffect(() => { setClasses(null); void load(); }, [load]);
+  useEffect(() => {
+    rtoFlow<LocationRooms[]>("locations_rooms").then(setLocations).catch(() => undefined);
+    rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined);
+  }, []);
+  // Trainers' Bookings hours and time off, for their load and for classes on a day they are off.
+  const [hours, setHours] = useState<Record<string, { avail: AvailabilityRow[]; off: TimeOffRow[] }>>({});
+  const trainerIds = useMemo(() => [...new Set((classes ?? []).flatMap((c) => c.trainers.map((t) => t.id)))].sort().join(","), [classes]);
+  useEffect(() => {
+    for (const id of trainerIds ? trainerIds.split(",") : []) {
+      if (hours[id]) continue;
+      void trainerAvailability(id).then((r) => setHours((m) => ({ ...m, [id]: { avail: r.availability, off: r.timeOff } }))).catch(() => setHours((m) => ({ ...m, [id]: { avail: [], off: [] } })));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per trainer
+  }, [trainerIds]);
+
+  const all = useMemo(() => (classes ?? []).filter(live), [classes]);
+  const courses = useMemo(() => [...new Map(all.map((c) => [c.courseCode, c.courseName])).entries()].sort(), [all]);
+  const roomCampus = useMemo(() => new Map(locations.flatMap((l) => l.rooms.map((r) => [r.id, l.name] as const))), [locations]);
+  const shown = all.filter((c) => kinds[c.kind] && (!course || c.courseCode === course) && (!location || roomCampus.get(c.roomId ?? "") === location));
+
+  // Needs attention
+  const problems = useMemo(() => {
+    const out: Problem[] = [];
+    for (const c of shown) {
+      const roomClash = c.roomId ? shown.find((o) => o.roomId === c.roomId && overlap(c, o)) : undefined;
+      const trainerClash = c.trainers.length ? shown.find((o) => overlap(c, o) && o.trainers.some((t) => c.trainers.some((x) => x.id === t.id))) : undefined;
+      if (roomClash && c.id < roomClash.id) out.push({ key: `rc${c.id}`, cls: c, tone: "red", fix: "reschedule", title: `Room clash: ${c.room} has ${roomClash.unitCode ?? roomClash.batch} at the same time` });
+      if (trainerClash && c.id < trainerClash.id) out.push({ key: `tc${c.id}`, cls: c, tone: "red", fix: "reschedule", title: `Trainer clash: ${c.trainers.map((t) => t.name).join(", ")} also teaches ${trainerClash.unitCode ?? trainerClash.batch}` });
+      const off = c.trainers.find((t) => hours[t.id]?.off.some((o) => o.start.slice(0, 10) <= c.date && c.date <= o.end.slice(0, 10)));
+      if (off) out.push({ key: `off${c.id}`, cls: c, tone: "red", fix: "reschedule", title: `${off.name} has time off that day` });
+      if (!c.trainers.length) out.push({ key: `nt${c.id}`, cls: c, tone: "amber", fix: "reschedule", title: "No trainer" });
+      if (!c.roomId) out.push({ key: `nr${c.id}`, cls: c, tone: "amber", fix: "reschedule", title: "No room" });
+      if (c.capacity && c.students > c.capacity) out.push({ key: `cap${c.id}`, cls: c, tone: "amber", fix: "reschedule", title: `${c.room} holds ${c.capacity}; ${c.students} students` });
+      if (c.needsReschedule) out.push({ key: `nrs${c.id}`, cls: c, tone: "sky", fix: "cant_run", title: "Waiting for a new time" });
+    }
+    return out.sort((a, b) => (a.cls.date + a.cls.start).localeCompare(b.cls.date + b.cls.start));
+  }, [shown, hours]);
+  const problemIds = useMemo(() => new Set(problems.map((p) => p.cls.id)), [problems]);
+  const visible = onlyProblems ? shown.filter((c) => problemIds.has(c.id)) : shown;
+
+  // Rows
+  const rows = useMemo(() => {
+    if (view === "rooms") {
+      const list = locations.filter((l) => !location || l.name === location).map((l) => ({ group: l.name, items: l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name, sub: r.capacity ? `holds ${r.capacity}` : "" })) }));
+      const none = visible.some((c) => !c.roomId) ? [{ group: "Other", items: [{ id: "", name: "No room", sub: "" }] }] : [];
+      return [...list, ...none].filter((g) => g.items.length);
+    }
+    if (view === "trainers") {
+      const used = new Set(visible.flatMap((c) => c.trainers.map((t) => t.id)));
+      const items = staff.filter((s) => used.has(s.id) || !onlyProblems).map((s) => ({ id: s.id, name: s.name, sub: "" }));
+      return [{ group: "Trainers", items: [...items.filter((i) => used.has(i.id)), ...items.filter((i) => !used.has(i.id))] }, ...(visible.some((c) => !c.trainers.length) ? [{ group: "Other", items: [{ id: "", name: "No trainer", sub: "" }] }] : [])];
+    }
+    const groups = new Map<Kind, Map<string, { id: string; name: string; sub: string }>>();
+    for (const c of visible) {
+      const key = c.cohortId ?? `${c.kind}:${c.batch}`;
+      if (!groups.has(c.kind)) groups.set(c.kind, new Map());
+      groups.get(c.kind)!.set(key, { id: key, name: `${c.courseCode} · ${c.cohortName ?? c.batch}`, sub: "" });
+    }
+    return (["coe", "voe", "prereq", "catch_up"] as Kind[]).filter((k) => groups.has(k)).map((k) => ({ group: `${KIND[k].label} batches`, items: [...groups.get(k)!.values()].sort((a, b) => a.name.localeCompare(b.name)) }));
+  }, [view, locations, location, staff, visible, onlyProblems]);
+  const inRow = (rowId: string, c: Cls) => view === "rooms" ? (c.roomId ?? "") === rowId : view === "trainers" ? (rowId ? c.trainers.some((t) => t.id === rowId) : !c.trainers.length) : (c.cohortId ?? `${c.kind}:${c.batch}`) === rowId;
+  const cellClasses = useMemo(() => {
+    const m = new Map<string, Cls[]>();
+    for (const c of visible) for (const g of rows) for (const r of g.items) if (inRow(r.id, c)) {
+      const k = `${r.id}|${c.date}|${periodOf(c.start)}`; if (!m.has(k)) m.set(k, []); m.get(k)!.push(c);
+    }
+    for (const list of m.values()) list.sort((a, b) => a.start.localeCompare(b.start));
+    return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inRow follows view
+  }, [visible, rows, view]);
+
+  // Summary
+  const sessions = shown.length;
+  const roomHours = shown.filter((c) => c.roomId).reduce((n, c) => n + hrs(c), 0);
+  const roomCount = locations.reduce((n, l) => n + l.rooms.filter((r) => r.isActive && (!location || l.name === location)).length, 0);
+  // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): room use counted over a 7am-10pm teaching day (lms.class_suggestion_hours' default); display only.
+  const roomUse = roomCount ? Math.round((roomHours / (roomCount * days.length * 15)) * 100) : 0;
+  const trainerHours = shown.reduce((n, c) => n + hrs(c) * Math.max(1, c.trainers.length), 0);
+  const clashes = problems.filter((p) => p.tone === "red").length;
+  const noTrainer = problems.filter((p) => p.title === "No trainer").length;
+  const waiting = problems.filter((p) => p.fix === "cant_run").length;
+  const trainerLoad = useMemo(() => {
+    const m = new Map<string, { name: string; h: number }>();
+    for (const c of shown) for (const t of c.trainers) { const x = m.get(t.id) ?? { name: t.name, h: 0 }; x.h += hrs(c); m.set(t.id, x); }
+    const weeks = Math.max(1, days.length / 7);
+    return [...m.entries()].map(([id, x]) => {
+      const a = hours[id]?.avail ?? [];
+      // Bookings hours on the days shown: that weekday for a day, the week's hours for each week shown
+      const open = (rows: AvailabilityRow[]) => rows.reduce((n, r) => n + (toMin(r.end) - toMin(r.start)) / 60, 0);
+      const avail = a.length ? Math.round(span === "day" ? open(a.filter((r) => r.weekday === isoDow(days[0]))) : open(a) * weeks) : null;
+      return { id, ...x, avail };
+    }).sort((a, b) => b.h - a.h);
+  }, [shown, hours, days, span]);
+
+  const sel = all.find((c) => c.id === selected) ?? null;
+  const pick = (id: string | null) => { setSelected(id); setFreeSlot(null); if (id) window.setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50); };
+  const go = (n: number) => setAnchor(span === "day" ? addDays(anchor, n) : span === "week" ? addDays(anchor, 7 * n) : (() => { const d = new Date(`${monthStart(anchor)}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); })());
+  const rangeText = span === "day" ? dayLabel(anchor, true) : span === "week" ? `${shortDate(from).replace(/ \d{4}$/, "")} – ${shortDate(to)}` : new Date(`${from}T00:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
+  const done = (msg: string) => { setDialog(null); setNotice(msg); void load(); };
+  const fix = (p: Problem) => { pick(p.cls.id); if (realId(p.cls)) setDialog({ kind: p.fix === "cant_run" ? "cant_run" : "reschedule", cls: p.cls }); };
+
+  const box = (c: Cls) => {
+    const bad = problems.some((p) => p.cls.id === c.id && p.tone === "red"), warn = problemIds.has(c.id);
+    return <button key={c.id} type="button" onClick={() => pick(selected === c.id ? null : c.id)} data-testid="rc-class"
+      title={`${c.unitCode ?? ""} ${c.courseCode} ${c.cohortName ?? c.batch} · ${clock(c.start)}–${clock(c.end)} · ${c.room ?? "No room"} · ${c.trainers.map((t) => t.name).join(", ") || "No trainer"}`}
+      className={`relative block w-full rounded border border-l-4 px-1.5 py-0.5 text-left text-[10px] leading-tight ${KIND[c.kind].tone} ${bad ? "ring-2 ring-red-500" : ""} ${selected === c.id ? "outline outline-2 outline-primary-500" : ""}`}>
+      <b className="block truncate">{c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}</b>
+      <span className="block truncate opacity-80">{clock(c.start)}–{clock(c.end)} · {view === "trainers" ? c.room ?? "No room" : c.trainers.map((t) => t.name.split(" ")[0]).join(", ") || "No trainer"}</span>
+      {warn ? <span className={`absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full text-[9px] font-bold text-white ${bad ? "bg-red-600" : "bg-amber-500"}`}>!</span> : null}
+    </button>;
+  };
+  const cell = (rowId: string, date: string, p: number) => {
+    const list = cellClasses.get(`${rowId}|${date}|${p}`) ?? [];
+    if (list.length) return <div className="space-y-0.5">{list.map(box)}</div>;
+    if (!showFree || view === "batches" || !rowId) return <div className="h-8" />;
+    const on = freeSlot?.row === rowId && freeSlot.date === date && freeSlot.period === p;
+    return <button type="button" onClick={() => { setSelected(null); setFreeSlot(on ? null : { row: rowId, date, period: p }); }}
+      className={`flex h-8 w-full items-center justify-center rounded border border-dashed text-[10px] ${on ? "border-primary-500 bg-primary-50 text-primary-700" : "border-background-200 text-foreground-300 hover:border-primary-300 hover:text-primary-600"}`}>free</button>;
+  };
+
+  const seg = (cur: string, set: (v: never) => void, opts: [string, string][]) => <div className="flex rounded-lg bg-background-200 p-0.5 text-xs font-semibold">
+    {opts.map(([v, l]) => <button key={v} type="button" aria-pressed={cur === v} onClick={() => set(v as never)} className={`rounded-md px-2.5 py-1 ${cur === v ? "bg-white text-foreground-950 shadow-sm" : "text-foreground-600"}`}>{l}</button>)}</div>;
+  const tile = (v: string | number, label: string, tone = "") => <div className={`rounded-lg border px-3 py-2 ${tone || "border-background-200 bg-white"}`}><p className="text-lg font-bold leading-tight">{v}</p><p className="text-xs opacity-80">{label}</p></div>;
+
+  return <div className="mx-auto max-w-[1500px] space-y-3 pb-10" data-testid="resource-calendar">
+    <div className="flex flex-wrap items-end gap-3">
+      <div><p className="text-xs text-foreground-500">LMS › Scheduling</p><h1 className="text-xl font-bold text-foreground-950">Resource calendar</h1></div>
+      <div className="ml-auto flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex items-center rounded-lg border border-background-300 bg-white">
+          <button type="button" aria-label="Earlier" onClick={() => go(-1)} className="px-2 py-1.5"><i className="ri-arrow-left-s-line" /></button>
+          <span className="min-w-[9rem] px-1 text-center font-semibold">{rangeText}</span>
+          <button type="button" aria-label="Later" onClick={() => go(1)} className="px-2 py-1.5"><i className="ri-arrow-right-s-line" /></button></div>
+        <button type="button" onClick={() => setAnchor(todayIso())} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold">Today</button>
+        {seg(view, setView, [["rooms", "Rooms"], ["trainers", "Trainers"], ["batches", "Batches"]])}
+        {seg(span, setSpan, [["day", "Day"], ["week", "Week"], ["month", "Month"]])}
+        <Link to="/admin/lms/unit-batches?type=catchup" className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line" /> Catch-up batch</Link>
+      </div>
+    </div>
+
+    <div className="grid grid-cols-2 gap-2 text-foreground-950 sm:grid-cols-3 lg:grid-cols-6">
+      {tile(sessions, span === "day" ? "Classes that day" : `Classes this ${span}`)}
+      {tile(`${roomUse}%`, "Room use (7am–10pm)")}
+      {tile(`${Math.round(trainerHours)} h`, "Trainer hours")}
+      {tile(clashes, "Clashes to fix", clashes ? "border-red-200 bg-red-50 text-red-800" : "")}
+      {tile(noTrainer, `Class${noTrainer === 1 ? "" : "es"} without a trainer`, noTrainer ? "border-amber-200 bg-amber-50 text-amber-900" : "")}
+      {tile(waiting, "Waiting for a new time", waiting ? "border-sky-200 bg-sky-50 text-sky-900" : "")}
+    </div>
+
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <select aria-label="Location" value={location} onChange={(e) => setLocation(e.target.value)} className="rounded-md border border-background-300 bg-white px-2 py-1"><option value="">All locations</option>{locations.map((l) => <option key={l.name}>{l.name}</option>)}</select>
+      <select aria-label="Course" value={course} onChange={(e) => setCourse(e.target.value)} className="max-w-[14rem] rounded-md border border-background-300 bg-white px-2 py-1"><option value="">All courses</option>{courses.map(([code, name]) => <option key={code} value={code}>{code} {name}</option>)}</select>
+      {(Object.keys(KIND) as Kind[]).map((k) => <button key={k} type="button" aria-pressed={kinds[k]} onClick={() => setKinds((m) => ({ ...m, [k]: !m[k] }))}
+        className={`rounded-full border px-2.5 py-0.5 font-semibold ${kinds[k] ? KIND[k].chip : "border-background-300 bg-white text-foreground-400 line-through"}`}>{KIND[k].label}</button>)}
+      <label className="ml-auto inline-flex items-center gap-1"><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
+      <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showFree} onChange={(e) => setShowFree(e.target.checked)} /> Show free slots</label>
+    </div>
+    {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice} <button type="button" className="ml-2 text-xs underline" onClick={() => setNotice("")}>Close</button></p> : null}
+    {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
+      <div className="min-w-0 overflow-x-auto rounded-xl border border-background-200 bg-white">
+        {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton while the classes load; no configurable value. */}
+        {classes === null ? <div className="p-3"><LoadingState variant="table" rows={6} columns={8} label="Loading the classes" /></div> : span === "month" ? <MonthGrid days={days} rows={rows} visible={visible} inRow={inRow} problemIds={problemIds}
+          onDay={(d) => { setAnchor(d); setSpan("day"); }} /> :
+        <table className={`w-full border-collapse ${span === "week" ? "min-w-[980px]" : "min-w-[560px]"} table-fixed`}>
+          <thead><tr className="border-b border-background-200">
+            <th className="sticky left-0 z-10 w-36 bg-white px-2 py-1.5 text-left text-[10px] font-normal text-foreground-400">{span === "week" ? "Morning · Afternoon · Evening, top to bottom" : ""}</th>
+            {span === "week" ? days.map((d) => <th key={d} className={`border-l border-background-100 px-1 py-1.5 text-xs font-semibold text-foreground-800 ${d === todayIso() ? "bg-primary-50" : ""}`}>
+              <button type="button" className="hover:underline" onClick={() => { setAnchor(d); setSpan("day"); }}>{dayLabel(d)}{d === todayIso() ? " · today" : ""}</button></th>)
+              : PERIODS.map((p) => <th key={p.label} className="border-l border-background-100 px-1 py-1.5 text-xs font-semibold text-foreground-800">{p.label}</th>)}
+          </tr></thead>
+          <tbody>{rows.map((g) => [
+            <tr key={`g${g.group}`}><td colSpan={span === "week" ? 8 : 4} className="bg-background-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{g.group}</td></tr>,
+            ...g.items.map((r) => <tr key={`${g.group}${r.id}`} className="border-t border-background-100 align-top">
+              <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-xs font-semibold text-foreground-900">{r.name}{r.sub ? <span className="block text-[10px] font-normal text-foreground-400">{r.sub}</span> : null}</td>
+              {span === "week" ? days.map((d) => <td key={d} className={`border-l border-background-100 p-1 ${d === todayIso() ? "bg-primary-50/40" : ""}`}><div className="space-y-1">{PERIODS.map((_, p) => <div key={p}>{cell(r.id, d, p)}</div>)}</div></td>)
+                : PERIODS.map((_, p) => <td key={p} className="border-l border-background-100 p-1">{cell(r.id, anchor, p)}</td>)}
+            </tr>)])}
+            {!rows.length ? <tr><td colSpan={8} className="p-6 text-sm text-foreground-500">Nothing to show for these filters.</td></tr> : null}
+          </tbody>
+        </table>}
+        <p className="border-t border-background-200 px-3 py-2 text-[11px] text-foreground-500">Click a class to see it and change it · a day&rsquo;s name opens that day · &ldquo;free&rdquo; shows who can teach then.</p>
+      </div>
+
+      <div className="space-y-3" ref={panelRef}>
+        {sel ? <ClassPanel c={sel} problems={problems.filter((p) => p.cls.id === sel.id)} onClose={() => pick(null)} onAction={(kind) => setDialog({ kind, cls: sel })} /> : null}
+        {freeSlot ? <FreePanel slot={freeSlot} view={view} all={all} staff={staff} locations={locations} hours={hours} onClose={() => setFreeSlot(null)}
+          waiting={problems.filter((p) => p.fix === "cant_run").map((p) => p.cls)} onMove={(c) => { setFreeSlot(null); pick(c.id); setDialog({ kind: "reschedule", cls: c }); }} /> : null}
+        <div className="rounded-xl border border-background-200 bg-white">
+          <p className="flex items-center gap-2 border-b border-background-200 px-3 py-2 text-sm font-semibold text-foreground-950">Needs attention
+            <span className={`rounded-full px-1.5 text-xs text-white ${problems.length ? "bg-red-600" : "bg-green-600"}`}>{problems.length}</span></p>
+          {problems.length ? <ul className="max-h-[420px] divide-y divide-background-100 overflow-y-auto text-sm" data-testid="rc-problems">{problems.slice(0, 60).map((p) =>
+            <li key={p.key} className="flex items-start gap-2 px-3 py-2">
+              <i className={`mt-0.5 ${p.tone === "red" ? "ri-error-warning-fill text-red-600" : p.tone === "amber" ? "ri-alert-fill text-amber-500" : "ri-time-fill text-sky-600"}`} aria-hidden="true" />
+              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => pick(p.cls.id)}>
+                <p className="font-semibold text-foreground-950">{p.title}</p>
+                <p className="truncate text-xs text-foreground-500">{p.cls.unitCode ?? p.cls.courseCode} · {p.cls.cohortName ?? p.cls.batch} · {dayLabel(p.cls.date)} {clock(p.cls.start)}–{clock(p.cls.end)}</p></button>
+              {realId(p.cls) ? <button type="button" onClick={() => fix(p)} className={`${btn} shrink-0 border border-primary-300 bg-primary-50 text-primary-800 hover:bg-primary-100`}>Fix</button> : null}
+            </li>)}</ul> : <p className="px-3 py-3 text-sm text-foreground-500">{classes === null ? <LoadingState variant="inline" label="Checking" /> : "Nothing to fix in this range."}</p>}
+        </div>
+        <div className="rounded-xl border border-background-200 bg-white px-3 py-2">
+          <p className="text-sm font-semibold text-foreground-950">Trainer load {span === "day" ? "that day" : `this ${span}`}</p>
+          {trainerLoad.length ? <div className="mt-2 space-y-1.5 text-xs">{trainerLoad.slice(0, 12).map((t) => {
+            const pct = t.avail ? Math.min(100, Math.round((t.h / t.avail) * 100)) : 0;
+            return <button key={t.id} type="button" className="block w-full text-left" onClick={() => setView("trainers")}>
+              <span className="flex justify-between"><span className="truncate">{t.name}</span><span className={t.avail && t.h > t.avail ? "font-semibold text-red-700" : ""}>{Math.round(t.h)}{t.avail ? ` / ${t.avail}` : ""} h</span></span>
+              <span className="mt-0.5 block h-1.5 rounded bg-background-100"><span className={`block h-1.5 rounded ${pct >= 100 ? "bg-red-500" : pct >= 85 ? "bg-amber-500" : "bg-primary-500"}`} style={{ width: `${t.avail ? pct : 100}%`, opacity: t.avail ? 1 : 0.25 }} /></span>
+            </button>;
+          })}</div> : <p className="mt-1 text-xs text-foreground-500">No classes in this range.</p>}
+          <p className="mt-2 text-[10px] text-foreground-400">Booked hours / hours open in Bookings.</p>
+        </div>
+      </div>
+    </div>
+
+    {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "register" ? <TrainerAttendanceDialog sessionId={dialog.cls.id} title={`${dayLabel(dialog.cls.date)} ${clock(dialog.cls.start)}–${clock(dialog.cls.end)} · ${dialog.cls.unitCode ?? ""} · ${dialog.cls.courseCode} ${dialog.cls.cohortName ?? dialog.cls.batch}`}
+      onClose={() => { setDialog(null); void load(); }} onSaved={() => undefined} /> : null}
+  </div>;
+}
+
+function ClassPanel({ c, problems, onClose, onAction }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register") => void }) {
+  const [students, setStudents] = useState<ClassStudent[] | null>(null);
+  const [showStudents, setShowStudents] = useState(false);
+  useEffect(() => { setStudents(null); setShowStudents(false); }, [c.id]);
+  useEffect(() => {
+    if (!showStudents || students || !realId(c)) return;
+    let ok = true;
+    loadClassStudents(c.id).then((r) => { if (ok) setStudents(r); }).catch(() => { if (ok) setStudents([]); });
+    return () => { ok = false; };
+  }, [showStudents, students, c]);
+  const real = realId(c);
+  const row = (k: string, v: React.ReactNode) => <><dt className="text-foreground-500">{k}</dt><dd className="min-w-0 text-foreground-950">{v}</dd></>;
+  return <div className="rounded-xl border-2 border-primary-300 bg-white" data-testid="rc-panel">
+    <div className="flex items-start justify-between gap-2 border-b border-background-200 px-3 py-2">
+      <div className="min-w-0"><p className="text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}</p>
+        <p className="font-semibold text-foreground-950">{c.unitCode ?? c.courseCode} · {dayLabel(c.date)} · {clock(c.start)}–{clock(c.end)}</p>
+        <p className="truncate text-xs text-foreground-500">{c.courseCode} · {c.cohortName ?? c.batch} · {hrs(c)} h</p></div>
+      <button type="button" aria-label="Close" onClick={onClose} className="text-foreground-400 hover:text-foreground-700"><i className="ri-close-line text-lg" /></button>
+    </div>
+    {problems.length ? <ul className="space-y-1 border-b border-background-200 px-3 py-2 text-xs">{problems.map((p) => <li key={p.key} className={p.tone === "red" ? "text-red-700" : p.tone === "amber" ? "text-amber-800" : "text-sky-800"}><i className="ri-error-warning-line mr-1" />{p.title}</li>)}</ul> : null}
+    <dl className="grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-1 px-3 py-2 text-sm">
+      {row("Unit", c.unitName ?? "—")}
+      {row("Room", c.room ? `${c.room}${c.campus ? ` · ${c.campus}` : ""}` : <span className="text-amber-800">No room</span>)}
+      {row("Trainer", c.trainers.length ? c.trainers.map((t) => t.name).join(", ") : <span className="text-amber-800">No trainer</span>)}
+      {row("Students", <button type="button" disabled={!real || !c.students} onClick={() => setShowStudents((v) => !v)} className="text-left font-semibold text-primary-700 hover:underline disabled:text-foreground-950 disabled:no-underline">
+        {c.students}{c.capacity ? ` of ${c.capacity}` : ""}{real && c.students ? (showStudents ? " · hide" : " · show") : ""}</button>)}
+      {row("Register", c.attendance ? (c.attendance === "final" ? "Final" : c.attendance) : c.date <= todayIso() ? "Not marked yet" : "Not due yet")}
+    </dl>
+    {showStudents ? <ul className="mx-3 mb-2 max-h-40 divide-y divide-background-100 overflow-y-auto rounded border border-background-200 text-xs">
+      {students === null ? <li className="px-2 py-1.5"><LoadingState variant="inline" label="Loading the students" /></li> : students.map((s) => <li key={s.id} className="flex justify-between gap-2 px-2 py-1">
+        <Link to={`/admin/students/${s.id}`} className="truncate text-primary-700 hover:underline">{s.name}</Link>{s.mark ? <span className="capitalize text-foreground-500">{s.mark}</span> : null}</li>)}
+    </ul> : null}
+    <div className="grid grid-cols-2 gap-1.5 border-t border-background-200 p-3">
+      {real ? <>
+        <button type="button" onClick={() => onAction("reschedule")} className={`${btn} bg-primary-600 text-white hover:bg-primary-700`}><i className="ri-calendar-event-line" />Reschedule</button>
+        <button type="button" onClick={() => onAction("register")} disabled={c.date > todayIso() || !c.unitCode} title={c.date > todayIso() ? "The register opens on the day" : ""} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-checkbox-circle-line" />Register</button>
+        {c.cohortId ? <Link to={`/admin/lms/cohorts?batch=${c.cohortId}`} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-team-line" />Open batch</Link>
+          : <Link to="/admin/lms/cohorts" className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-team-line" />Batches</Link>}
+        <button type="button" onClick={() => onAction("cant_run")} className={`${btn} border border-red-200 text-red-700 hover:bg-red-50`}><i className="ri-calendar-close-line" />Can&rsquo;t run…</button>
+      </> : <Link to="/admin/lms/courses" className={`${btn} col-span-2 border border-background-300 hover:bg-background-100`}>Late joiners&rsquo; prerequisite class: open the course</Link>}
+    </div>
+  </div>;
+}
+
+function FreePanel({ slot, view, all, staff, locations, hours, waiting, onClose, onMove }: { slot: { row: string; date: string; period: number }; view: View; all: Cls[]; staff: StaffOption[]; locations: LocationRooms[];
+  hours: Record<string, { avail: AvailabilityRow[]; off: TimeOffRow[] }>; waiting: Cls[]; onClose: () => void; onMove: (c: Cls) => void }) {
+  const p = PERIODS[slot.period], lo = p.from, hi = PERIODS[slot.period + 1]?.from ?? 24 * 60;
+  const busy = all.filter((c) => c.date === slot.date && toMin(c.start) < hi && toMin(c.end) > lo);
+  const wd = isoDow(slot.date);
+  const open = (id: string) => { const h = hours[id]; if (!h || !h.avail.length) return null; return h.avail.some((r) => r.weekday === wd && toMin(r.start) < hi && toMin(r.end) > lo) && !h.off.some((o) => o.start.slice(0, 10) <= slot.date && slot.date <= o.end.slice(0, 10)); };
+  const rooms = locations.flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${l.name}` })));
+  const name = view === "rooms" ? rooms.find((r) => r.id === slot.row)?.name : staff.find((s) => s.id === slot.row)?.name;
+  const freeTrainers = staff.filter((s) => !busy.some((c) => c.trainers.some((t) => t.id === s.id)) && open(s.id) !== false);
+  const freeRooms = rooms.filter((r) => !busy.some((c) => c.roomId === r.id));
+  const list = view === "rooms" ? freeTrainers : freeRooms;
+  return <div className="rounded-xl border-2 border-primary-200 bg-white" data-testid="rc-free">
+    <div className="flex items-start justify-between border-b border-background-200 px-3 py-2"><div><p className="text-[11px] font-semibold uppercase tracking-wide text-green-700">Free</p>
+      <p className="font-semibold text-foreground-950">{name ?? "—"} · {dayLabel(slot.date)} · {p.label.toLowerCase()}</p></div>
+      <button type="button" aria-label="Close" onClick={onClose} className="text-foreground-400"><i className="ri-close-line text-lg" /></button></div>
+    <div className="px-3 py-2 text-sm">
+      <p className="text-xs font-semibold text-foreground-600">{view === "rooms" ? "Trainers free then" : "Rooms free then"} ({list.length})</p>
+      <p className="mt-1 text-xs text-foreground-800">{list.slice(0, 12).map((x) => x.name).join(", ") || "None"}{list.length > 12 ? ` and ${list.length - 12} more` : ""}</p>
+      {view === "rooms" ? <p className="mt-1 text-[10px] text-foreground-400">Trainers with no hours in Bookings are listed too; the move checks them.</p> : null}
+      {waiting.length ? <><p className="mt-3 text-xs font-semibold text-foreground-600">Move a class waiting for a new time here</p>
+        <ul className="mt-1 space-y-1">{waiting.slice(0, 6).map((c) => <li key={c.id}><button type="button" onClick={() => onMove(c)} className="w-full rounded border border-background-200 px-2 py-1 text-left text-xs hover:border-primary-300">
+          <b>{c.unitCode ?? c.courseCode}</b> · {c.cohortName ?? c.batch} · was {dayLabel(c.date)} {clock(c.start)}</button></li>)}</ul></> : null}
+      <p className="mt-3 text-[11px] text-foreground-500">To put a class here, open it and choose Reschedule: the new time, room and trainer are offered only where they are free.</p>
+    </div>
+  </div>;
+}
+
+function MonthGrid({ days, rows, visible, inRow, problemIds, onDay }: { days: string[]; rows: { group: string; items: { id: string; name: string; sub: string }[] }[]; visible: Cls[];
+  inRow: (rowId: string, c: Cls) => boolean; problemIds: Set<string>; onDay: (d: string) => void }) {
+  return <table className="w-full min-w-[1100px] table-fixed border-collapse text-[10px]">
+    <thead><tr className="border-b border-background-200"><th className="sticky left-0 z-10 w-36 bg-white" />
+      {days.map((d) => <th key={d} className={`border-l border-background-100 py-1 font-semibold text-foreground-700 ${d === todayIso() ? "bg-primary-50" : ""}`}>
+        <button type="button" onClick={() => onDay(d)} className="hover:underline">{new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "narrow", timeZone: "UTC" })}<br />{Number(d.slice(8))}</button></th>)}</tr></thead>
+    <tbody>{rows.map((g) => [
+      <tr key={`g${g.group}`}><td colSpan={days.length + 1} className="bg-background-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{g.group}</td></tr>,
+      ...g.items.map((r) => <tr key={`${g.group}${r.id}`} className="border-t border-background-100">
+        <td className="sticky left-0 z-10 truncate bg-white px-2 py-1 text-xs font-semibold text-foreground-900">{r.name}</td>
+        {days.map((d) => { const list = visible.filter((c) => c.date === d && inRow(r.id, c)); const bad = list.some((c) => problemIds.has(c.id));
+          return <td key={d} className="border-l border-background-100 p-0.5 text-center">{list.length ? <button type="button" onClick={() => onDay(d)} title={`${list.length} class${list.length === 1 ? "" : "es"}`}
+            className={`flex w-full flex-wrap justify-center gap-0.5 rounded py-0.5 ${bad ? "ring-1 ring-red-400" : ""}`}>{list.slice(0, 3).map((c) => <span key={c.id} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip}`} />)}{list.length > 3 ? <span>+{list.length - 3}</span> : null}</button> : null}</td>; })}
+      </tr>)])}</tbody>
+  </table>;
+}

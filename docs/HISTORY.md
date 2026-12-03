@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### RESCHEDULE-CLEAN-VIEW (owner: "Reschedule session is clutter, fix it and give a proper view")
+- RescheduleClassDialog laid out again, same logic and RPCs: "Reschedule a class" with a "Now" card (unit, date, time, room, trainer, hours), then numbered steps that tick when done: 1 How often (One time / From here on), 2 When (date, or a Mon-Sun day picker; free start times as buttons grouped Morning / Afternoon / Evening, whole hours first, "More times (half hours)"), 3 Where and who (room, then trainer), 4 Why (reason, note); a "Moves to" card; the batch's week folded under "That week of the batch"; one short line on what the server checks. Button reads "Move this class" / "Move from here on".
+- Frontend only. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; preview with a mocked backend (desktop and phone). NOT RUN: live reschedule.
+
 ### FREE-SLOTS-ONLY (owner: "only show what is available and don't allow a click where it isn't, on all weekly calendars")
 - The weekly session grid (WeekClassesEditor, used by every weekly calendar: Weekly CoE / VoE / PreReq, course setup's one-screen calendars, batch week, catch-up unit, unit timetables) offers + in an empty morning / afternoon / evening only when a session can start then with a free room and trainer (Bookings, other calendars, the week's own sessions); otherwise the cell is greyed "Not free" and cannot be clicked. A new session starts at the period's first free time.
 - Frontend only, no migration. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; preview with trainers free Mon-Fri 09-17 only: weekends and evenings "Not free" (22), the rest + (10). NOT RUN: live click-through.

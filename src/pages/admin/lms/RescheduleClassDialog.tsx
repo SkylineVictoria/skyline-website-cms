@@ -12,6 +12,7 @@ interface Session { id: string; date: string; start: string; end: string; roomId
 const hhmm = (t: string) => t.slice(0, 5);
 const plus = (t: string, min: number) => { const m = toMin(t) + min; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 const isoDow = (d: string) => { const x = new Date(`${d}T00:00:00`).getDay(); return x === 0 ? 7 : x; };
+const clock = (t: string) => { if (!t) return "—"; const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): start times offered every 30 minutes; the database checks the room's hours. No configurable value.
 const CLASS_TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
@@ -118,64 +119,96 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   };
 
   // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): reschedule one time or from here on, same hours; the database checks rooms, trainers, students and dates. No configurable value.
-  return <Modal open title={s ? `Reschedule · ${s.unitCode ?? "class"} · ${fmt(s.date)} ${hhmm(s.start)}–${hhmm(s.end)}` : "Reschedule"} width="max-w-xl" onClose={onClose}
-    footer={<div className="flex justify-end gap-2">
+  // RESCHEDULE-CLEAN-VIEW (owner, 2026-12-03: "Reschedule session is clutter, give a proper view"): the class as it is now on top, then one
+  // step at a time (how often, when, where and who, why), free start times as buttons grouped by morning / afternoon / evening, a
+  // "Now -> New" summary once everything is picked, and the batch's week folded away.
+  // rule-policy: technical reschedule-clean-view 2026-12-03 owner (RESCHEDULE-CLEAN-VIEW): layout and wording only; no configurable value.
+  const [halfHours, setHalfHours] = useState(false);
+  const roomName = (id: string | null) => av.rooms.find((x) => x.id === id)?.name ?? null;
+  const staffName = (id: string | null) => av.staff.find((x) => x.id === id)?.name ?? null;
+  const groups = [["Morning", 0, 12 * 60], ["Afternoon", 12 * 60, 17 * 60], ["Evening", 17 * 60, 24 * 60]] as const;
+  const step = (n: number, label: string, done: boolean) => <p className="mb-1.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground-600">
+    <span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] ${done ? "bg-green-600 text-white" : "bg-background-200 text-foreground-700"}`}>{done ? "✓" : n}</span>{label}</p>;
+  const newWhen = mode === "once" ? (date ? fmt(date) : "") : `Every ${WEEK_DAYS[weekday - 1]} from ${fmt(s?.date ?? tomorrow)}`;
+  return <Modal open title="Reschedule a class" width="max-w-xl" onClose={onClose}
+    footer={<div className="flex items-center justify-end gap-2">
       <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100">Cancel</button>
-      {/* // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): reschedule one time or from here on, same hours; the database checks rooms, trainers, students and dates. No configurable value. */}
-      <button type="button" onClick={() => void save()} disabled={busy || !ready} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : "Reschedule"}</button>
+      <button type="button" onClick={() => void save()} disabled={busy || !ready} className="rounded-md bg-primary-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : mode === "once" ? "Move this class" : "Move from here on"}</button>
     </div>}>
-    {/* // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): reschedule one time or from here on, same hours; the database checks rooms, trainers, students and dates. No configurable value. */}
-    {!s ? <p className="text-sm text-foreground-500">{error || "Loading…"}</p> : <div className="space-y-3 text-sm" data-testid="reschedule-class">
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="How long">
-        {/* // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): reschedule one time or from here on, same hours; the database checks rooms, trainers, students and dates. No configurable value. */}
-        {([["once", "One time", "Only this class moves."], ["from_here", "From here on", `This and every later ${WEEK_DAYS[isoDow(s.date) - 1]} ${hhmm(s.start)} class of the batch move.`]] as const).map(([id, label, help]) =>
-          <button key={id} type="button" role="radio" aria-checked={mode === id} onClick={() => setMode(id)}
-            className={`rounded-lg border-2 p-2.5 text-left ${mode === id ? "border-primary-500 bg-primary-50" : "border-background-200 hover:border-primary-200"}`}>
-            <span className="block font-semibold text-foreground-950">{label}</span><span className="block text-xs text-foreground-600">{help}</span></button>)}
+    {!s ? <p className="text-sm text-foreground-500">{error || "Loading…"}</p> : <div className="space-y-4 text-sm" data-testid="reschedule-class">
+      <div className="rounded-lg border border-background-200 bg-background-100/70 px-3 py-2">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">Now</p>
+        <p className="font-semibold text-foreground-950">{s.unitCode ?? "Class"} · {fmt(s.date)} · {clock(hhmm(s.start))}–{clock(hhmm(s.end))}</p>
+        <p className="truncate text-xs text-foreground-600">{roomName(s.roomId) ?? "No room"} · {staffName(s.trainerId) ?? "No trainer"} · {minutes / 60} h</p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {mode === "once" ? <label className="text-xs font-semibold text-foreground-700">New date<input type="date" className={field} value={date} min={tomorrow} max={s.unitEnds?.slice(0, 10) ?? undefined} onChange={(e) => { const v = e.target.value; pickDay(() => setDate(v)); }} /></label>
-          : <label className="text-xs font-semibold text-foreground-700">Day of the week<select className={field} value={weekday} onChange={(e) => { const v = Number(e.target.value); pickDay(() => setWeekday(v)); }}>
-              {/* // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): reschedule one time or from here on, same hours; the database checks rooms, trainers, students and dates. No configurable value. */}
-              {WEEK_DAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)}</select></label>}
-        {/* // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): the same hours, the end follows the start; no configurable value. */}
-        <label className="text-xs font-semibold text-foreground-700">Start<select className={field} value={start} onChange={(e) => pickStart(e.target.value)}>
-          <option value="">{!av.loaded ? "Reading Bookings…" : starts.length ? "Pick a free start" : "No free time that day"}</option>
-          {starts.map((x) => <option key={x} value={x}>{x} – {plus(x, minutes)}</option>)}</select>
-          {/* // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): reschedule one time or from here on, same hours; the database checks rooms, trainers, students and dates. No configurable value. */}
-          <span className="mt-0.5 block font-normal text-foreground-500">Same hours: {minutes / 60} h, ends {end || "—"}</span></label>
-        {/* // rule-policy: technical reschedule-cascade 2026-12-03 owner (RESCHEDULE-CASCADE): one field at a time; the later fields hide and come back with only what is free; no configurable value. */}
-        {start ? <label className="text-xs font-semibold text-foreground-700">Room<select className={field} value={roomId} onChange={(e) => pickRoom(e.target.value)}>
-          <option value="">{roomList.length ? "Pick a free room" : "No room free then"}</option>
-          {(roomId && !roomList.some((r) => r.id === roomId) ? [...av.rooms.filter((r) => r.id === roomId), ...roomList] : roomList).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label> : null}
-        {start && roomId ? <label className="text-xs font-semibold text-foreground-700">Trainer<select className={field} value={trainerId} onChange={(e) => { setTrainerId(e.target.value); setError(""); }}>
-          <option value="">{trainerList.length ? "Pick a free trainer" : "No trainer free then"}</option>
-          {(trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label> : null}
-      </div>
-      {/* // rule-policy: technical reschedule-cascade 2026-12-03 owner (RESCHEDULE-CASCADE): one field at a time; the later fields hide and come back with only what is free; no configurable value. */}
+
+      <section>{step(1, "How often", true)}
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-background-100 p-1" role="radiogroup" aria-label="How often">
+          {([["once", "One time", "Only this class"], ["from_here", "From here on", `Every later ${WEEK_DAYS[isoDow(s.date) - 1]} class`]] as const).map(([id, label, help]) =>
+            <button key={id} type="button" role="radio" aria-checked={mode === id} onClick={() => setMode(id)}
+              className={`rounded-md px-2 py-1.5 text-center ${mode === id ? "bg-white font-semibold text-primary-800 shadow-sm" : "text-foreground-700 hover:bg-white/60"}`}>
+              <span className="block text-sm">{label}</span><span className="block text-[11px] font-normal text-foreground-500">{help}</span></button>)}
+        </div>
+      </section>
+
+      <section>{step(2, "When", !!start)}
+        {mode === "once" ? <label className="block text-xs font-semibold text-foreground-700">New date<input type="date" className={field} value={date} min={tomorrow} max={s.unitEnds?.slice(0, 10) ?? undefined} onChange={(e) => { const v = e.target.value; pickDay(() => setDate(v)); }} />
+          {s.unitEnds ? <span className="mt-0.5 block font-normal text-foreground-500">Up to {fmt(s.unitEnds.slice(0, 10))}, when the unit ends.</span> : null}</label>
+          : <div role="radiogroup" aria-label="Day of the week" className="grid grid-cols-7 gap-1">{WEEK_DAYS.map((d, i) =>
+              <button key={d} type="button" role="radio" aria-checked={weekday === i + 1} onClick={() => pickDay(() => setWeekday(i + 1))}
+                className={`rounded-md border py-1.5 text-xs font-semibold ${weekday === i + 1 ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700 hover:border-primary-300"}`}>{d}</button>)}</div>}
+        {(mode === "once" ? !!date && !tooLate : true) ? <div className="mt-3 space-y-2" data-testid="reschedule-starts">
+          <p className="text-xs font-semibold text-foreground-700">Start <span className="font-normal text-foreground-500">· free times only, {minutes / 60} h each</span></p>
+          {!av.loaded ? <p className="text-xs text-foreground-500">Reading Bookings…</p>
+            : !starts.length ? <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-900">No room and trainer are free for {minutes / 60} h that day: pick another day.</p>
+            : <>{groups.map(([label, lo, hi]) => { const list = starts.filter((t) => toMin(t) >= lo && toMin(t) < hi && (halfHours || t.endsWith(":00") || t === start)); return list.length ? <div key={label} className="sm:grid sm:grid-cols-[5.5rem_1fr] sm:items-start">
+              <span className="block pb-1 pt-0.5 text-[11px] text-foreground-500">{label}</span>
+              <div className="flex flex-wrap gap-1">{list.map((t) => <button key={t} type="button" aria-pressed={start === t} onClick={() => pickStart(t)}
+                className={`rounded-full border px-2.5 py-0.5 text-xs ${start === t ? "border-primary-600 bg-primary-600 font-semibold text-white" : "border-background-300 text-foreground-800 hover:border-primary-400"}`}>{clock(t)}</button>)}</div>
+            </div> : null; })}
+            {starts.some((t) => !t.endsWith(":00")) ? <button type="button" onClick={() => setHalfHours((v) => !v)} className="text-xs font-semibold text-primary-700 hover:underline">{halfHours ? "Fewer times" : "More times (half hours)"}</button> : null}</>}
+        </div> : null}
+        {tooLate ? <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900">The unit ends {fmt(s.unitEnds!.slice(0, 10))}: pick a day up to then.</p> : null}
+      </section>
+
+      {start ? <section>{step(3, "Where and who", !!roomId && !!trainerId)}
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-xs font-semibold text-foreground-700">Room<select className={field} value={roomId} onChange={(e) => pickRoom(e.target.value)}>
+            <option value="">{roomList.length ? "Pick a free room" : "No room free then"}</option>
+            {(roomId && !roomList.some((r) => r.id === roomId) ? [...av.rooms.filter((r) => r.id === roomId), ...roomList] : roomList).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+          <label className="text-xs font-semibold text-foreground-700">Trainer<select className={field} value={trainerId} disabled={!roomId} onChange={(e) => { setTrainerId(e.target.value); setError(""); }}>
+            <option value="">{!roomId ? "Pick the room first" : trainerList.length ? "Pick a free trainer" : "No trainer free then"}</option>
+            {(trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+        </div>
+      </section> : null}
+
+      {start && roomId && trainerId ? <section>{step(4, "Why", !!(mode === "once" ? reason : reasonLabel.trim()))}
+        <select aria-label="Reason" className={field} value={reason} onChange={(e) => setReason(e.target.value)}>
+          {reasons.length ? null : <option value="">—</option>}
+          {reasons.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
+        <textarea rows={2} maxLength={500} aria-label="Note (optional)" placeholder="Note (optional)" className={field} value={note} onChange={(e) => setNote(e.target.value)} />
+      </section> : null}
+
+      {start && roomId && trainerId ? <div className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2" data-testid="reschedule-summary">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-primary-700">Moves to</p>
+        <p className="font-semibold text-foreground-950">{newWhen} · {clock(start)}–{clock(end)}</p>
+        <p className="truncate text-xs text-foreground-700">{roomName(roomId) ?? "—"} · {staffName(trainerId) ?? "—"} · same {minutes / 60} h</p>
+      </div> : null}
+
       {mode === "once" && weekRows.length ? (() => {
         const rows = [...weekRows.filter((x) => x.id !== sessionId), ...(date && start ? [{ id: "new", date, start, end, roomId, trainerId }] : [])].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
         const total = rows.reduce((n, x) => n + (toMin(x.end) - toMin(x.start)) / 60, 0);
-        const name = (list: { id: string; name: string }[], id: string | null) => list.find((x) => x.id === id)?.name ?? "—";
         // rule-policy: technical reschedule-cascade 2026-12-03 owner (RESCHEDULE-CASCADE): the batch's week shown with the moved class; no configurable value.
-        return <div className="rounded-lg border border-background-200" data-testid="reschedule-week">
-          <p className="flex justify-between border-b border-background-200 bg-background-100 px-2.5 py-1.5 text-xs font-semibold text-foreground-700"><span>That week of the batch</span><span>{total} h</span></p>
-          <ul className="divide-y divide-background-100 text-xs">{rows.map((x) => <li key={x.id} className={`grid grid-cols-[5.5rem_6rem_1fr_1fr] gap-2 px-2.5 py-1.5 ${x.id === "new" ? "bg-primary-50 font-semibold text-primary-900" : ""}`}>
-            <span>{new Date(`${x.date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}</span><span>{x.start}–{x.end}</span>
-            <span className="truncate">{name(av.rooms, x.roomId)}</span><span className="truncate">{name(av.staff, x.trainerId)}{x.id === "new" ? " · moved here" : ""}</span></li>)}</ul>
-        </div>;
+        return <details className="rounded-lg border border-background-200" data-testid="reschedule-week">
+          <summary className="flex cursor-pointer justify-between px-3 py-2 text-xs font-semibold text-foreground-700"><span>That week of the batch</span><span>{total} h</span></summary>
+          <ul className="divide-y divide-background-100 border-t border-background-200 text-xs">{rows.map((x) => <li key={x.id} className={`px-3 py-1.5 ${x.id === "new" ? "bg-primary-50" : ""}`}>
+            <p className={x.id === "new" ? "font-semibold text-primary-900" : "font-semibold text-foreground-900"}>{new Date(`${x.date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })} · {clock(x.start)}–{clock(x.end)}{x.id === "new" ? " · moved here" : ""}</p>
+            <p className="truncate text-foreground-600">{roomName(x.roomId) ?? "—"} · {staffName(x.trainerId) ?? "—"}</p></li>)}</ul>
+        </details>;
       })() : null}
-      <label className="block text-xs font-semibold text-foreground-700">Reason<select className={field} value={reason} onChange={(e) => setReason(e.target.value)}>
-        {reasons.length ? null : <option value="">—</option>}
-        {reasons.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select></label>
-      {/* // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): reschedule one time or from here on, same hours; the database checks rooms, trainers, students and dates. No configurable value. */}
-      <label className="block text-xs font-semibold text-foreground-700">Note (optional)<textarea rows={2} maxLength={500} className={field} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-      <p className="text-xs text-foreground-500">The room, trainer and students must be free, and the class stays inside its unit&rsquo;s dates; holidays and term breaks are skipped. Moved classes are kept when the master calendar is saved again.</p>
-      {/* // rule-policy: technical reschedule-auto-pick 2026-12-03 owner (RESCHEDULE-AUTO-PICK): only free start times, rooms and trainers are offered and picked; the database checks again. No configurable value. */}
-      {tooLate ? <p className="rounded-md bg-amber-50 p-2 text-amber-900">The unit ends {fmt(s.unitEnds!.slice(0, 10))}: pick a day up to then.</p> : null}
-      {av.loaded && !starts.length ? <p className="rounded-md bg-amber-50 p-2 text-amber-900">No room and trainer are free for {minutes / 60} h that day: pick another day.</p> : null}
-      {/* // rule-policy: technical reschedule-auto-pick 2026-12-03 owner (RESCHEDULE-AUTO-PICK): a refusal shown as advice, not an error; no configurable value. */}
+
       {error ? <p role="status" className="rounded-md bg-amber-50 p-2 text-amber-900">{error}</p> : null}
+      <p className="text-[11px] text-foreground-500">Rooms, trainers, students, holidays and the unit&rsquo;s dates are checked again when you save.</p>
     </div>}
   </Modal>;
 }

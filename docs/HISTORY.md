@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### CALENDARS-ONE-SCREEN (owner: "ask for start date and cycles and on the same page the weekly timetables of CoE, PreReq CoE, VoE and PreReq VoE")
+- Course setup › Calendars (QuickCalendarsSetup.tsx) is one screen: 1. start date, 2. cycles, 3. Weekly timetables (Weekly CoE, CoE PreReq, VoE, VoE PreReq; PreReq only when the course has prereq units) as session grids, each with its hours badge (CoE 20 h, VoE 40 h at most) and "Fill with AI" (autoWeek, avoiding the other cards' rooms / trainers), plus "Fill all with AI".
+- "Create the calendars" saves the weekly timetables (master_week save, keeping each calendar's unit weeks and changed days) and then lays out the master calendars; blocked while a week is over its limit. Frontend only, no migration (highest 20261203210000).
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; preview with a mocked backend (all four filled: 20 / 20 / 40 / 40 h). NOT RUN: live click-through with a real course.
+
 ### ASM-ATTEMPT-DATE-RULES (owner: "attempt 1 is dated the unit end date; attempts 2 and 3 the student picks; office use edits dates again")
 - Migration 20261203210000_asm_attempt_date_rules APPLIED hosted with history row (commit aa91daa0; renumbered from 20261203200000, which another session took; fresh lab first: every suite passes, assessment_management 813/813, phase4 1024/1024, phase2_authorization_red 476/477 known; rolled-back hosted probe passed). Attempt 1 = the unit end date from asm_due_for (after an extension / Admin override), or the submission day when submitted before it (owner decision 2026-12-03: "earlier of the two dates"); late attempt 1 = the unit end date. Attempts 2 and 3 = the student's date on the submit page (previous marking date .. submission day). submitted_at / declaration / audit keep the real time. attempt_on is set by asm_attempts_dates at submission and refused otherwise outside office use / corrections.
 - Office use edits every attempt's attempt / marking date again (replaces ASM-OFFICE-IN-PERSON (3)): reason per changed attempt, logged old -> new, office-use date checked after the edits; a later correction makes the stored copy due (copyDue) and staff screens store the next revision with the reason (old copies kept).

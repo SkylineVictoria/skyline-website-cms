@@ -10,6 +10,9 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, MAX_YEARS, cyclesCall, maxCyclesFor as cyclesThatFit, planTill } from "@/pages/admin/lib/masterCycles";
 import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, type VoeUnit } from "@/pages/admin/lib/masterDates";
+import { defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
+import { autoWeek, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
 type Break = { label: string; startDate: string; endDate: string };
@@ -31,6 +34,55 @@ interface Props {
   onPick?: (start: string, cycles: number) => void;
 }
 
+// CALENDARS-ONE-SCREEN (owner, 2026-12-03: "the calendar wizard takes long: one screen asking the start date and cycles, and on the same page
+// the weekly timetables of CoE, PreReq CoE, VoE and PreReq VoE, with AI"): each weekly timetable is the session grid (one open at a time),
+// filled by hand or by AI (free rooms and trainers from Bookings, not clashing with the other three), checked on the week's hours only.
+// rule-policy: technical calendars-one-screen 2026-12-03 owner (CALENDARS-ONE-SCREEN): the four weekly timetables on the calendars step; no configurable value.
+const WEEK_CALS: { cal: MasterCalendar; name: string; pre: boolean }[] = [
+  { cal: "coe", name: "Weekly CoE timetable", pre: false }, { cal: "coe_prereq", name: "Weekly CoE PreReq timetable", pre: true },
+  { cal: "voe", name: "Weekly VoE timetable", pre: false }, { cal: "voe_prereq", name: "Weekly VoE PreReq timetable", pre: true },
+];
+const isVoeCal = (cal: MasterCalendar) => cal === "voe" || cal === "voe_prereq";
+const weekHrs = (w: WeekRow[]) => w.reduce((n, x) => n + (x.start && x.end && x.end > x.start ? (toMin(x.end) - toMin(x.start)) / 60 : 0), 0);
+const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
+/** The week's hours against its calendar: CoE exactly 20, VoE 40 at most (Business Rules lms.coe / voe_weekly_study_hours). */
+const weekCheck = (cal: MasterCalendar, w: WeekRow[]) => {
+  const h = weekHrs(w), target = weeklyTarget(cal);
+  if (!w.length) return { h, target, ok: false, block: false };
+  return isVoeCal(cal) ? { h, target, ok: h <= target + 0.01, block: h > target + 0.01 } : { h, target, ok: Math.abs(h - target) < 0.01, block: false };
+};
+
+function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, fillNow, onFilled, disabled }: {
+  cal: MasterCalendar; name: string; rows: WeekRow[]; onChange: (w: WeekRow[]) => void; open: boolean; onToggle: () => void;
+  from: string; reserved: Reserved[]; fillNow: boolean; onFilled: () => void; disabled: boolean;
+}) {
+  const av = useWeekAvailability(rows, from, "", reserved);
+  const chk = weekCheck(cal, rows);
+  const fill = () => { onChange(autoWeek(av, chk.target)); };
+  useEffect(() => { if (fillNow && av.loaded) { onChange(autoWeek(av, chk.target)); onFilled(); } },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when this card's turn in "Fill all four" comes and Bookings are read
+    [fillNow, av.loaded]);
+  return <section className="rounded-xl border border-background-200 bg-white" data-testid={`week-card-${cal}`}>
+    <header className="flex flex-wrap items-center gap-2 px-3 py-2.5">
+      <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+        <i className={(open ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line") + " text-lg text-foreground-500"} aria-hidden="true" />
+        <span className="min-w-0"><span className="block font-semibold text-foreground-950">{name}</span>
+          <span className="block text-xs text-foreground-500">{isVoeCal(cal) ? `VoE · ${fmtH(chk.target)} h a week at most` : `CoE · ${fmtH(chk.target)} h a week`} · {rows.length} session{rows.length === 1 ? "" : "s"}</span></span>
+      </button>
+      <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (!rows.length ? "bg-background-100 text-foreground-500" : chk.block ? "bg-red-100 text-red-800" : chk.ok ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900")}>
+        {!rows.length ? "Not set" : chk.ok ? `${fmtH(chk.h)} h ✓` : `${fmtH(chk.h)} h of ${fmtH(chk.target)}`}</span>
+      <button type="button" disabled={disabled || !av.loaded} onClick={fill} title={av.loaded ? "Free rooms and trainers from Bookings" : from ? "Reading Bookings…" : "Pick the start date first"}
+        className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />Fill with AI</button>
+    </header>
+    {open ? <div className="border-t border-background-200 p-2.5">
+      {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}
+      {chk.block ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A VoE week has {fmtH(chk.target)} hours at most: this one has {fmtH(chk.h)} h. Shorten or remove a session.</p>
+        : rows.length && !chk.ok ? <p className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">This week has {fmtH(chk.h)} h; the CoE week is {fmtH(chk.target)} h.</p> : null}
+      <WeekClassesTable week={rows} onChange={onChange} av={av} autoFit={false} readOnly={disabled} />
+    </div> : null}
+  </section>;
+}
+
 export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick , later }: Props) {
   const [start, setStart] = useState(picked?.start ?? "");
   const [cycles, setCycles] = useState(picked?.cycles ?? 10);
@@ -38,6 +90,23 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const [breaks, setBreaks] = useState<Break[]>([]);
   const [prereq, setPrereq] = useState<{ code: string }[] | null>(null);
   const [busy, setBusy] = useState("");
+  // CALENDARS-ONE-SCREEN: the four weekly timetables (saved ones, else empty) and what each calendar already keeps (units' own, changed days).
+  const [weeks, setWeeks] = useState<Partial<Record<MasterCalendar, WeekRow[]>>>({});
+  const [weekSets, setWeekSets] = useState<Partial<Record<MasterCalendar, MasterWeekSet>>>({});
+  const [weeksDirty, setWeeksDirty] = useState(false);
+  const [openCal, setOpenCal] = useState<MasterCalendar | "">("coe");
+  const [fillQueue, setFillQueue] = useState<MasterCalendar[]>([]);
+  // A timetable whose Bookings cannot be read (no rooms or trainers yet) does not hold "Fill all" up for ever.
+  useEffect(() => { if (!fillQueue.length) return; const t = window.setTimeout(() => setFillQueue([]), 20000); return () => window.clearTimeout(t); }, [fillQueue]);
+  useEffect(() => {
+    let live = true;
+    void Promise.all(WEEK_CALS.map((c) => masterWeekCall("get", { courseId: course.id, calendar: c.cal }).catch(() => null))).then((sets) => {
+      if (!live) return;
+      setWeekSets(Object.fromEntries(WEEK_CALS.map((c, i) => [c.cal, sets[i] ?? undefined])));
+      setWeeks(Object.fromEntries(WEEK_CALS.map((c, i) => [c.cal, sets[i]?.week ? sessionsOf(sets[i]!.week!).map((x) => ({ ...x })) : []])));
+    });
+    return () => { live = false; };
+  }, [course.id]);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ coeEnd: string; voeEnd: string } | null>(null);
   const [rows, setRows] = useState<MasterRow[]>([]);
@@ -110,6 +179,30 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     return end;
   }, [start, rows, cycles, badCycles, isBreakDay]);
 
+  const shownCals = WEEK_CALS.filter((c) => !c.pre || !!prereq?.length);
+  const weekBlock = shownCals.some((c) => weekCheck(c.cal, weeks[c.cal] ?? []).block);
+  const weekNotes = shownCals.filter((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return !(weeks[c.cal] ?? []).length || !k.ok; })
+    .map((c) => `${c.name.replace("Weekly ", "").replace(" timetable", "")} ${(weeks[c.cal] ?? []).length ? "hours off" : "not set"}`);
+  const reservedFor = (cal: MasterCalendar): Reserved[] => shownCals.filter((c) => c.cal !== cal).flatMap((c) => (weeks[c.cal] ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId })));
+  /** Saves every weekly timetable that has sessions (each calendar's units' own timetables and changed days kept). */
+  const saveWeeks = async () => {
+    for (const c of shownCals) {
+      const rows = (weeks[c.cal] ?? []).filter((w) => w.start && w.end && w.end > w.start);
+      if (!rows.length) continue;
+      const set = weekSets[c.cal];
+      if (set?.missing) continue;
+      setBusy(`Saving the ${c.name}…`);
+      const saved = await masterWeekCall("save", { courseId: course.id, calendar: c.cal, week: weekFromSessions(rows), units: set?.units ?? [], days: set?.days ?? {} });
+      setWeekSets((m) => ({ ...m, [c.cal]: saved }));
+    }
+    setWeeksDirty(false);
+  };
+  const next = async () => {
+    if (!weeksDirty) { onDone(); return; }
+    setError("");
+    try { await saveWeeks(); onDone(); } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
+  };
+
   const create = async () => {
     setError(""); setBusy("Creating the Master CoE calendar…");
     try {
@@ -138,6 +231,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         rows: all.flatMap((c) => c.rows.map((r) => ({ unitId: r.unitId, cycle: c.cycle, rates: r.rates, startDate: r.startDate, endDate: r.endDate }))) } });
       if (voe.error) throw new Error(voe.error.message);
       const voeEnd = all.flatMap((c) => c.rows).reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
+      await saveWeeks();
       const coeEnd = (await supabase.rpc("master_last_end", { p_course: course.id, p_calendar: "coe" })).data as string | null;
       setResult({ coeEnd: coeEnd ?? master.endDate ?? "", voeEnd });
     } catch (e) {
@@ -161,17 +255,15 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     <div className="flex flex-wrap items-center gap-3">
       {/* REVIEW-CALENDARS (owner, 2026-12-01: "after the AI screen I can't open the master calendars; allow each screen going back"). */}
       <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button>
-      {result ? <Button icon="ri-arrow-right-line" onClick={onDone}>Next: CoE batch</Button>
-        : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles} onClick={() => void create()}>{busy ? "Creating…" : "Create Master Calendars with AI"}</Button>}
+      {weekNotes.length && !result ? <span className="text-xs text-amber-800">{weekNotes.join(" · ")}</span> : null}
+      {result ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => void next()}>{weeksDirty ? "Save and next: CoE batch" : "Next: CoE batch"}</Button>
+        : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles || weekBlock} onClick={() => void create()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
     </div>
   </div>;
 
-  return <Modal open keepOpen closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Master calendars · ${course.code}`} width="max-w-3xl" onClose={() => { if (!busy) onClose(); }} footer={footer}>
+  return <Modal open keepOpen closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Calendars · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose(); }} footer={footer}>
     <div className="space-y-4">
-      <p className="text-sm text-foreground-700">We are creating the master calendars of <b>{course.code}</b>. Its batches inherit them, and they repeat cycle after cycle, so only two things are needed:</p>
-      <ul className="grid gap-2 sm:grid-cols-2">{list.map((c) => <li key={c.name} className="rounded-lg border border-background-200 bg-background-50 p-2.5">
-        <p className="text-sm font-semibold text-foreground-900"><i className="ri-calendar-schedule-line mr-1 text-primary-600" aria-hidden="true" />{c.name}</p>
-        <p className="text-xs text-foreground-600">{c.text}</p></li>)}</ul>
+      <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900"><i className="ri-magic-line mr-1" aria-hidden="true" />One screen for the calendars of <b>{course.code}</b>: the start date, the cycles and each weekly timetable (by hand or with AI). <b>Create the calendars</b> lays out {list.map((c) => c.name.replace(" calendar", "")).join(", ")} with every unit&rsquo;s dates; its batches inherit them, cycle after cycle.</p>
       {prereq && !prereq.length ? <p className="text-xs text-foreground-500">{course.code} has no prerequisite units, so it has no PreReq calendars.</p> : null}
       <div className="flex flex-wrap items-end gap-6 rounded-lg border border-primary-200 bg-primary-50/60 p-4">
         <label className="text-sm font-semibold text-foreground-800">1. Start date
@@ -190,6 +282,15 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         {!badCycles ? <p className="mt-1">With {cycles} cycle{cycles === 1 ? "" : "s"} the <b>Master CoE calendar ends {coeTill ? shortDate(coeTill) : "—"}</b> and the <b>Master VoE calendar ends {voeTill ? shortDate(voeTill) : "—"}</b>.</p> : null}
         <p className="mt-1 text-xs text-foreground-500">Change the start date or the cycles to move the end.</p>
       </div> : start && !cycleEnd ? <p className="text-xs text-foreground-500">Working out the dates…</p> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-semibold text-foreground-800">3. Weekly timetables</h3>
+        <span className="text-xs text-foreground-500">Only the week&rsquo;s hours count (CoE {fmtH(weeklyTarget("coe"))} h, VoE {fmtH(weeklyTarget("voe"))} h at most), not hours a day</span>
+        <button type="button" disabled={!!busy || !start || fillQueue.length > 0} onClick={() => setFillQueue(shownCals.map((c) => c.cal))} title={start ? "Free rooms and trainers from Bookings" : "Pick the start date first"}
+          className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />{fillQueue.length ? "Filling…" : `Fill all ${shownCals.length === 4 ? "four" : "two"} with AI`}</button>
+      </div>
+      <div className="space-y-2">{shownCals.map((c) => <WeekCard key={c.cal} cal={c.cal} name={c.name} rows={weeks[c.cal] ?? []} disabled={!!busy}
+        onChange={(w) => { setWeeks((m) => ({ ...m, [c.cal]: w })); setWeeksDirty(true); }} open={openCal === c.cal} onToggle={() => setOpenCal((o) => (o === c.cal ? "" : c.cal))}
+        from={start} reserved={reservedFor(c.cal)} fillNow={fillQueue[0] === c.cal} onFilled={() => setFillQueue((q) => q.slice(1))} />)}</div>
       {notMonday ? <p role="alert" className="text-sm font-semibold text-red-700">Pick a Monday.</p> : null}
       {cyclesProblem ? <p role="alert" className="text-sm font-semibold text-red-700">{cyclesProblem}</p> : null}
       {busy ? <p role="status" className="text-sm text-foreground-600">{busy}</p> : null}

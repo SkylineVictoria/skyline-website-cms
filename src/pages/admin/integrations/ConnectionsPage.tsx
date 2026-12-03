@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import LoadingState from '@/components/ui/LoadingState';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { integrationRequest, isEnvironmentManaged, type Snapshot } from './api';
 import { Button } from '@/pages/admin/components/ui';
@@ -408,7 +409,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
       setEnvironment(result.configured ? result.environment : 'production');
     })}>Retry setup</Button> : (
       // rule-policy: technical integration-oauth-loading Shows progress while reading existing setup metadata.
-      <p role="status">Loading provider setup…</p>
+      <LoadingState variant="panel" label="Loading provider setup" />
     )
   ) : definition?.id === 'axcelerate' ? (
     <AxcelerateConnection connectionId={connection?.id} ensureConnection={ensureConnection} busy={busy} perform={perform} onNotice={announce} onDraftChange={setDirty} />

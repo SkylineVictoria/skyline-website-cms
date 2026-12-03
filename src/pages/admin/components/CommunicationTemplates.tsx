@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -98,7 +99,7 @@ export default function CommunicationTemplates() {
         </div>
       </div>
 
-      {busy ? <p role="status">Loading templates…</p>
+      {busy ? <LoadingState variant="cards" label="Loading templates" />
         : error ? <p role="alert" className="rounded-lg border border-red-300 p-4">Unable to load templates: {error}</p>
         : groups.length === 0 ? <EmptyState icon="ri-file-text-line" title="No templates found" description="Try another search or filter, or create a new template." />
         : groups.map(([cat, list]) => (

@@ -3,6 +3,7 @@
 // their weekly hours adding up to 40 or less. Allocation: Automatic (every week filled to 40 h: one unit 40 h, or two 20 h + 20 h)
 // or Manual (staff choose each unit's hours a week); over 40 h is blocked either way. The dates and the week-by-week check follow
 // (voeLayout / voeWeeks) and are saved as the course's VoE calendar (rto_voe_calendar, migration 20261121021000).
+import LoadingState from "@/components/ui/LoadingState";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -246,7 +247,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {missing ? <p role="alert" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">The VoE calendar cannot be saved on this database yet (migration 20261121021000 is not installed). The dates below are worked out but not kept.</p> : null}
     {savedAt && !dirty && !missing ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-2 text-sm text-green-800">VoE calendar saved {new Date(savedAt).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })}.</p> : null}
-    {!master && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : master ? <div className="space-y-4">
+    {!master && !error ? <LoadingState variant="table" rows={5} columns={4} label="Loading the units" /> : master ? <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <label className="flex items-center gap-2 text-sm font-semibold text-foreground-700">VoE starts
           <BreakDateField label="VoE start date" className="border-2 border-primary-300 font-normal" value={start} disabled={busy} breaks={breaks} mondaysOnly

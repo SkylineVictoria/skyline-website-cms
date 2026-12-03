@@ -1,4 +1,5 @@
 import AxcelerateBadge from "@/components/axcelerate/AxcelerateBadge";
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { hrNumber } from "@/lib/hrRules";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
@@ -76,7 +77,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   if (!employee) {
     return <div>
       <PageHeader breadcrumb="HRMS" title="Employee" />
-      {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : <p role="status">Loading…</p>}
+      {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : <LoadingState variant="panel" rows={6} label="Loading employee" />}
       <p className="mt-4"><Link to={STAFF_EMPLOYEES_PATH} className="text-sm font-medium text-primary-700 hover:underline">Back to Employees</Link></p>
     </div>;
   }

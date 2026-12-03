@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { UsiCallError, usiBulkCandidates, usiBulkVerify, usiStaffCanUse, type UsiBulkCandidate, type UsiBulkResult } from "@/lib/usi";
 
@@ -50,7 +51,7 @@ export default function UsiBulkVerify() {
               <button type="button" className="ml-auto rounded p-1 text-foreground-600 hover:bg-background-100" onClick={() => setOpen(false)} aria-label="Close"><i className="ri-close-line" aria-hidden="true" /></button>
             </div>
             <p className="mt-1 text-xs text-foreground-600">Submitted applications whose USI is not verified yet (up to 25). Each one is checked with the USI Registry using the name and date of birth on the application.</p>
-            {rows === null ? <p className="mt-3 text-sm">Loading…</p> : rows.length === 0 ? <p className="mt-3 text-sm" data-testid="usi-bulk-empty">Nothing to check: every submitted application with a USI is verified.</p> : (
+            {rows === null ? <LoadingState variant="list" label="Loading applications" className="mt-3" /> : rows.length === 0 ? <p className="mt-3 text-sm" data-testid="usi-bulk-empty">Nothing to check: every submitted application with a USI is verified.</p> : (
               <div className="mt-3 max-h-[60vh] overflow-y-auto">
                 <table className="w-full text-left text-sm">
                   <thead><tr className="text-xs text-foreground-600"><th className="w-8 py-1" /><th>Application</th><th>Student</th><th>USI</th><th>Result</th></tr></thead>

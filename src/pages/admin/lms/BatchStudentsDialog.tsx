@@ -1,6 +1,7 @@
 // BATCH-STUDENTS-POPUP (owner, 2026-12-03: "make the students clickable: a popup opens with the students enrolled, and clicking one shows
 // the student's view"). The batch's students (cohort_detail) on the left; the picked student's Qualification / Enrolment view (the same
 // EnrolmentDetail as the student page) on the right, with a link to the full student page.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Modal } from "@/pages/admin/components/ui";
@@ -44,7 +45,7 @@ export default function BatchStudentsDialog({ batchId, title, onClose }: { batch
     {/* // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the batch students popup with the enrolment view; layout only, no configurable value. */}
     <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]" data-testid="batch-students-dialog">
       <aside className="rounded-lg border border-background-200 p-1.5 md:max-h-[70vh] md:overflow-y-auto" aria-label="Students in the batch">
-        {members === null ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : !members.length ? <p className="p-3 text-sm text-foreground-500">{error || "No students in this batch."}</p>
+        {members === null ? <LoadingState variant="list" rows={5} label="Loading the students" /> : !members.length ? <p className="p-3 text-sm text-foreground-500">{error || "No students in this batch."}</p>
           // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the batch students popup with the enrolment view; layout only, no configurable value.
           : <ul>{members.map((m) => <li key={m.enrolmentId}><button type="button" aria-current={m.enrolmentId === picked ? "true" : undefined} onClick={() => setPicked(m.enrolmentId)}
               className={`mb-1 w-full rounded-lg border-l-4 px-2.5 py-2 text-left ${m.enrolmentId === picked ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>

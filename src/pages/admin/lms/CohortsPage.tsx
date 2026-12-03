@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
-import { Modal } from "@/pages/admin/components/ui";
+import { AdminError, Modal } from "@/pages/admin/components/ui";
+import LoadingState from "@/components/ui/LoadingState";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import { useWeekAvailability, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -219,6 +220,9 @@ export default function CohortsPage() {
   const [placing, setPlacing] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // LOADING-STATES (owner 2026-12-03): skeleton until the batches and the course list have loaded; "No batches yet" only after that.
+  const [loadState, setLoadState] = useState<"loading" | "done" | "failed">("loading");
+  const [coursesLoaded, setCoursesLoaded] = useState(false);
 
   const load = useCallback(async () => {
     const [{ data, error: e }, g, w, eo] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting"),
@@ -229,10 +233,11 @@ export default function CohortsPage() {
     const fin = await supabase.rpc("catch_up_finished_ids");
     FINISHED_CATCH_UPS = new Set(((fin.data ?? []) as string[]));
     setEnrolOpts(eo.error ? null : eo.data as EnrolOptions);
-    if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); return; }
+    if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); setLoadState((s) => s === "done" ? s : "failed"); return; }
     setRows((data ?? []) as Cohort[]);
     const list = (g.data ?? []) as CohortGroup[];
     setCohortGroups(list);
+    setLoadState("done");
     const needs = await Promise.all(list.map(async (x) => [x.id, ((await supabase.rpc("cohort_catch_up_needed", { p_group: x.id })).data ?? []) as CatchUpNeed[]] as const));
     setCatchNeed(Object.fromEntries(needs));
     const cals = await Promise.all(list.map(async (x) => [x.id, ((await supabase.rpc("cohort_group_calendar", { p_group: x.id })).data ?? null) as IntakeCalendar | null] as const));
@@ -258,7 +263,8 @@ export default function CohortsPage() {
       }));
       setReady(out);
       setHasPrereq(pres);
-    }).catch(() => undefined);
+      setCoursesLoaded(true);
+    }).catch(() => { setReady((r) => r ?? {}); setCoursesLoaded(true); });
   }, [load]);
   const current = rows.find((r) => r.id === selected) ?? null;
   const remove = async (c: Cohort) => {
@@ -565,7 +571,7 @@ export default function CohortsPage() {
       </div>}
       {g ? <div className={`${col} min-w-0 p-4`} aria-label="Batch detail">
         {item === "calendar" ? <>
-          {calendarBlock(g, name, true) ?? <p className="text-sm text-foreground-500">Loading the calendar…</p>}
+          {calendarBlock(g, name, true) ?? <LoadingState variant="table" rows={4} columns={6} label="Loading the calendar" />}
         </> : (() => {
           const l = lines.find((x) => x.c?.id === item);
           if (!l?.c) return null;
@@ -772,7 +778,7 @@ export default function CohortsPage() {
           </details>;
         })()}
       </header>
-      {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      {error && loadState !== "failed" ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       {stillMissing ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
         <p className="font-semibold">{stillMissing.code} is not live yet. Still to do:</p>
@@ -797,6 +803,11 @@ export default function CohortsPage() {
       {/* COURSE-COLUMNS (owner, 2026-12-02: "make it vertical columns like the rest of the application pages"): courses in a column on the
           left (as on Units), the chosen course's intakes on the right. */}
       {(() => {
+        // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+        if (loadState === "failed") return <AdminError message={error || undefined} onRetry={() => { setError(""); setLoadState("loading"); void load(); }} />;
+        if (loadState === "loading" || !coursesLoaded) return <div className="grid gap-4 lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)] lg:items-start">
+          <div className="rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm"><LoadingState variant="list" rows={5} label="Loading courses" /></div>
+          <div className="rounded-xl border border-background-200 bg-background-50 p-4 shadow-sm"><LoadingState variant="panel" rows={4} label="Loading cohorts" /></div></div>;
         const visible = groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false));
         const q = courseQuery.trim().toLowerCase();
         const listed = q ? visible.filter((g) => `${g.code} ${g.name}`.toLowerCase().includes(q)) : visible;
@@ -1195,7 +1206,8 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
           {courses.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SearchableSelect></label>}
         {prereqMode ? <div className="text-sm font-medium text-foreground-700 md:col-span-2">Units <span className="font-normal text-foreground-500">(all prerequisite units)</span>
           <ul className="mt-1 space-y-0.5 rounded-lg border border-background-200 bg-background-100 px-3 py-2 font-normal">
-            {prereqPlan === null ? <li className="text-foreground-500">Loading…</li> : prereqPlan.units.length ? prereqPlan.units.map((u) => <li key={u.unitId}><b>{u.code}</b> {u.name} <span className="text-xs text-foreground-500">· {u.weeks} wk · {fmt(u.start)} – {fmt(u.end)}</span></li>)
+            {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+            {prereqPlan === null ? <li className="list-none"><LoadingState variant="list" rows={3} label="Loading the prerequisite units" /></li> : prereqPlan.units.length ? prereqPlan.units.map((u) => <li key={u.unitId}><b>{u.code}</b> {u.name} <span className="text-xs text-foreground-500">· {u.weeks} wk · {fmt(u.start)} – {fmt(u.end)}</span></li>)
               : <li className="text-amber-800">This course has no prerequisite units. Set prerequisites on its units first (Courses › Units).</li>}
           </ul></div> : <label className="text-sm font-medium text-foreground-700 md:col-span-2">Unit<SearchableSelect className={`${input} mt-1`} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>
           {units.map((u) => <option key={u.id} value={u.id}>{u.code} · {u.name}</option>)}</SearchableSelect></label>}
@@ -1337,7 +1349,7 @@ function NewCohort({ initialCourse, onCreated, onCancel }: { initialCourse?: str
             : span ? <span className="mt-1 block text-xs font-normal text-foreground-500">Master calendar: {fmt(span.first)} – {fmt(span.end)}</span> : null}</label>
         <div className="text-sm font-medium text-foreground-700 md:col-span-2">Weekly class times <span className="font-normal text-foreground-500">(from Cohorts › Batches)</span>
           <div className="mt-1 rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm font-normal">
-            {week === null ? <span className="text-foreground-500">Loading…</span>
+            {week === null ? <LoadingState variant="inline" label="Loading the week" />
               : week.length ? <ul className="space-y-0.5">{week.map((w, i) => <li key={i}><b>{DAYS[w.weekday - 1]}</b> {w.start.slice(0, 5)}–{w.end.slice(0, 5)} · <span className="capitalize">{w.type}</span>{w.room ? ` · ${w.room}` : ""}{w.trainer ? ` · ${w.trainer}` : ""}</li>)}</ul>
               : <span className="text-amber-800">No week booked for {course?.code ?? "this course"} {f.calendar.toUpperCase()} yet. <Link className="font-semibold text-primary-700 underline" to={`/admin/lms/setup-slots?course=${encodeURIComponent(f.course)}&load=${f.calendar}`}>Book it in Weekly class times</Link>; until then the cohort gets no classes.</span>}
           </div></div>
@@ -1466,7 +1478,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
         {([["units", ownRegular ? "Its calendar" : "Units plan"], ["students", `Students (${d?.students.length ?? 0})`], ["exceptions", `Exceptions (${ex ? ex.exempt.length + ex.ourAddOns.length + ex.guests.length : 0})`]] as const).map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
           className={`rounded-md px-3 py-1.5 text-sm font-semibold ${tab === id ? "bg-primary-500 text-background-50" : "bg-background-100 text-foreground-700"}`}>{label}</button>)}
       </div>
-      {!d ? <p className="text-sm text-foreground-500">Loading…</p> : tab === "exceptions" ? <div className="space-y-4 text-sm">
+      {!d ? (error ? null : <LoadingState variant="panel" rows={4} label="Loading the batch" />) : tab === "exceptions" ? <div className="space-y-4 text-sm">
         {([["Exempt from a unit (CT / RPL)", ex?.exempt.map((x) => ({ k: x.enrolmentId + x.unit, a: x.student, b: `${x.unit} ${x.unitName ?? ""}`, c: x.outcome ? `Outcome ${x.outcome}` : "" })) ?? []],
           ["Our students in add-on batches", ex?.ourAddOns.map((x) => ({ k: x.enrolmentId + x.batchId, a: x.student, b: `${x.unit ?? ""} · ${x.cohort}${x.cohortType ? ` (${x.cohortType.replace("_", "-")})` : ""}`, c: `${fmt(x.start)} – ${fmt(x.end)}${x.slot ? ` · ${x.slot}` : ""} · ${x.progress.replace(/_/g, " ")}` })) ?? []],
           ["Guests joining one unit here", ex?.guests.map((x) => ({ k: x.enrolmentId + (x.unit ?? ""), a: x.student, b: `${x.unit ?? ""} · ${x.role === "guest" ? "guest" : "add-on"}`, c: `home cohort ${x.homeCohort ?? "none"}${x.reason ? ` · ${x.reason}` : ""}` })) ?? []],

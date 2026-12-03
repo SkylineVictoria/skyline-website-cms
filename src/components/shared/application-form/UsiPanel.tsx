@@ -281,7 +281,7 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
               </label>
               {needCountry ? (
                 <label className="block text-xs font-medium text-foreground-700" htmlFor="usi-country">Country of birth (USI list)
-                  <SearchableSelect id="usi-country" className={`${INPUT} mt-1`} value={countryCode} onChange={(e) => setCountryCode(e.target.value)}>
+                  <SearchableSelect id="usi-country" className={`${INPUT} mt-1`} value={countryCode} disabled={!countries} onChange={(e) => setCountryCode(e.target.value)}>
                     <option value="">{countries ? "Choose…" : "Loading…"}</option>{countries?.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
                   </SearchableSelect>
                 </label>

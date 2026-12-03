@@ -1,5 +1,6 @@
 import type { ContentPageData } from "@/data/pages";
 import HtmlContent from "@/components/feature/HtmlContent";
+import LoadingState from "@/components/ui/LoadingState";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
 import { breadcrumbSchema, siteName } from "@/data/seo";
@@ -39,7 +40,8 @@ export default function ContentPageRoute({ data: page }: { data: ContentPageData
       <section className="relative overflow-hidden bg-background-50 py-section">
         <div className="site-container relative">
           <div className="mx-auto max-w-4xl">
-            {body ? <HtmlContent html={body} /> : <p role="status" className="text-foreground-600">{status === "loading" ? "Loading information…" : "No information is currently published for this page."}</p>}
+            {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+            {body ? <HtmlContent html={body} /> : status === "loading" ? <LoadingState variant="panel" label="Loading information" /> : <p role="status" className="text-foreground-600">No information is currently published for this page.</p>}
           </div>
         </div>
       </section>

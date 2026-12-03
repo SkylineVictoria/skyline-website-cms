@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { splitBySetup } from "@/pages/admin/lms/setupGate";
 import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
@@ -145,7 +146,7 @@ export default function LmsAttendancePage() {
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
       <aside className={card + " max-h-[75vh] overflow-y-auto p-3"} data-testid="attendance-batches">
         {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): unit batches with no students are not listed; fixed. */}
-        {!courseId ? <p className="p-3 text-sm text-foreground-500">No course has finished its setup yet.</p> : board === null ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : !board.batches.length ? <p className="p-3 text-sm text-foreground-500">No {side.toUpperCase()} batches for this course yet.</p>
+        {!courseId ? <p className="p-3 text-sm text-foreground-500">No course has finished its setup yet.</p> : board === null ? (error ? null : <LoadingState variant="list" rows={6} label="Loading the batches" />) : !board.batches.length ? <p className="p-3 text-sm text-foreground-500">No {side.toUpperCase()} batches for this course yet.</p>
           : board.batches.map((b, i) => <section key={b.id} className={i ? "mt-3 border-t border-background-200 pt-3" : ""}>
             <p className="flex items-center gap-2 px-2 pb-1 text-sm font-bold text-foreground-900"><span className={`rounded-full px-2 py-0.5 text-2xs font-bold ${TYPE[b.type]?.tone ?? ""}`}>{TYPE[b.type]?.label ?? b.type}</span><span className="truncate">{b.name}</span></p>
             {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
@@ -159,7 +160,7 @@ export default function LmsAttendancePage() {
           </section>)}
       </aside>
       <section className={card + " min-w-0 p-5"}>
-        {!unit ? <p className="py-10 text-center text-sm text-foreground-500">{runId ? "Loading…" : "Choose a unit batch."}</p> : <>
+        {!unit ? (runId ? <LoadingState variant="table" rows={6} columns={5} label="Loading the unit batch" /> : <p className="py-10 text-center text-sm text-foreground-500">Choose a unit batch.</p>) : <>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0"><p className="text-base font-bold text-foreground-950">{unit.unitCode} {unit.unitName}</p>
               <p className="text-xs text-foreground-500">{[`${TYPE[unit.type]?.label ?? unit.type} · ${unit.side?.toUpperCase()}`, `${long(unit.start)} – ${long(unit.end)}`, unit.trainer ? `Trainer: ${unit.trainer}` : "", `${unit.students} student${unit.students === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</p></div>
@@ -185,7 +186,7 @@ export default function LmsAttendancePage() {
               {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
               {future ? <p className="mt-3 rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-700">Attendance is marked on or after the class day.</p>
                 : sheet?.state !== "final" ? <p className="mt-3 rounded-lg bg-primary-50 px-3 py-2 text-xs text-primary-900">Everyone starts as Present. Change only who is late, absent or excused, then press Finish class.</p> : null}
-              {!sheet ? <p className="py-8 text-center text-sm text-foreground-500">Loading the class…</p> : !sheet.students.length ? <p className="py-8 text-center text-sm text-foreground-500">No students are on this class's roll.</p> : <>
+              {!sheet ? <LoadingState variant="table" rows={6} columns={4} label="Loading the class" /> : !sheet.students.length ? <p className="py-8 text-center text-sm text-foreground-500">No students are on this class's roll.</p> : <>
                 {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
                 <ul className="mt-2 divide-y divide-background-100">{sheet.students.map((s) => <li key={s.enrolmentId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                   <span className="min-w-0 truncate text-sm font-semibold text-foreground-950">{s.name}</span>

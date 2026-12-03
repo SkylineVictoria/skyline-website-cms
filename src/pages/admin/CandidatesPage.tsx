@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -100,12 +101,12 @@ export default function CandidatesPage() {
       </Select>
     </div>
     <HrNotice error>{error || jobsError}</HrNotice>
-    {treeView && !byJob && !error && !jobsError ? <p role="status">Loading candidates…</p> : null}
+    {treeView && !byJob && !error && !jobsError ? <LoadingState variant="list" label="Loading candidates" /> : null}
     {treeView && byJob ? <RecruitmentTree byJob={byJob}
       // With a status or search filter only the jobs that have matching candidates are shown.
       jobs={state || search.trim() ? treeJobs.filter((j) => byJob.get(j.id)?.length) : treeJobs}
       emptyText={{ title: "No matching candidates", description: "Careers applications appear here as people apply; or add a candidate by hand." }} /> : null}
-    {!treeView && !result && !error ? <p role="status">Loading candidates…</p> : null}
+    {!treeView && !result && !error ? <LoadingState variant="table" columns={5} label="Loading candidates" /> : null}
     {!treeView && result && !result.rows.length ? <EmptyState icon="ri-user-search-line" title="No matching candidates" description="Careers applications appear here as people apply; or add a candidate by hand." /> : null}
     {!treeView && result?.rows.length ? <Card className="data-table-frame">
       <table className="data-table w-full text-left text-sm" data-testid="candidates-table">
@@ -207,7 +208,7 @@ export function CandidateDetailPage() {
     finally { setUploading(false); }
   }
 
-  if (!row) return <><HrLink to={STAFF_CANDIDATES_PATH}>All candidates</HrLink><HrNotice error>{error}</HrNotice>{!error ? <p role="status">Loading candidate…</p> : null}</>;
+  if (!row) return <><HrLink to={STAFF_CANDIDATES_PATH}>All candidates</HrLink><HrNotice error>{error}</HrNotice>{!error ? <LoadingState variant="panel" rows={6} label="Loading candidate" /> : null}</>;
   const pending = row.status === "applied";
   const actions: CandidateAction[] = ["screening", "shortlisted", "interview"];
   if (row.stage === "interview" || row.stage === "selected") actions.push("selected");

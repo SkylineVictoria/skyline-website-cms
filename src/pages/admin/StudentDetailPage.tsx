@@ -1,4 +1,5 @@
 import { needsInitialWizard } from "@/pages/agency/lib/portalApplications";
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -107,7 +108,7 @@ export default function StudentDetailPage() {
     }
   };
 
-  if (state === "loading") return <p className="p-6 text-sm text-foreground-600">Loading student&hellip;</p>;
+  if (state === "loading") return <LoadingState variant="page" label="Loading student" className="p-6" />;
   if (!student) {
     return (
       <div>
@@ -160,7 +161,7 @@ export default function StudentDetailPage() {
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
       {tab === "qualification" ? (enrolmentId ? <EnrolmentDetail key={`${enrolmentId}-${reload}`} id={enrolmentId} row={enrolmentRow} compact onChanged={async () => { setStudyKey((k) => k + 1); }} />
         : <Card className="p-5" data-testid="student-qualifications">
-          {quals === null ? <p className="text-sm text-foreground-500">Loading…</p> : <>
+          {quals === null ? <LoadingState variant="panel" rows={2} label="Loading qualifications" /> : <>
           {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
           <div className="flex flex-wrap items-center gap-4">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary-50 text-xl text-primary-700"><i className="ri-team-line" aria-hidden="true" /></span>
@@ -180,7 +181,7 @@ export default function StudentDetailPage() {
         <div className="mt-4"><Card className="p-5"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><AttendanceSummary studentId={id} /></Card></div>
         <div className="mt-4"><StudentTimelinePanel studentId={id} /></div></>
       : tab === "signing" ? <SubjectSigningPanel type="student" id={id} name={student.name} />
-      : tab === null ? <p className="text-sm text-foreground-500">Loading…</p>
+      : tab === null ? <LoadingState variant="panel" rows={5} label="Loading student" />
       : <>
       <div className="mb-4"><StudentProfilePanel key={`profile-${reload}`} studentId={id} /></div>
       <Card className="p-5">

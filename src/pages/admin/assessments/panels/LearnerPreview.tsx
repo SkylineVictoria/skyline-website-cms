@@ -5,6 +5,7 @@
  * ASM-QUESTION-POLISH: one scroll only: the admin page behind the dialog is held still while it is open (its scroll bar went away).
  */
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { useSearchParams } from "react-router-dom";
 import PdfWizard from "@/pages/agency/assessments/detail/PdfWizard";
 import { mySignature } from "@/lib/assessment/api";
@@ -59,7 +60,7 @@ export default function LearnerPreview({ assessmentId, title, unit, onClose }: {
           }}
           onSubmit={async () => { setSubmitted(true); window.scrollTo({ top: 0 }); }}
           record={{ studentName: "Sample Student", studentRef: "S0000000", studentEmail: "student@example.com", trainer: "Your trainer", unitCode: unit?.code ?? "", unitName: unit?.name ?? title, qualificationCode: "", qualificationName: "" }} />
-          : !error ? <p role="status" className="text-sm text-foreground-600">Loading the workbook…</p> : null}
+          : !error ? <LoadingState variant="panel" label="Loading the workbook" /> : null}
       </div>
     </div>
   );

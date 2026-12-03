@@ -1,6 +1,7 @@
 // CLASS-DELIVERY (owner, 2026-12-02: "it's the same view as Intake / Cohort: add it to the last screen so the admin can switch view; no need for
 // students; show the classes delivered day by day with punch in"). Cohort / Intake › a batch › Classes delivered: each unit with its hours
 // delivered against its RTO hours, and the unit's class days with Punch in (class_done; the hours come from the timetable, nothing is typed).
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
@@ -64,7 +65,7 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
     setNotice(`${fmt(c.date)}: punch in undone.`); await Promise.all([loadUnit(), loadUnits()]);
   };
 
-  if (!units) return <p className="text-sm text-foreground-500">{error || "Loading…"}</p>;
+  if (!units) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={4} columns={5} label="Loading the units" />;
   return <div className="space-y-2 text-sm" data-testid="batch-delivery">
     {/* // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY-UPCOMING): delivery text shown only; the database checks it; no configurable value. */}
     <p className="text-xs text-foreground-600">A unit completes only when SLIT has delivered its RTO hours and the assessment and office use are done. Punch in each class once it has started; an upcoming class can be rescheduled (one time or from here on). The hours come from the timetable.</p>

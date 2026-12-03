@@ -15,6 +15,7 @@ import {
   type SmsSettings,
 } from "@/pages/agency/lib/portalData";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
+import LoadingState from "@/components/ui/LoadingState";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const EVENT_LABELS: [NotificationEvent, string][] = [
@@ -153,7 +154,7 @@ export default function PortalNotificationsPage() {
             <p className="text-xs text-foreground-500">These choices apply to email only. Notifications here in the portal are not affected.</p>
           </div>
         ) : (
-          <p className="text-sm text-foreground-500">{prefError || "Loading your email preferences\u2026"}</p>
+          prefError ? <p role="alert" className="text-sm text-primary-900">{prefError}</p> : <LoadingState variant="list" rows={3} label="Loading your email preferences" />
         )}
         {prefs && prefError ? <p role="alert" className="mt-2 text-sm text-primary-900">{prefError}</p> : null}
       </fieldset>
@@ -161,7 +162,7 @@ export default function PortalNotificationsPage() {
       <fieldset className="mt-4 rounded-lg border border-background-200 bg-background-50 p-4">
         <legend className="px-1 text-sm font-semibold text-foreground-900">Text me about</legend>
         {!sms ? (
-          <p className="text-sm text-foreground-500">{smsError || "Loading your text message settings\u2026"}</p>
+          smsError ? <p role="alert" className="text-sm text-primary-900">{smsError}</p> : <LoadingState variant="panel" rows={2} label="Loading your text message settings" />
         ) : sms.phone ? (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-3 text-sm text-foreground-800">

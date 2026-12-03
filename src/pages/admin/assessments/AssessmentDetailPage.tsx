@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button, ConfirmDialog, Field, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -252,7 +253,7 @@ function NamedAssessors({ assessmentId }: { assessmentId: string }) {
     <p className={CARD_HEAD}>Named assessors <span className="font-normal text-foreground-500">· assess students who have no class trainer for this unit</span></p>
     <div className="space-y-2 p-4 text-sm">
       {error ? <ErrorNote text={error} /> : null}
-      {staff === null ? <p className="text-foreground-600">Loading…</p> : <div className="flex flex-wrap gap-2">{staff.map((p) => <label key={p.id} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${chosen.includes(p.id) ? "border-primary-500 bg-primary-50" : "border-background-300"}`}>
+      {staff === null ? (error ? null : <LoadingState variant="list" rows={2} label="Loading staff" />) : <div className="flex flex-wrap gap-2">{staff.map((p) => <label key={p.id} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${chosen.includes(p.id) ? "border-primary-500 bg-primary-50" : "border-background-300"}`}>
         <input type="checkbox" checked={chosen.includes(p.id)} onChange={(e) => setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />{p.name}{p.isTrainer ? "" : " (no trainer role)"}</label>)}</div>}
       <Button size="sm" icon="ri-save-line" onClick={() => void save()} data-testid="named-assessors-save">Save named assessors</Button>
     </div>

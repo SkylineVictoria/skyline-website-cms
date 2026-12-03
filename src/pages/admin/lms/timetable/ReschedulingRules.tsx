@@ -1,6 +1,7 @@
 // Administration › Business Rules & Policies › Timetable: what the system tries when a class can't run.
 // Admins / RTO Managers set reasons, the steps for each reason in order with their limits, the general rules and the message.
 // One default set for every course; a course can have its own set.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ruleList, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
@@ -112,7 +113,7 @@ export default function ReschedulingRules() {
   };
 
   if (error && !data) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
-  if (!data || !rules) return <p role="status" className="text-sm text-foreground-500">Loading rules…</p>;
+  if (!data || !rules) return <LoadingState variant="panel" label="Loading rules" />;
   const canEdit = data.canEdit && (own || !course);
   const steps = reason?.steps ?? [];
 

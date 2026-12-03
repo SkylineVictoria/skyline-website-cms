@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import SectionCard from "@/components/shared/application-form/SectionCard";
@@ -105,7 +106,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
   }, [studentId, self, reload]);
 
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
-  if (!data) return <p className="text-sm text-foreground-500">{self ? "Loading your profile…" : "Loading the student profile…"}</p>;
+  if (!data) return <LoadingState variant="panel" rows={6} label={self ? "Loading your profile" : "Loading the student profile"} />;
   const d = data.details;
   const other = part === "profile" ? Object.keys(d).filter((k) => !LABELLED.has(k) && !HIDDEN.has(k) && show(d[k]) !== "").sort() : [];
   const ax = data.profile && part === "profile" ? AXCELERATE.filter(([k]) => show(data.profile![k]) !== "") : [];

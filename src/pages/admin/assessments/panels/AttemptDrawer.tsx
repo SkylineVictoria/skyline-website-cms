@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, TextInput } from "@/pages/admin/components/ui";
 import { Drawer } from "@/pages/admin/components/rto/shared";
 import { useToast } from "@/pages/admin/components/toastContext";
@@ -97,7 +98,7 @@ export default function AttemptDrawer({ attemptId, onClose, onChanged }: { attem
           ) : <p className="text-sm text-foreground-600">This attempt has no workbook PDF.</p>}
           {attempt.feedback.length ? <div><p className="mb-1 text-xs font-medium uppercase tracking-wide text-foreground-500">Messages</p><ul className="space-y-1 text-sm">{attempt.feedback.map((f) => <li key={f.id} className="rounded-md bg-background-100 px-3 py-1.5"><span className="text-xs text-foreground-500">{f.role} · {fmtDateTime(f.createdAt)}</span><br />{f.body}</li>)}</ul></div> : null}
         </div>
-      ) : !error ? <p className="text-sm text-foreground-600">Loading…</p> : null}
+      ) : !error ? <LoadingState variant="panel" label="Loading the attempt" /> : null}
     </Drawer>
   );
 }

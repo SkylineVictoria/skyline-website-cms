@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { safeLogo } from "@/lib/brandCache";
@@ -528,7 +529,7 @@ export default function SigningPage() {
             <div className="flex flex-wrap gap-3"><Button type="button" variant="danger" disabled={busy} onClick={() => void decline()}>Yes, decline</Button><Button type="button" variant="outline" disabled={busy} onClick={() => setDeclining(false)}>Go back</Button></div>
           </div>}
         </>}
-      </> : !error && <p role="status" className={`${card} flex items-center gap-2 text-sm text-foreground-600`}><i className="ri-loader-4-line animate-spin text-base text-primary-600" aria-hidden="true" />Opening your document…</p>}
+      </> : !error && <div className={card}><LoadingState variant="panel" label="Opening your document" /></div>}
     </div>
     {/* Phone: the one next action stays in reach at the bottom of the screen. */}
     {hasBottomBar && <div className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t border-background-200 bg-white p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] sm:hidden" data-testid="bottom-bar">

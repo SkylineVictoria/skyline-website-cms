@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -48,7 +49,7 @@ export default function UnitPrerequisitesPicker({ unitId, courseUnits, needs, ca
       <p className="text-xs text-foreground-600">Units a student must do first. They are taught earlier in every intake, and a student who has not done them takes this unit later.</p>
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : null}
       {message ? <p role="status" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-xs text-green-800">{message}</p> : null}
-      {manual === null ? <p className="text-xs text-foreground-500">Loading…</p> : !others.length ? <p className="text-xs text-foreground-500">This course has no other active units.</p> : (
+      {manual === null ? <LoadingState variant="list" rows={3} label="Loading units" /> : !others.length ? <p className="text-xs text-foreground-500">This course has no other active units.</p> : (
         <ul className="max-h-64 space-y-1 overflow-y-auto rounded-lg border border-background-200 p-2">
           {others.map((u) => {
             const locked = fromTga.has(u.id as string);

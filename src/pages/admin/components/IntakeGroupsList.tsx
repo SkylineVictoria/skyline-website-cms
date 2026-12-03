@@ -1,5 +1,6 @@
 // Communication Hub › Groups: every intake's group (INTAKE-GROUPS). Opening one shows its Group panel.
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Select, TextInput } from "@/pages/admin/components/ui";
 import IntakeGroupPanel from "@/pages/admin/components/rto/IntakeGroupPanel";
 import { intakeGroup, type GroupRow } from "@/pages/admin/lib/intakeGroups";
@@ -23,7 +24,7 @@ export default function IntakeGroupsList() {
     && (!q || `${r.title} ${r.courseName} ${r.m365Address ?? ""}`.toLowerCase().includes(q.toLowerCase())));
 
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
-  if (!rows) return <p role="status" className="text-sm text-foreground-600">Loading groups…</p>;
+  if (!rows) return <LoadingState variant="list" label="Loading groups" />;
   const selected = open ? rows.find((r) => r.intakeId === open) : null;
 
   return (

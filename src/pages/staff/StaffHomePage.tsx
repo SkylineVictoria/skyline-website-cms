@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { claimStaffAccount, getMyStaff, type MyStaff } from "@/lib/staffApi";
 import { STAFF_STATUS_LABEL } from "@/lib/staffStatus";
@@ -70,7 +71,7 @@ export default function StaffHomePage() {
           <Button type="button" variant="outline" onClick={signOut}>Sign out</Button>
         </div>
         {error ? <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
-        {me === undefined && !error ? <p className="mt-4 text-sm text-foreground-600" role="status">Loading…</p> : null}
+        {me === undefined && !error ? <LoadingState variant="panel" label="Loading your details" className="mt-4" /> : null}
         {me === null ? <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-none">There is no staff record for this login.</p> : null}
         {me && me.status !== "active" && !preActive ? (
           <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-status">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { ListMessage, SearchBox } from "@/pages/admin/components/ListControls";
@@ -164,7 +165,7 @@ export default function CourseFeesPage({ courseId }: { courseId?: string } = {})
   // Inside a course: the course price as boxes, then any CoE / VoE price of its own.
   if (courseId) {
     if (error) return <Card><ListMessage icon="ri-error-warning-line" title="Fees did not load" text={error} action={<Button variant="outline" size="sm" onClick={() => void load()}>Try again</Button>} /></Card>;
-    if (!courses) return <Card><p className="px-4 py-6 text-center text-sm text-foreground-500">Loading fees…</p></Card>;
+    if (!courses) return <Card><LoadingState variant="panel" label="Loading fees" className="p-4" /></Card>;
     const list = prices.get(courseId) ?? [];
     const coursePrice = list.find(p => !p.own)?.items ?? [];
     const own = list.filter(p => p.own);
@@ -194,7 +195,7 @@ export default function CourseFeesPage({ courseId }: { courseId?: string } = {})
             <th className={head}>Tuition fee</th><th className={head}>Non-tuition fees</th><th className={head}>Total fees</th>
           </tr></thead>
           <tbody>
-            {!courses ? <tr><td colSpan={4} className="py-10 text-center text-foreground-500">Loading course fees…</td></tr> : shownCourses.flatMap(c => {
+            {!courses ? <tr><td colSpan={4} className="p-4"><LoadingState variant="table" columns={4} label="Loading course fees" /></td></tr> : shownCourses.flatMap(c => {
               const list = prices.get(c.id) ?? [{ label: "Course price", own: false, items: [] }];
               return list.map((p, index) => <tr key={c.id + ":" + p.label} className={"align-top " + (index ? "bg-background-100/50" : "")} data-testid="course-fee-row">
                 <td>{index === 0 ? <>

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
+import LoadingState from "@/components/ui/LoadingState";
 import TimesheetTable from "@/pages/admin/components/hrms/TimesheetTable";
 import LeaveApprovals from "@/pages/admin/components/hrms/LeaveApprovals";
 import OptionalHolidayApprovals from "@/pages/admin/components/hrms/OptionalHolidayApprovals";
@@ -35,7 +36,7 @@ function TeamShell({ title, kind, children }: { title: string; kind: "timesheets
           </nav>
         </div>
         {error ? <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
-        {team === undefined && !error ? <p className="mt-4 text-sm text-foreground-600" role="status">Loading…</p> : null}
+        {team === undefined && !error ? <LoadingState variant="table" label="Loading your team" className="mt-4" /> : null}
         {team && !allowed ? <p className="mt-4 text-sm text-foreground-700" data-testid="team-none">Nobody reports to you, so there is nothing to approve here.</p> : null}
         {team && allowed ? <div className="mt-6">{children(team)}</div> : null}
       </div>

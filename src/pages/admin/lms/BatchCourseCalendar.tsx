@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, generateClassSessions, listBreaks, loadClassSessions, resetClassSessions, shortDate, type AcademicBreak, type ClassSession } from "@/pages/admin/lib/rto";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
@@ -103,7 +104,7 @@ export default function BatchCourseCalendar({ batchId, courseId, intakeStart, in
     {notice && <p role="status" className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
     {canManage && rows.length > 0 && <p className="mt-2 text-xs text-foreground-500 print:hidden">Click a class that can't run: the rescheduling rules find it a new time (no class is dropped). Changed classes stay as you set them when the timing is saved again.</p>}
     {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-    {loading ? <p className="py-10 text-center text-sm text-foreground-500">Loading the course calendar…</p>
+    {loading ? <LoadingState variant="table" rows={6} columns={6} label="Loading the course calendar" />
     : !rows.length ? <p className="py-10 text-center text-sm text-foreground-500">{hasSlots && removed ? "The calendar was removed. Click Recreate calendar to build it again from the intake start." : hasSlots ? "No classes yet. Open Edit class timing and click Save timing to fill the calendar." : "Set the class timing to fill the calendar."}</p>
     : <div className="mt-4 space-y-6">
       <div className="flex flex-wrap gap-3 text-xs text-foreground-600">

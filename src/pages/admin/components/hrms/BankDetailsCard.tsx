@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import BankDetailsFields from "@/pages/admin/components/hrms/BankDetailsFields";
 import { EMPTY_BANK, bankIsEmpty, bankProblems, bsbBank, formatBsb, getEmployeeBank, revealEmployeeBank, saveEmployeeBank, type EmployeeBank } from "@/lib/employeesApi";
@@ -65,7 +66,7 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
           {bank ? <Button size="sm" variant="outline" onClick={() => { setRemoving(true); setError(""); }} data-testid="bank-remove">Remove</Button> : null}
         </span>
       </div>
-      {bank === undefined ? <p role="status" className="text-sm">Loading…</p> : shown ? (
+      {bank === undefined ? <LoadingState variant="panel" rows={3} label="Loading bank details" /> : shown ? (
         <>
           <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div><dt className="text-xs uppercase text-foreground-500">Account name</dt><dd className="mt-1">{shown.accountName}</dd></div>

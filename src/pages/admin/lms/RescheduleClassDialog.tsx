@@ -3,6 +3,7 @@
 // same hours), room and trainer (class_reschedule apply, the rules' reasons, the students told as the rules say). From here on: this class
 // and every later one of the batch on the same weekday and times move to the chosen weekday, start, room and trainer
 // (class_reschedule_from_here). The database checks rooms, trainers, students, holidays and unit dates before anything moves.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -135,7 +136,8 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
       <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100">Cancel</button>
       <button type="button" onClick={() => void save()} disabled={busy || !ready} className="rounded-md bg-primary-600 px-4 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : mode === "once" ? "Move this class" : "Move from here on"}</button>
     </div>}>
-    {!s ? <p className="text-sm text-foreground-500">{error || "Loading…"}</p> : <div className="space-y-4 text-sm" data-testid="reschedule-class">
+    {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+    {!s ? (error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="spinner" label="Loading the class" />) : <div className="space-y-4 text-sm" data-testid="reschedule-class">
       <div className="rounded-lg border border-background-200 bg-background-100/70 px-3 py-2">
         <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">Now</p>
         <p className="font-semibold text-foreground-950">{s.unitCode ?? "Class"} · {fmt(s.date)} · {clock(hhmm(s.start))}–{clock(hhmm(s.end))}</p>

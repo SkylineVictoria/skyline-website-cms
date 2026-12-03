@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import { useEffect, useState } from "react";
@@ -94,7 +95,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
           <b>{c.code}</b> Finish setup <i className="ri-arrow-right-s-line" aria-hidden="true" /></Link></li>)}</ul>
     </section> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-    {!course ? (courses ? null : <p className="text-sm text-foreground-500">Loading…</p>) : <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
+    {!course ? (courses || error ? null : <section className="rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm"><LoadingState variant="table" rows={6} columns={6} label="Loading the calendars" /></section>) : <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-5 shadow-sm">
       {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): the weekly timetable on the VoE and PreReq master calendars; no configurable value. */}
       {/* // rule-policy: technical weekly-calendars 2026-12-03 owner (WEEKLY-CALENDARS): the weekly timetable of each master calendar on its own page; no configurable value. */}
       {kind === "weekly" ? <MasterClassesSection key={course.id + ":wk:" + (prereq ?? load)} courseId={course.id} calendar={prereq ? (prereq === "coe" ? "coe_prereq" : "voe_prereq") : load} weekOnly />
@@ -104,10 +105,10 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
         : kind === "master"
         ? (load === "coe" ? <MasterTimetableTab key={course.id + ":coe"} courseId={course.id} courseCode={course.code} />
           : <VoeTab key={course.id + ":voe"} course={course} canEdit={canEdit} />)
-        : kind === "classes" ? (!detail || !loads ? <p className="text-sm text-foreground-500">Loading…</p>
+        : kind === "classes" ? (!detail || !loads ? (error ? null : <LoadingState variant="table" rows={5} columns={6} label="Loading the classes" />)
           : <div className="space-y-3"><InheritsFrom courseId={course.id} calendar={load} /><WeeklyClassesPanel key={course.id + ":" + load} course={course} detail={detail} loads={loads} load={load} canEdit={canEdit} onChanged={() => setReloadKey((k) => k + 1)} /></div>)
         : detail ? <DailyTimetableTab key={course.id + ":" + load} courseId={course.id} intakes={detail.intakes} canEdit={canEdit} load={load} />
-          : <p className="text-sm text-foreground-500">Loading…</p>}
+          : error ? null : <LoadingState variant="table" rows={5} columns={6} label="Loading the timetable" />}
     </section>}
   </div>;
 }

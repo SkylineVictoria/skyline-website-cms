@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -163,7 +164,7 @@ export default function AgentsPage() {
                 </tr>
               </thead>
               <tbody>
-                {loading && !counts ? <tr><td colSpan={5} className="py-10 text-center text-foreground-500">Loading agents…</td></tr> : sorted.map((r) => (
+                {loading && !counts ? <tr><td colSpan={5} className="p-4"><LoadingState variant="table" columns={5} label="Loading agents" /></td></tr> : sorted.map((r) => (
                   <tr key={r.key} className={inactiveBusiness(r) ? "bg-background-100/70 text-foreground-500 opacity-60" : ""} title={inactiveBusiness(r) ? "This agent's business is inactive" : undefined}>
                     <td>
                       <Link to={`/admin/agents/${r.key}`} className="font-semibold text-foreground-900 hover:text-primary-700">{r.name}</Link><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} />

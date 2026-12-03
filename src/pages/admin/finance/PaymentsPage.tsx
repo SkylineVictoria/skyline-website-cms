@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { Badge, Button, Field, PageHeader, Select, TextInput } from "@/pages/admin/components/ui";
 import { Drawer } from "@/pages/admin/components/rto/shared";
@@ -124,7 +125,7 @@ export default function PaymentsPage() {
       <Button variant="outline" disabled={busy} onClick={() => void load()}>Refresh</Button>
       <Button variant="outline" icon="ri-download-2-line" disabled={busy || !data?.total} onClick={() => void exportCsv()} data-testid="finance-export">Export CSV</Button>
     </div>
-    {!data ? <p role="status">Loading payments…</p> : !data.rows.length ? <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">No payments match these filters.</p>
+    {!data ? (error ? null : <LoadingState variant="table" columns={6} label="Loading payments" />) : !data.rows.length ? <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">No payments match these filters.</p>
       : <div className="overflow-x-auto rounded-md border border-background-300"><table className="w-full min-w-[1120px] text-left text-sm" data-testid="finance-table">
         <thead className="bg-background-100 text-xs text-foreground-600"><tr>
           <th className="px-3 py-2"><button type="button" className="font-semibold" onClick={() => sortBy("date")}>Date paid {arrow("date")}</button></th>

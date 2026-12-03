@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import LoadingState from '@/components/ui/LoadingState';
 import { Badge, Button, Card, PageHeader } from '@/pages/admin/components/ui';
 import type { useIntegrations } from './state';
 import './workspace.css';
@@ -30,9 +31,8 @@ export function Frame({ state, applications, actions, showDetails, children }: {
           </>
         ) : (
           // rule-policy: technical integration-snapshot-feedback Displays snapshot loading and error states.
-          <div className="p-5 text-foreground-600" role="status">
-            {state.error ? 'Integration details are unavailable.' : 'Loading integrations…'}
-          </div>
+          state.error ? <div className="p-5 text-foreground-600" role="status">Integration details are unavailable.</div>
+            : <LoadingState variant="list" label="Loading integrations" className="p-5" />
         )}
       </div>
     </div>

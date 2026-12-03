@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 
 import { cancelLeave, myLeave, requestLeave, type MyLeave as MyLeaveData } from "@/lib/hrmsApi";
@@ -39,7 +40,7 @@ export default function MyLeave() {
     <div data-testid="my-hr-leave">
       {error ? <p role="alert" className={`mb-3 ${ALERT}`} data-testid="my-leave-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-3 ${NOTICE}`} data-testid="my-leave-notice">{notice}</p> : null}
-      {!data ? <p className="text-sm text-foreground-600">Loading…</p> : (
+      {!data ? (error ? null : <LoadingState variant="panel" label="Loading your leave" />) : (
         <>
           <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground-600">Balances</h3>
           <ul className="mt-1 grid gap-2 sm:grid-cols-2" data-testid="my-leave-balances">

@@ -1,6 +1,7 @@
 // CATCH-UP-EDIT (owner, 2026-12-02: "edit dates not allowed in catch-up batches also"; chose "Allow editing"): a catch-up unit's start / end
 // dates and its weekly classes (day, times, kind, room, trainer). catch_up_unit_edit lays the classes out again from tomorrow; classes already
 // held, hand-changed ones and any with attendance stay. Only free rooms and trainers are offered (its own classes do not count as busy).
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
@@ -67,7 +68,7 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
     const x = r as { made: number; removed: number; classes: number; from: string; end: string };
     onDone(`${data?.code ?? "Unit"}: ${fmt(start)} – ${fmt(x.end)}, ${x.classes} class${x.classes === 1 ? "" : "es"} (${x.made} laid out from ${fmt(x.from)}; earlier classes stay).`);
   };
-  if (!data) return <p className="text-sm text-foreground-500">{error || "Loading…"}</p>;
+  if (!data) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="panel" label="Loading the unit" />;
   // CATCH-UP-CLEAN-VIEW (owner, 2026-12-03: "fix the catch-up batch also"): numbered steps (dates, weekly sessions), the hours in one line,
   // what still blocks the save under it, and one short line on what stays.
   // rule-policy: technical catch-up-clean-view 2026-12-03 owner (CATCH-UP-CLEAN-VIEW): layout and wording only; no configurable value.

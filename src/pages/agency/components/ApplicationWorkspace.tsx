@@ -3,6 +3,7 @@ import { inSwitchView } from "@/lib/viewAs";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
 import { FormCountrySearch } from "@/components/shared/CountrySearch";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, useLayoutEffect } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import AddressSearch from "@/components/shared/wizard/AddressSearch";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -2222,5 +2223,5 @@ export default function ApplicationWorkspace({
 }
 
 export function ApplicationWorkspaceSkeleton() {
-  return <div className="rounded-card border border-background-200 bg-background-50 p-6 text-sm text-foreground-500">Loading form&hellip;</div>;
+  return <div className="rounded-card border border-background-200 bg-background-50 p-6"><LoadingState variant="panel" rows={5} label="Loading the form" /></div>;
 }

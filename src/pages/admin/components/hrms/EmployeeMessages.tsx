@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ConversationView } from "@/pages/admin/components/CommunicationInbox";
 
@@ -19,6 +20,6 @@ export default function EmployeeMessages({ profileId }: { profileId: string }) {
     return () => { live = false; };
   }, [profileId]);
   if (error) return <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">Messages could not be opened: {error}</p>;
-  if (!conversation) return <p className="text-sm text-foreground-600" role="status">Loading messages…</p>;
+  if (!conversation) return <LoadingState variant="panel" rows={5} label="Loading messages" />;
   return <div data-testid="employee-messages"><ConversationView id={conversation} onBack={() => undefined} onSent={() => undefined} /></div>;
 }

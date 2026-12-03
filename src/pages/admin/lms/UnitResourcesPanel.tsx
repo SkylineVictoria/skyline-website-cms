@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { asmAdmin, type AssessmentRow } from "@/pages/admin/lib/assessments";
@@ -133,7 +134,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           <span className="flex w-full items-center justify-between"><i className={icon + " text-xl"} aria-hidden="true" />
             {category === "assessor" && <i className="ri-lock-line" aria-label="Restricted access" />}</span>
           <span className="text-sm font-bold">{categoryLabel(category, policy)}</span>
-          <span className="text-xs text-foreground-500">{count !== undefined ? `${count} ${count === 1 ? "file" : "files"}` : "Loading…"}</span>
+          <span className="text-xs text-foreground-500">{count !== undefined ? `${count} ${count === 1 ? "file" : "files"}` : <LoadingState variant="inline" label="Loading files" />}</span>
         </button>;
       })}
     </div>
@@ -143,7 +144,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       {onAddContent && selected === "learning" && <button type="button" className={button} onClick={onAddContent}>+ Add learning content</button>}
     </header>
     {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p>}
-    {!shown && !docs ? <p role="status" className="text-sm">Loading resources…</p> : !shown?.length && !shownDocs.length ?
+    {!shown && !docs ? <LoadingState variant="list" rows={4} label="Loading resources" /> : !shown?.length && !shownDocs.length ?
       <p className="rounded-lg border border-dashed border-background-300 p-4 text-sm text-foreground-600">No resources in this category.</p> :
       <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[34rem] text-left text-sm">

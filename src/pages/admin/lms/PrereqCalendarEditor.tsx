@@ -2,6 +2,7 @@
 // attach them to the Prerequisite batches and create these batches' daily schedule like the CoE and VoE batches"). The prerequisite units back
 // to back from a Monday, cycle after cycle (laid out like the master calendar; term-break days not counted), and the week of classes of the
 // Prerequisite batch (only free times, rooms and trainers). Saving fills the intake's Prerequisite batch when it has no units yet.
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -162,7 +163,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
     return true;
   };
 
-  const body = units === null ? <p className="text-sm text-foreground-500">Loading…</p> : !units.length
+  const body = units === null ? <LoadingState variant="table" rows={4} columns={4} label="Loading the units" /> : !units.length
     ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">{course.code} has no prerequisite units (units another unit needs first), so it has no PreReq master calendar.</p>
     : <div className="space-y-4">
       {asBatch ? <InheritsFrom courseId={course.id} calendar={calendar} prereq /> : null}

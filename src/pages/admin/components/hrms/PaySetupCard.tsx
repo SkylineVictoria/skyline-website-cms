@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { BalanceTable } from "@/pages/admin/LeaveAdminPage";
 import { adjustLeave, getEmployeePay, leaveBalances, saveEmployeePay, type EmployeePay, type EmployeePayForm, type LeaveBalances } from "@/lib/hrmsApi";
@@ -63,11 +64,12 @@ export default function PaySetupCard({ profileId, hasEmployment }: { profileId: 
             <Row label="Award">{pay.award}</Row>
             <Row label="Xero employee id">{pay.xeroEmployeeId || <span className="text-primary-800">Missing (needed for the export)</span>}</Row>
           </dl>
-        ) : <p className="text-sm text-foreground-600">Loading…</p>}
+        ) : error ? null : <LoadingState variant="panel" rows={2} label="Loading the pay setup" />}
       </div></Card>
       <Card className="mt-6 p-5"><div data-testid="staff-leave-balances">
         <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Leave balances</h2>
-        {balances ? <BalanceTable data={balances} onAdjust={(leaveTypeId) => { setAdjust({ leaveTypeId, hours: "", reason: "" }); setDialogError(""); }} /> : <p className="text-sm text-foreground-600">Loading…</p>}
+        {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+        {balances ? <BalanceTable data={balances} onAdjust={(leaveTypeId) => { setAdjust({ leaveTypeId, hours: "", reason: "" }); setDialogError(""); }} /> : error ? null : <LoadingState variant="table" rows={3} label="Loading leave balances" />}
       </div></Card>
       <Modal open={editing !== null} title="Pay setup" onClose={() => setEditing(null)}
         footer={<><Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()} data-testid="staff-pay-save">{busy ? "Saving…" : "Save"}</Button></>}>

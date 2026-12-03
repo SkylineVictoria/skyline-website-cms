@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -86,7 +87,7 @@ export default function LmsDashboardPage() {
           <i className={`ri-refresh-line ${busy ? "animate-spin" : ""}`} aria-hidden="true" /> Refresh</button>
       </header>
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      {!data && !error ? <p className="text-sm text-foreground-500">Checking everything…</p> : null}
+      {!data && !error ? <LoadingState variant="page" label="Checking everything" /> : null}
       {data ? <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {tile("Urgent", urgent.length ? `${urgent.reduce((n, i) => n + i.count, 0)} problems` : "None", urgent.length ? "border-red-200 bg-red-50 text-red-700" : "border-green-200 bg-green-50 text-green-700")}

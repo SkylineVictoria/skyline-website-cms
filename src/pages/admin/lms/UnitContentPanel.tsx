@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -132,7 +133,7 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
         </div>
       ) : null}
 
-      {loading ? <p className="text-sm text-foreground-500" role="status">Loading content…</p>
+      {loading ? <LoadingState variant="list" rows={4} label="Loading content" />
         : items.length === 0 ? <p className="rounded-xl border border-dashed border-background-300 p-6 text-center text-sm text-foreground-500">No learning content yet.{canEdit ? " Use + Add content." : ""}</p>
         : <ol className="space-y-2">{items.map((it, i) => (
           <li key={it.id} className="rounded-xl border border-background-200 bg-background-50 p-3">

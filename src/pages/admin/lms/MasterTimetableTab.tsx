@@ -2,6 +2,7 @@
 // and end date, in whole 7-day weeks, one unit after another, with term breaks left out. Staff change a unit's weeks, move
 // units up and down and add term breaks; the server (public.rto_master_timetable) calculates the dates and refuses an
 // order that puts a unit before one it needs.
+import LoadingState from "@/components/ui/LoadingState";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { LOAD_HOURS, shortDate } from "@/pages/admin/lib/rto";
@@ -268,7 +269,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
     return out;
   }, [order, byId, master, start]);
 
-  if (!master) return <p className="py-10 text-center text-sm text-foreground-500">{error || "Loading the master calendar…"}</p>;
+  if (!master) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={6} columns={6} label="Loading the master calendar" />;
   const canEdit = master.canEdit;
   const totalWeeks = order.reduce((sum, row) => sum + (row.weeks || 0), 0);
   const totalHours = master.rows.reduce((sum, row) => sum + (row.hours ?? 0), 0);

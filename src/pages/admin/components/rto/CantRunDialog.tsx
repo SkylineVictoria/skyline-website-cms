@@ -1,6 +1,7 @@
 // "Class can't run" (CLASS-RESCHEDULE): pick a reason, the system tries the admin's rules for it and suggests a new time
 // (Accept / Next option / Decide later), or staff pick a time themselves. No class is ever just cancelled.
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal, Select, TextInput } from "@/pages/admin/components/ui";
 import { rtoFlow, type LocationRooms } from "@/pages/admin/lib/rto";
 import {
@@ -80,7 +81,7 @@ export default function CantRunDialog({ sessionId, onClose, onDone }: { sessionI
 
   return (
     <Modal open title="Class can't run" onClose={onClose} width="max-w-xl" footer={footer}>
-      {!info ? <p className="text-sm text-foreground-500">{error || "Loading…"}</p> : <div className="space-y-4">
+      {!info ? (error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="spinner" label="Loading the class" />) : <div className="space-y-4">
         <div>
           <h3 className="font-heading text-lg font-bold text-foreground-950">{s!.unitCode} <span className="text-sm font-normal text-foreground-600">{s!.unitName}</span></h3>
           <p className="text-sm text-foreground-600">{whenText(s!.date, s!.start, s!.end)} · {s!.delivery === "online" ? "Online" : s!.roomName ?? "No room"} · {s!.trainerName ?? "No trainer"} · {s!.intakeName}</p>

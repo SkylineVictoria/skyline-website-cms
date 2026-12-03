@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 export type Completion = { id: string; enrolmentId: string; studentId: string; kind: "certificate" | "statement"; certificateNo: string; studentName: string;
@@ -30,7 +31,7 @@ export default function CertificatePage() {
     });
   }, [id]);
 
-  if (c === undefined) return <p className="p-8 text-sm text-gray-600">Loading…</p>;
+  if (c === undefined) return <LoadingState variant="spinner" label="Loading the document" className="p-8" />;
   if (!c) return <p role="alert" className="p-8 text-sm text-red-700">{error || "This document could not be found. Please sign in and try again."}</p>;
   const cert = c.kind === "certificate";
   const page = "mx-auto my-6 flex min-h-[260mm] w-full max-w-[200mm] flex-col border border-gray-300 bg-white p-12 text-center shadow print:my-0 print:min-h-[277mm] print:border-0 print:shadow-none";

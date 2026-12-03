@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { ConfirmDialog } from "./ActionDrawer";
 import type { StatusResult } from "./StatusDialogs";
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
@@ -68,7 +69,7 @@ export default function ActivateInIntakeDialog({ application, action, onClose, o
       /* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */
       body={`${application.studentName || "The student"} becomes Active once enrolled. Choose the course, VoE or CoE, and the unit they start with.`}>
       <div className="mt-2 space-y-3">
-        {options === null && !error ? <p className="text-sm text-foreground-500">Loading start dates…</p> : null}
+        {options === null && !error ? <LoadingState variant="spinner" label="Loading start dates" /> : null}
         {options ? <>
           <label className="block"><span className={`${FORM_LABEL} mb-1 block`}>Course and study load</span>
             <SearchableSelect className={field} value={intake} disabled={busy} onChange={(e) => setIntake(e.target.value)} data-testid="activate-intake">

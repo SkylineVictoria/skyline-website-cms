@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import { listOnboarding } from "@/pages/admin/lib/agentOnboarding";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -211,7 +212,7 @@ export default function BusinessesPage() {
                 </tr>
               </thead>
               <tbody>
-                {loading && !counts ? <tr><td colSpan={6} className="py-10 text-center text-foreground-500">Loading businesses…</td></tr> : rows.map((row) => (
+                {loading && !counts ? <tr><td colSpan={6} className="p-4"><LoadingState variant="table" columns={6} label="Loading businesses" /></td></tr> : rows.map((row) => (
                   <tr key={row.id}>
                     <td>
                       <Link to={`/admin/businesses/${row.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{row.name}</Link>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
+import LoadingState from "@/components/ui/LoadingState";
 import {
   getDeclarations, getHandoffDiff, requestApplicationChange, sendGuardianRequest, takeBackApplication,
   HANDOFF_EVENT_LABEL, HANDOFF_STATE_LABEL, type Declaration, type Handoff, type HandoffDiff,
@@ -35,7 +36,7 @@ export function DeclarationTicks({ who, onChange, declarations: given }: {
     onChange(next, declarations.length > 0 && declarations.every((x) => next[x.key]));
   };
   if (error) return <p role="alert" className="text-sm text-red-800">{error}</p>;
-  if (!declarations.length) return <p role="status" className="text-sm text-foreground-600">Loading the declarations…</p>;
+  if (!declarations.length) return <LoadingState variant="list" rows={3} label="Loading the declarations" />;
   return (
     <div className="space-y-3" data-testid="declaration-ticks">
       {declarations.map((d) => (

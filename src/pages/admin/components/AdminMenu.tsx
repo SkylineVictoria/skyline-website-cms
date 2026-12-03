@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation } from "react-router-dom";
 import { emailSections } from "@/pages/admin/lib/emailMenu";
 import { LMS_WORKSPACES } from "@/pages/admin/lms/lmsConfig";
@@ -317,7 +318,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
           expanded={openModule === entry.id} onToggle={() => setOpenModule((current) => current === entry.id ? null : entry.id)} />)}</ul>}
         {nodes ? null : <>
           {/* // rule-policy: technical menu-load-feedback Reports a loading or failed request for navigation items. */}
-          <p role="status" className="admin-nav-message">{failed ? "Menu unavailable." : "Loading menu…"}</p>
+          {failed ? <p role="status" className="admin-nav-message">Menu unavailable.</p> : <p className="admin-nav-message"><LoadingState variant="inline" label="Loading menu…" /></p>}
           {failed ? <button type="button" className="admin-nav-item" title="Retry menu" onClick={() => setAttempt((value) => value + 1)}>
             <i className="ri-refresh-line admin-nav-icon" aria-hidden="true" /><span className="admin-nav-label">Retry menu</span>
           </button> : null}

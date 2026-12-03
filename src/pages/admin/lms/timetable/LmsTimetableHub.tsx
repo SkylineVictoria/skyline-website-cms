@@ -1,6 +1,7 @@
 // LMS > Timetable: Today strip + one calendar of every class (filter by course, intake, trainer, room or student). Classes are created in
 // Timetable › Create timetable. TIMETABLE-TIDY (owner 2026-11-28: "tons of garbage calendars"): the Trainers, Rooms, Students and
 // Intakes timeline tabs are gone (trainers', rooms' and students' weeks stay in Bookings › Availability; old ?view= links open the calendar).
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/pages/admin/components/ui";
 import { rto, timeRange, todayIso } from "@/pages/admin/lib/rto";
@@ -71,7 +72,7 @@ export default function LmsTimetableHub() {
         </section>
       ) : null}
       {open ? <ClassDetails c={open} onClose={() => setOpen(null)} onChanged={() => { setOpen(null); setReload((n) => n + 1); }} /> : null}
-      {!me ? <p className="text-sm text-foreground-500">Loading…</p> : <ClassCalendar people={people} />}
+      {!me ? <LoadingState variant="table" rows={6} columns={6} label="Loading the timetable" /> : <ClassCalendar people={people} />}
     </div>
   );
 }

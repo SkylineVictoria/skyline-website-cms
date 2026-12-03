@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { splitBySetup } from "@/pages/admin/lms/setupGate";
 import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
@@ -13,6 +14,7 @@ import NewAssessmentDialog from "@/pages/admin/assessments/NewAssessmentDialog";
 export default function LmsAssessmentsPage() {
   const pane = useListPane("assessments");
   const [courses,setCourses] = useState<RtoCourse[]>([]);
+  const [loaded,setLoaded] = useState(false);
   const [unfinished,setUnfinished] = useState<RtoCourse[]>([]);
   const [units,setUnits] = useState<RtoUnit[]>([]);
   const [unitsLoading,setUnitsLoading] = useState(false);
@@ -31,7 +33,7 @@ export default function LmsAssessmentsPage() {
         asmAdmin<AssessmentRow[]>("assessment_list",{includeArchived:false})
       ]);
       const { finished: c, unfinished: u } = await splitBySetup(all);
-      setCourses(c);setUnfinished(u);setAssessments(a);setCourseId(old=>c.some(x=>x.id===old)?old:c[0]?.id??"");setError("");
+      setCourses(c);setUnfinished(u);setAssessments(a);setLoaded(true);setCourseId(old=>c.some(x=>x.id===old)?old:c[0]?.id??"");setError("");
     }catch(e){setError(e instanceof Error?e.message:"Unable to load assessment records");}
   },[]);
   useEffect(()=>{void load();},[load]);
@@ -70,13 +72,13 @@ export default function LmsAssessmentsPage() {
         <section className={card+" p-3"}>
           <h2 className={sectionTitle+" mb-2 px-1"}>Course</h2>
           <label className="relative block"><i className="ri-search-line absolute left-3 top-2.5 text-foreground-400" aria-hidden="true"/><input aria-label="Search courses" placeholder="Search course…" className={searchField} value={search[0]} onChange={e=>setSearch(v=>[e.target.value,v[1]])}/></label>
-          <div className="mt-3 max-h-[40vh] space-y-1 overflow-auto">{courses.filter(c=>c.label.toLowerCase().includes(search[0].toLowerCase())).map(c=><button key={c.id} className={row(courseId===c.id)} onClick={()=>setCourseId(c.id)}>{dot(c.isActive)}<span className="min-w-0"><span className="block text-sm font-semibold text-foreground-950">{c.code}</span><span className="block truncate text-xs text-foreground-600">{c.name}{c.variantLabel?` (${c.variantLabel})`:""}</span></span></button>)}</div>
+          <div className="mt-3 max-h-[40vh] space-y-1 overflow-auto">{!loaded&&!error?<LoadingState variant="list" rows={6} label="Loading courses"/>:null}{courses.filter(c=>c.label.toLowerCase().includes(search[0].toLowerCase())).map(c=><button key={c.id} className={row(courseId===c.id)} onClick={()=>setCourseId(c.id)}>{dot(c.isActive)}<span className="min-w-0"><span className="block text-sm font-semibold text-foreground-950">{c.code}</span><span className="block truncate text-xs text-foreground-600">{c.name}{c.variantLabel?` (${c.variantLabel})`:""}</span></span></button>)}</div>
         </section>
         <section className={card+" p-3"}>
           <h2 className={sectionTitle+" mb-2 px-1"}>Unit</h2>
           <label className="relative block"><i className="ri-search-line absolute left-3 top-2.5 text-foreground-400" aria-hidden="true"/><input aria-label="Search units" placeholder="Search unit…" className={searchField} value={search[1]} onChange={e=>setSearch(v=>[v[0],e.target.value])}/></label>
           <div className="mt-3 max-h-[40vh] space-y-1 overflow-auto">{unitOptions.map((u,i)=>({...u,unit:units[i]})).filter(u=>u.label.toLowerCase().includes(search[1].toLowerCase())).map(u=><button type="button" key={u.id} className={row(unitId===u.id)} disabled={!u.id} onClick={()=>setUnitId(u.id)}>{dot(u.unit?.isActive!==false)}<span className="min-w-0"><span className="block text-sm font-semibold text-foreground-950">{u.unit?.code}</span><span className="block truncate text-xs text-foreground-600">{u.unit?.name}</span></span></button>)}</div>
-          {unitsLoading?<p className="py-6 text-center text-sm text-foreground-500">Loading…</p>:!unitOptions.length?<p className="py-6 text-center text-sm text-foreground-500">No units in this course.</p>:null}
+          {unitsLoading||(!loaded&&!error)?<LoadingState variant="list" rows={6} label="Loading the units" />:!loaded?null:!unitOptions.length?<p className="py-6 text-center text-sm text-foreground-500">No units in this course.</p>:null}
         </section>
       </div>
       </ListPane>

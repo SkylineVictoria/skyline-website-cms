@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, TextArea } from "@/pages/admin/components/ui";
 import { cancelBooking, downloadIcs, formatWhen, manageBooking, rescheduleBooking, type BookingRow } from "@/lib/bookingApi";
 import BookingShell from "./BookingShell";
@@ -17,7 +18,7 @@ export default function ManageBookingPage() {
   const [notice, setNotice] = useState("");
   useEffect(() => { manageBooking(token).then(setBooking).catch(() => setBooking(null)); }, [token]);
 
-  if (booking === undefined) return <BookingShell><p role="status" className="text-sm text-foreground-600">Loading…</p></BookingShell>;
+  if (booking === undefined) return <BookingShell><LoadingState variant="spinner" label="Loading your booking" /></BookingShell>;
   if (!booking) return <BookingShell><Card className="p-6"><h1 className="font-heading text-lg font-bold">This booking link is not valid</h1><p className="mt-2 text-sm text-foreground-600">Open the link from your confirmation email again.</p></Card></BookingShell>;
   const upcoming = booking.status === "confirmed" && new Date(booking.startsAt).getTime() > Date.now();
   const run = async (work: () => Promise<BookingRow>, message: string) => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 interface ImportedDocument { id: string; document_type: string | null; title: string | null; file_name: string; mime_type: string; file_size: number; storage_path: string; added_in_source: string | null; imported_at: string }
@@ -35,7 +36,7 @@ export default function StudentImportedDocuments({ studentId }: { studentId: str
       {rows?.length ? <span className="font-normal text-foreground-500">{rows.length}</span> : null}
     </h3>
     {error ? <p role="alert" className="mx-4 mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-    {!rows ? <p className="px-4 py-3 text-sm text-foreground-500">Loading…</p>
+    {!rows ? <LoadingState variant="list" label="Loading documents" className="px-2 py-2" />
       : !rows.length ? <p className="px-4 py-3 text-sm text-foreground-600">No documents from aXcelerate yet. Use Refresh from aXcelerate to bring the student's portfolio files.</p>
       : <ul className="divide-y divide-background-200">{rows.map((d) => <li key={d.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
         <i className={icon(d.mime_type) + " text-xl text-foreground-500"} aria-hidden="true" />

@@ -1,6 +1,7 @@
 // Bookings › Availability › Rooms / Trainers: one room's or trainer's weekly hours and time off, kept in the same Bookings
 // tables as everyone's. The timetable only uses a room or trainer inside these hours; blue tags show the classes already there.
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Select } from "@/pages/admin/components/ui";
 import type { AvailabilityRow, RoomAvailability as Data, TimeOffRow } from "@/lib/bookingApi";
 import { HoursCard, TimeOffCard } from "./AvailabilityCards";
@@ -45,14 +46,15 @@ export default function ResourceAvailability({ kind, options, canEdit, initial, 
   const [rows, setRows] = useState<AvailabilityRow[]>([]);
   const [off, setOff] = useState<TimeOffRow[]>([]);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const show = (d: Data & { ownPage?: boolean }) => { setData(d); setRows(d.availability); setOff(d.timeOff); };
   const { load, save: saveIt } = kind;
 
   useEffect(() => {
     if (!id) return;
     let active = true;
-    setData(null);
-    load(id).then((d) => { if (active) show(d); }).catch((e) => { if (active) onError(e); });
+    setData(null); setFailed(false);
+    load(id).then((d) => { if (active) show(d); }).catch((e) => { if (active) { setFailed(true); onError(e); } });
     return () => { active = false; };
   }, [id, load, onError]);
 
@@ -79,7 +81,7 @@ export default function ResourceAvailability({ kind, options, canEdit, initial, 
       {data && kind.noun === "trainer" ? <p className="text-sm text-foreground-600">{data.ownPage
         ? "These are the trainer's own Bookings hours: they see and can change the same hours under Availability › Me."
         : "The trainer has no booking page yet. These hours become theirs when they open Bookings."}</p> : null}
-      {!data ? <p role="status" className="text-sm text-foreground-600">Loading…</p> : <>
+      {!data ? (failed ? null : <LoadingState variant="panel" label="Loading availability" />) : <>
         <HoursCard rows={rows} onChange={setRows} readOnly={!canEdit} emptyLabel={kind.noun === "room" ? "Closed" : "Not available"}
           title={<>Weekly hours <span className="ml-2 rounded bg-primary-50 px-1.5 py-0.5 align-middle text-xs font-bold text-primary-700">{current?.name}</span></>}
           intro={rows.length

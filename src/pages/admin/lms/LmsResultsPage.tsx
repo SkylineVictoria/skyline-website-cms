@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, EmptyState, Field, PageHeader, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -157,7 +158,7 @@ export default function LmsResultsPage() {
     {error ? <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700" data-testid="results-error">{error}</p> : null}
     {notice ? <p role="status" className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p> : null}
 
-    {options === null ? <p role="status">Loading…</p> : !options.length
+    {options === null ? <LoadingState variant="list" rows={4} label="Loading the unit batches" /> : !options.length
       // rule-policy: technical continuous-enrolment-6-f2 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F2): results by unit batch; fixed, no configurable value.
       ? <EmptyState icon="ri-award-line" title="No unit enrolments yet" description="Results appear here once students are enrolled and allocated to unit batches (LMS › Enrolments)." />
       : <div className="grid gap-3 rounded-lg border border-background-300 bg-background-50 p-3 sm:grid-cols-2" data-testid="results-pickers">
@@ -234,6 +235,6 @@ export default function LmsResultsPage() {
             </tr>;
           })}</tbody></table></div>}
       <p className="text-xs text-foreground-500">{rows.length} student{rows.length === 1 ? "" : "s"} · {rows.filter((r) => r.outcome).length} with an outcome · outcome labels: {avetmissLabel(codes, "outcome", WITHDRAWN) || "Withdrawn"} needs an actual end date.</p>
-    </> : busy === "load" ? <p role="status">Loading students…</p> : null}
+    </> : busy === "load" ? <LoadingState variant="table" rows={6} columns={5} label="Loading students" /> : null}
   </div>;
 }

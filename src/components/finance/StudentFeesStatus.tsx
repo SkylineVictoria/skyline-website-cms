@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { Drawer } from "@/pages/admin/components/rto/shared";
 import { downloadCsv } from "@/pages/admin/lib/assessments";
@@ -67,7 +68,7 @@ export default function StudentFeesStatusView() {
       <Button variant="outline" disabled={busy} onClick={() => void load()}>Refresh</Button>
       <Button variant="outline" icon="ri-download-2-line" disabled={busy || !data?.total} onClick={() => void exportCsv()}>Export CSV</Button>
     </div>
-    {!data ? <p role="status">Loading students…</p> : !data.rows.length ? <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">No students with invoices match these filters.</p>
+    {!data ? (error ? null : <LoadingState variant="table" columns={6} label="Loading students" />) : !data.rows.length ? <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">No students with invoices match these filters.</p>
       : <div className="overflow-x-auto rounded-md border border-background-300"><table className="w-full min-w-[960px] text-left text-sm" data-testid="student-fees-table">
         <thead className="bg-background-100 text-xs text-foreground-600"><tr><th className="px-3 py-2">Student</th><th className="px-3">Course</th><th className="px-3 text-right">Invoices</th>
           <th className="px-3 text-right">Total</th><th className="px-3 text-right">Paid</th><th className="px-3 text-right">Owing</th><th className="px-3 text-right">Overdue</th>

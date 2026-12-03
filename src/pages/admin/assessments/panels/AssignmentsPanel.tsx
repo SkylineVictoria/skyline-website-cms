@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import AttemptPdfButton from "./AttemptPdfButton";
 import { Badge, Button, Field, Modal, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { Empty } from "@/pages/admin/components/rto/overlay";
@@ -39,7 +40,7 @@ export default function AssignmentsPanel({ assessmentId, canAssign, onOpenAttemp
           {!canAssign ? <p className="mt-0.5 text-xs text-foreground-600">Publish the assessment: students get it automatically from their Qualification.</p> : null}
         </div>
         {error ? <p className="px-4 py-2 text-sm text-primary-700" role="alert">{error}</p> : null}
-        {rows === null ? <p className="px-4 py-3 text-sm text-foreground-600">Loading…</p> : rows.length === 0
+        {rows === null ? (error ? null : <LoadingState variant="table" columns={5} label="Loading assignments" className="p-4" />) : rows.length === 0
           ? <div className="p-4"><Empty icon="ri-group-line" title="No students yet" text="Students appear here when their Qualification includes this unit." /></div>
           : <div className="overflow-x-auto"><table className="w-full text-left text-sm" data-testid="qual-assignments">
             <thead className="bg-background-50 text-xs text-foreground-600"><tr>
@@ -193,7 +194,7 @@ function ResetDialog({ assignmentId, student, onClose, onDone }: { assignmentId:
   return (
     <Modal open title={`Reset attempts: ${student.name}`} width="max-w-xl" onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button data-testid="reset-submit" disabled={busy || !ready} onClick={() => void run()}>{busy ? "Resetting…" : "Reset attempts"}</Button></>}>
       <div className="space-y-3 text-sm" data-testid="reset-dialog">
-        {preview === null && !error ? <p className="text-foreground-600">Loading…</p> : null}
+        {preview === null && !error ? <LoadingState variant="spinner" label="Loading attempts" /> : null}
         {/* // rule-policy: technical asm-reset-summary ASM-END-DATE-RESET (owner 2026-11-30): counts from the reset preview and the max_attempts setting; no value of its own. */}
         {preview ? <p className="text-foreground-700" data-testid="reset-summary">{preview.attempts} attempt{preview.attempts === 1 ? "" : "s"} on record ({preview.roundAttempts} in the current round, of {preview.maxAttempts} allowed){preview.files ? `, ${preview.files} file${preview.files === 1 ? "" : "s"}` : ""}. After the reset the student has a fresh {preview.maxAttempts} attempts; attempt 1 opens at once, due by their end date {fmtDateTime(preview.endAt)}.</p> : null}
         {preview?.blocked ? <p className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-primary-900" role="alert" data-testid="reset-blocked">{preview.blocked}</p> : null}

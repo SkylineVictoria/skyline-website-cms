@@ -8,6 +8,7 @@
  * locked), the workbook is still read first. "Choose the unit first" keeps the old order (the PDF is uploaded on the tab).
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { asmAdmin } from "@/pages/admin/lib/assessments";
 import { rto, type CourseDetail, type RtoCourse, type RtoUnit } from "@/pages/admin/lib/rto";
@@ -186,7 +187,7 @@ function DatesReview({ unitId, unitLabel }: { unitId: string; unitLabel: string 
   return <div className="space-y-3 px-5 py-4 text-sm" data-testid="new-assessment-dates">
     {/* // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value. */}
     <p className="text-foreground-700">{unitLabel ? <><strong>{unitLabel}</strong>: </> : null}once published, each student whose Qualification includes this unit gets the assessment automatically. It opens on their unit start date and is due on their unit end date; late submissions run to the due date plus the grace days in Settings (0 by default). Dates follow the unit when the timetable changes, unless you override them for a student on the Assignments tab.</p>
-    {error ? <p className="text-primary-700" role="alert">{error}</p> : rows === null ? <p className="text-foreground-600">Loading the dates…</p> : rows.length === 0
+    {error ? <p className="text-primary-700" role="alert">{error}</p> : rows === null ? <LoadingState variant="table" rows={3} columns={3} label="Loading the dates" /> : rows.length === 0
       ? <p className="rounded-lg bg-background-100 px-3 py-2 text-foreground-700">No student's Qualification includes this unit yet. Students get it as soon as one does.</p>
       : <table className="w-full text-left text-sm" data-testid="new-assessment-dates-table"><thead className="text-xs text-foreground-600"><tr><th className="py-1 pr-2">Intake / calendar</th><th className="py-1 pr-2">Students</th><th className="py-1 pr-2">Dates</th><th className="py-1">From</th></tr></thead>
         <tbody>{rows.map((r) => <tr key={r.intakeId} className="border-t border-background-100 align-top">

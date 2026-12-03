@@ -6,6 +6,7 @@
 // The room must be open then (Bookings › Availability) and not used by another intake; the trainer likewise; the server checks
 // again on save (intake_class_times triggers, class_sessions_no_clash).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { onRules, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -409,7 +410,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
     finally { setBusy(false); }
   };
 
-  if (!detail && !draftReady) return <p className="text-sm text-foreground-500">{error || "Loading the week…"}</p>;
+  if (!detail && !draftReady) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" columns={6} label="Loading the week" />;
   // Saturday and Sunday stay out of the way unless they have a class or are asked for.
   const vis = rows.filter(r => r.weekday <= 5 || showWeekend || filled(r));
   return <div className="space-y-3">

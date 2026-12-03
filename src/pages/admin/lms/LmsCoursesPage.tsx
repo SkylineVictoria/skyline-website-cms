@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import QuickCalendarsSetup from "@/pages/admin/lms/QuickCalendarsSetup";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
@@ -828,7 +829,7 @@ export default function LmsCoursesPage() {
           <span className="ml-auto text-foreground-500">{visible.length} course{visible.length === 1 ? "" : "s"}</span>
         </div>
         <div className="mt-3 max-h-[70vh] space-y-1 overflow-auto">
-          {loading ? <p className="p-3 text-sm text-foreground-500">Loading…</p> : visible.length === 0 ? <div className="px-3 py-8 text-center"><i className="ri-search-eye-line text-3xl text-foreground-300" aria-hidden="true" />
+          {loading ? <LoadingState variant="list" rows={7} label="Loading courses" /> : visible.length === 0 ? <div className="px-3 py-8 text-center"><i className="ri-search-eye-line text-3xl text-foreground-300" aria-hidden="true" />
             <p className="mt-2 text-sm font-medium text-foreground-700">No matching courses</p>
             {query || activeOnly || campus ? <button type="button" onClick={() => { setQuery(""); setActiveOnly(false); setCampus(""); }} className="mt-2 text-xs font-semibold text-primary-700 underline">Clear search and filters</button> : null}</div> : visible.map(c =>
             <button key={c.id} type="button" aria-pressed={selectedId === c.id} onClick={() => pick(c.id)}
@@ -842,7 +843,7 @@ export default function LmsCoursesPage() {
       </ListPane>
 
       <section className={card + " min-w-0 p-5"}>
-        {!selected ? <div className="flex flex-col items-center py-20 text-center">{loading ? <p className="text-foreground-500">Loading…</p> : <>
+        {!selected && loading ? <LoadingState variant="panel" rows={5} label="Loading the course" /> : !selected ? <div className="flex flex-col items-center py-20 text-center">{<>
           <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary-50 text-2xl text-primary-600"><i className="ri-cursor-line" aria-hidden="true" /></span>
           <p className="mt-3 font-heading text-base font-semibold text-foreground-900">Select a course</p>
           <p className="mt-1 max-w-sm text-sm text-foreground-500">Pick a course on the left to see its Training.gov.au and CRICOS details and its units.</p></>}</div> : <>

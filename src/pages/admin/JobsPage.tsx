@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, EmptyState, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import RecruitmentTree from "@/pages/admin/components/RecruitmentTree";
@@ -94,8 +95,8 @@ export default function JobsPage() {
         <option value="recent">Newest first</option><option value="title">Title A–Z</option><option value="candidates">Most candidates</option>
       </Select>
     </div>
-    {!jobs && !error ? <p role="status">Loading jobs…</p> : null}
-    {treeView && jobs && rows.length && !byJob && !error ? <p role="status">Loading candidates…</p> : null}
+    {!jobs && !error ? <LoadingState variant="table" columns={5} label="Loading jobs" /> : null}
+    {treeView && jobs && rows.length && !byJob && !error ? <LoadingState variant="list" label="Loading candidates" /> : null}
     {treeView && jobs && rows.length && byJob ? <RecruitmentTree byDepartment jobs={rows} byJob={byJob}
       emptyText={{ title: "No matching jobs", description: "Add a job or adjust the current filters." }} /> : null}
     {jobs && !rows.length ? <EmptyState icon="ri-briefcase-line" title="No matching jobs" description="Add a job or adjust the current filters." /> : null}

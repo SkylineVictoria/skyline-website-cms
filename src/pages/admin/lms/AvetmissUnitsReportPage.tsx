@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
@@ -51,7 +52,7 @@ export default function AvetmissUnitsReportPage() {
       <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={exceptionsOnly} onChange={(e) => setExceptionsOnly(e.target.checked)} /> Exceptions only</label>
     </div>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-    {!data ? <p className="text-sm text-foreground-500">Loading…</p> : !data.rows.length ? <p className="rounded-xl border border-background-200 bg-white p-6 text-center text-sm text-foreground-500">No units match.</p> :
+    {!data ? (error ? null : <LoadingState variant="table" rows={6} columns={5} label="Loading the report" />) : !data.rows.length ? <p className="rounded-xl border border-background-200 bg-white p-6 text-center text-sm text-foreground-500">No units match.</p> :
       <div className="overflow-x-auto rounded-xl border border-background-200 bg-white"><table className="w-full min-w-[1100px] text-left text-sm">
         <thead className="bg-background-100 text-xs uppercase text-foreground-600"><tr><th className="p-2">Student</th><th className="p-2">Unit</th><th className="p-2">AVETMISS status</th><th className="p-2">Start</th><th className="p-2">End</th><th className="p-2">Location</th><th className="p-2">Office use</th><th className="p-2">NAT problems</th></tr></thead>
         <tbody>{data.rows.map((r) => <tr key={`${r.studentId}:${r.unitId}:${r.courseCode}`} className="border-t border-background-100 align-top">

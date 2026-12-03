@@ -4,6 +4,7 @@
 // popup. Saved per calendar by public.master_week. The calendar's own dates (below, its editor) are kept as they are; where a unit's end from
 // the hours differs, the row says so.
 // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
+import LoadingState from "@/components/ui/LoadingState";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, shortDate, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
@@ -121,7 +122,7 @@ export default function MasterClassesSection({ courseId, calendar, weekOnly = fa
     finally { setBusy(false); }
   };
 
-  if (!units) return <p className="py-6 text-center text-sm text-foreground-500">{error || "Loading the weekly timetable…"}</p>;
+  if (!units) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={4} columns={6} label="Loading the weekly timetable" />;
   const disabled = !canEdit || busy;
   const dayUnit = dayOpen ? units.find((u) => u.unitId === dayOpen.unitId) : undefined;
   const dayLay = dayOpen ? layout.get(dayOpen.unitId) : undefined;

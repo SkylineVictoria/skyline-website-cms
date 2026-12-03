@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import AddressFields from "@/components/shared/wizard/AddressFields";
@@ -101,7 +102,7 @@ export default function StaffOnboardingPage() {
       </Shell>
     );
   }
-  if (!view) return <Shell>{error ? <p role="alert" className={ALERT}>{error}</p> : <p className="text-sm text-foreground-600" role="status">Opening your application…</p>}</Shell>;
+  if (!view) return <Shell>{error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="panel" label="Opening your application" />}</Shell>;
 
   if (!view.readOnly && view.mode !== "reupload") {
     return (

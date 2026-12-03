@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 type Session = { id: string; date: string; start: string; end: string; type: string; status: string; batchName: string; courseName: string; courseCode: string;
@@ -84,7 +85,7 @@ export default function StudentTimetable() {
       </div>
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
 
-      {view === "weekly" ? (plan === null ? <p className="text-sm text-foreground-500">Loading your calendar…</p>
+      {view === "weekly" ? (plan === null ? <LoadingState variant="table" columns={5} label="Loading your calendar" />
         : !weeks.length ? <p className="rounded-lg border border-background-200 bg-white p-4 text-sm text-foreground-600">Your weekly calendar shows here once you are placed in an intake.</p>
         : weeks.map(({ course, rows }) => (
           <section key={course.enrolmentId} className="overflow-hidden rounded-lg border border-background-200 bg-white" aria-label={`${course.courseCode} weekly calendar`}>
@@ -103,7 +104,7 @@ export default function StudentTimetable() {
           </section>
         ))) : null}
 
-      {view === "daily" ? (classes === null ? <p className="text-sm text-foreground-500">Loading your timetable…</p>
+      {view === "daily" ? (classes === null ? <LoadingState variant="table" columns={5} label="Loading your timetable" />
         : !Object.keys(pattern).length ? <p className="rounded-lg border border-background-200 bg-white p-4 text-sm text-foreground-600">No classes in the next four months. Your daily timetable shows here once you are placed in a class.</p>
         : <div className="overflow-x-auto rounded-lg border border-background-200 bg-white"><table className="w-full min-w-[640px] text-left text-sm">
           <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-600"><tr>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import PeriodPicker from "./PeriodPicker";
 import {
@@ -234,7 +235,7 @@ function TimesheetRowView({ row, period, timezone, expanded, punches, busy, onTo
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-foreground-600">Punches ({timezone})</h4>
                 {canCorrect ? <Button size="sm" variant="outline" onClick={() => onCorrect(null, "punch_in", null)} data-testid="timesheet-add-punch">Add a punch</Button> : null}
               </div>
-              {!punches ? <p className="text-sm text-foreground-500">Loading…</p> : punches.events.length ? (
+              {!punches ? <LoadingState variant="list" rows={2} label="Loading punches" /> : punches.events.length ? (
                 <ul className="divide-y divide-background-200 text-sm" data-testid="punch-list">
                   {punches.events.map((e) => (
                     <li key={e.id} className={`flex flex-wrap items-center justify-between gap-2 py-1 ${e.supersededBy || e.kind === "void" ? "text-foreground-400 line-through" : ""}`} data-testid={`punch-${e.id}`}>

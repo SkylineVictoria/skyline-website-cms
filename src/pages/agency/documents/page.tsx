@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
@@ -63,7 +64,7 @@ export default function PortalDocumentsPage() {
     <div>
       <PageHeading eyebrow="Documents" title="Documents" description="The documents uploaded with your applications. Preview or download any of them." />
       <div className="mt-6 space-y-3">
-        {loading ? <PortalLoading label="Loading your documents…" /> : null}
+        {loading ? <PortalLoading label="Loading your documents" variant="table" /> : null}
         {error ? <PortalError message={error} /> : null}
         {fileError ? <PortalError message={fileError} /> : null}
         {!loading && !error && docs.length === 0 ? <div className="rounded-card border border-dashed border-background-300 p-6 text-sm text-foreground-600">No documents are attached to your {apps.length} application{apps.length === 1 ? "" : "s"} yet.</div> : null}
@@ -95,7 +96,7 @@ export default function PortalDocumentsPage() {
             </div>
           </div>
           <div className="min-h-0 flex-1 overflow-auto bg-background-200 p-3">
-            {isPdf(viewing.doc) ? <Suspense fallback={<p className="p-6 text-center text-sm text-foreground-600">Loading the document…</p>}><PdfPages source={viewing.bytes ?? viewing.url} /></Suspense>
+            {isPdf(viewing.doc) ? <Suspense fallback={<LoadingState variant="spinner" label="Loading the document" className="p-6" />}><PdfPages source={viewing.bytes ?? viewing.url} /></Suspense>
               : isImage(viewing.doc) ? <img src={viewing.url} alt={viewing.doc.filename} className="mx-auto max-h-[75vh] max-w-full rounded bg-white object-contain" />
               : <p className="p-6 text-center text-sm text-foreground-700">This file type cannot be shown in the browser. Use Download to open it.</p>}
           </div>

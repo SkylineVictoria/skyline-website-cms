@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import WorkspaceShell, { type NavEntry } from "@/pages/agency/components/WorkspaceShell";
 import { claimStaffAccount, getMyStaff, staffDocumentUrl, type MyStaff, type StaffDocument } from "@/lib/staffApi";
@@ -105,7 +106,7 @@ export default function StaffPortalLayout() {
   const signOut = useCallback(() => { void supabase.auth.signOut().then(() => navigate("/login", { replace: true })); }, [navigate]);
 
   if (signedOut) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
-  if (me === undefined && !error) return <div className="min-h-screen bg-background-100 p-6 text-sm text-foreground-600" role="status">Loading…</div>;
+  if (me === undefined && !error) return <div className="flex min-h-screen items-center justify-center bg-background-100 p-6"><LoadingState variant="spinner" label="Loading your workspace" /></div>;
   // Not active (or no record): the pre-active page only, wherever the link pointed.
   if (!me || me.status !== "active") return location.pathname === "/staff" ? <StaffHomePage /> : <Navigate to="/staff" replace />;
 

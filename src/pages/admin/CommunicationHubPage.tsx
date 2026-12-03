@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import CommunicationTemplates from "@/pages/admin/components/CommunicationTemplates";
@@ -43,7 +44,7 @@ export default function CommunicationHubPage() {
         <label htmlFor="communication-search" className="mt-4 block text-sm font-medium">Search notifications</label>
         <input id="communication-search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search subject or message" className="mt-1 w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2" />
       </div>
-      {busy ? <p role="status">Loading notifications…</p> : error ? <p role="alert" className="rounded-lg border border-red-300 p-4">Unable to load notification activity: {error}</p> : filtered.length === 0 ? <p className="rounded-xl border border-background-200 p-6 text-foreground-600">No matching notifications found.</p> :
+      {busy ? <LoadingState variant="list" label="Loading notifications" /> : error ? <p role="alert" className="rounded-lg border border-red-300 p-4">Unable to load notification activity: {error}</p> : filtered.length === 0 ? <p className="rounded-xl border border-background-200 p-6 text-foreground-600">No matching notifications found.</p> :
       <div className="space-y-2">{filtered.map(n => <article key={n.id} className="rounded-xl border border-background-200 bg-background-50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{n.title || n.event || "Notification"}</h3><time className="text-xs text-foreground-500">{n.created_at ? new Date(n.created_at).toLocaleString() : ""}</time></div>
         <p className="mt-2 whitespace-pre-wrap text-sm text-foreground-700">{n.message || "No message text"}</p>

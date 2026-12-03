@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { useLocation } from "react-router-dom";
 import { Badge, Button, EmptyState, Field, PageHeader, SectionTabs, Select, TextInput } from "./components/ui";
 import ComposeRequest from "./components/signing/ComposeRequest";
@@ -52,7 +53,7 @@ export default function SigningPage() {
   const [error, setError] = useState("");
   useEffect(() => { void signingUpgraded().then(setUpgraded).catch((e: Error) => setError(e.message)); }, []);
   if (error) return <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p>;
-  if (upgraded === null) return <p role="status">Loading…</p>;
+  if (upgraded === null) return <LoadingState variant="page" label="Loading signing" />;
   return upgraded ? <EnvelopeSigningPage /> : <LegacySigningPage />;
 }
 
@@ -125,7 +126,7 @@ function EnvelopeSigningPage() {
         <Field label="Document type"><Select value={category} onChange={(e) => setCategory(e.target.value)}><option value="">All types</option>{Object.entries(SIGN_CATEGORIES).map(([key, c]) => <option key={key} value={key}>{c.label}</option>)}</Select></Field>
         <Field label="For"><Select value={subject} onChange={(e) => setSubject(e.target.value)}><option value="">Everyone</option><option value="student">Students</option><option value="employee">Employees</option><option value="agent">Agents</option><option value="agency">Agencies</option></Select></Field>
       </div>
-      {!loaded ? <p role="status">Loading…</p> : !shown.length ? <EmptyState icon="ri-quill-pen-line" title={context.requests.length ? "No request matches these filters" : "No signing requests yet"} description={context.requests.length ? undefined : "Create a template or upload a PDF to send your first document."} />
+      {!loaded ? (error ? null : <LoadingState variant="list" label="Loading signing requests" />) : !shown.length ? <EmptyState icon="ri-quill-pen-line" title={context.requests.length ? "No request matches these filters" : "No signing requests yet"} description={context.requests.length ? undefined : "Create a template or upload a PDF to send your first document."} />
         : <div className="overflow-x-auto rounded-md border border-background-300"><table className="w-full min-w-[720px] text-left text-sm" data-testid="request-table">
           <thead className="bg-background-100 text-xs text-foreground-600"><tr><th className="px-3 py-2">Document</th><th className="px-3">Recipients</th><th className="px-3">Status</th><th className="px-3">Progress</th><th className="px-3">Payment</th><th className="px-3">Created</th><th className="px-3">Expires</th></tr></thead>
           <tbody>{shown.map((r: SigningRequest) => { const s = signingStatus(r.status); return <tr key={r.id} className="cursor-pointer border-t border-background-200 hover:bg-background-100" onClick={() => setOpenId(r.id)}>

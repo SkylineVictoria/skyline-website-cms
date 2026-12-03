@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { splitBySetup } from "@/pages/admin/lms/setupGate";
 import UnfinishedSetup from "@/pages/admin/lms/UnfinishedSetup";
@@ -66,7 +67,7 @@ export default function LmsCompletionPage() {
       {message ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{message}</p> : null}
       <section className="rounded-2xl border border-background-200 bg-background-50 p-4 shadow-sm">
         {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): the completion list is per course enrolment; fixed, no configurable value. */}
-        {!courseId ? <p className="py-8 text-center text-sm text-foreground-500">Choose a course.</p> : rows === null ? <p className="py-8 text-center text-sm text-foreground-500">Loading…</p>
+        {!courseId ? <p className="py-8 text-center text-sm text-foreground-500">Choose a course.</p> : rows === null ? (error ? null : <LoadingState variant="table" rows={6} columns={5} label="Loading completions" />)
           : !rows.length ? <p className="py-8 text-center text-sm text-foreground-500">No students enrolled in this course.</p> : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">

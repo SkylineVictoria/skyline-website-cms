@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -274,7 +275,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                 </tr>
               </thead>
               <tbody>
-                {!loaded ? <tr><td colSpan={columns} className="py-10 text-center text-foreground-500">Loading students…</td></tr> : sorted.map((row) => {
+                {!loaded ? <tr><td colSpan={columns} className="p-4"><LoadingState variant="table" columns={columns} label="Loading students" /></td></tr> : sorted.map((row) => {
                   const disabled = studentStatusOf(row) === "Inactive";
                   const draftsOnly = Boolean(row.applicationRows?.length && row.applicationRows.every((app) => app.status === "draft"));
                   return (

@@ -4,6 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import { loadPdfAttempt } from "@/lib/assessment/pdfTemplate/api";
 import type { PdfBundle } from "@/lib/assessment/pdfTemplate/output";
 import { markAccess } from "@/lib/assessment/markAccess";
@@ -23,7 +24,7 @@ export default function MarkingPage() {
     }).catch((e) => { if (!off) setState({ bundle: null, error: e instanceof Error ? e.message : "The attempt did not load." }); });
     return () => { off = true; };
   }, [id]);
-  if (!state) return <div className="min-h-screen bg-background-100 p-6 text-sm text-foreground-600">Loading the attempt…</div>;
+  if (!state) return <div className="min-h-screen bg-background-100 p-6"><LoadingState variant="page" label="Loading the attempt" /></div>;
   if (!state.bundle) return <div className="min-h-screen bg-background-100 p-6 text-sm"><p role="alert" className="text-red-800">{state.error}</p><Link to="/staff/assessments" className="mt-3 inline-block underline">Back to assessments</Link></div>;
   return <PdfMarking attemptId={id} initial={state.bundle} />;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, EmptyState, Field, PageHeader, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { parseList, saveTestingMode, suppressedMessages, testingModeOverview, type SuppressedMessage, type TestingModeOverview } from "@/lib/testingMode";
 import HeldForReview from "./HeldForReview";
@@ -128,7 +129,7 @@ export default function TestingModePage() {
             </ul>
           </Card>
         </>
-      ) : !error ? <p className="text-sm text-foreground-600">Loading…</p> : null}
+      ) : !error ? <LoadingState variant="panel" label="Loading testing mode" /> : null}
     </div>
   );
 }

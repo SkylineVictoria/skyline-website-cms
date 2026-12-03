@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -124,7 +125,7 @@ export default function CareerApplyPage() {
   const hero = <PageHero title={job ? `Apply: ${job.title}` : "Apply"} breadcrumb="Careers" lead={job ? `${EMPLOYMENT_TYPE_LABEL[job.employmentType]} · ${job.location}` : undefined} />;
 
   let body: ReactNode;
-  if (job === undefined) body = <Card><p className="text-sm text-foreground-600" role="status">Loading…</p></Card>;
+  if (job === undefined) body = <Card><LoadingState variant="panel" label="Loading the job" /></Card>;
   else if (job === null) body = <Card><p className="text-base text-foreground-700">{loadError || "This job could not be found."}</p><p className="mt-4"><Link to="/careers" className={outline}>All jobs</Link></p></Card>;
   else if (job.status !== "open") body = <Card><p className="text-base text-foreground-700">Applications for <strong>{job.title}</strong> have closed.</p><p className="mt-4"><Link to="/careers" className={outline}>All jobs</Link></p></Card>;
   else if (sent) {

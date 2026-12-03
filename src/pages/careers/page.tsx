@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
@@ -24,7 +25,7 @@ export default function CareersPage() {
       <section className="bg-background-50 py-section-sm">
         <div className="site-container">
           {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
-          {jobs === null ? <p className="text-sm text-foreground-600" role="status">Loading jobs…</p> : null}
+          {jobs === null ? <LoadingState variant="cards" rows={2} label="Loading jobs" /> : null}
           {jobs && jobs.length === 0 && !error ? (
             <div className="rounded-sm border border-background-200 bg-background-100 p-8 text-center">
               <p className="font-heading text-lg font-bold text-ink">No openings right now</p>

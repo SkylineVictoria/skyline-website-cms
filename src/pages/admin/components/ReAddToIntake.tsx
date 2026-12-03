@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError, shortDate } from "@/pages/admin/lib/rto";
@@ -81,7 +82,7 @@ export default function ReAddToIntake({ studentId, onDone }: { studentId: string
       <div className="space-y-3 text-sm">
         {/* // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): enrol in a course and study load; wording only; fixed, no configurable value. */}
         <p className="text-foreground-600">Choose the course and study load (VoE or CoE) and the unit start they join on. Pick one of the student's applications to link it to that course, or enrol them without one.</p>
-        {options === null && !error ? <p className="text-foreground-500">Loading…</p> : null}
+        {options === null && !error ? <LoadingState variant="spinner" label="Loading start dates" /> : null}
         {options ? <>
           <label className="block"><span className="mb-1 block text-xs font-semibold text-foreground-600">Application</span>
             <SearchableSelect className={field} value={application} disabled={busy || !!done} onChange={(e) => setApplication(e.target.value)}>

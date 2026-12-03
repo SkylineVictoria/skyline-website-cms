@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Card } from "@/pages/admin/components/ui";
 import { ListMessage } from "@/pages/admin/components/ListControls";
 import QualificationsTable from "@/pages/admin/components/QualificationsTable";
@@ -17,7 +18,7 @@ export default function StudentQualifications({ studentId }: { studentId: string
     <div data-testid="student-qualifications"><Card>
       <h2 className="border-b border-background-200 px-4 py-3 font-heading text-base font-semibold text-foreground-900">Qualification <span className="font-normal text-foreground-500">{rows?.length ?? ""}</span></h2>
       {error ? <p className="p-4 text-sm text-red-700" role="alert">{error}</p>
-        : rows === null ? <p className="p-4 text-sm text-foreground-500">Loading…</p>
+        : rows === null ? <LoadingState variant="table" rows={2} columns={5} label="Loading qualifications" className="p-4" />
         : rows.length ? <QualificationsTable rows={rows} showStudent={false} />
         : <ListMessage icon="ri-graduation-cap-line" title="No Qualification" text="This student is not enrolled in a course yet. A Qualification is created when an application is marked Enrolled, or by Re-add to intake." />}
     </Card></div>

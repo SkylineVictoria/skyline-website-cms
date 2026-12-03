@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { sendUnitDocument, unitDocuments, type UnitDocumentTarget, type UnitDocumentTemplate } from "@/lib/unitDocuments";
@@ -66,7 +67,7 @@ export default function UnitDocumentsPanel({ unitBatchId, batchId, batchName, un
     </div>
     {error && <p role="alert" className="mb-2 break-words rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-800">{error}</p>}
     {notice && <p role="status" className="mb-2 rounded-lg border border-green-200 bg-green-50 p-2 text-sm text-green-800">{notice}</p>}
-    {loading ? <p className="text-sm text-foreground-500">Loading unit documents…</p>
+    {loading ? <LoadingState variant="list" rows={3} label="Loading unit documents" />
       : !templates.length ? <p className="text-sm text-foreground-500">No document templates for this unit. Create one in Sign › Templates › New template › Units / Assessments.</p>
       : <ul className="divide-y divide-background-100">{templates.map((t) => {
         const live = t.sends.filter((s) => s.requestId && !CLOSED.has(String(s.state)));

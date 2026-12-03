@@ -1,6 +1,7 @@
 // Every selected unit's RTO hours in one table: your RTO hours split into theory, practical and assessment (40 / 40 / 20 suggested
 // from the nominal hours), with the weeks they take. Saving accepts the hours of every row and sets each unit's duration.
 // Used from Courses > Units ("Edit all hours") and as step 3 of the new course wizard.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState, type ComponentProps } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { HOURS_PER_WEEK, loadUnitHours, roundWeeks, rto, saveUnitHours, shownHours, suggestHours, weeksForHours, type CourseDetail, type HoursSplit, type RtoCourse, type RtoUnit, type UnitHours } from "@/pages/admin/lib/rto";
@@ -101,7 +102,7 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
     </div>}>
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Hours saved for every unit. Each unit's duration now follows its RTO hours.</p> : null}
-    {!detail && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : detail ? <div className="space-y-3">
+    {!detail && !error ? <LoadingState variant="table" rows={5} columns={4} label="Loading the units" /> : detail ? <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-foreground-600">{nextStep ? "Hours are required for every unit before the dates can be set. " : ""}Enter your RTO hours for each unit; theory, practical and assessment are suggested 40 / 40 / 20 and can be changed. They must add up to your RTO hours.</p>
         <button type="button" disabled={busy} onClick={fillFromNominal} className="rounded-lg border border-primary-300 bg-primary-50 px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-100">

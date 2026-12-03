@@ -132,7 +132,7 @@ export default function StudentAssessmentPage() {
     return "Your latest answers are not saved yet (retrying). Submit once they show as saved.";
   };
 
-  if (error && !data) return <div className="p-4"><PortalError message={error} onRetry={() => void load()} /><Link className="mt-3 inline-block text-sm underline" to="/agency/assessments">Back to my assessments</Link></div>;
+  if (error && (!data || !pdfChecked)) return <div className="p-4"><PortalError message={error} onRetry={() => void load()} /><Link className="mt-3 inline-block text-sm underline" to="/agency/assessments">Back to my assessments</Link></div>;
   if (!data || !attempt || !pdfChecked) return <PortalLoading label="Loading the assessment…" />;
 
   const unitCode = data.assignment.unitCode ?? "";

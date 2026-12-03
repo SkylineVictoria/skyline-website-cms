@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import {
   bookingDirectory, bookingMe, bookingRooms, bookingTrainers, roomAvailability, saveRoomAvailability, saveTrainerAvailability, trainerAvailability, cancelBooking, deleteMeetingType, downloadIcs, formatWhen, rescheduleBooking, saveBookingHost, saveMeetingType, suggestHandle, timezones, viewerTimezone,
@@ -70,7 +71,7 @@ export default function BookingsHub() {
   const setWho = (w: Who) => { setNotice(""); setError(""); setParams(w === "me" ? { tab: "availability" } : { tab: "availability", who: w }, { replace: true }); };
   const whoOptions: Who[] = ["me", ...(rooms ? ["rooms" as Who] : []), ...(trainers ? ["trainers" as Who, "students" as Who] : [])];
 
-  if (!me) return error ? <p role="alert" className={ALERT}>{error}</p> : <p role="status" className="text-sm text-foreground-600">Loading bookings…</p>;
+  if (!me) return error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="panel" label="Loading bookings" />;
   const canHost = me.identity.kind !== "other";
   const link = me.host ? `${me.origin}/book/${me.host.handle}` : "";
   const tabs: Array<{ id: Tab; label: string }> = [
@@ -337,7 +338,7 @@ function PeopleTab() {
   return (
     <Card>
       <div className="border-b border-background-200 px-4 py-3"><TextInput type="search" placeholder="Search by name" aria-label="Search people" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-      {error ? <p role="alert" className="p-4 text-sm text-red-700">{error}</p> : !people ? <p className="p-4 text-sm text-foreground-600">Loading…</p> : people.length === 0 ? (
+      {error ? <p role="alert" className="p-4 text-sm text-red-700">{error}</p> : !people ? <LoadingState variant="list" label="Loading people" className="p-4" /> : people.length === 0 ? (
         <p className="p-4 text-sm text-foreground-600">Nobody is listed{search ? " under that name" : " yet"}. Someone not listed can still send you their booking link.</p>
       ) : (
         <ul className="divide-y divide-background-200">

@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -76,7 +77,7 @@ export default function WeeklyClassesPanel({ course, detail, loads, load, canEdi
   if (cohort) return <div className="space-y-4">{header}
     <WeeklyClassBooking key={cohort.id} intakeId={cohort.id} courseId={course.id} load={load} canEdit={canEdit} onSaved={onChanged} />
   </div>;
-  if (start === undefined) return <div className="space-y-4">{header}<p className="text-sm text-foreground-500">Loading…</p></div>;
+  if (start === undefined) return <div className="space-y-4">{header}<LoadingState variant="table" rows={5} columns={6} label="Loading the weekly classes" /></div>;
   if (!start) return <div className="space-y-4">{header}
     <div className="rounded-xl border border-background-200 bg-background-100/60 px-5 py-6 text-center">
       <p className="font-semibold text-foreground-900">Set the {load === "coe" ? "CoE" : "VoE"} master calendar first</p>

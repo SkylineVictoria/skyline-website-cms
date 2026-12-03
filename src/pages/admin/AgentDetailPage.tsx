@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -72,7 +73,7 @@ export default function AgentDetailPage() {
     }
   };
 
-  if (state === "loading") return <p className="p-6 text-sm text-foreground-600">Loading agent&hellip;</p>;
+  if (state === "loading") return <LoadingState variant="page" label="Loading agent" className="p-6" />;
   if (!agent) {
     return (
       <div>

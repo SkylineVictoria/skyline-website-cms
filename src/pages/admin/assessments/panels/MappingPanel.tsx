@@ -9,6 +9,7 @@
  *   - The matrix for anything else.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
 import { Empty } from "@/pages/admin/components/rto/overlay";
 import { MAPPABLE_KINDS, suggestionsByElement, tgaMerge, type MappingSuggestionRow, type TgaElement, type UnitElementRow } from "@/lib/assessment/unitElements";
@@ -133,7 +134,8 @@ export default function MappingPanel({ assessmentId, questions, unitId, unitCode
             <button type="button" className={BTN_SECONDARY} onClick={() => setEditing((v) => !v)}><i className="ri-list-settings-line" aria-hidden="true" />{editing ? "Done editing elements" : "Edit unit elements"}</button>
           </div>
         </div>
-        {tga.busy ? <p role="status" className="px-4 py-2 text-sm text-foreground-600"><i className="ri-loader-4-line mr-1.5 animate-spin" aria-hidden="true" />Loading the unit's requirements from training.gov.au…</p> : null}
+        {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+        {tga.busy ? <p className="px-4 py-2"><LoadingState variant="inline" label="Loading the unit's requirements from training.gov.au…" delay={0} /></p> : null}
         {tga.error ? <p role="alert" className="px-4 py-2 text-sm text-red-700">{tga.error}</p> : null}
         {tga.note ? <p role="status" className="px-4 py-2 text-sm text-foreground-700" data-testid="tga-note">{tga.note}</p> : null}
         {requirements.length ? (

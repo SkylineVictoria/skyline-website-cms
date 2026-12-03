@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -11,6 +12,7 @@ const when = (s: string) => new Date(s).toLocaleString(undefined, { day: "numeri
  * owner's defaults marked "verify" until an Admin confirms them. Changes go through compliance_setting_set (Admin only) and the audit log. */
 export default function SetupCompliancePage() {
   const [rows, setRows] = useState<Setting[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [busy, setBusy] = useState("");
@@ -23,7 +25,7 @@ export default function SetupCompliancePage() {
       supabase.from("lms_audit_log").select("id, at, action, entity, entity_id, reason").order("at", { ascending: false }).limit(15),
     ]);
     if (s.error) { setError(/compliance_settings/.test(s.error.message) ? "Compliance settings need a database update that is not applied yet." : s.error.message); return; }
-    setRows((s.data ?? []) as Setting[]); setAudit((a.data ?? []) as AuditRow[]);
+    setRows((s.data ?? []) as Setting[]); setAudit((a.data ?? []) as AuditRow[]); setLoaded(true);
   }, []);
   useEffect(() => { void load(); }, [load]);
   const areas = useMemo(() => [...new Set(rows.map((r) => r.area))], [rows]);
@@ -69,7 +71,7 @@ export default function SetupCompliancePage() {
           </div>
         </li>)}</ul>
       </section>)}
-      {!rows.length && !error ? <p className="text-sm text-foreground-500">Loading…</p> : null}
+      {!loaded && !error ? <LoadingState variant="table" rows={6} columns={4} label="Loading compliance settings" /> : null}
       <section className="rounded-xl border border-background-200 bg-background-50">
         <h2 className="border-b border-background-200 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-foreground-500">Recent changes (audit log, cannot be edited)</h2>
         <ul className="text-sm">{audit.map((a) => <li key={a.id} className="flex flex-wrap justify-between gap-2 border-b border-background-100 px-4 py-2 last:border-b-0">

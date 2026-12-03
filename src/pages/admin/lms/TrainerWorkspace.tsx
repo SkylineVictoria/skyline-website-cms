@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -68,7 +69,7 @@ export default function TrainerWorkspace({ markTo = "/staff/assessments", attend
           </select></label> : null}
       </header>
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      {!data && !error ? <p className="text-sm text-foreground-500">Loading…</p> : null}
+      {!data && !error ? <LoadingState variant="cards" rows={3} label="Loading your work" /> : null}
       {data && !data.staffId ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">{data.admin ? "Choose a trainer above." : "Your login is not linked to a staff profile yet: ask an Admin."}</p> : null}
       {data && data.staffId ? <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

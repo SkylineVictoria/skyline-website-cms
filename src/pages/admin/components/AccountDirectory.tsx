@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "@/pages/admin/components/ui";
 import { assignLicence, fetchDirectory, refreshMicrosoft365, removeLicences, setSignin, useMicrosoft365, type DirectoryPage, type DirectoryRow, type DirectoryType } from "@/pages/admin/lib/microsoft365";
@@ -126,7 +127,7 @@ export default function AccountDirectory({ create }: { create: React.ReactNode }
             <th className="w-8 px-3 py-3"><input type="checkbox" aria-label="Select every account whose licence can be removed" checked={removable.length > 0 && removable.every((r) => selected.has(r.id))} disabled={!removable.length}
               onChange={(e) => setSelected(e.target.checked ? new Set(removable.map((r) => r.id)) : new Set())} /></th>
             {["Person", "Email address", "Type", "Status", "Licence", ""].map((h) => <th key={h || "actions"} className="px-3 py-3 font-medium">{h}</th>)}</tr></thead>
-          <tbody>{!data ? <tr><td colSpan={7} className="py-10 text-center text-foreground-500">Loading accounts…</td></tr>
+          <tbody>{!data ? <tr><td colSpan={7} className="p-4"><LoadingState variant="table" columns={6} label="Loading accounts" /></td></tr>
             : !rows.length ? <tr><td colSpan={7} className="py-10 text-center text-foreground-500">{q || type || state ? "No account matches." : "No accounts."}</td></tr>
             : rows.map((r) => <tr key={r.id} className="border-b border-background-100 align-top" data-testid={`directory-row-${r.id}`}>
               <td className="px-3 py-3"><input type="checkbox" aria-label={`Select ${r.upn}`} disabled={!r.canRemove} title={r.removeBlocked ?? undefined} checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 interface Note { id: string; note_type: string | null; body: string; author: string | null; noted_at: string | null }
@@ -29,7 +30,7 @@ export default function StudentAxcelerateRecord({ studentId }: { studentId: stri
     .filter(([, v]) => show(v).trim() !== "")
     .filter(([k, v]) => !q || `${k} ${words(k)} ${show(v)}`.toLowerCase().includes(q.toLowerCase()))
     .sort(([a], [b]) => a.localeCompare(b)), [profile, q]);
-  if (profile === undefined) return <p className="text-sm text-foreground-500">Loading…</p>;
+  if (profile === undefined) return <LoadingState variant="panel" rows={6} label="Loading the aXcelerate record" />;
   if (!profile) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">This student has no aXcelerate record yet. Use Refresh from aXcelerate.</p>;
   return <div className="space-y-4" data-testid="student-axcelerate-record">
     <section className="rounded-xl border border-background-200 bg-background-50">

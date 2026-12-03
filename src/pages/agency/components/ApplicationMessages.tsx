@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usePortalAuth } from "../lib/portalAuthContext";
 import { PortalError } from "./PortalUI";
+import LoadingState from "@/components/ui/LoadingState";
 interface Message { id: string; body: string; visibility: string; author_name: string; created_at: string }
 export default function ApplicationMessages({ applicationId }: { applicationId: string }) {
   const { authUser, profile, role } = usePortalAuth();
@@ -10,10 +11,11 @@ export default function ApplicationMessages({ applicationId }: { applicationId: 
   const [internal, setInternal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("enrollment_application_messages").select("id,body,visibility,author_name,created_at").eq("application_id", applicationId).order("created_at", { ascending: false }).limit(100);
     if (error) throw new Error(error.message);
-    setItems(data ?? []);
+    setItems(data ?? []); setLoaded(true);
   }, [applicationId]);
   useEffect(() => { void load().catch(e => setError(e.message)); }, [load]);
   async function send() {
@@ -31,6 +33,7 @@ export default function ApplicationMessages({ applicationId }: { applicationId: 
     <label className="block">Message<textarea aria-label="Message" maxLength={8000} className="mt-2 block w-full rounded border p-3" value={body} onChange={e => setBody(e.target.value)} /></label>
     {role === "slit_admin" ? <label className="flex gap-2"><input type="checkbox" checked={internal} onChange={e => setInternal(e.target.checked)} />Internal reviewer note</label> : null}
     <button className="rounded border px-4 py-2" disabled={busy || !body.trim()} onClick={() => void send()}>Send message</button>
+    {!loaded && !error ? <LoadingState variant="list" rows={2} label="Loading messages" /> : null}
     <ul className="divide-y">{items.map(item => <li key={item.id} className="py-3"><p className="text-xs">{item.author_name} · {item.visibility === "internal" ? "Internal reviewer note" : "Agency message"} · {new Date(item.created_at).toLocaleString()}</p><p className="whitespace-pre-wrap">{item.body}</p></li>)}</ul>
   </section>;
 }

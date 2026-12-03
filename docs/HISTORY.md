@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### LOADING-STATES (owner: "LMS screens load unevenly ... make it smooth across the app")
+- New src/components/ui/LoadingState.tsx: skeletons shaped like the content (list, table, panel, cards, page), a centred spinner for dialogs and an inline spinner for text and buttons; nothing shows for the first 200 ms (space kept, no flicker); role=status / aria-busy with a label for screen readers; pulse only with motion allowed. AdminLoading and PortalLoading now render it.
+- Every plain "Loading…" text in admin (LMS first: Courses, Cohorts, master / weekly calendars, Attendance, Hours delivered, Unit batches, Rooms, Holidays, Assessments, Results, Completion, AVETMISS units, Dashboard), staff, agent / student portals, bookings, careers and public pages replaced (about 300 places, 180 files); select options keep their text (an option holds text only; those selects are disabled while loading).
+- Blank or early empty states fixed: Cohorts (skeleton until the batches and the course list arrive, then the data or "No batches yet"; a failed load shows the friendly error with Try again), Hours delivered, Unit batches, Assessments, Setup compliance, Communication inbox, InstitutionAgents, ApplicationMessages, public Courses. Places that would load forever after an error now show the error (office use, assignments, pay setup, invoices / payments, signing list, holidays, availability, agent assessments and others).
+- Frontend only. Checks: type-check, lint, build, offline test:* (11), deno check 44 functions, business rules, AVETMISS gate PASS; migrations 833 (none added).
 ### CATCH-UP-CLEAN-VIEW (owner: "let's fix the catch-up batch also")
 - Catch-up batch Week view (BatchWeekPanel): each unit is a short card (code, dates, hours a week, sessions as small chips) with Edit; one unit's editor open at a time (Close), instead of every unit's editor open at once.
 - The catch-up unit editor (CatchUpUnitEdit, also under Units & students) in numbered steps: 1 Dates (start; end worked out from the hours; To make up / Already held / Left / A week as four tiles), 2 Weekly sessions (hours a week + "Suggest sessions" beside the heading, then the grid); "Before saving" list; one short line on what stays beside Cancel / Save.

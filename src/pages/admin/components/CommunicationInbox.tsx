@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Badge, Button, EmptyState, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
@@ -41,7 +42,7 @@ export default function CommunicationInbox() {
   const [kind, setKind] = useState<"" | Kind>("");
   const [conversations, setConversations] = useState<ConversationRow[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
-  const [listBusy, setListBusy] = useState(false);
+  const [listBusy, setListBusy] = useState(true);
   const [listError, setListError] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [newOpen, setNewOpen] = useState(false);
@@ -71,7 +72,7 @@ export default function CommunicationInbox() {
         <div className="space-y-3 border-b border-background-200 p-3">
           <div className="flex gap-1" role="tablist">
             {(["conversations", "people"] as const).map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
+              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { if (t !== tab) setListBusy(true); setTab(t); }}
                 className={`flex-1 rounded-md px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-primary-500 text-white" : "border border-background-200 text-foreground-700"}`}>
                 {t === "conversations" ? "Conversations" : "Everyone"}
               </button>
@@ -87,7 +88,7 @@ export default function CommunicationInbox() {
           <Button size="sm" variant="outline" icon="ri-user-add-line" onClick={() => setNewOpen(true)} className="w-full">Message someone not in the list</Button>
         </div>
         <div className="flex-1 overflow-y-auto">
-          {listBusy && !(tab === "conversations" ? conversations : people).length ? <p className="p-4 text-sm" role="status">Loading…</p>
+          {listBusy && !(tab === "conversations" ? conversations : people).length ? <LoadingState variant="list" label={tab === "conversations" ? "Loading conversations" : "Loading people"} className="p-2" />
             : listError ? <p role="alert" className="p-4 text-sm">Could not load: {listError}</p>
             : tab === "conversations" ? (
               conversations.length === 0 ? <div className="p-4"><EmptyState icon="ri-chat-3-line" title="No conversations yet" description="Open “Everyone” to start one with a student, agent, staff member or applicant." /></div>
@@ -203,7 +204,7 @@ export function ConversationView({ id, onBack, onSent, compact = false }: { id: 
   };
 
   if (error) return <p role="alert" className="rounded-xl border border-red-300 p-4">Could not load the conversation: {error}</p>;
-  if (!thread || !c) return <p role="status" className="p-4">Loading conversation…</p>;
+  if (!thread || !c) return <LoadingState variant="panel" rows={5} label="Loading conversation" className="p-4" />;
   const sms = channel === "sms" ? smsInfo(body) : null;
 
   return (

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import RequestDetail from "@/pages/admin/components/signing/RequestDetail";
 import DocumentViewer, { type ViewerDoc } from "@/pages/admin/components/DocumentViewer";
@@ -92,7 +93,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
   if (view === "documents") return <Card className="p-5" data-testid="business-onboarding-documents">
     <DocumentViewer doc={viewing} onClose={() => setViewing(null)} />
     <h2 className="font-heading text-base font-semibold text-foreground-950">Onboarding documents</h2>
-    {rows === null ? <p className="mt-2 text-sm text-foreground-500">{error || "Loading…"}</p> : !documents.length ? <p className="mt-2 text-sm text-foreground-500">Nothing signed yet.</p> : null}
+    {rows === null ? (error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : <LoadingState variant="cards" rows={2} label="Loading documents" className="mt-4" />) : !documents.length ? <p className="mt-2 text-sm text-foreground-500">Nothing signed yet.</p> : null}
       {documents.length ? <div className="mt-4 grid gap-3 md:grid-cols-2" data-testid="onboarding-documents">
         {([["signed", "Signed documents", "The application form and the agreement as signed."],
            ["reference", "Reference documents", "Each referee's signed check, kept when it arrives (approval never waits for it)."]] as const).map(([group, title, hint]) => {
@@ -129,7 +130,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
         </div>
       </div>
       {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
-      {rows === null ? !error && <p className="mt-3 text-sm text-foreground-500">Loading…</p> : null}
+      {rows === null ? !error && <LoadingState variant="list" rows={3} label="Loading onboarding" className="mt-3" /> : null}
       {draft ? <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="onboarding-draft">
         <p className="font-medium">Not sent yet: nothing has been emailed to {draft.agent.name} ({draft.agent.email}).</p>
         <p className="mt-1">Prepare the application: check and fill in the business details, set the agreement's terms and, if you like, add the SLIT witness (the agency admin adds their own witness when signing). Then send it to the point of contact to sign once (application form and agreement together).
@@ -419,7 +420,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
         <Field label="Reason" required><TextInput value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="e.g. Referee confirmed by phone on 17 Nov" data-testid="override-reason" /></Field>
       </div> : null}
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
-      {!prepared ? !error && <p className="text-sm">Loading…</p> : <>
+      {!prepared ? !error && <LoadingState variant="spinner" label="Loading the agreement" /> : <>
         {combined ? <p className="text-sm text-foreground-700" data-testid="approve-terms">Signed terms: commencement {formatAuDate(row.commencementDate)} · ends {formatAuDate(row.expiryDate)} · territory {row.territory || "—"} · commission {commissionText(row.commissionPercent, row.commissionGst) || "—"}.</p> : <>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Commencement date (Item 5)" required><TextInput type="date" value={commencement} onChange={(e) => setCommencement(e.target.value)} data-testid="onboarding-commencement" /></Field>

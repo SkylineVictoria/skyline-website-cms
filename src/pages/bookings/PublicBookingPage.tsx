@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { createBooking, downloadIcs, formatWhen, publicHost, type BookingRow, type PublicHost } from "@/lib/bookingApi";
 import BookingShell from "./BookingShell";
@@ -24,7 +25,7 @@ export default function PublicBookingPage() {
   }, [handle]);
   useEffect(() => { setSlot(""); setError(""); }, [type]);
 
-  if (host === undefined) return <BookingShell><p role="status" className="text-sm text-foreground-600">Loading…</p></BookingShell>;
+  if (host === undefined) return <BookingShell><LoadingState variant="spinner" label="Loading the booking page" /></BookingShell>;
   if (!host) return <BookingShell><Card className="p-6"><h1 className="font-heading text-lg font-bold">This booking page is not available</h1><p className="mt-2 text-sm text-foreground-600">Check the link, or ask the person for a new one.</p></Card></BookingShell>;
   const chosen = host.types.find((t) => t.slug === type) ?? null;
   const here = `/book/${host.handle}${chosen ? `/${chosen.slug}` : ""}`;

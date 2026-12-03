@@ -8,6 +8,7 @@ import { ensureAcknowledgedCopy, loadPdfAttempt } from "@/lib/assessment/pdfTemp
 import { attemptPdf, savePdf } from "@/lib/assessment/officialPdf";
 import { reviewName } from "@/lib/assessment/pdfTemplate/student";
 import type { PdfBundle } from "@/lib/assessment/pdfTemplate/output";
+import LoadingState from "@/components/ui/LoadingState";
 
 /**
  * ASM-PDF-TEMPLATE phase 3: the student's view of a submitted attempt on a workbook PDF (replaces the old results view for these
@@ -37,7 +38,7 @@ export default function PdfResults({ attemptId, unit, receipt, otherAttempts, ne
     return () => { off = true; };
   }, [bundle]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>;
-  if (!bundle) return <p role="status" className="p-6 text-sm text-foreground-600">Loading your result…</p>;
+  if (!bundle) return <LoadingState variant="panel" label="Loading your result" className="p-6" />;
   const a = bundle.attempts.find((x) => x.attemptNo === bundle.attemptNo)!;
   const released = a.state === "returned" || a.state === "final";
   const t = bundle.template;

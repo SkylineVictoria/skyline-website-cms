@@ -5,6 +5,7 @@
 // units start again (the next cycle), so only the cycle has a last day.
 // Term breaks can be added, changed and removed; two breaks that apply to this course cannot overlap. Units can be moved up and
 // down, and a unit's weeks or end date changed.
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
@@ -237,7 +238,7 @@ export default function StartDateBreaksEditor({ course, stepLabel, onClose, next
     </div>}>
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {saved ? <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">Saved. This is now the master calendar of {course.code}; every intake follows these dates, and the units run again in the next cycle.</p> : null}
-    {!master && !error ? <p className="text-sm text-foreground-500">Loading the units…</p> : master ? <div className="space-y-5">
+    {!master && !error ? <LoadingState variant="table" rows={5} columns={4} label="Loading the units" /> : master ? <div className="space-y-5">
       {problems.length ? <ul role="alert" className="list-disc rounded-lg border border-red-200 bg-red-50 py-2 pl-8 pr-3 text-sm text-red-700">{problems.map(p => <li key={p}>{p}</li>)}</ul> : null}
 
       <section className="space-y-3">

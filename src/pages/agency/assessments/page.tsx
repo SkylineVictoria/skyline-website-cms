@@ -31,19 +31,20 @@ export default function StudentAssessmentsPage() {
   const [tab, setTab] = useState("assessments");
   const [rows, setRows] = useState<MyAssessment[] | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
+  const [progressFailed, setProgressFailed] = useState(false);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
     try { setRows(await asmStudent<MyAssessment[]>("my_assessments")); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Your assessments did not load."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (tab === "progress") void asmStudent<Progress>("progress").then(setProgress).catch(() => setProgress(null)); }, [tab]);
+  useEffect(() => { if (tab === "progress") { setProgressFailed(false); void asmStudent<Progress>("progress").then(setProgress).catch(() => { setProgress(null); setProgressFailed(true); }); } }, [tab]);
   // ASM-RESULT-NOTICE (owner 2026-12-02): no list of results to sign: nothing comes back to the student after marking.
   return (
     <div>
       <PageHeading eyebrow="Assessments" title="My assessments" description="Complete your assessments online, upload evidence, submit with your declaration and read your assessor's feedback." />
       <div className="mt-6"><SectionTabs tabs={TABS} active={tab} onChange={setTab} /></div>
       {error ? <PortalError message={error} onRetry={() => void load()} /> : null}
-      {tab === "assessments" ? (rows === null ? <PortalLoading label="Loading your assessments…" /> : rows.length === 0 ? <PortalEmpty icon="ri-file-list-3-line" title="No assessments yet" message="When your trainer assigns an assessment to your class it appears here." /> : (
+      {tab === "assessments" ? (rows === null ? (error ? null : <PortalLoading label="Loading your assessments" />) : rows.length === 0 ? <PortalEmpty icon="ri-file-list-3-line" title="No assessments yet" message="When your trainer assigns an assessment to your class it appears here." /> : (
         <ul className="space-y-3">{rows.map((a) => { const s = statusOf(a); return (
           <li key={a.assignmentId} className="rounded-card border border-background-200 bg-background-50 p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -59,7 +60,7 @@ export default function StudentAssessmentsPage() {
             </div>
           </li>); })}</ul>
       )) : null}
-      {tab === "progress" ? (progress ? <ProgressList progress={progress} onOpenAssignment={(id) => { window.location.href = `/agency/assessments/${id}`; }} /> : <PortalLoading label="Loading your progress…" />) : null}
+      {tab === "progress" ? (progress ? <ProgressList progress={progress} onOpenAssignment={(id) => { window.location.href = `/agency/assessments/${id}`; }} /> : progressFailed ? <PortalError /> : <PortalLoading label="Loading your progress" />) : null}
     </div>
   );
 }

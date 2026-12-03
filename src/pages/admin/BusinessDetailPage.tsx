@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -105,7 +106,7 @@ export default function BusinessDetailPage() {
     }
   };
 
-  if (loading && !business) return <p className="p-6 text-sm text-foreground-600">Loading business&hellip;</p>;
+  if (loading && !business) return <LoadingState variant="page" label="Loading business" className="p-6" />;
   if (!business) {
     return (
       <div>
@@ -255,7 +256,7 @@ function DetailsSection({ agencyId, onSaved }: { agencyId: string; onSaved: () =
   if (agency) return <DetailsTab key={agency.id} agency={agency} onSaved={onSaved} />;
   return failed ? <p role="alert" className="text-sm text-red-700" data-testid="details-error">{failed}{" "}
     <button type="button" className="font-semibold underline" onClick={() => setAttempt((n) => n + 1)}>Try again</button></p>
-    : <p className="text-sm text-foreground-600">Loading details&hellip;</p>;
+    : <LoadingState variant="panel" rows={6} label="Loading details" />;
 }
 
 /** The business's agents: add, activate, deactivate, and resend a sign-in invitation still waiting. */
@@ -327,7 +328,7 @@ function AgentsSection({ business, onChanged }: { business: { id: string; name: 
             <span className="text-xs font-medium text-amber-700" data-testid="add-agent-reason">{business.gateReason ?? "Agents can be added once the business is active with a signed, unexpired agent agreement."}</span></span>}
       </div>
       {error ? <ListMessage icon="ri-error-warning-line" title="Agents did not load" text={error} action={<Button size="sm" variant="outline" onClick={() => setReload((n) => n + 1)}>Try again</Button>} />
-        : rows === null ? <p className="p-6 text-sm text-foreground-500">Loading agents…</p>
+        : rows === null ? <LoadingState variant="table" columns={5} label="Loading agents" className="p-4" />
         : rows.length === 0 ? <ListMessage icon="ri-team-line" title="No agents yet" text={business.operational || business.holding ? "Add this business's first agent." : "Complete the onboarding first."} action={business.operational || business.holding ? <Button size="sm" onClick={() => openDialog({ name: "", email: "", business })}>Add agent</Button> : undefined} /> : (
           <ResponsiveTable>
             <thead>

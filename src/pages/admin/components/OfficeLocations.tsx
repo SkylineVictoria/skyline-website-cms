@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { searchGooglePlaces } from "@/lib/signingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -191,7 +192,7 @@ export function BusinessOfficesCard({ agencyId, businessName }: { agencyId: stri
       {!editing ? (loaded ? <ul className="mt-3 divide-y divide-background-200">
         {head ? officeView(head, "Head office", "head") : <li className="py-2 text-sm text-foreground-500">No head office yet.</li>}
         {branches.map((b, i) => officeView(b, b.label || b.name || `Branch ${i + 1}`, `b${i}`))}
-      </ul> : <p className="mt-3 text-sm text-foreground-500">Loading…</p>) : (
+      </ul> : <LoadingState variant="list" rows={2} label="Loading offices" className="mt-3" />) : (
         <div className="mt-4 space-y-5">
           <section>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

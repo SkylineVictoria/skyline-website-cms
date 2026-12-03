@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { MIN_PASSWORD_LENGTH } from "@/lib/passwords";
@@ -239,7 +240,7 @@ function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDon
 
   // The account is ready: straight into the application (owner 2026-11-27: no "Do you want to apply at SLIT?" question).
   useEffect(() => { if (readyUser) navigate("/agency/applications/new", { replace: true }); }, [readyUser, navigate]);
-  if (readyUser) return <p role="status" className="text-center text-sm text-foreground-600">Opening your application…</p>;
+  if (readyUser) return <LoadingState variant="spinner" label="Opening your application" />;
 
   if (claim) {
     return (

@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -24,6 +25,7 @@ const STYLE: Record<BType, string> = { prerequisite: "bg-amber-100 text-amber-80
 export default function LmsUnitBatchesPage() {
   const { courses, unfinished, role, courseId, setCourseId, search, setSearch, error, setError } = useCoursesAndRole();
   const [rows, setRows] = useState<Batch[]>([]);
+  const [loadedFor, setLoadedFor] = useState("");
   const [unitId, setUnitId] = useState("");
   // Cohort / Intake › Batches › Catch-up batches opens this page with ?type=catchup (MENU-REARRANGE, owner 2026-12-01).
   const [filter, setFilter] = useState<"all" | BType>(() => { const q = new URLSearchParams(window.location.search).get("type"); return q === "catchup" || q === "prerequisite" || q === "regular" ? q : "all"; });
@@ -44,7 +46,7 @@ export default function LmsUnitBatchesPage() {
     if (!courseId) return;
     const { data, error: e } = await supabase.rpc("lms_batches_overview", { p_course: courseId });
     if (e) { setError(e.message); return; }
-    setRows((data ?? []) as Batch[]);
+    setRows((data ?? []) as Batch[]); setLoadedFor(courseId);
   }, [courseId, setError]);
   useEffect(() => { setUnitId(""); setBatchId(""); void load(); }, [load]);
 
@@ -149,7 +151,7 @@ export default function LmsUnitBatchesPage() {
       <CourseColumn courses={courses} unfinished={unfinished} courseId={courseId} setCourseId={setCourseId} search={search} setSearch={setSearch} />
       <Column n={2} title="Units">
         {units.map((u) => <Pick key={u.id} active={u.id === unitId} onClick={() => { setUnitId(u.id); setBatchId(""); }}><div className="font-semibold">{u.code}</div><div className="truncate text-xs text-foreground-500">{u.name} · {u.n} batch{u.n === 1 ? "" : "es"}</div></Pick>)}
-        {!units.length ? <div className="space-y-2 p-2 text-sm text-foreground-500"><p>No batches for this course yet.</p>{canManage ? <button className={btnPrimary} onClick={() => setGen((g) => ({ ...g, open: true }))}>Generate batches</button> : null}</div> : null}
+        {!units.length && courseId && loadedFor !== courseId ? (error ? null : <LoadingState variant="list" rows={6} label="Loading unit batches" />) : !units.length ? <div className="space-y-2 p-2 text-sm text-foreground-500"><p>No batches for this course yet.</p>{canManage ? <button className={btnPrimary} onClick={() => setGen((g) => ({ ...g, open: true }))}>Generate batches</button> : null}</div> : null}
       </Column>
       <Column n={3} title="Available batches" actions={canManage && unitId ? <button className={btnPrimary} onClick={() => setForm((f) => ({ ...f, open: !f.open }))}>New</button> : undefined}>
         <div className="flex flex-wrap gap-1 p-1" role="group" aria-label="Filter by type">

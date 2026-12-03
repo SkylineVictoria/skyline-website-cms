@@ -53,7 +53,8 @@ export default function XeroExportPage() {
   };
 
   if (error && !team) return <AdminError message={error} onRetry={() => void load()} />;
-  if (!team) return <AdminLoading label="Loading…" />;
+  // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+  if (!team) return <AdminLoading label="Loading the Xero export" />;
   const period = readiness?.period;
   const ready = Boolean(period && period.status === "locked" && readiness && readiness.employees.length && readiness.employees.every((e) => e.approved && e.xeroEmployeeId));
   return (

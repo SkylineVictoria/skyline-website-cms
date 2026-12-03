@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 type Mark = "present" | "late" | "absent" | "excused";
@@ -70,7 +71,7 @@ export default function TrainerAttendanceDialog({ sessionId, title, onClose, onS
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5">
           {error ? <p role="alert" className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-          {!reg ? (!error ? <p className="py-8 text-center text-sm text-foreground-500">Loading students…</p> : null)
+          {!reg ? (!error ? <LoadingState variant="list" label="Loading students" className="py-4" /> : null)
             : !reg.students.length ? <p className="py-8 text-center text-sm text-foreground-500">No students in this class on this day.</p>
             /* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */
             : <ul data-testid="attendance-register">{reg.students.map((s) => {

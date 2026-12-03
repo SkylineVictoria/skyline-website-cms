@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import ActionDrawer from "./ActionDrawer";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { CreateEmailForm } from "@/pages/admin/components/CreateEmailSection";
@@ -55,7 +56,7 @@ export default function EnrolMailboxDialog({ applicationId, studentId, studentNa
           {created ? "Done" : closing ? "Closing…" : "Skip for now"}
         </button>
       </>}>
-      {!resolved.done ? <p className="text-sm text-foreground-600" role="status">Loading the student's profile…</p>
+      {!resolved.done ? <LoadingState variant="spinner" label="Loading the student's profile" />
         : student ? <>
           <p className="mb-4 text-sm text-foreground-700">Create their Microsoft 365 mailbox now, or skip and do it later. If anything below is not ready, skip: the enrolment is not affected.</p>
           <CreateEmailForm initialKind="student" personId={student} personQuery={studentName.slice(0, 80)} locked applicationId={applicationId}

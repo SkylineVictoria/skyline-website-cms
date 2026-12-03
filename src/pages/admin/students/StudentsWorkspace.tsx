@@ -5,6 +5,7 @@
 // PRISMS to report) with their lists, sort, group and pages of 50. A row opens the student page (Qualification tab); the row menu keeps every
 // Students-list action (Edit, Change application status, Invite, Open application, Disable / Enable, Delete).
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Modal } from "@/pages/admin/components/ui";
@@ -296,7 +297,7 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
             {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
             {head("student", "Student")}{head("course", "Batch")}{head("status", "Student status")}<th className="px-3 py-2 font-semibold uppercase">Application</th>{head("units", "Units")}{head("access", "Sign-in")}<th className="w-10" />
           </tr></thead>
-          <tbody>{!items ? <tr><td colSpan={7} className="p-8 text-center text-sm text-foreground-500">Loading students…</td></tr> : slice.map((i, n) => {
+          <tbody>{!items ? <tr><td colSpan={7} className="p-4"><LoadingState variant="table" columns={7} label="Loading students" /></td></tr> : slice.map((i, n) => {
             const s = i.student, e = i.enrolment;
             const g = groupOf(i);
             const newGroup = group !== "none" && (n === 0 || groupOf(slice[n - 1]) !== g);
@@ -350,7 +351,7 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
                   {moveMenu?.key === i.key ? <div role="listbox" className="absolute left-3 top-[calc(100%-4px)] z-30 w-44 overflow-hidden rounded-md border border-background-300 bg-white py-1 text-left shadow-lg">
                     {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                     <p className="px-3 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground-500">Change to</p>
-                    {!moveMenu.q ? <p className="px-3 py-1.5 text-xs text-foreground-500">Loading…</p> : moveMenu.q.moves.length ? moveMenu.q.moves.map((m) => <button key={m.status} type="button" role="option" aria-selected={false}
+                    {!moveMenu.q ? <p className="px-3 py-1.5 text-xs"><LoadingState variant="inline" label="Loading" /></p> : moveMenu.q.moves.length ? moveMenu.q.moves.map((m) => <button key={m.status} type="button" role="option" aria-selected={false}
                       /* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */
                       onClick={() => { const q = moveMenu.q as QualificationDetail; setMoveMenu(null); setChanging({ q, to: m.status }); }}
                       className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-foreground-800 hover:bg-primary-50"><span className={`h-2.5 w-2.5 rounded-full border ${qualificationTone(m.status)}`} />{m.label}</button>)

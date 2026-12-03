@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto } from "@/pages/admin/lib/rto";
@@ -133,7 +134,7 @@ export default function LmsLocationsPage() {
     </header>
     {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
     {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{notice}</p>}
-    {loading ? <p className="py-10 text-center text-sm text-foreground-500">Loading…</p> : <>
+    {loading ? <LoadingState variant="list" rows={6} label="Loading rooms" /> : <>
       {!locations.length && <p className={card + " p-6 text-center text-sm text-foreground-500"}>No locations yet.</p>}
       {locations.map(l => <section key={l.id} className={card + " p-5 " + (l.isActive ? "" : "opacity-60")}>
         <div className="flex flex-wrap items-start justify-between gap-3">

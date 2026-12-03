@@ -2,6 +2,7 @@
 // Cohort / Intake. A Regular batch shows its course's booked CoE / VoE week and an Admin or RTO Manager can change it (days, times, kind,
 // room, trainer; add or remove classes): batch_week_save lays the batch's classes out again from tomorrow. PreReq / Catch-up batches show
 // their classes' weekly pattern per unit (their classes are set per unit).
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { LOAD_HOURS } from "@/pages/admin/lib/rto";
@@ -77,7 +78,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
     await onSaved?.();
   };
 
-  if (!data) return <p className="text-sm text-foreground-500">{error || "Loading the week…"}</p>;
+  if (!data) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={4} columns={6} label="Loading the week" />;
   const total = (draft ? weekHours(draft) : data.sessions.reduce((n, s) => n + hoursOf(s), 0));
   const perUnit = data.type !== "regular";
   return <div className="space-y-3">

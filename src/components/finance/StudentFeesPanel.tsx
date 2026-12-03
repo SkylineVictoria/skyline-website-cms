@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { InvoiceEditorModal, InvoicePaymentModal } from "@/components/finance/InvoiceEditor";
 import { financeInvoiceSave } from "@/pages/admin/lib/invoices";
@@ -61,7 +62,7 @@ export default function StudentFeesPanel({ studentId }: { studentId: string }) {
   }, [studentId]);
   useEffect(() => { load(); }, [load]);
   if (error) return <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error === "Admins only" ? "Only administrators can see a student's fees." : error}</p>;
-  if (!data) return <p role="status" className="text-sm text-foreground-600">Loading fees…</p>;
+  if (!data) return <LoadingState variant="panel" label="Loading fees" />;
   const t = data.totals;
   return <div className="space-y-4" data-testid="student-fees">
     <div className="flex justify-end"><Button icon="ri-add-line" onClick={() => setAdding(true)} data-testid="student-fees-new-invoice">New invoice</Button></div>

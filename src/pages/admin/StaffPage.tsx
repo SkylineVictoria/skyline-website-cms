@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useNavigate } from "react-router-dom";
@@ -70,7 +71,7 @@ export default function StaffPage() {
       {notice ? <p role="status" className="mb-4 rounded-md border border-secondary-300 bg-secondary-50 px-3 py-2 text-sm text-foreground-900" data-testid="employees-notice">{notice}</p> : null}
       {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       {/* // rule-policy: technical loading-state Loading text until the list arrives. */}
-      {(onboarding === null && !rows) && !error ? <p role="status">Loading employees…</p> : null}
+      {(onboarding === null && !rows) && !error ? <LoadingState variant="table" columns={6} label="Loading employees" /> : null}
       {onboarding ? (onboarding.length ? (
         <Card className="data-table-frame">
           {/* // rule-policy: technical test-id Test id per filter (All, Onboarding, Rejected / Withdrawn). */}

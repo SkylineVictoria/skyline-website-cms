@@ -1,5 +1,6 @@
 // Qualification / Enrolment with no enrolments yet (owner, 2026-12-01: "screen looks very empty"): how students get here, the steps from
 // application to results, and which courses are ready to take students (an intake with its CoE / VoE batches) or still being set up.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -60,7 +61,7 @@ export default function EnrolmentsEmptyState({ importButton }: { importButton: R
         <h3 className="text-sm font-bold text-foreground-950">Ready to take students</h3>
         <p className="text-xs text-foreground-500">Courses with an intake: new students join it straight away.</p>
         <ul className="mt-3 space-y-2">
-          {ready === null ? <li className="text-sm text-foreground-500">Loading…</li> : null}
+          {ready === null ? <li className="list-none"><LoadingState variant="list" rows={3} label="Loading" /></li> : null}
           {ready?.map((c) => <li key={c.id}><Link to="/admin/lms/cohorts" className="flex items-center justify-between gap-2 rounded-lg border border-background-200 bg-white px-3 py-2 hover:border-primary-400">
             <span className="min-w-0"><b className="text-sm text-foreground-950">{c.code}</b> <span className="text-xs text-foreground-600">{c.name}</span></span>
             <span className="flex flex-none gap-1">{c.calendars.map((k) => <span key={k} className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${k === "COE" ? "bg-primary-600" : "bg-sky-700"}`}>{k === "COE" ? "CoE" : "VoE"}</span>)}</span>

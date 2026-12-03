@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
 import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -258,7 +259,7 @@ export default function StaffOnboardingDetail() {
   };
 
   if (error && !detail) return <div><PageHeader title="Staff member" /><p role="alert" className={ALERT}>{error}</p></div>;
-  if (!detail) return <p className="text-sm text-foreground-600" role="status">Loading…</p>;
+  if (!detail) return <LoadingState variant="page" label="Loading staff member" />;
   const { profile, application, summary } = detail;
   const activeRole = detail.roles.find((r) => !r.revokedAt)?.role;
   const openOffer = detail.offers.find((o) => !o.withdrawnAt && !o.signedAt) ?? null;

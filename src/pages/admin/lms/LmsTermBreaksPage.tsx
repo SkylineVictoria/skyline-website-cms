@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -180,7 +181,8 @@ export default function LmsTermBreaksPage() {
         {pastCount > 0 && <label className="flex items-center gap-2 text-sm text-foreground-600">
           <input type="checkbox" checked={showPast} onChange={e => setShowPast(e.target.checked)} />Show {pastCount} past</label>}
       </div>
-      {loading ? <p className="py-8 text-center text-sm text-foreground-500">Loading…</p>
+      {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+      {loading ? <LoadingState variant="table" rows={6} columns={4} label="Loading holidays and breaks" />
       : !shown.length ? <p className="py-8 text-center text-sm text-foreground-500">{canEdit ? "No breaks yet. Add the term breaks for the year." : "No breaks set."}</p>
       : <div className="mt-3 space-y-3">{(() => {
         // One section per course (breaks for every course first), each listing its breaks in date order.

@@ -1,6 +1,7 @@
 // PARALLEL-BATCHES (owner, 2026-12-02: "a second Regular / PreReq batch inheriting the master calendar when the room is full"): the new
 // batch keeps its first batch's class days and units; here its room, trainer and times are chosen for each of those classes, offering only
 // rooms and trainers free then (Bookings availability, other classes).
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
@@ -33,7 +34,7 @@ export default function ParallelWeekForm({ sourceId, end, week, onChange, onProb
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reports when the list changes
   useEffect(() => { onProblems(problems); }, [key]);
   if (error) return <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p>;
-  if (!week) return <p className="text-sm text-foreground-500">Loading the first batch&rsquo;s week…</p>;
+  if (!week) return <LoadingState variant="table" rows={3} columns={6} label="Loading the first batch week" />;
   return <div className="space-y-2">
     <p className="text-xs text-foreground-600">It keeps the first batch&rsquo;s class days and units (same unit on the same day). Pick a room and trainer free then for each class; you can change its times.</p>
     <WeekClassesTable week={week} onChange={onChange} av={av} />

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { VIEW_LABELS, listViewAgents, listViewPeople, switchView, type ViewAgent, type ViewAgentGroup, type ViewKind, type ViewPerson } from "@/lib/viewAs";
 
 /**
@@ -41,7 +42,7 @@ export default function ViewAsPicker({ kind, onClose }: { kind: ViewKind; onClos
       .catch(e => { setBusy(""); setError(e instanceof Error ? e.message : "The sign-in failed."); });
   };
 
-  const agentList = groups === null ? <p className="px-3 py-6 text-center text-sm text-foreground-500">Loading…</p>
+  const agentList = groups === null ? <LoadingState variant="list" label="Loading agents" className="p-2" />
     : !groups.length ? <p className="px-3 py-6 text-center text-sm text-foreground-500" data-testid="view-as-agents-empty">
         {query.trim() && anyAgents !== false ? `No business or agent matches “${query}”.` : "No agents created yet. Add agents in Master Data → Agents."}</p>
     : <ul className="divide-y divide-background-200" data-testid="view-as-agent-groups">
@@ -96,7 +97,7 @@ export default function ViewAsPicker({ kind, onClose }: { kind: ViewKind; onClos
       {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       {kind === "agent" ? <div className="mt-3 max-h-[45vh] overflow-y-auto rounded-lg border border-background-200">{agentList}</div> :
       <ul className="mt-3 max-h-[45vh] divide-y divide-background-100 overflow-y-auto rounded-lg border border-background-200">
-        {people === null ? <li className="px-3 py-6 text-center text-sm text-foreground-500">Loading…</li>
+        {people === null ? <li className="p-2"><LoadingState variant="list" label={`Loading ${label}s`} /></li>
         : !people.length ? <li className="px-3 py-6 text-center text-sm text-foreground-500">{query ? `No ${label} matches “${query}”.` : `No ${label}s yet.`}</li>
         : people.map(p => <li key={p.personId ?? p.userId ?? p.email}>
           <button type="button" disabled={!!busy} onClick={() => open(p)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-primary-50 disabled:opacity-60">

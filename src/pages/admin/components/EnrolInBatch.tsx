@@ -4,6 +4,7 @@
 // popup (intake_enrol_options / intake_enrol_student): the student's calendar (CoE / VoE) is known, the course comes from their
 // application or aXcelerate qualification, and only Regular / PreReq batch starts are offered.
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
@@ -155,7 +156,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       </div>}>
       {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
       <div className="space-y-4 text-sm" data-testid="enrol-in-batch">
-        {options === null && !error ? <p className="py-6 text-center text-foreground-500">Loading…</p> : null}
+        {options === null && !error ? <LoadingState variant="spinner" label="Loading batches" /> : null}
         {options && !st ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-foreground-700">This student is already in a batch. Change their batches from the Qualification tab.</p> : null}
         {st ? <>
           <div className="rounded-xl border border-background-200 bg-background-50 p-3">

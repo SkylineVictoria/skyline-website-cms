@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleNumber } from "@/lib/businessRules";
@@ -54,7 +55,7 @@ export default function NeedsActionBoard() {
     <section className="mb-6">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-heading text-lg font-semibold text-foreground-950">Needs action today</h2>
-        {data ? <p className="text-sm text-foreground-600">{total ? `${total} thing${total === 1 ? "" : "s"} waiting` : "All clear"}</p> : <p className="text-sm text-foreground-500">Loading…</p>}
+        {data ? <p className="text-sm text-foreground-600">{total ? `${total} thing${total === 1 ? "" : "s"} waiting` : "All clear"}</p> : <LoadingState variant="inline" label="Loading" />}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {AREAS.map((a) => {

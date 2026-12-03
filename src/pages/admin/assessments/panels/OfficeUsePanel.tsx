@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, EmptyState, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import SignaturePad from "@/components/signing/SignaturePad";
@@ -39,7 +40,7 @@ export default function OfficeUsePanel({ initialId }: { initialId?: string | nul
       </div>
       {error ? <p role="alert" className="text-sm text-primary-700">{error}</p> : null}
       {/* // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own. */}
-      {data === null ? <p className="text-sm text-foreground-600">Loading…</p> : data.rows.length === 0 ? <EmptyState title={filters.status === "awaiting" ? "Nothing waits for office use" : "No results"} description="Change the filters to see more." /> : (
+      {data === null ? (error ? null : <LoadingState variant="table" columns={5} label="Loading office use" />) : data.rows.length === 0 ? <EmptyState title={filters.status === "awaiting" ? "Nothing waits for office use" : "No results"} description="Change the filters to see more." /> : (
         <div className="overflow-x-auto rounded-xl border border-background-200 bg-white"><table className="w-full min-w-[760px] text-left text-sm" data-testid="office-use-table">
           <thead className="bg-background-100 text-xs uppercase text-foreground-600"><tr><th className="p-2">Student</th><th className="p-2">Unit</th><th className="p-2">Result</th><th className="p-2">Trainer</th><th className="p-2">Signed off</th><th className="p-2">Office use</th><th className="p-2" /></tr></thead>
           <tbody>{data.rows.map((r) => (
@@ -88,7 +89,7 @@ export function OfficeUseDialog({ id, onClose, onDone }: { id: string; onClose: 
       setLocationId(x.activity?.suggestedLocationId ?? "");
     }).catch((e) => setError(fail(e)));
   }, [id]);
-  if (!d) return <Modal open title="Office use" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}><p className="text-sm text-foreground-600">{error || "Loading…"}</p></Modal>;
+  if (!d) return <Modal open title="Office use" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>{error ? <p role="alert" className="text-sm text-primary-700">{error}</p> : <LoadingState variant="spinner" label="Loading office use" />}</Modal>;
   // rule-policy: technical asm-office-use ASM-OFFICE-USE / VIEW-AS-GUARD (owner 2026-12-01): office use and the Switch view guard; no value of its own.
   const awaiting = d.status === "awaiting";
   const changed = d.attempts.filter((t) => (dates[t.id]?.attemptOn ?? "") !== (t.attemptOn ?? "") || (dates[t.id]?.markedOn ?? "") !== (t.markedOn ?? ""));

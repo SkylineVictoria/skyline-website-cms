@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import BulkResourceWorkspace from "./BulkResourceWorkspace";
@@ -445,7 +446,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
             <span className="block break-words text-xs">{course.name}</span></span>
           <i className="ri-arrow-right-s-line" aria-hidden="true" />
         </button>)}</div>
-        {!shownCourses.length && <p className="p-2 text-sm text-foreground-600">{loading ? "Loading courses…" : "No courses found."}</p>}
+        {!shownCourses.length && (loading ? <LoadingState variant="list" rows={6} label="Loading courses" /> : <p className="p-2 text-sm text-foreground-600">No courses found.</p>)}
       </section>
       <section className="min-w-0 rounded-2xl border border-background-200 bg-background-50 p-3 shadow-sm" aria-label="Course units">
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
@@ -465,11 +466,11 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           {(showDocs || Boolean(entry.unit.id && docs[entry.unit.id]?.pending.length)) && <div className="px-2.5 pb-2 text-xs">{documentSummary(entry)}</div>}
         </div>)}</div>
 
-        {!filtered.length && <p className="p-2 text-sm text-foreground-600">{loading ? "Loading units…" : "No units found for this course."}</p>}
+        {!filtered.length && (loading ? <LoadingState variant="list" rows={6} label="Loading units" /> : <p className="p-2 text-sm text-foreground-600">No units found for this course.</p>)}
         {canEdit && selectedCourse && <button type="button" onClick={() => setEditingHours(true)} className="mt-3 text-xs font-semibold text-primary-700 dark:text-primary-300">Edit course hours</button>}
       </section>
       <section aria-label="Unit workspace" className="min-w-0 rounded-2xl border border-background-200 bg-background-50 shadow-sm sm:col-span-2 xl:col-span-1">
-        {unitPanel ?? <p className="p-10 text-center text-sm text-foreground-600">{loading ? "Loading unit resources…" : "Select a unit to manage its resources."}</p>}
+        {unitPanel ?? (loading ? <LoadingState variant="panel" label="Loading unit resources" /> : <p className="p-10 text-center text-sm text-foreground-600">Select a unit to manage its resources.</p>)}
       </section>
     </div>
   </div>;
@@ -477,14 +478,14 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     {dialogs}
     {loadError}
     <section className={"min-w-0" + (draft ? " hidden" : "")}>
-      {!selectedCourse ? <p className="py-20 text-center text-sm text-foreground-500">{loading ? "Loading…" : "Select a course."}</p> : <>
+      {!selectedCourse ? (loading ? <LoadingState variant="table" rows={6} columns={5} label="Loading units" /> : <p className="py-20 text-center text-sm text-foreground-500">Select a course.</p>) : <>
       {(() => {
         const units = details.find(d => d.course.id === selectedCourse.id)?.units ?? [];
         const active = units.filter(u => u.isActive);
         const slit = active.reduce((sum, u) => sum + (hoursOf(u)?.slitHours ?? 0), 0);
         const review = active.some(u => hoursOf(u) && !hoursOf(u)?.confirmed);
         return <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-foreground-700">{loading ? "Loading units…" : <>
+          <p className="text-sm text-foreground-700">{loading ? <LoadingState variant="inline" label="Loading units" /> : <>
             <b>{active.length}</b> active unit{active.length === 1 ? "" : "s"} · {active.filter(u => u.unitType === "core").length} core · {active.filter(u => u.unitType === "elective").length} elective
             · {active.reduce((sum, u) => sum + (u.nominalHours ?? 0), 0).toLocaleString()} nominal hrs · {slit.toLocaleString()} RTO hrs
             {review ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">hours to review</span> : null}</>}</p>
@@ -547,7 +548,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
             <button type="button" disabled={hourSaving} onClick={() => void saveTypedHours()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{hourSaving ? "Saving…" : "Save hours"}</button>
           </span>
         </div> : null}
-        {loading ? <p className="py-10 text-center text-sm text-foreground-500">Loading units…</p> : !filtered.length ? <p className="py-10 text-center text-sm text-foreground-500">{rows.some(r => r.course.id === courseId) ? "No matching units." : "No units yet. Use Add units to pick them from Training.gov.au."}</p> : null}
+        {loading ? <LoadingState variant="table" rows={6} columns={5} label="Loading units" /> : !filtered.length ? <p className="py-10 text-center text-sm text-foreground-500">{rows.some(r => r.course.id === courseId) ? "No matching units." : "No units yet. Use Add units to pick them from Training.gov.au."}</p> : null}
       </div>; })()}
       {pageCount > 1 ? <div className="mt-3 flex items-center justify-between text-xs text-foreground-500">
         <span>{((currentPage-1)*PAGE+1) + "–" + Math.min(currentPage*PAGE,filtered.length) + " of " + filtered.length}</span>

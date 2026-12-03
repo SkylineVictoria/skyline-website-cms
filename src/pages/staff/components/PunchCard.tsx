@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { getTimeStatus, punch, type PunchKind, type TimeStatus } from "@/lib/hrmsApi";
 import { FLAG_LABEL, PUNCH_LABEL, STATE_LABEL, elapsedLabel, fmtDate, fmtTime, minutesToHm, tzAbbrev } from "@/lib/hrTime";
@@ -38,7 +39,8 @@ export default function PunchCard({ onChange }: { onChange?: () => void } = {}) 
   return (
     <div data-testid="my-hr-punch">
       {error ? <p role="alert" className={`mb-3 ${ALERT}`} data-testid="punch-error">{error}</p> : null}
-      {!status ? <p className="text-sm text-foreground-600">Loading…</p> : (
+      {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+      {!status ? (error ? null : <LoadingState variant="panel" rows={2} label="Loading your punch status" />) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>

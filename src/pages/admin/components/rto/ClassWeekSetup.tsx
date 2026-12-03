@@ -5,6 +5,7 @@
 // split, where any hour can be clicked and class times added by hand. Create classes saves the week (rto_course_flow batch_setup)
 // and creates the dated classes inside the intake's unit dates (rto_class_sessions_generate).
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { onRules, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { Link } from "react-router-dom";
 import { Button, Modal, Select } from "@/pages/admin/components/ui";
@@ -608,7 +609,7 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
     </div>
   );
 
-  if (!detail && !error) return <p className="text-sm text-foreground-500">Loading…</p>;
+  if (!detail && !error) return <LoadingState variant="panel" rows={5} label="Loading the class" />;
   return (
     <div className="space-y-4">
       <nav aria-label="Timetable steps" className="flex flex-wrap gap-2">

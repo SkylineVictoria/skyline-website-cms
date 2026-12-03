@@ -1,3 +1,4 @@
+import LoadingState from "@/components/ui/LoadingState";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { officeUseForEnrolment, awaitingLabel, doneLabel, exceptionBadges, type OfficeUseRow, type UnitException } from "@/pages/admin/lib/officeUse";
@@ -126,7 +127,6 @@ export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded
     && (!term || [r.studentName, r.usi, r.email, r.studentNumber, r.courseCode, r.courseName, r.qualification?.coeNumber, r.qualification?.voeNumber]
       .some((v) => (v ?? "").toLowerCase().includes(term))));
   const current = rows?.find((r) => r.id === selected);
-  const loadingText = "Loading the list…";
   // rule-policy: technical enrolment-table An open task opens its enrolment when it has one, else its student.
   const taskTarget = (item: OpenQualificationTask) => item.enrolmentId ?? "";
   // rule-policy: technical enrolment-table Shows the task the database raised: its title, detail and the date it is for.
@@ -162,7 +162,8 @@ export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Qualification / Enrolment</h1>
           </>}
-          <p className="mt-1 text-sm text-foreground-600">{rows ? `${total} enrolment${total === 1 ? "" : "s"}` : "Loading…"} · every student's course, status, units and next step in one place.</p>
+          {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+          <p className="mt-1 text-sm text-foreground-600">{rows ? `${total} enrolment${total === 1 ? "" : "s"}` : <LoadingState variant="inline" label="Loading enrolments" />} · every student's course, status, units and next step in one place.</p>
         </div>
       </header>
 
@@ -238,7 +239,7 @@ export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded
           }}><i className="ri-arrow-left-line" aria-hidden="true" /> Back to the list</button>
           <EnrolmentDetail key={selected} id={selected} row={current} onChanged={load} />
         </div>
-        : !rows ? <p className="rounded-xl border border-background-200 bg-background-50 p-6 text-center text-sm text-foreground-500">{loadingText}</p>
+        : !rows ? <div className="rounded-xl border border-background-200 bg-background-50 p-3"><LoadingState variant="table" rows={8} columns={6} label="Loading the list" /></div>
         : <EnrolmentsTable rows={shown.map((r) => ({ ...r, toneClass: qualificationTone(r.status) }))} onOpen={openRow} />)}
     </div>
   );
@@ -370,7 +371,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false }: { id: s
         {tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => selectTab(item.id)}
           className={`-mb-px border-b-2 px-3 py-1.5 text-sm font-semibold ${tab === item.id ? "border-primary-500 text-primary-800" : "border-transparent text-foreground-600 hover:bg-background-100"}`}>{item.label}</button>)}
       </div>
-      {!q ? (error ? null : <p className="text-sm text-foreground-500">Loading…</p>) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} qualification={q} extra={extra} onStartReturn={() => setReturning(true)} onChanged={(msg) => void refresh(msg)} /> : null}{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
+      {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+      {!q ? (error ? null : <LoadingState variant="panel" rows={4} label="Loading the enrolment" />) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} qualification={q} extra={extra} onStartReturn={() => setReturning(true)} onChanged={(msg) => void refresh(msg)} /> : null}{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
         : tab === "details" ? <div className="space-y-3">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             {([
@@ -1096,7 +1098,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
               <p className="font-semibold text-foreground-900">{u.name}{missOf(u.unitId) ? <span className="font-normal text-red-700"> · {hrs(missOf(u.unitId)!.missedHours)} missed</span> : null}</p>
             </div>
             <p className="rounded-md bg-background-100 px-3 py-2 text-xs">Now: <b>{u.state === "placed" ? `${u.label} · ${fmtD(u.start)} – ${fmtD(u.end)}` : "not in a class"}</b></p>
-            {opts === null ? <p className="text-xs text-foreground-500">Loading…</p> : <>
+            {opts === null ? <LoadingState variant="list" rows={3} label="Loading the options" /> : <>
               {u.regularStart && u.label !== "Regular" ? <button type="button" className={choice} disabled={busy} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>
                 <span><b>Back to Regular</b><span className="block text-xs text-foreground-600">{fmtD(u.regularStart)} – {fmtD(u.regularEnd)}</span></span><i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
               {nextRegular ? <button type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, nextRegular)}>

@@ -2,14 +2,12 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { hadSession, loginUrl } from "@/lib/loginRouting";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import PortalLayout from "@/pages/agency/components/PortalLayout";
+import LoadingState from "@/components/ui/LoadingState";
 
 function WorkspaceLoader() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background-100">
-      <div className="flex flex-col items-center gap-3 text-center" aria-live="polite">
-        <i className="ri-loader-4-line animate-spin text-2xl text-primary-600" aria-hidden="true" />
-        <p className="text-sm text-foreground-600">Loading your workspace&hellip;</p>
-      </div>
+      <LoadingState variant="spinner" label="Loading your workspace" />
     </div>
   );
 }

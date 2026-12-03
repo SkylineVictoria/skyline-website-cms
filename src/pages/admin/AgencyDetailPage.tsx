@@ -1,4 +1,5 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, PageHeader, TextInput } from "@/pages/admin/components/ui";
@@ -71,7 +72,7 @@ export default function AgencyDetailPage() {
     }
   };
 
-  if (loading && !agency) return <p className="p-6 text-sm text-foreground-600">Loading agency&hellip;</p>;
+  if (loading && !agency) return <LoadingState variant="page" label="Loading agency" className="p-6" />;
   if (!agency) {
     return (
       <div>

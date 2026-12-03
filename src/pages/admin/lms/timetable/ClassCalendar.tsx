@@ -1,4 +1,5 @@
 // Every class as a month, week or day calendar, with filters (course › intake, trainer, room, student) and a class's details.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Modal, Select } from "@/pages/admin/components/ui";
@@ -162,7 +163,7 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
         <Button size="sm" variant="outline" onClick={() => setAnchor(todayIso())}>Today</Button>
         <Button size="sm" variant="outline" onClick={() => step(1)} aria-label="Next"><i className="ri-arrow-right-s-line" aria-hidden="true" /></Button>
         <h3 className="ml-1 font-heading text-lg font-semibold text-foreground-950">{title}</h3>
-        <span className="ml-auto text-sm text-foreground-500">{classes ? `${classes.length} class${classes.length === 1 ? "" : "es"}` : "Loading…"}{clash.size ? ` · ${clash.size} in a clash` : ""}</span>
+        <span className="ml-auto text-sm text-foreground-500">{classes ? `${classes.length} class${classes.length === 1 ? "" : "es"}` : <LoadingState variant="inline" label="Loading classes" />}{clash.size ? ` · ${clash.size} in a clash` : ""}</span>
       </div>
 
       {showFilters && people ? (
@@ -255,7 +256,7 @@ export function ClassDetails({ c, clash, onClose, onChanged }: { c: CalClass; cl
         {row("Attendance", c.attendance ? (c.attendance === "final" ? "Final register" : `Register ${c.attendance}`) : c.date <= todayIso() ? "Not marked yet" : "Not due yet")}
       </dl>
       <h4 className="mb-2 mt-4 text-sm font-semibold text-foreground-900">Students in this class {students ? `(${students.length})` : ""}</h4>
-      {error ? <p className="text-sm text-red-700">{error}</p> : !students ? <p className="text-sm text-foreground-500">Loading…</p>
+      {error ? <p className="text-sm text-red-700">{error}</p> : !students ? <LoadingState variant="list" rows={4} label="Loading students" />
         : students.length ? <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
           {students.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">

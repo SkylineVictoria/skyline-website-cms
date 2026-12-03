@@ -1,3 +1,4 @@
+import LoadingState, { type LoadingVariant } from "@/components/ui/LoadingState";
 import { Toast, ToastAction, ToastContext, useToast } from "./toastContext";
 import {
   createContext,
@@ -536,22 +537,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 /* -------------------------------------------------------- Loading / Error */
 
-export function AdminLoading({ label = "Loading your content…" }: { label?: string }) {
-  return (
-    <div aria-busy="true" aria-live="polite">
-      <div className="mb-6 h-9 w-56 animate-pulse rounded-md bg-background-200" />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="h-[92px] animate-pulse rounded-card bg-background-200" />
-        ))}
-      </div>
-      <div className="mt-6 grid grid-cols-1 gap-5 xl:grid-cols-3">
-        <div className="h-64 animate-pulse rounded-card bg-background-200" />
-        <div className="h-64 animate-pulse rounded-card bg-background-200 xl:col-span-2" />
-      </div>
-      <p className="mt-4 text-center text-sm text-foreground-500">{label}</p>
-    </div>
-  );
+// LOADING-STATES (owner 2026-12-03): the shared LoadingState (skeleton after ~200 ms); a whole page by default.
+// rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+export function AdminLoading({ label = "Loading your content…", variant = "page", rows }: { label?: string; variant?: LoadingVariant; rows?: number }) {
+  return <LoadingState variant={variant} label={label} rows={rows} />;
 }
 
 export function AdminError({ message, onRetry }: { message?: string; onRetry: () => void }) {

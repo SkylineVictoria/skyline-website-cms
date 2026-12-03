@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { Button, Field, Modal, Select, TextArea, TextInput } from "../ui";
 import PdfPages from "@/components/signing/PdfPages";
@@ -176,7 +177,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
           <Select value={subjectType} disabled={!!preset} onChange={(e) => { setSubjectType(e.target.value as typeof subjectType); setSubjectId(""); setQuery(""); setTemplateId(""); }}>
             <option value="">Nobody in particular</option><option value="student">A student</option><option value="employee">An employee</option><option value="agent">An agent</option><option value="agency">An agency</option></Select></Field>
         {subjectType && (subjectId ? <div className="text-sm"><p className="mb-1.5 text-label font-medium text-foreground-800">{SUBJECT_LABEL[subjectType]}</p>
-          <p className="rounded-md border border-background-300 px-3 py-2">{subject?.name ?? preset?.name ?? "Loading…"}{subject?.email ? ` · ${subject.email}` : ""}{!preset && <button type="button" className="ml-3 text-primary-700 underline" onClick={() => { setSubjectId(""); setSubject(null); }}>Change</button>}</p></div>
+          <p className="rounded-md border border-background-300 px-3 py-2">{subject?.name ?? preset?.name ?? <LoadingState variant="inline" />}{subject?.email ? ` · ${subject.email}` : ""}{!preset && <button type="button" className="ml-3 text-primary-700 underline" onClick={() => { setSubjectId(""); setSubject(null); }}>Change</button>}</p></div>
           : <div><Field label={`Find the ${SUBJECT_LABEL[subjectType].toLowerCase()}`}><TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder={subjectType === "agency" ? "Business name, ABN or code" : "Name or email"} data-testid="subject-search" /></Field>
             {matches.length > 0 && <ul className="mt-1 max-h-40 overflow-y-auto rounded-md border border-background-300 text-sm">{matches.map((m) => <li key={m.id}><button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-100" onClick={() => setSubjectId(m.id)}>{m.name} · {m.email}</button></li>)}</ul>}</div>)}
       </section>
@@ -191,7 +192,8 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
           No active templates for {subjectType ? SUBJECT_PLURAL[subjectType] : "signing"} — create one in <a href="/admin/signing/templates" className="font-semibold underline">Templates</a>.</p> : null}
         {fromApplication && <section className="space-y-2 rounded-md border border-background-300 p-3" data-testid="compose-application">
           <p className="text-sm text-foreground-700">{template!.name} is filled from one of {subject?.name ?? "the student"}&apos;s applications (course, intake, fees). It is prepared and sent as an offer letter, exactly as from Applications › Send offer letter.</p>
-          <Field label="Application" required>{applications === null ? <p className="text-sm text-foreground-500">Loading the student&apos;s applications…</p>
+          {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+          <Field label="Application" required>{applications === null ? <LoadingState variant="list" rows={2} label="Loading the student's applications" />
             : applications.length === 0 ? <p className="text-sm text-amber-800" data-testid="compose-no-applications">This student has no application yet. Start one in Applications first.</p>
             : <Select value={applicationId} onChange={(e) => setApplicationId(e.target.value)} data-testid="compose-application-select"><option value="">Choose an application</option>
               {applications.map((a) => <option key={a.id} value={a.id}>{[a.reference || "Draft", a.courses.map((c) => c.code || c.title).filter(Boolean).join(", "), a.intake ? `Intake ${a.intake}` : "", a.status.replace(/_/g, " ")].filter(Boolean).join(" · ")}</option>)}</Select>}</Field>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -52,7 +53,7 @@ export default function OtherFeesSettings() {
       <h2 className="font-heading text-base font-semibold text-foreground-950">Other fees and charges</h2>
       <p className="mt-1 text-sm text-foreground-500">The table on the offer letter’s “Other fees and charges” page, in this order. Leave the amount blank to print “Free”.</p>
       {error ? <p role="alert" className="mt-3 text-sm text-primary-700">{error}</p> : null}
-      {rows === null ? <p className="mt-3 text-sm text-foreground-500">Loading…</p> : (
+      {rows === null ? <LoadingState variant="table" rows={3} label="Loading fees" className="mt-3" /> : (
         <div className="mt-3 space-y-2">
           {rows.map((r, i) => (
             <div key={r.id ?? `new-${i}`} className={`grid grid-cols-[2rem_minmax(0,1fr)_7rem_auto_auto] items-center gap-2 ${r.isActive ? "" : "opacity-60"}`}>

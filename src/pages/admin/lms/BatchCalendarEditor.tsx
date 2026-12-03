@@ -4,6 +4,7 @@
 // before ends, and term-break days are not counted (as public.course_master_layout does for the master). Up / down changes the order.
 // Started units keep their start; finished units keep their weeks. Save sends the changed units (public.batch_calendar_save): the server
 // checks them and lays the batch's classes out again from tomorrow. Read only (canEdit false): the dates as they are.
+import LoadingState from "@/components/ui/LoadingState";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { LOAD_HOURS, shortDate } from "@/pages/admin/lib/rto";
@@ -183,7 +184,7 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
     await load(); onSaved?.();
   };
 
-  if (!cal) return <p className="py-6 text-center text-sm text-foreground-500">{error || "Loading the calendar…"}</p>;
+  if (!cal) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={5} columns={6} label="Loading the calendar" />;
   const maxWeek = LOAD_HOURS.voe;
   const cycles = Object.entries(plans).sort((a, b) => a[1].start.localeCompare(b[1].start));
   const finishedCycle = (p: Plan) => p.order.every((o) => rowById.get(o.id)?.finished);

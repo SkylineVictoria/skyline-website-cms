@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Select } from "@/pages/admin/components/ui";
 import { cancelOptionalHoliday, myOptionalHolidays, pickOptionalHoliday, type MyOptionalHolidays } from "@/lib/hrmsApi";
 import { LEAVE_STATUS_LABEL, fmtDate, isoToday } from "@/lib/hrTime";
@@ -43,7 +44,8 @@ export default function OptionalHolidays() {
       </div>
       {error ? <p role="alert" className={`mt-3 ${ALERT}`} data-testid="my-optional-error">{error}</p> : null}
       {notice ? <p role="status" className={`mt-3 ${NOTICE}`} data-testid="my-optional-notice">{notice}</p> : null}
-      {!data ? <p className="mt-3 text-sm text-foreground-600">Loading…</p> : data.holidays.length ? (
+      {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
+      {!data ? (error ? null : <LoadingState variant="list" label="Loading your optional holidays" className="mt-3" />) : data.holidays.length ? (
         <ul className="mt-3 divide-y divide-background-200" data-testid="my-optional-list">
           {data.holidays.map((h) => {
             const r = h.request;

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
@@ -120,9 +121,9 @@ export default function ApplicationInvitePage() {
     <main className="flex min-h-screen items-center justify-center bg-background-100 px-5">
       <section className="w-full max-w-md space-y-4 rounded-card border border-background-200 bg-background-50 p-6" data-testid="application-invite">
         <h1 className="font-heading text-xl font-semibold">Your SLIT application</h1>
-        {authLoading || token === null || (token && !check) ? <p role="status">Checking your invitation…</p>
+        {authLoading || token === null || (token && !check) ? <LoadingState variant="spinner" label="Checking your invitation" />
           : !check?.valid ? <p>This invitation is invalid, expired, or no longer available. Open the newest SLIT application invitation from your email, or contact SLIT Admissions for a new link.</p>
-          : signedInAsInvited ? <p role="status">Opening your application…</p>
+          : signedInAsInvited ? <LoadingState variant="spinner" label="Opening your application" />
           : authUser ? (
             <>
               <p>You are signed in as {authUser.email}, but this invitation is for {check.email}.</p>

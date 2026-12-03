@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import {
@@ -46,7 +47,7 @@ export default function TicketView({ id, backTo }: { id: string; backTo: string 
   const open = (path: string) => { openTicketFile(path).catch((e) => setActionError(e instanceof Error ? e.message : "The file could not be opened.")); };
 
   if (error) return <div><p role="alert" className="text-sm text-red-700">{error}</p><Link to={backTo} className="mt-3 inline-block text-sm font-semibold text-primary-700 underline">Back to tickets</Link></div>;
-  if (!data) return <p className="text-sm text-foreground-600">Loading ticket&hellip;</p>;
+  if (!data) return <LoadingState variant="panel" rows={6} label="Loading ticket" />;
   const t = data.ticket;
   const field = "rounded-md border border-background-300 px-2 py-1.5 text-sm";
 

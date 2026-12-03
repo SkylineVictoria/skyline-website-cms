@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button, EmptyState, Field, Modal, TextInput } from "@/pages/admin/components/ui";
@@ -43,7 +44,7 @@ export default function CommunicationTeams() {
           </label>
         </div>
         <div className="flex-1 overflow-y-auto">
-          {busy ? <p role="status" className="p-4 text-sm">Loading teams…</p>
+          {busy ? <LoadingState variant="list" label="Loading teams" className="p-2" />
             : error ? <p role="alert" className="p-4 text-sm">Could not load teams: {error}</p>
             : teams.length === 0 ? <div className="p-4"><EmptyState icon="ri-team-line" title="No teams yet" description="Create a team, for example Admissions or Trainers, and choose its members." /></div>
             : <ul>{teams.map((t) => (
@@ -104,7 +105,7 @@ export function TeamChat({ id, onBack, onManage, onChanged, compact = false }: {
   };
 
   if (error) return <p role="alert" className="rounded-xl border border-red-300 p-4">Could not load the team: {error}</p>;
-  if (!thread) return <p role="status" className="p-4">Loading team…</p>;
+  if (!thread) return <LoadingState variant="panel" rows={5} label="Loading team" className="p-4" />;
   return (
     <div className={compact ? "flex h-full min-h-0 flex-col bg-background-50" : "flex min-h-[60vh] flex-col rounded-xl border border-background-200 bg-background-50"}>
       <header className="flex flex-wrap items-center gap-3 border-b border-background-200 p-3">
@@ -148,7 +149,7 @@ export function TeamEditor({ initial, archived, onClose, onSaved }: { initial: E
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description);
   const [members, setMembers] = useState<string[]>(initial.memberIds);
-  const [staff, setStaff] = useState<Staff[]>([]);
+  const [staff, setStaff] = useState<Staff[] | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { void supabase.rpc("comm_staff_options").then(({ data }) => setStaff((data ?? []) as Staff[])); }, []);
   const toggle = (id: string) => setMembers((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
@@ -183,7 +184,7 @@ export function TeamEditor({ initial, archived, onClose, onSaved }: { initial: E
           <legend className="mb-1.5 text-label font-medium text-foreground-800">Members</legend>
           {initial.id === null ? <p className="mb-2 text-xs text-foreground-500">You are added automatically.</p> : null}
           <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-background-200 p-2">
-            {staff.length === 0 ? <p className="text-sm text-foreground-500">Loading staff…</p> : staff.map((s) => (
+            {staff === null ? <LoadingState variant="list" rows={3} label="Loading staff" /> : staff.map((s) => (
               <label key={s.id} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-background-100">
                 <input type="checkbox" className="h-4 w-4" checked={members.includes(s.id)} onChange={() => toggle(s.id)} />
                 <span className="flex-1">{s.name}</span><span className="text-xs text-foreground-500">{s.role}</span>
@@ -224,7 +225,7 @@ function MicrosoftTeamsLink({ teamId, connected, host, disabled, onChanged }: { 
     <fieldset disabled={disabled || busy} className="rounded-lg border border-background-200 p-3">
       <legend className="px-1 text-label font-medium text-foreground-800"><i className="ri-microsoft-line mr-1" aria-hidden="true" />Microsoft Teams</legend>
       <p className="mb-2 text-sm text-foreground-600">Copy this team's messages into a Microsoft Teams channel. Channels are added in <Link className="font-medium text-primary-700 underline" to="/admin/integrations">Integrations › Microsoft Teams channels</Link>. Replies in Teams don't come back here.</p>
-      {channels === null ? <p className="text-sm text-foreground-500">Loading channels…</p> : channels.length === 0 ? (
+      {channels === null ? <LoadingState variant="list" rows={2} label="Loading channels" /> : channels.length === 0 ? (
         <p className="text-sm text-foreground-700">No Microsoft Teams channels are connected yet. Add them in Integrations first.</p>
       ) : (
         <div className="flex flex-wrap gap-2">

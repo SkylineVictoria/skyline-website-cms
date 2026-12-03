@@ -2,6 +2,7 @@
 // "the teacher just clicks a button and it's done"; the mock-up approved: "make it a vertical view as other pages and give it a link on the
 // menu"). Courses › Batches › Units › the unit's class days (Class done) and its students (hours delivered to each, unit state).
 // The hours come from the timetable (each class's planned length); nothing is typed. Admin / RTO Manager see every batch, a trainer their own.
+import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, FourColumn, Pick } from "@/pages/admin/lms/FourColumn";
@@ -53,12 +54,13 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [loaded, setLoaded] = useState(false);
 
   const loadOverview = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("delivery_overview");
     if (e) { setError(e.message); return; }
     const list = (data ?? []) as CourseRow[];
-    setCourses(list);
+    setCourses(list); setLoaded(true);
     setCourseId((c) => c && list.some((x) => x.id === c) ? c : list[0]?.id ?? "");
   }, []);
   useEffect(() => { void loadOverview(); }, [loadOverview]);
@@ -114,7 +116,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
           <div className="flex items-center justify-between gap-2"><span className="font-semibold">{c.code}</span>
             {c.batches.reduce((n, b) => n + b.toMark, 0) ? <span className={`${tag} bg-amber-100 text-amber-900`}>{c.batches.reduce((n, b) => n + b.toMark, 0)} to mark</span> : null}</div>
           <div className="truncate text-xs text-foreground-500">{c.name}</div></Pick>)}
-        {!shownCourses.length ? <p className="p-2 text-sm text-foreground-500">No batches with classes yet.</p> : null}
+        {!loaded ? (error ? null : <LoadingState variant="list" rows={6} label="Loading courses" />) : !shownCourses.length ? <p className="p-2 text-sm text-foreground-500">No batches with classes yet.</p> : null}
       </Column>
       <Column n={2} title="Batches">
         {(course?.batches ?? []).map((b) => <Pick key={b.id} active={b.id === batchId} onClick={() => { setBatchId(b.id); setNotice(""); setError(""); }}>

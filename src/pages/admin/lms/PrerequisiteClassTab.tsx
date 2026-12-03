@@ -1,6 +1,7 @@
 // A course's Prerequisite class: late joiners who missed a prerequisite unit are assigned to it for those units (their catch-up
 // dates), then join their intake's group at the next regular unit. Staff set its trainer, room and weekly class times here.
 // Data: prereq_class_admin (migration 20261119173527_prerequisite_class).
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
@@ -56,7 +57,7 @@ export default function PrerequisiteClassTab({ courseId, canEdit }: { courseId: 
     finally { setBusy(false); }
   };
 
-  if (!data && !error) return <p className="text-sm text-foreground-500">Loading…</p>;
+  if (!data && !error) return <LoadingState variant="panel" label="Loading the prerequisite class" />;
   return (
     <div className="space-y-5">
       <div className="rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm text-foreground-800">

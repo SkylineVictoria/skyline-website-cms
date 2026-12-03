@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { Card } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -52,7 +53,7 @@ export default function StudentTimelinePanel({ studentId }: { studentId: string 
           ))}
         </div>
       </div>
-      {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : rows === null ? <p className="text-sm text-foreground-500">Loading timeline…</p>
+      {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : rows === null ? <LoadingState variant="list" label="Loading timeline" />
         : !shown.length ? <p className="text-sm text-foreground-500">Nothing here yet.</p> : (
           <>
             <ol className="relative ml-3 border-l border-background-200">

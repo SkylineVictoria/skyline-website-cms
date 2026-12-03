@@ -1,6 +1,7 @@
 // LMS › Courses › a course › Weekly TimeTable (owner, 2026-11-20): the weekly timetable made for each of the course's intakes
 // (rooms, trainers and class times from the intake's Select weekly timetable), Monday to Sunday, read only. "Change" opens the
 // intake. The late joiners' (prerequisite) class setup stays below it.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { DAYS, loadIntakeLoads, rto, shortDate, type BatchSession, type IntakeDetail, type RtoIntake, type StaffOption, type StudyLoad } from "@/pages/admin/lib/rto";
@@ -46,7 +47,8 @@ export default function CourseWeeklyTimetable({ courseId, intakes, canEdit }: { 
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!open.length ? <div className="rounded-xl border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">
       No intake yet. The weekly timetable is made with the intake (new course wizard, steps 5–7).</div>
-      : !weeks ? <p className="text-sm text-foreground-500">Loading the weekly timetables…</p>
+      // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
+      : !weeks ? <LoadingState variant="table" rows={4} columns={6} label="Loading the weekly timetables" />
       : open.map((i) => {
         const list = [...(weeks[i.id] ?? [])].sort((a, b) => a.weekday - b.weekday || a.startTime.localeCompare(b.startTime));
         return <section key={i.id} className="overflow-hidden rounded-xl border border-background-200 bg-background-50">
@@ -101,7 +103,7 @@ export function DailyTimetableTab({ courseId, intakes, canEdit, load }: { course
     void loadIntakeLoads(courseId).then(m => { if (live) setLoads(m); }).catch(() => { if (live) setLoads({}); });
     return () => { live = false; };
   }, [courseId, intakes.length]);
-  if (!loads) return <p className="text-sm text-foreground-500">Loading the timetables…</p>;
+  if (!loads) return <LoadingState variant="table" rows={4} columns={6} label="Loading the timetables" />;
   const mine = intakes.filter(i => (loads[i.id] ?? "coe") === load);
   const name = load === "coe" ? "CoE" : "VoE";
   if (!mine.some(i => i.status !== "closed")) return <p className="rounded-lg border border-background-200 bg-background-100/60 px-3 py-4 text-sm text-foreground-600">

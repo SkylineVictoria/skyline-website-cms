@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 
 interface PageInfo { number: number; width: number; height: number }
 type PdfDocument = { numPages: number; getPage(n: number): Promise<PdfPage> };
@@ -53,7 +54,7 @@ export default function PdfPages({ source, overlay, onLoaded, maxWidth = 900, zo
 
   return <div ref={host} className={`w-full ${zoom > 1 ? "overflow-x-auto" : ""}`}>
     {error && <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>}
-    {!error && !pages.length && <p role="status" className="p-6 text-center text-sm text-foreground-600">Loading the document…</p>}
+    {!error && !pages.length && <LoadingState variant="spinner" label="Loading the document" className="p-6" />}
     {doc && width > 0 && pages.map((page) => {
       const size = { width, height: width * page.height / page.width };
       return <div key={page.number} data-pdf-page={page.number} className="relative mx-auto mb-4 border border-background-300 bg-white shadow-sm" style={size}>

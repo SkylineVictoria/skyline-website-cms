@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { formatSignedAt } from "@/lib/signedTime";
 import SignaturePad from "@/components/signing/SignaturePad";
@@ -92,7 +93,7 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
     );
   }
 
-  if (!view) return error ? <p role="alert" className={ALERT}>{error}</p> : <p className="text-sm text-foreground-600" role="status">Opening your offer…</p>;
+  if (!view) return error ? <p role="alert" className={ALERT}>{error}</p> : <LoadingState variant="panel" label="Opening your offer" />;
 
   const signed = Boolean(view.offer.signedAt);
   const declineForm = (
@@ -138,7 +139,7 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
         {pdfUrl ? (
           <iframe title={signed ? "Signed offer letter" : "Offer letter"} src={pdfUrl} referrerPolicy="no-referrer" className="mt-3 h-[70vh] w-full rounded-md border border-background-200 bg-background-100" />
         ) : (
-          <p className="mt-3 text-sm text-foreground-600" role="status">Loading the letter…</p>
+          error ? null : <LoadingState variant="spinner" label="Loading the letter" className="mt-3" />
         )}
         <button type="button" onClick={() => loadPdf(view)} className="mt-2 cursor-pointer text-xs text-foreground-600 hover:text-foreground-900">Letter not showing? Load it again</button>
       </section>

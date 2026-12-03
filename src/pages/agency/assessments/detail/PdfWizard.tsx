@@ -14,6 +14,7 @@ import { inSwitchView } from "@/lib/viewAs";
 import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
 import type { PdfSignature } from "@/lib/assessment/pdfTemplate/api";
 import type { Responses } from "@/lib/assessment/types";
+import LoadingState from "@/components/ui/LoadingState";
 
 /**
  * ASM-PDF-TEMPLATE phase 2 (owner 2026-11-26), redesigned by ASM-QUESTION-TEXT (owner 2026-11-27): the student answers on the workbook
@@ -164,8 +165,7 @@ export default function PdfWizard({ template, pdfBytes, responses, onChange, sav
         </div> : null}
         <main className="min-w-0 space-y-5">
           {error ? <p role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</p> : null}
-          {!pdf && !error ? <div role="status" className={`${CARD} space-y-3`} aria-label="Opening your workbook"><p className="text-base text-foreground-600">Opening your workbook…</p>
-            <div className="h-4 w-10/12 animate-pulse rounded-full bg-background-200" /><div className="h-4 w-7/12 animate-pulse rounded-full bg-background-200" /></div> : null}
+          {!pdf && !error ? <div className={CARD}><LoadingState variant="panel" label="Opening your workbook" /></div> : null}
           {pdf ? <div key={step.id} className={STEP_IN}>
             {/* // rule-policy: technical asm-resubmission-carry ASM-RESUBMISSION-CARRY (owner 2026-11-30): implements the approved resubmission rule (Satisfactory carried and locked, Not Satisfactory open, a reset round fresh); no configurable value. */}
             <StepView step={step} template={template} pdf={pdf} a={a} record={record} recordValue={recordValue} setValue={setValue} setChoice={setChoice}
@@ -483,7 +483,7 @@ function DeclSign({ slot, signed, onSign, where }: { slot: string; signed: PdfSi
   const [err, setErr] = useState("");
   // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view sees whether the student signed, never a pad or a Sign button.
   const viewing = inSwitchView();
-  useEffect(() => { if (viewing) return; let off = false; void mySignature().then((s) => { if (!off) setSaved(s.signaturePng); }); return () => { off = true; }; }, [signed, viewing]);
+  useEffect(() => { if (viewing) return; let off = false; void mySignature().then((s) => { if (!off) setSaved(s.signaturePng); }, () => { if (!off) setSaved(null); }); return () => { off = true; }; }, [signed, viewing]);
   const sign = (v: SignatureValue | null) => { setBusy(true); setErr(""); void onSign(v).catch((e) => setErr(e instanceof Error ? e.message : "Not signed.")).finally(() => setBusy(false)); };
   if (signed) return <div className="rounded-xl border border-green-200 bg-green-50 p-3" data-testid="signed" data-slot={slot}>
     <p className="text-sm font-semibold text-green-800"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />Signed by {signed.signerName} on {fmtDay(signed.signedAt)}</p>
@@ -491,7 +491,7 @@ function DeclSign({ slot, signed, onSign, where }: { slot: string; signed: PdfSi
     <p className="mt-1 text-xs text-green-800">Printed on the signature line ({where}) with this date.</p>
   </div>;
   if (viewing) return <SwitchViewSignStatus />;
-  if (saved === undefined) return <p className="text-sm text-foreground-500">Loading your signature…</p>;
+  if (saved === undefined) return <LoadingState variant="spinner" label="Loading your signature" />;
   return <div className="space-y-2" data-testid="sign-declaration" data-slot={slot}>
     <p className="text-sm text-foreground-700">By signing you agree with the declaration above.</p>
     {saved ? <div className="flex flex-wrap items-center gap-3"><SignatureImage png={saved} className="rounded-lg border border-background-200 bg-white px-2" />

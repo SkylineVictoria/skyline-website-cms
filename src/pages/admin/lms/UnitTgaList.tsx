@@ -1,5 +1,6 @@
 // A course's units with the training.gov.au content Sync stored: release, application, prerequisites, supersession,
 // and the elements / performance criteria / evidence / conditions / foundation skills in asm_unit_elements.
+import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { RtoUnit } from "@/pages/admin/lib/rto";
@@ -27,7 +28,7 @@ export function UnitDetail({ unitId }: { unitId: string }) {
       error: info.error ? "Unit details need the database update (migration 20261115140000)." : "" })).then(() => undefined);
     return () => { live = false; };
   }, [unitId]);
-  if (!state) return <p className="py-2 text-xs text-foreground-500">Loading…</p>;
+  if (!state) return <LoadingState variant="list" rows={3} label="Loading units" />;
   const { info, rows, error } = state;
   const elements = rows.filter(row => row.kind === "element");
   const criteria = (id: string) => rows.filter(row => row.kind === "performance_criterion" && row.parent_id === id);

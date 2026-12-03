@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
 import { CATEGORY_LABEL, PRIORITY_LABEL, STATUS_CLASS, STATUS_LABEL, listTickets, type TicketRow } from "@/lib/supportTickets";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -50,7 +51,7 @@ export default function TicketList({ linkTo, handler = false, reloadKey = 0 }: {
             className="w-full rounded-md border border-background-300 px-3 py-1.5 text-sm" />
         </form>
       </div>
-      {state === "loading" ? <p className="p-5 text-sm text-foreground-600">Loading tickets&hellip;</p>
+      {state === "loading" ? <LoadingState variant="list" label="Loading tickets" className="p-3" />
         : state === "error" ? <p role="alert" className="p-5 text-sm text-red-700">{error} <button type="button" className="underline" onClick={() => void load()}>Retry</button></p>
         : rows.length === 0 ? <p className="p-8 text-center text-sm text-foreground-600">No tickets here.</p>
         : (

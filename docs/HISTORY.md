@@ -6,6 +6,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### BATCH-DRAG-ORDER + BATCH-UNIT-DATES + NO-BATCH-LABEL (owner: "drag and drop like the master, change the unit number to move a unit, change start and end dates like the master"; "remove the calendar icons from CoE and VoE"; "it should be No batch")
+- Frontend only (highest migration still 20261203050000). BatchCalendarEditor (New batch / own calendar): rows drag by a grip handle, an Order box takes a typed place (Enter), with a hint bar above the table; refused when a started unit changes place or a unit comes before one it needs. Start / end date boxes per unit as on the master (end sets the unit's weeks; start moves the end of the unit before; the first unit's start is the cycle start).
+- Cohorts: the calendar icons on the CoE / VoE intakes are removed. Students list: the "No intake" badge and filter read "No batch".
+- Checks: type-check, lint, build, business rules, AVETMISS gate, 11 offline tests pass (test:e2e needs a running app, not run). Not tried in a browser.
+
+### ENROL-IN-BATCH (owner: "a student with no batch lands on Qualification; Enrol in batch should look good; no application drop-down; course read only; PreReq first, Regular only after it; no Catch-up here")
+- Frontend only. The student page always opens on Qualification. A student with no batch gets "Enrol in batch" (new EnrolInBatch.tsx, on intake_enrol_options / intake_enrol_student as the Cohorts Assign popup): the course read only from the application / aXcelerate qualification (a course picker only when none names one), the CoE / VoE badge, step 1 PreReq run (nothing preselected), step 2 Regular starts after that run ends (next 3 months, first preselected); Catch-up not offered; missing details link to Profile. The old Enrol in course stays at the bottom of Profile & applications.
+
 ### FRIENDLY-ERRORS + LAB-DRIFT (owner: Hours delivered showed "Could not find the function public.delivery_overview without parameters in the schema cache")
 - Cause: localhost:3001 pointed at the staff lab (.env.local LAB OVERRIDE, 2026-12-01), which was 17 migrations behind main; hosted has delivery_overview() (no parameters, jsonb, authenticated) as the page calls it, and answered 5 courses for an Admin (read-only check). No frontend call fix needed.
 - Lab caught up in place (data kept): 20261202240000 ... 20261203050000 applied in order with history rows; 20261202350000 / 20261202370000 had been run earlier under 20261202270000 / 20261202235000 (re-applied idempotently, the stale rows relabelled / removed); schema cache reloaded. `staff-lab.mjs status` lists missing repo / live/main migrations (exit 1), and every other lab command but up / down warns when the lab is behind.

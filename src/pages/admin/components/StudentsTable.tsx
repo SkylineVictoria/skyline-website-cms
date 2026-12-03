@@ -285,7 +285,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                           {row.name || <span className="italic text-foreground-500">Name not read from passport yet</span>}
                         </Link>
                         <PersonMessageIcon phone={row.phone} name={row.name} email={row.email} />
-                        {noIntake?.get(row.id) ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900" title={noIntakeWhy(noIntake.get(row.id)!)}>No intake</span> : null}
+                        {noIntake?.get(row.id) ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900" title={noIntakeWhy(noIntake.get(row.id)!)}>No batch</span> : null}
                         <p className="mt-0.5 text-xs text-foreground-600">{row.email || "No email"}</p>
                         {!draftsOnly && row.phone ? <p className="text-xs text-foreground-600">{formatPhone(row.phone)}</p> : null}
                         {!draftsOnly && (row.passportNumber || row.nationality) ? (

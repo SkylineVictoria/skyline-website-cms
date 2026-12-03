@@ -474,11 +474,7 @@ export default function CohortsPage() {
           return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={on(side === cal, side)}>
             <span className="flex items-center gap-1.5">{tag(side)}<span className="text-sm font-semibold text-foreground-950">{code}</span></span>
             <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
-          </button>
-            {/* MASTER-CALENDAR-ICON (owner, 2026-12-02: "a calendar icon that takes you to the master calendar"). */}
-            <Link to={`/admin/lms/master-calendar?course=${encodeURIComponent(courseId)}&load=${side}`} title={`Open the master ${side === "coe" ? "CoE" : "VoE"} calendar`}
-              aria-label={`Open the master ${side === "coe" ? "CoE" : "VoE"} calendar`}
-              className="absolute right-1.5 top-1.5 rounded p-0.5 text-foreground-500 hover:bg-background-100 hover:text-primary-700"><i className="ri-calendar-line" aria-hidden="true" /></Link></li>;
+          </button></li>;
         })}</ul>
         {canManage ? <div className="flex flex-col items-start gap-1 border-t border-background-200 px-2 py-2 text-[11px]">
           <button type="button" disabled={!!rolling} onClick={() => void rollAll()} title="Add the next cycles of the master calendars to the Regular and Prerequisite batches (18 months ahead)"

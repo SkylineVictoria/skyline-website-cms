@@ -152,7 +152,7 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
   const enrolledTodo = (items ?? []).filter(needsAttention).length;
   const chips = [
     { id: "attention", label: "Needs attention", count: enrolledTodo, on: attention, toggle: () => setParam("attention", attention ? "" : "1"), testid: "filter-attention" },
-    { id: "nointake", label: "No intake", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
+    { id: "nointake", label: "No batch", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
     ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => setParam("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
   ];
   const waiting = task ? (tasks[task.kind] ?? []).filter((x) => !x.enrolmentId) : [];
@@ -251,8 +251,9 @@ export default function StudentsWorkspace({ refreshKey = 0 }: { refreshKey?: num
                   <span className="font-semibold text-foreground-950">{nameOf(i) || <span className="italic text-foreground-500">Name not read from passport yet</span>}</span>
                   {e?.studentNumber ? <span className="ml-1 text-xs text-foreground-500">{e.studentNumber}</span> : null}
                   {s ? <span onClick={(ev) => ev.stopPropagation()}><PersonMessageIcon phone={s.phone} name={s.name} email={s.email} /></span> : null}
+                  {/* // rule-policy: technical no-batch-label 2026-12-03 owner (NO-BATCH-LABEL): the badge reads "No batch"; label only, no configurable value. */}
                   {e?.onCatchUp ? <span className="ml-1.5 rounded-full bg-sky-100 px-1.5 text-[11px] font-semibold text-sky-800">Catch-up</span> : null}
-                  {lone ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title={lone.reason === "not_placed" ? `enrolled${lone.course ? ` in ${lone.course}` : ""}, not placed in an intake` : "not enrolled in a course"}>No intake</span> : null}
+                  {lone ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" title={lone.reason === "not_placed" ? `enrolled${lone.course ? ` in ${lone.course}` : ""}, not placed in a batch` : "not enrolled in a course"}>No batch</span> : null}
                   <div className="truncate text-xs text-foreground-500">{s?.email || e?.email || ""}</div>
                 </td>
                 <td className="px-3 py-2 text-xs"><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>

@@ -1,0 +1,174 @@
+// ENROL-IN-BATCH (owner, 2026-12-03: "Enrol in batch should look good; no application drop-down; the course read only; Starts on shows the
+// upcoming Regular unit starts; with prerequisites the PreReq batch is picked first, and the Regular starts shown are only those after it
+// ends; a Catch-up batch can't be picked here"). The student page's enrol dialog, on the same data and call as the Cohorts "Assign batch"
+// popup (intake_enrol_options / intake_enrol_student): the student's calendar (CoE / VoE) is known, the course comes from their
+// application or aXcelerate qualification, and only Regular / PreReq batch starts are offered.
+import { useEffect, useMemo, useState } from "react";
+import { Button, Modal } from "@/pages/admin/components/ui";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { friendlyDbError } from "@/pages/admin/lib/rto";
+
+interface Start { date: string; end?: string; units: string }
+interface Side { groupId: string; courseId: string; calendar: "coe" | "voe"; regularStarts: Start[]; prereqStarts: Start[]; hasPrereq: boolean }
+interface Student { studentId: string; calendar: "coe" | "voe"; courses: string[]; applications: string[]; missing: string[];
+  chosen?: Record<string, { calendar: "coe" | "voe" | null; start: string | null; prereq: string | null }> }
+interface Options { canDirect: boolean; students: Student[]; sides: Side[] }
+interface Course { id: string; code: string; name: string }
+
+// rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): the starts of the next 3 months offered (as ASSIGN-3-MONTHS); no configurable value.
+const in3 = (from: string) => { const d = new Date(`${from}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 3); return d.toISOString().slice(0, 10); };
+const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+export default function EnrolInBatch({ studentId, onDone, onProfile }: { studentId: string; onDone?: () => void; onProfile?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [options, setOptions] = useState<Options | null>(null);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [courseId, setCourseId] = useState("");
+  const [pre, setPre] = useState("");
+  const [reg, setReg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setOptions(null); setError(""); setDone(""); setPre(""); setReg("");
+    // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
+    void supabase.rpc("intake_enrol_options").then(async ({ data, error: e }) => {
+      if (!live) return;
+      if (e) { setError(friendlyDbError(e)); return; }
+      const o = data as Options;
+      const ids = [...new Set(o.sides.map((s) => s.courseId))];
+      const { data: cs } = ids.length ? await supabase.from("cms_courses").select("id, code, name").in("id", ids) : { data: [] };
+      if (!live) return;
+      setCourses(((cs ?? []) as Course[]).sort((a, b) => a.code.localeCompare(b.code)));
+      setOptions(o);
+      const st = o.students.find((s) => s.studentId === studentId);
+      const known = (st?.courses ?? []).find((c) => o.sides.some((s) => s.courseId === c && s.calendar === (st?.chosen?.[c]?.calendar ?? st?.calendar)));
+      setCourseId(known ?? "");
+    });
+    return () => { live = false; };
+  }, [open, studentId]);
+
+  const st = options?.students.find((s) => s.studentId === studentId);
+  const cal = (courseId && st?.chosen?.[courseId]?.calendar) || st?.calendar || "voe";
+  const known = !!st && st.courses.includes(courseId);
+  const side = options?.sides.find((s) => s.courseId === courseId && s.calendar === cal);
+  const course = courses.find((c) => c.id === courseId);
+  const today = todayIso();
+
+  // PreReq first: the PreReq runs of the next 3 months (the next one when none); nothing preselected, the admin picks one.
+  const pres = useMemo(() => {
+    const all = side?.hasPrereq ? side.prereqStarts : [];
+    const inWindow = all.filter((x) => x.date <= in3(today));
+    return inWindow.length ? inWindow : all.slice(0, 1);
+  }, [side, today]);
+  const needsPre = pres.length > 0;
+  const preStart = pres.find((x) => x.date === pre);
+  // Regular: only the unit starts after the chosen PreReq run ends; the next 3 months from then (the next one when none).
+  const regs = useMemo(() => {
+    if (needsPre && !preStart) return [];
+    const from = preStart?.end && preStart.end > today ? preStart.end : today;
+    const all = (side?.regularStarts ?? []).filter((x) => x.date >= today && (!preStart?.end || x.date > preStart.end));
+    const inWindow = all.filter((x) => x.date <= in3(from));
+    return inWindow.length ? inWindow : all.slice(0, 1);
+  }, [side, needsPre, preStart, today]);
+  useEffect(() => { setReg(regs[0]?.date ?? ""); }, [regs]);
+
+  const noApp = !!st && !!courseId && !st.applications.includes(courseId) && !options?.canDirect;
+  // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): what blocks Enrol, as the database checks it; no configurable value.
+  const why = !st ? "" : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
+    : needsPre && !preStart ? "Pick the PreReq batch first." : !reg ? "No Regular start ahead." : "";
+
+  const submit = async () => {
+    if (!st || !side || why || st.missing.length) return;
+    setBusy(true); setError("");
+    // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
+    const { data, error: e } = await supabase.rpc("intake_enrol_student", { p_group: side.groupId, p_student: studentId, p_regular_from: reg || null, p_prereq_from: preStart?.date ?? null });
+    setBusy(false);
+    if (e) { setError(friendlyDbError(e)); return; }
+    const r = data as { prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number };
+    const n = (r.regular ?? 0) + (r.nextCycle ?? 0);
+    // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
+    setDone(`Enrolled in the ${course?.code ?? ""} ${cal === "coe" ? "CoE" : "VoE"} batch: ${r.prerequisite ? `${r.prerequisite} PreReq unit${r.prerequisite === 1 ? "" : "s"}, then ` : ""}${n} Regular unit${n === 1 ? "" : "s"} from ${day(reg)}${r.waiting ? ` (${r.waiting} waiting for a later cycle)` : ""}.`);
+    onDone?.();
+  };
+
+  const calBadge = <span className={`rounded-md px-2 py-0.5 text-xs font-bold text-white ${cal === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{cal === "coe" ? "CoE" : "VoE"}</span>;
+  const option = (name: string, x: Start, checked: boolean, onPick: () => void, tag: string) =>
+    // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
+    <label key={x.date} className={`flex cursor-pointer items-start gap-3 rounded-lg border-2 px-3 py-2.5 transition ${checked ? "border-primary-500 bg-primary-50 shadow-sm" : "border-background-200 hover:border-primary-200 hover:bg-background-50"}`}>
+      <input type="radio" name={name} checked={checked} onChange={onPick} disabled={busy || !!done} className="mt-1 accent-primary-600" />
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2"><b className="text-sm text-foreground-950">{day(x.date)}</b>{x.end ? <span className="text-xs text-foreground-600">to {day(x.end)}</span> : null}
+          <span className="rounded bg-background-200 px-1.5 py-px text-[10px] font-semibold uppercase text-foreground-700">{tag}</span></span>
+        <span className="mt-0.5 block truncate text-xs text-foreground-600" title={x.units}>{x.units}</span>
+      </span>
+    </label>;
+  const step = (n: number, title: string, note?: string) => <p className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-foreground-900">
+    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary-600 text-[11px] font-bold text-white">{n}</span>{title}{note ? <span className="text-xs font-normal text-foreground-500">{note}</span> : null}</p>;
+
+  return <>
+    {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+    <Button icon="ri-user-add-line" onClick={() => setOpen(true)}>Enrol in batch</Button>
+    {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+    <Modal closable={!busy} open={open} title="Enrol in batch" width="max-w-xl" onClose={() => { if (!busy) setOpen(false); }}
+      footer={<div className="flex items-center justify-between gap-3">
+        <span className="text-xs text-amber-800">{done ? "" : why}</span>
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>{done ? "Close" : "Cancel"}</Button>
+          {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+          {done || !st || st.missing.length ? null : <Button disabled={busy || !!why} onClick={() => void submit()}>{busy ? "Enrolling…" : "Enrol in batch"}</Button>}
+        </div>
+      </div>}>
+      {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+      <div className="space-y-4 text-sm" data-testid="enrol-in-batch">
+        {options === null && !error ? <p className="py-6 text-center text-foreground-500">Loading…</p> : null}
+        {options && !st ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-foreground-700">This student is already in a batch. Change their batches from the Qualification tab.</p> : null}
+        {st ? <>
+          <div className="rounded-xl border border-background-200 bg-background-50 p-3">
+            <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-foreground-500"><i className="ri-lock-line" aria-hidden="true" />Course</p>
+            {known || (courseId && !options?.canDirect) ? <p className="flex flex-wrap items-center gap-2">
+              <span className="rounded-md bg-foreground-900 px-2 py-0.5 text-xs font-bold text-white">{course?.code ?? "—"}</span>
+              <span className="font-semibold text-foreground-950">{course?.name ?? ""}</span>{calBadge}</p>
+              : <>
+                <select aria-label="Course" value={courseId} disabled={busy || !!done} onChange={(e) => { setCourseId(e.target.value); setPre(""); }}
+                  className="w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm">
+                  <option value="">Pick the course…</option>
+                  {courses.filter((c) => options?.sides.some((s) => s.courseId === c.id && s.calendar === cal)).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+                </select>
+                {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+                <p className="mt-1 text-xs text-foreground-500">The student has no application or aXcelerate qualification naming a course. {calBadge}</p></>}
+          </div>
+
+          {st.missing.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
+            <p className="font-semibold">Complete the student's details first</p>
+            <p className="mt-0.5 text-xs">Missing: {st.missing.join(", ")}.</p>
+            {onProfile ? <button type="button" className="mt-2 text-xs font-semibold text-primary-700 hover:underline" onClick={() => { setOpen(false); onProfile(); }}>Open Profile &amp; applications</button> : null}
+          </div> : side ? <>
+            {needsPre ? <section>
+              {step(1, "PreReq batch", "pick the prerequisite run first")}
+              {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+              <div className="grid gap-2">{pres.map((x) => option("enrol-pre", x, pre === x.date, () => setPre(x.date), "PreReq"))}</div>
+            </section> : null}
+            <section>
+              {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+              {step(needsPre ? 2 : 1, "Regular batch starts", preStart?.end ? `after the PreReq ends ${day(preStart.end)}` : "the upcoming unit starts")}
+              {needsPre && !preStart ? <p className="rounded-lg border border-dashed border-background-300 px-3 py-4 text-center text-xs text-foreground-500">Pick the PreReq batch above: the Regular starts after it ends show here.</p>
+                // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
+                : regs.length ? <div className="grid max-h-72 gap-2 overflow-y-auto pr-1">{regs.map((x) => option("enrol-reg", x, reg === x.date, () => setReg(x.date), "Regular"))}</div>
+                : <p className="text-xs text-foreground-500">No Regular start ahead: use Keep running on the course's batches in Cohorts.</p>}
+            </section>
+            {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+            <p className="text-xs text-foreground-500"><i className="ri-information-line mr-1" aria-hidden="true" />Catch-up batches are not offered here: add one from the student's units once they are enrolled.</p>
+          </> : null}
+        </> : null}
+        {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}</p> : null}
+        {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
+        {done ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-800">{done}</p> : null}
+      </div>
+    </Modal>
+  </>;
+}

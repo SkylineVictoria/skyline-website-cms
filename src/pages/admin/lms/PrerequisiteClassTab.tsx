@@ -2,7 +2,8 @@
 // dates), then join their intake's group at the next regular unit. Staff set its trainer, room and weekly class times here.
 // Data: prereq_class_admin (migration 20261119173527_prerequisite_class).
 import LoadingState from "@/components/ui/LoadingState";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useWeekAvailability, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { Link } from "react-router-dom";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -48,6 +49,14 @@ export default function PrerequisiteClassTab({ courseId, canEdit, onStudent }: {
   const rooms = locations.flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, label: `${l.name} · ${r.name}` })));
   const setTime = (i: number, patch: Partial<Time>) => setTimes((t) => t.map((x, n) => (n === i ? { ...x, ...patch } : x)));
   const bad = times.some((t) => !t.start || !t.end || t.end <= t.start);
+  // FREE-ONLY-EVERYWHERE (owner, 2026-12-03): each class time is saved only when its room and the trainer are free then (Bookings, other
+  // classes); the class's own saved times are not counted as busy.
+  // rule-policy: technical free-only-everywhere 2026-12-03 owner (FREE-ONLY-EVERYWHERE): room and trainer both free for each class time; no configurable value.
+  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const week: WeekRow[] = times.map((t) => ({ weekday: t.weekday, start: t.start.slice(0, 5), end: t.end.slice(0, 5), type: t.type, roomId: t.roomId ?? roomId, trainerId }));
+  const own = useMemo(() => (data?.times ?? []).map((t) => ({ weekday: t.weekday, start: t.start.slice(0, 5), end: t.end.slice(0, 5), roomId: t.roomId ?? data?.class?.roomId ?? "", trainerId: data?.class?.trainerId ?? "" })), [data]);
+  const av = useWeekAvailability(week, today, "", [], own);
+  const notFree = times.length ? weekProblems(week, av).filter((m) => !m.startsWith("Add at least")) : [];
   const dup = new Set(times.map((t) => `${t.weekday}|${t.start}`)).size < times.length;
   const save = async () => {
     setBusy(true); setError(""); setSaved("");
@@ -103,10 +112,11 @@ export default function PrerequisiteClassTab({ courseId, canEdit, onStudent }: {
             onClick={() => setTimes((x) => [...x, { weekday: 1, start: "09:00", end: "13:00", type: "theory", roomId: null }])}>Add class time</Button> : null}
         </div>
         {canEdit ? <div className="flex flex-wrap items-center gap-3">
-          <Button disabled={busy || bad || dup} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
+          <Button disabled={busy || bad || dup || notFree.length > 0} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
           {bad ? <span className="text-sm text-red-700">Each class must end after it starts.</span> : null}
           {dup ? <span className="text-sm text-red-700">Two classes start on the same day at the same time: remove one.</span> : null}
           {saved ? <span className="text-sm text-green-700">{saved}</span> : null}
+          {notFree.length ? <ul className="w-full space-y-0.5 text-sm text-red-700">{notFree.map((m) => <li key={m}>{m}</li>)}</ul> : null}
         </div> : <p className="text-sm text-foreground-500">Only an RTO Manager can change this class.</p>}
       </section>
 

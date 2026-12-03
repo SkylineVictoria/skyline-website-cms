@@ -142,7 +142,8 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     const items = at(day, p);
     return <div className="flex min-h-[3.25rem] flex-col gap-1">
       {items.map(({ w, i }) => box(w, i))}
-      {editable && !items.length && !freeStarts(day, p).length ? <div aria-disabled="true" data-testid="week-slot-unavailable" title="No time, room and trainer free then (Bookings)"
+      {editable && !items.length && !av.loaded ? <div className="h-9 animate-pulse rounded-md bg-background-100" aria-label="Reading Bookings" /> : null}
+      {editable && !items.length && av.loaded && !freeStarts(day, p).length ? <div aria-disabled="true" data-testid="week-slot-unavailable" title="No time, room and trainer free then (Bookings)"
         className="flex min-h-[3.25rem] w-full cursor-not-allowed items-center justify-center rounded-md bg-background-100 text-[11px] text-foreground-400">Not free</div>
       : editable && !items.length ? <button type="button" onClick={() => add(day, p)} aria-label={`Add a session on ${WEEK_DAYS[day - 1]} ${PERIODS[p].label.toLowerCase()}`}
         className="flex min-h-[3.25rem] w-full items-center justify-center rounded-md border border-dashed border-background-300 text-lg text-foreground-400 hover:border-primary-400 hover:text-primary-600">+</button> : null}

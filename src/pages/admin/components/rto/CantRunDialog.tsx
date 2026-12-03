@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal, Select, TextInput } from "@/pages/admin/components/ui";
 import { rtoFlow, type LocationRooms } from "@/pages/admin/lib/rto";
+import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import {
   candidateLine, candidateTitle, dayText, hhmm, reschedule, STEP_LABEL, whenText,
   type Candidate, type Change, type History, type Suggestion,
@@ -79,6 +80,10 @@ export default function CantRunDialog({ sessionId, onClose, onDone }: { sessionI
     </div>
   );
 
+  // FREE-ONLY-EVERYWHERE (owner, 2026-12-03): "Pick a time myself" opens the Reschedule picker, which offers only the times, rooms and
+  // trainers that are free, instead of typed times.
+  // rule-policy: technical free-only-everywhere 2026-12-03 owner (FREE-ONLY-EVERYWHERE): only free times offered; no configurable value.
+  if (manual && info?.canReschedule) return <RescheduleClassDialog sessionId={sessionId} onClose={() => setManual(false)} onDone={onDone} />;
   return (
     <Modal open title="Class can't run" onClose={onClose} width="max-w-xl" footer={footer}>
       {!info ? (error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="spinner" label="Loading the class" />) : <div className="space-y-4">

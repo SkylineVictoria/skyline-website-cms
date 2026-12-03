@@ -63,9 +63,9 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   // rule-policy: technical reschedule-auto-pick 2026-12-03 owner (RESCHEDULE-AUTO-PICK): only free start times, rooms and trainers are offered and picked; the database checks again. No configurable value.
   const freeRooms = (st: string) => av.rooms.filter((r) => av.roomOpen(r.id, wd, toMin(st), toMin(st) + minutes));
   const freeTrainers = (st: string) => av.staff.filter((x) => av.trainerOpen(x.id, wd, toMin(st), toMin(st) + minutes));
-  const starts = useMemo(() => (av.loaded ? allStarts.filter((st) => freeRooms(st).length > 0 && freeTrainers(st).length > 0) : allStarts),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed when the day, length or Bookings change
-    [allStarts, av.loaded, wd, minutes, av.rooms, av.staff]);
+  // FREE-ONLY-EVERYWHERE: a start is offered only when a room and a trainer are both free for the whole class (read fresh every render,
+  // so a new date never shows the last date's free times); nothing is offered until Bookings are read.
+  const starts = av.loaded ? allStarts.filter((st) => freeRooms(st).length > 0 && freeTrainers(st).length > 0) : [];
   // RESCHEDULE-CASCADE (owner, 2026-12-03: "change one drop-down at a time: the rest hide and come back with only what is available for
   // that combination"): the class opens as it is now; changing the day clears the start, room and trainer; the start clears the room and
   // trainer; the room clears the trainer. Each list holds only what is free for the choices before it.

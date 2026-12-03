@@ -54,8 +54,10 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
       .then((r) => setTrainerHours((m) => ({ ...m, [id]: { avail: r.availability, uses: r.bookings } }))).catch(() => setTrainerHours((m) => ({ ...m, [id]: { avail: [], uses: [] } })));
   }, [staffKey]);
   useEffect(() => {
-    if (!from) return;
+    // no dates (a master week pattern): only the Bookings hours apply, there are no dated busy times to read
+    if (!from) { setBusyWin({ trainers: {}, rooms: {} }); return; }
     let live = true;
+    setBusyWin(null); // FREE-ONLY-EVERYWHERE: the last dates' busy times are not used for the new ones
     void supabase.rpc("rto_busy_windows_from", { p_start: from }).then(({ data }) => { if (live) setBusyWin((data as typeof busyWin) ?? { trainers: {}, rooms: {} }); });
     return () => { live = false; };
   }, [from]);
@@ -73,9 +75,13 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   /** Open and not booked elsewhere (Bookings, other cohorts' weeks, classes on these dates), whatever this week holds. */
   const heldBy = (key: "roomId" | "trainerId", id: string, wd: number, s: number, e: number) =>
     reserved.some((x) => x[key] === id && x.weekday % 7 === wd % 7 && toMin(x.start) < e && toMin(x.end) > s);
+  // FREE-ONLY-EVERYWHERE (owner, 2026-12-03: "only activate hours which have room and trainer availability, on all places, no random
+  // guesses"): a room or trainer whose Bookings hours or busy times are not read yet is not free (nothing is offered on a guess).
+  // rule-policy: technical free-only-everywhere 2026-12-03 owner (FREE-ONLY-EVERYWHERE): unknown availability is not free; no configurable value.
   const roomOpen = (id: string, wd: number, s: number, e: number) => {
     if (heldBy("roomId", id, wd, s, e)) return false;
     const h = roomHours[id];
+    if (!h || !busyWin) return false;
     // AVAILABILITY-ONLY (owner, 2026-12-01): a room with no availability in Bookings is not offered.
     if (h && (!h.avail.length || !covers(h.avail, wd, s, e))) return false;
     // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): own classes are not busy; no configurable value.
@@ -86,6 +92,7 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   const trainerOpen = (id: string, wd: number, s: number, e: number) => {
     if (heldBy("trainerId", id, wd, s, e)) return false;
     const h = trainerHours[id];
+    if (!h || !busyWin) return false;
     if (h && (!h.avail.length || !covers(h.avail, wd, s, e))) return false;
     // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): own classes are not busy; no configurable value.
     const mine = (a: string, b: string) => isOwn("trainerId", id, wd, a, b);
@@ -99,8 +106,8 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   /** Can row i run from s to e: not over another class of its day, and its room / trainer (or, when none is picked, at least one) free then. */
   const slotFree = (w: WeekRow, i: number, s: number, e: number) =>
     !week.some((o, k) => k !== i && o.weekday === w.weekday && toMin(o.start) < e && toMin(o.end) > s)
-    && (w.roomId ? roomFree(w.roomId, i, w.weekday, s, e) : !rooms.length || rooms.some((r) => roomFree(r.id, i, w.weekday, s, e)))
-    && (w.trainerId ? trainerFree(w.trainerId, i, w.weekday, s, e) : !staff.length || staff.some((t) => trainerFree(t.id, i, w.weekday, s, e)));
+    && (w.roomId ? roomFree(w.roomId, i, w.weekday, s, e) : rooms.some((r) => roomFree(r.id, i, w.weekday, s, e)))
+    && (w.trainerId ? trainerFree(w.trainerId, i, w.weekday, s, e) : staff.some((t) => trainerFree(t.id, i, w.weekday, s, e)));
   const startTimes = (w: WeekRow, i: number) => CLASS_TIMES.slice(0, -1).filter((t) => slotFree(w, i, toMin(t), toMin(t) + 30));
   const endTimes = (w: WeekRow, i: number) => {
     const out: string[] = [];
@@ -120,8 +127,10 @@ export function weekProblems(week: WeekRow[], av: WeekAvailability): string[] {
   if (!week.length) out.push("Add at least one class.");
   week.forEach((w, i) => { if (!w.start || !w.end || w.end <= w.start) out.push(`Class ${i + 1} (${WEEK_DAYS[w.weekday - 1]}): the end time must be after the start time.`); });
   week.forEach((w, i) => week.forEach((o, k) => { if (k > i && o.weekday === w.weekday && o.start < w.end && w.start < o.end) out.push(`Classes ${i + 1} and ${k + 1} overlap on ${WEEK_DAYS[w.weekday - 1]}.`); }));
+  // FREE-ONLY-EVERYWHERE: until Bookings are read nothing counts as free; one line instead of a "not free" per class.
+  if (week.length && !av.loaded) out.push("Reading Bookings…");
   week.forEach((w, i) => {
-    if (!w.start || !w.end || w.end <= w.start) return;
+    if (!w.start || !w.end || w.end <= w.start || !av.loaded) return;
     const s = toMin(w.start), e = toMin(w.end), day = WEEK_DAYS[w.weekday - 1];
     if (w.roomId && !av.roomFree(w.roomId, i, w.weekday, s, e)) out.push(`Class ${i + 1} (${day} ${w.start}–${w.end}): the room is not free then (Bookings).`);
     if (w.trainerId && !av.trainerFree(w.trainerId, i, w.weekday, s, e)) out.push(`Class ${i + 1} (${day} ${w.start}–${w.end}): the trainer is not available then (Bookings).`);

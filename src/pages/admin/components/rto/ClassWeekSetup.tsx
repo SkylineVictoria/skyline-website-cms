@@ -479,6 +479,9 @@ export default function ClassWeekSetup({ intakeId, courseId, canEdit, onSaved, c
       if (taken(blocks, d, s, e)) return fail(`${day} already has a class between ${clock(s)} and ${clock(e)}. Remove it first or pick other times.`);
       if (!roomFree(roomId, d, s, e, form.type)) return fail(`${roomName(roomId)} is not free on ${day} ${clock(s)} – ${clock(e)} (not booked for this course then, closed in Bookings › Availability, or another intake uses it).`);
       if (form.trainerId && !trainerFree(form.trainerId, d, s, e, form.type)) return fail(`${trainerName(form.trainerId)} is not free on ${day} ${clock(s)} – ${clock(e)}.`);
+      // FREE-ONLY-EVERYWHERE (owner, 2026-12-03): a class time is added only when a trainer is free then too.
+      // rule-policy: technical free-only-everywhere 2026-12-03 owner (FREE-ONLY-EVERYWHERE): room and trainer both free; no configurable value.
+      if (!form.trainerId && trainerPicks.length && !trainersFor(form.type).some((x) => trainerFree(x.id, d, s, e, form.type))) return fail(`No trainer is free on ${day} ${clock(s)} – ${clock(e)}: pick other times.`);
     }
     edit([...blocks, ...days.map((weekday) => ({ weekday, start: s, end: e, type: form.type, roomId, trainerId: form.trainerId, manual: true }))]);
     setFormMsg({ ok: true, text: `Added: ${days.map((d) => DAYS[d - 1]).join(", ")} ${clock(s)} – ${clock(e)}, ${form.type} in ${roomName(roomId)}${form.trainerId ? ` with ${trainerName(form.trainerId)}` : ""}.` });

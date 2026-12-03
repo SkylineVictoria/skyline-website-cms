@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### WEEK-SESSION-NUMBERS (owner: "current view is great, just add session")
+- Cohort / Intake batch card, week table: each row shows "Session 1, 2, 3…" under the day, in order (day, then start time; display only, not stored). Edit week unchanged.
+- No migration, no Edge change. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS PASS; e2e NOT RUN.
+
 ### PROFILE-APPLICATIONS-ONE-TAB + ENROL-WITHOUT-APPLICATION (owner: "merge profile and application page together, allow me to enroll student in course without application also")
 - Student page: the Applications tab is gone; its list now sits in "Profile & applications" under Student details (testid student-applications).
 - Enrol in course: the Application list has "No application (direct enrolment)" (default when the student has none). It calls the existing rto_staff_place, which creates a direct-enrolment application and links the Qualification to it. The amber "no submitted application" block was removed. With an application, it still calls rto_readd_to_intake.

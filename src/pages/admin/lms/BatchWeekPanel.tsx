@@ -77,7 +77,8 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
         <tbody>{data.sessions.map((s, i, list) => {
           const first = i === 0 || list[i - 1].weekday !== s.weekday || (perUnit && list[i - 1].unitCode !== s.unitCode);
           return <tr key={i} className={(first ? "border-t border-background-200 " : "") + "align-top"}>
-            <td className="px-2 py-1.5 font-semibold text-foreground-900">{first ? WEEK_DAYS[s.weekday - 1] : ""}</td>
+            {/* // rule-policy: technical week-session-numbers 2026-12-03 owner (WEEK-SESSION-NUMBERS): "Session 1, 2, 3…" labels the week's rows in order; display only, no configurable value. */}
+            <td className="px-2 py-1.5 font-semibold text-foreground-900">{first ? WEEK_DAYS[s.weekday - 1] : ""}<span className="block text-[11px] font-semibold text-primary-700" data-testid="week-session-number">Session {i + 1}</span></td>
             <td className="break-words px-2 py-1.5">{perUnit ? s.unitCode ?? "—" : KIND[s.type] ?? s.type}</td>
             <td className="break-words px-2 py-1.5">{s.room ?? "—"}</td>
             <td className="break-words px-2 py-1.5">{s.trainer ?? "—"}</td>

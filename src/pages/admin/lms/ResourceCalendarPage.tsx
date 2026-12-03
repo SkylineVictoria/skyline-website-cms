@@ -4,7 +4,7 @@
 // clashes, classes without a trainer, trainers on time off, rooms over capacity and classes waiting for a new time, each with Fix.
 // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a view of the classes and the existing class actions; no configurable value.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Modal } from "@/pages/admin/components/ui";
+import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
@@ -68,8 +68,8 @@ export default function ResourceCalendarPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [freeSlot, setFreeSlot] = useState<{ row: string; date: string; period: number } | null>(null);
   const [dialog, setDialog] = useState<null | { kind: "reschedule" | "cant_run" | "register"; cls: Cls }>(null);
-  // RESOURCE-CALENDAR-POPUPS (owner, 2026-12-03: "don't move users to other screens, use popups"): a batch's week, a student and the
-  // catch-up batches open over the calendar; nothing here leaves the page.
+  // RESOURCE-CALENDAR-POPUPS (owner, 2026-12-03: "don't move users to other screens, use popups"; "popups coming from the side, a single
+  // page"): a batch's week, a student, the catch-up batches and every dialog slide in from the right (SidePopups); nothing leaves the page.
   // rule-policy: technical resource-calendar-popups 2026-12-03 owner (RESOURCE-CALENDAR-POPUPS): popups instead of links; no configurable value.
   const [popup, setPopup] = useState<Popup | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -208,7 +208,7 @@ export default function ResourceCalendarPage() {
     {opts.map(([v, l]) => <button key={v} type="button" aria-pressed={cur === v} onClick={() => set(v as never)} className={`rounded-md px-2.5 py-1 ${cur === v ? "bg-white text-foreground-950 shadow-sm" : "text-foreground-600"}`}>{l}</button>)}</div>;
   const tile = (v: string | number, label: string, tone = "") => <div className={`rounded-lg border px-3 py-2 ${tone || "border-background-200 bg-white"}`}><p className="text-lg font-bold leading-tight">{v}</p><p className="text-xs opacity-80">{label}</p></div>;
 
-  return <div className="mx-auto max-w-[1500px] space-y-3 pb-10" data-testid="resource-calendar">
+  return <SidePopups><div className="mx-auto max-w-[1500px] space-y-3 pb-10" data-testid="resource-calendar">
     <div className="flex flex-wrap items-end gap-3">
       <div><p className="text-xs text-foreground-500">LMS › Scheduling</p><h1 className="text-xl font-bold text-foreground-950">Resource calendar</h1></div>
       <div className="ml-auto flex flex-wrap items-center gap-2 text-sm">
@@ -305,8 +305,8 @@ export default function ResourceCalendarPage() {
     {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "register" ? <TrainerAttendanceDialog sessionId={dialog.cls.id} title={`${dayLabel(dialog.cls.date)} ${clock(dialog.cls.start)}–${clock(dialog.cls.end)} · ${dialog.cls.unitCode ?? ""} · ${dialog.cls.courseCode} ${dialog.cls.cohortName ?? dialog.cls.batch}`}
-      onClose={() => { setDialog(null); void load(); }} onSaved={() => undefined} /> : null}
-  </div>;
+      onClose={() => { setDialog(null); void load(); }} onSaved={() => undefined} side /> : null}
+  </div></SidePopups>;
 }
 
 function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register") => void; onPopup: (p: Popup) => void }) {

@@ -21,7 +21,8 @@ function startingMarks(r: Pick<Register, "state" | "students">): Record<string, 
  * everyone starting as Present; tapping a name moves Present → Late → Absent → Excused; one Finish class button saves the final register.
  */
 // rule-policy: technical saved-callback Tells the caller which state was saved so its list can update.
-export default function TrainerAttendanceDialog({ sessionId, title, onClose, onSaved }: { sessionId: string; title: string; onClose: () => void; onSaved?: (state: "draft" | "final") => void }) {
+export default function TrainerAttendanceDialog({ sessionId, title, onClose, onSaved, side = false }: { sessionId: string; title: string; onClose: () => void; onSaved?: (state: "draft" | "final") => void;
+  /** Slide in from the right (the Resource calendar) instead of the centred sheet. */ side?: boolean }) {
   const [reg, setReg] = useState<Register | null>(null);
   const [marks, setMarks] = useState<Record<string, Mark>>({});
   const [error, setError] = useState("");
@@ -60,10 +61,10 @@ export default function TrainerAttendanceDialog({ sessionId, title, onClose, onS
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-3" onClick={onClose}>
+    <div className={side ? "fixed inset-0 z-[80] bg-foreground-950/30" : "fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-3"} onClick={onClose}>
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
       <section role="dialog" aria-modal="true" aria-label="Attendance" onClick={(e) => e.stopPropagation()}
-        className="flex h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-3xl">
+        className={side ? "drawer-panel absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-background-200 bg-white shadow-2xl" : "flex h-[92dvh] w-full max-w-md flex-col rounded-t-3xl bg-white shadow-2xl sm:h-auto sm:max-h-[90dvh] sm:rounded-3xl"}>
         <header className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
           <div className="min-w-0"><h2 className="truncate font-heading text-lg font-bold text-foreground-950">{title}</h2>
             <p className="text-xs text-foreground-500">{locked ? "Finished. Ask an RTO Manager if something needs changing." : "Tap a name to change it"}</p></div>

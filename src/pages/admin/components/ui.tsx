@@ -364,6 +364,13 @@ export function SectionTabs({
 
 /* ------------------------------------------------------------------- Modal */
 
+/** Inside a SidePopups block every Modal (and every Modal its screens open) slides in from the right instead of the centre. */
+const ModalSideContext = createContext(false);
+export function SidePopups({ children }: { children: ReactNode }) {
+  return <ModalSideContext.Provider value>{children}</ModalSideContext.Provider>;
+}
+
+
 export function Modal({
   open,
   title,
@@ -391,7 +398,32 @@ export function Modal({
   /** false: no X (a wizard step that must be finished before it can be left). */
   closable?: boolean;
 }) {
+  const side = useContext(ModalSideContext);
+  useEffect(() => {
+    if (!open || !side || !closable) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, side, closable, onClose]);
   if (!open) return null;
+  if (side) return createPortal(
+    <div className="fixed inset-0 z-[80]" role="presentation">
+      <div className="drawer-backdrop absolute inset-0 bg-foreground-950/30" onClick={keepOpen ? undefined : onClose} aria-hidden="true" />
+      <div role="dialog" aria-modal="true" aria-label={title} data-testid="side-popup"
+        className={`drawer-panel absolute inset-y-0 right-0 flex w-full ${width} flex-col border-l border-background-200 bg-background-50 shadow-xl`}>
+        <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
+          <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
+          {closable ? <button type="button" onClick={onClose} aria-label="Close"
+            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-foreground-500 hover:bg-background-100">
+            <i className="ri-close-line text-lg" aria-hidden="true" />
+          </button> : null}
+        </div>
+        <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>
+        {footer ? <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
+      </div>
+    </div>,
+    document.body,
+  );
   // Rendered on <body>: inside a table frame (CSS containment) or a transformed parent, a fixed dialog would be placed
   // relative to that box instead of the screen and could open out of sight on a long page.
   return createPortal(

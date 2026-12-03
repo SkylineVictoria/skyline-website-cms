@@ -1485,8 +1485,8 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
             {u.prerequisites.length || u.holidays.length ? <div className="text-xs text-foreground-500">{u.prerequisites.length ? `Needs ${u.prerequisites.join(", ")} first. ` : ""}{u.holidays.length ? `Holiday inside: ${u.holidays.join(", ")}.` : ""}</div> : null}</div>
           {canManage && cohort.type === "catch_up" && !u.done && editUnit !== u.batchId ? <button type="button" data-testid="catch-up-unit-edit-open" className="text-xs font-semibold text-primary-700 hover:underline"
             onClick={() => { setError(""); setNotice(""); setEditUnit(u.batchId); }}>Edit dates &amp; classes</button> : null}
-          {editUnit === u.batchId ? <CatchUpUnitEdit unitBatchId={u.batchId} onCancel={() => setEditUnit(null)}
-            onDone={(m) => { setEditUnit(null); setNotice(m); void load(); void onChanged(); }} /> : null}
+          {editUnit === u.batchId ? <div className="w-full border-t border-background-200 pt-3"><CatchUpUnitEdit unitBatchId={u.batchId} onCancel={() => setEditUnit(null)}
+            onDone={(m) => { setEditUnit(null); setNotice(m); void load(); void onChanged(); }} /></div> : null}
         </li>)}
         {!d.units.length ? <li className="text-sm text-foreground-500">No units in this batch yet.</li> : null}
         {canManage && cohort.type === "catch_up" && onAddUnit ? <li><button type="button" className={btnPrimary} onClick={onAddUnit}>+ Add a unit (dates and weekly classes)</button></li> : null}

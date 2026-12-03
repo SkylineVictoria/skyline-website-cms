@@ -68,32 +68,44 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
     onDone(`${data?.code ?? "Unit"}: ${fmt(start)} – ${fmt(x.end)}, ${x.classes} class${x.classes === 1 ? "" : "es"} (${x.made} laid out from ${fmt(x.from)}; earlier classes stay).`);
   };
   if (!data) return <p className="text-sm text-foreground-500">{error || "Loading…"}</p>;
-  return <div className="w-full space-y-3 rounded-lg border border-primary-200 bg-background-50 p-3" data-testid="catch-up-unit-edit">
-    <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">Classes from tomorrow are laid out again from these dates and this week. Classes already held, hand-changed ones and attendance stay.{data.students ? ` ${data.students} student${data.students === 1 ? " is" : "s are"} in this unit: their dates follow.` : ""}</p>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <label className="text-xs font-medium text-foreground-700">Start date<input type="date" className={`${input} mt-1`} value={start} max={data.firstHeld?.slice(0, 10) ?? undefined}
-        min={data.firstHeld ? undefined : data.today.slice(0, 10)} onChange={(e) => setStart(e.target.value)} /></label>
+  // CATCH-UP-CLEAN-VIEW (owner, 2026-12-03: "fix the catch-up batch also"): numbered steps (dates, weekly sessions), the hours in one line,
+  // what still blocks the save under it, and one short line on what stays.
+  // rule-policy: technical catch-up-clean-view 2026-12-03 owner (CATCH-UP-CLEAN-VIEW): layout and wording only; no configurable value.
+  const step = (n: number, label: string, done: boolean, extra?: React.ReactNode) => <div className="mb-2 flex flex-wrap items-center gap-2">
+    <span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] font-semibold ${done ? "bg-green-600 text-white" : "bg-background-200 text-foreground-700"}`}>{done ? "✓" : n}</span>
+    <span className="text-xs font-semibold uppercase tracking-wide text-foreground-600">{label}</span>{extra}</div>;
+  const hoursWeek = weekHours(week);
+  return <div className="w-full space-y-4" data-testid="catch-up-unit-edit">
+    <section>{step(1, "Dates", !!start && !!end)}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-medium text-foreground-700">Start date<input type="date" className={`${input} mt-1`} value={start} max={data.firstHeld?.slice(0, 10) ?? undefined}
+          min={data.firstHeld ? undefined : data.today.slice(0, 10)} onChange={(e) => setStart(e.target.value)} /></label>
+        {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */}
+        <div className="text-xs font-medium text-foreground-700">End date <span className="font-normal text-foreground-500">· worked out from the hours</span>
+          <p className="mt-1 rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm font-semibold text-foreground-900" data-testid="catch-up-end">{end ? fmt(end) : "—"}</p></div>
+      </div>
       {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */}
-      <div className="text-xs font-medium text-foreground-700">End date <span className="font-normal text-foreground-500">(worked out)</span>
-        <p className="mt-1 rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm font-semibold text-foreground-900" data-testid="catch-up-end">{end ? fmt(end) : "—"}</p></div>
-    </div>
-    {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */}
-    {plan ? <p className="text-xs text-foreground-700" data-testid="catch-up-hours"><b>{plan.hours ?? "—"} h</b> to make up{plan.held ? <> · <b>{plan.held} h</b> already held</> : null} · <b>{plan.left} h</b> left · <b>{weekHours(week)} h</b> a week of sessions</p> : null}
-    {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */}
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50/60 px-3 py-2 text-xs">
-      <i className="ri-magic-line text-primary-700" aria-hidden="true" /><b className="text-primary-900">Session planner</b>
-      {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught; the database refuses another end. No configurable value. */}
-      <label className="inline-flex items-center gap-1">hours a week<input type="number" min={1} max={40} value={perWeek} onChange={(e) => setPerWeek(Math.max(1, Math.min(40, Number(e.target.value) || 1)))} className="w-14 rounded border border-background-300 bg-white px-1 py-0.5 text-center" /></label>
-      <button type="button" disabled={busy || !av.loaded} onClick={() => { const w = autoWeek(av, perWeek); if (w.length) setWeek(w); else setError("No free room and trainer were found for those hours: try fewer hours a week."); }}
-        className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{av.loaded ? "Suggest sessions" : "Reading Bookings…"}</button>
-      <span className="text-foreground-600">picks free rooms and trainers from Bookings; change anything after.</span>
-    </div>
-    <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} />
-    {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
+      {plan ? <div className="mt-2 grid grid-cols-2 gap-1.5 text-center sm:grid-cols-4" data-testid="catch-up-hours">
+        {([["To make up", plan.hours ?? "—"], ["Already held", plan.held], ["Left", plan.left], ["A week", hoursWeek]] as const).map(([k, v]) =>
+          <div key={k} className="rounded-md bg-background-100 px-2 py-1.5"><p className="text-sm font-semibold text-foreground-950">{v} h</p><p className="text-[11px] text-foreground-500">{k}</p></div>)}
+      </div> : null}
+    </section>
+    <section>{step(2, "Weekly sessions", week.length > 0 && weekProblems(week, av).length === 0,
+      /* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): the end date follows from the hours to teach (catch_up_unit_plan; the database refuses another); the suggested week comes from free rooms and trainers. No configurable value. */
+      <span className="ml-auto inline-flex items-center gap-1.5 text-xs">
+        <label className="inline-flex items-center gap-1 text-foreground-700"><input type="number" min={1} max={40} value={perWeek} aria-label="Hours a week" onChange={(e) => setPerWeek(Math.max(1, Math.min(40, Number(e.target.value) || 1)))} className="w-12 rounded border border-background-300 bg-white px-1 py-0.5 text-center" />h a week</label>
+        <button type="button" disabled={busy || !av.loaded} title="Picks free rooms and trainers from Bookings; change anything after" onClick={() => { const w = autoWeek(av, perWeek); if (w.length) { setWeek(w); setError(""); } else setError("No free room and trainer were found for those hours: try fewer hours a week."); }}
+          className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Suggest sessions" : "Reading Bookings…"}</button>
+      </span>)}
+      <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} />
+    </section>
+    {problems.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"><p className="font-semibold">Before saving</p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul></div> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
-    <div className="flex justify-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2 border-t border-background-200 pt-3">
+      <p className="mr-auto text-[11px] text-foreground-500">Laid out again from tomorrow; held classes, hand-changed ones and attendance stay.{data.students ? ` ${data.students} student${data.students === 1 ? "'s" : "s'"} dates follow.` : ""}</p>
       <button type="button" disabled={busy} onClick={onCancel} className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100 disabled:opacity-50">Cancel</button>
-      <button type="button" disabled={busy || problems.length > 0} onClick={() => void save()} className="rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-background-50 disabled:opacity-50">{busy ? "Saving…" : "Save dates and classes"}</button>
+      <button type="button" disabled={busy || problems.length > 0} onClick={() => void save()} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save dates and classes"}</button>
     </div>
   </div>;
 }

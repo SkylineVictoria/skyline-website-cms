@@ -16,6 +16,7 @@ interface BatchWeek { batchId: string; type: string; editable: boolean; active: 
 const KIND: Record<string, string> = { theory: "Theory", practical: "Practical", assessment: "Assessment" };
 const clock = (t: string) => { const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""} ${h < 12 ? "am" : "pm"}`; };
 const hoursOf = (s: { startTime: string; endTime: string }) => (toMin(s.endTime) - toMin(s.startTime)) / 60;
+const fmtD = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
 
 export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { batchId: string; canManage: boolean; end: string | null; onSaved?: () => void | Promise<void> }) {
@@ -37,19 +38,23 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
   useEffect(() => { if (data && canManage && data.editable && data.active) setDraft(fromSaved(data)); }, [data, canManage]);
   // CATCH-UP-WEEK-EDIT (owner, 2026-12-03: "allow editing this view"): a catch-up batch's unit (dates, days, times, room, trainer) is
   // edited from its row here, with the same editor as in Units & students (catch_up_unit_edit lays its classes out again from tomorrow).
-  const [unitIds, setUnitIds] = useState<Record<string, string>>({});
+  const [unitIds, setUnitIds] = useState<{ code: string; id: string; start: string; end: string }[]>([]);
+  // CATCH-UP-CLEAN-VIEW (owner, 2026-12-03: "fix the catch-up batch also"): each unit is a short card (dates, hours a week, its sessions)
+  // with Edit; one unit's editor is open at a time.
+  // rule-policy: technical catch-up-clean-view 2026-12-03 owner (CATCH-UP-CLEAN-VIEW): layout only; no configurable value.
+  const [openUnit, setOpenUnit] = useState<string | null>(null);
   const [editUnit, setEditUnit] = useState<{ id: string; code: string } | null>(null);
   const [editKey, setEditKey] = useState(0);
   useEffect(() => {
     if (data?.type !== "catch_up" || !canManage) return;
     let live = true;
     // rule-policy: technical catch-up-week-edit 2026-12-03 owner (CATCH-UP-WEEK-EDIT): the batch's unit rows read to edit them; no configurable value.
-    void supabase.from("intake_batch_units").select("id, unit_id, status, start_date").eq("batch_id", batchId).neq("status", "cancelled").order("start_date").then(async ({ data: rows }) => {
-      const list = (rows ?? []) as { id: string; unit_id: string }[];
+    void supabase.from("intake_batch_units").select("id, unit_id, status, start_date, end_date").eq("batch_id", batchId).neq("status", "cancelled").order("start_date").then(async ({ data: rows }) => {
+      const list = (rows ?? []) as { id: string; unit_id: string; start_date: string; end_date: string }[];
       if (!list.length) return;
       const { data: units } = await supabase.from("cms_course_units").select("id, code").in("id", [...new Set(list.map((r) => r.unit_id))]);
       const code = new Map(((units ?? []) as { id: string; code: string }[]).map((u) => [u.id, u.code]));
-      if (live) setUnitIds(Object.fromEntries(list.map((r) => [code.get(r.unit_id) ?? "", r.id]).filter(([c]) => c)));
+      if (live) setUnitIds(list.map((r) => ({ code: code.get(r.unit_id) ?? "", id: r.id, start: r.start_date, end: r.end_date })).filter((u) => u.code));
     });
     return () => { live = false; };
   }, [data?.type, batchId, canManage]);
@@ -87,12 +92,31 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {/* // rule-policy: technical week-edit-default 2026-12-03 owner (WEEK-EDIT-DEFAULT): the batch week opens as its edit view; layout and wording only, no configurable value. */}
-    {data.type === "catch_up" && canManage && Object.keys(unitIds).length ? <div className="space-y-3" data-testid="catch-up-week-edit">
-      {Object.entries(unitIds).map(([code, id]) => <section key={id} className="rounded-lg border border-background-200 p-3">
-        <p className="mb-2 text-sm font-semibold text-foreground-900">{code}</p>
-        <CatchUpUnitEdit key={`${id}-${editKey}`} unitBatchId={id} onCancel={() => setEditKey((k) => k + 1)}
-          onDone={(msg) => { setNotice(msg); setEditKey((k) => k + 1); void load(); void onSaved?.(); }} />
-      </section>)}
+    {data.type === "catch_up" && canManage && unitIds.length ? <div className="space-y-2" data-testid="catch-up-week-edit">
+      {unitIds.map((u) => {
+        const mine = data.sessions.filter((x) => x.unitCode === u.code);
+        const hrs = mine.reduce((n, x) => n + hoursOf(x), 0);
+        const isOpen = openUnit === u.id;
+        return <section key={u.id} className={`rounded-lg border ${isOpen ? "border-primary-300 shadow-sm" : "border-background-200"}`}>
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold text-foreground-950">{u.code}</p>
+              <p className="text-xs text-foreground-600">{fmtD(u.start)} – {fmtD(u.end)} · {hrs} h a week · {mine.length} session{mine.length === 1 ? "" : "s"}</p>
+            </div>
+            <button type="button" onClick={() => { setOpenUnit(isOpen ? null : u.id); setNotice(""); }} aria-expanded={isOpen}
+              className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold ${isOpen ? "border border-background-300 text-foreground-800 hover:bg-background-100" : "bg-primary-600 text-white hover:bg-primary-700"}`}>
+              <i className={isOpen ? "ri-close-line" : "ri-edit-line"} aria-hidden="true" />{isOpen ? "Close" : "Edit"}</button>
+          </div>
+          {!isOpen && mine.length ? <ul className="flex flex-wrap gap-1.5 border-t border-background-100 px-3 py-2">{mine.map((x, k) =>
+            <li key={k} className="rounded-md border border-background-200 bg-background-100/60 px-2 py-1 text-[11px] leading-tight">
+              <span className="font-semibold text-foreground-900">{WEEK_DAYS[x.weekday - 1]} {clock(x.startTime)}–{clock(x.endTime)}</span>
+              <span className="block text-foreground-600">{x.room ?? "No room"} · {x.trainer ?? "No trainer"}</span></li>)}</ul> : null}
+          {isOpen ? <div className="border-t border-background-200 p-3">
+            <CatchUpUnitEdit key={`${u.id}-${editKey}`} unitBatchId={u.id} onCancel={() => { setOpenUnit(null); setEditKey((k) => k + 1); }}
+              onDone={(msg) => { setNotice(msg); setOpenUnit(null); setEditKey((k) => k + 1); void load(); void onSaved?.(); }} />
+          </div> : null}
+        </section>;
+      })}
     </div> : draft ? <>
       <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">Changing this week changes the course&rsquo;s {data.calendar === "voe" ? "VoE" : "CoE"} week: the Regular batch&rsquo;s classes are laid out again from tomorrow. Today&rsquo;s and past classes, hand-changed ones and attendance stay.</p>
       <WeekClassesTable week={draft} onChange={setDraft} av={av} disabled={saving} />

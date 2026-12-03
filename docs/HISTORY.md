@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-03
 
+### CATCH-UP-CLEAN-VIEW (owner: "let's fix the catch-up batch also")
+- Catch-up batch Week view (BatchWeekPanel): each unit is a short card (code, dates, hours a week, sessions as small chips) with Edit; one unit's editor open at a time (Close), instead of every unit's editor open at once.
+- The catch-up unit editor (CatchUpUnitEdit, also under Units & students) in numbered steps: 1 Dates (start; end worked out from the hours; To make up / Already held / Left / A week as four tiles), 2 Weekly sessions (hours a week + "Suggest sessions" beside the heading, then the grid); "Before saving" list; one short line on what stays beside Cancel / Save.
+- Frontend only, same RPCs. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; preview with a mocked backend (desktop and phone). NOT RUN: live save.
+
 ### RESCHEDULE-CLEAN-VIEW (owner: "Reschedule session is clutter, fix it and give a proper view")
 - RescheduleClassDialog laid out again, same logic and RPCs: "Reschedule a class" with a "Now" card (unit, date, time, room, trainer, hours), then numbered steps that tick when done: 1 How often (One time / From here on), 2 When (date, or a Mon-Sun day picker; free start times as buttons grouped Morning / Afternoon / Evening, whole hours first, "More times (half hours)"), 3 Where and who (room, then trainer), 4 Why (reason, note); a "Moves to" card; the batch's week folded under "That week of the batch"; one short line on what the server checks. Button reads "Move this class" / "Move from here on".
 - Frontend only. Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; preview with a mocked backend (desktop and phone). NOT RUN: live reschedule.

@@ -2,7 +2,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(1024);
+select plan(1053);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -809,6 +809,71 @@ select is((select r->'login'->>'status' from jsonb_array_elements(public.admin_s
 reset role;
 select lives_ok($$select public.portal_invitation_create('33000000-0000-0000-0000-000000000011',null,'other.stu@example.test','Other Stu','student','73000000-0000-0000-0000-000000000002')$$,'the other business''s admin invites their own student');
 select lives_ok($$select public.portal_invitation_resend('33000000-0000-0000-0000-000000000002',(select id from public.agency_invitations where email='other.stu@example.test'))$$,'organization admin resends a student invitation');
+-- STUDENT-PORTAL-NOT-AGENCY-GATED (owner 2026-12-04): a suspended agency blocks its admins and agents, never a student's own portal.
+reset role;
+insert into public.enrollment_applications(id,agency_id,student_id,status,data) values
+ ('43000000-0000-0000-0000-0000000000f2','13000000-0000-0000-0000-000000000002','73000000-0000-0000-0000-000000000002','draft','{}');
+insert into auth.users(id,email,email_confirmed_at) values ('33000000-0000-0000-0000-0000000000a8','spa.agent@example.test',now());
+insert into public.portal_profiles(id,auth_user_id,full_name,email) values ('23000000-0000-0000-0000-0000000000a8','33000000-0000-0000-0000-0000000000a8','Spa Agent','spa.agent@example.test');
+insert into public.agency_memberships(user_id,agency_id,role) values ('23000000-0000-0000-0000-0000000000a8','13000000-0000-0000-0000-000000000001','agent');
+update public.agencies set status='Inactive' where id='13000000-0000-0000-0000-000000000001';
+set local role authenticated;
+set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000077';
+select is(public.portal_resolve_access()->>'state','active','SPA a student of a suspended agency is not told the agency is suspended');
+select is((select count(*)::int from jsonb_array_elements(public.portal_query_applications('','',null,null,'','','updated','desc',25,0)->'rows')),1,'SPA their Applications list shows their own application');
+select is((public.portal_scope_options()->>'legacyAllowed')::boolean,true,'SPA a student of a suspended agency can open the portal');
+select is(public.portal_identity()->>'role','student','SPA a student of a suspended agency signs in as a student');
+select is(public.portal_student_id(),'73000000-0000-0000-0000-000000000001'::uuid,'SPA their own record (qualifications, assessments, timetable, documents) still resolves');
+select is(public.asm_student_id(),'73000000-0000-0000-0000-000000000001'::uuid,'SPA their assessments resolve to their own record');
+select is((select count(*)::int from public.enrollment_applications where student_id='73000000-0000-0000-0000-000000000001'),1,'SPA a student of a suspended agency reads their own application');
+select is((select count(*)::int from public.enrollment_applications where id='43000000-0000-0000-0000-0000000000f2'),0,'SPA a student cannot read another student''s application');
+select is((select count(*)::int from public.enrollment_applications where student_id is distinct from '73000000-0000-0000-0000-000000000001'),0,'SPA a student reads no application but their own');
+set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000014';
+select is(public.portal_resolve_access()->>'state','agency_suspended','SPA the suspended agency''s admin is still told it is suspended');
+select is(public.portal_identity()->>'role',null::text,'SPA the suspended agency''s admin has no portal role');
+select is((public.portal_scope_options()->>'legacyAllowed')::boolean,false,'SPA the suspended agency''s admin cannot open the portal');
+select is((select count(*)::int from public.enrollment_applications),0,'SPA the suspended agency''s admin reads no applications');
+set local request.jwt.claim.sub='33000000-0000-0000-0000-0000000000a8';
+select is(public.portal_resolve_access()->>'state','agency_suspended','SPA the suspended agency''s agent is still told it is suspended');
+select is(public.portal_identity()->>'role',null::text,'SPA the suspended agency''s agent has no portal role');
+reset role;
+update public.agencies set status='Active' where id='13000000-0000-0000-0000-000000000001';
+-- a student with no agent (direct or website enrolment): agency_id is required everywhere, so they are under the direct business;
+-- even with the direct business made Inactive, their own portal opens
+insert into auth.users(id,email,email_confirmed_at) values ('33000000-0000-0000-0000-0000000000a7','no.agency@example.test',now());
+insert into public.enrollment_students(id,agency_id,full_name,email,status) values ('73000000-0000-0000-0000-0000000000a7',(select id from public.agencies where is_direct order by created_at limit 1),'No Agency','no.agency@example.test','Active');
+insert into public.portal_profiles(id,auth_user_id,full_name,email) values ('23000000-0000-0000-0000-0000000000a7','33000000-0000-0000-0000-0000000000a7','No Agency','no.agency@example.test');
+insert into public.agency_memberships(user_id,agency_id,role,status,student_id) values ('23000000-0000-0000-0000-0000000000a7',(select id from public.agencies where is_direct order by created_at limit 1),'student','Active','73000000-0000-0000-0000-0000000000a7');
+insert into public.enrollment_applications(id,agency_id,student_id,status,data) values
+ ('43000000-0000-0000-0000-0000000000a7',(select id from public.agencies where is_direct order by created_at limit 1),'73000000-0000-0000-0000-0000000000a7','draft','{}');
+select is((select a.is_direct from public.enrollment_students s join public.agencies a on a.id=s.agency_id where s.id='73000000-0000-0000-0000-0000000000a7'),true,'SPA a student with no agent is under the direct business');
+update public.agencies set status='Inactive' where is_direct;
+select is((select count(*)::int from public.agencies a where a.is_direct and public.agency_is_operational(a.id)),0,'SPA the direct business is made Inactive for this check');
+set local role authenticated;
+set local request.jwt.claim.sub='33000000-0000-0000-0000-0000000000a7';
+select is(public.portal_resolve_access()->>'state','active','SPA a student with no agency opens the portal');
+select is(public.portal_identity()->>'role','student','SPA a student with no agency signs in as a student');
+select is(public.asm_student_id(),'73000000-0000-0000-0000-0000000000a7'::uuid,'SPA a student with no agency reaches their own assessments');
+select is((select count(*)::int from public.enrollment_applications),1,'SPA a student with no agency reads their own application only');
+select is((select count(*)::int from public.enrollment_applications where id='43000000-0000-0000-0000-0000000000f2'),0,'SPA nor another student''s application');
+reset role;
+update public.agencies set status='Active' where is_direct;
+-- Switch view stays read-only: the student's session opened by an admin's switch can read, never sign, mark, sign off or do office use
+insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
+values ('33000000-0000-0000-0000-000000000002', 'Positive Admin', 'student', '33000000-0000-0000-0000-000000000077', 'Stu Dent', 'student');
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e550000-0000-4000-8000-0000000000a1', '33000000-0000-0000-0000-000000000077', now(), now());
+update public.agencies set status='Inactive' where id='13000000-0000-0000-0000-000000000001';
+select set_config('request.jwt.claims', '{"sub": "33000000-0000-0000-0000-000000000077", "role": "authenticated", "session_id": "5e550000-0000-4000-8000-0000000000a1"}', true);
+select set_config('request.jwt.claim.sub', '33000000-0000-0000-0000-000000000077', true);
+select is(public.admin_view_current()->>'adminName','Positive Admin','SPA the switched-to student session is Switch view');
+select is(public.portal_identity()->>'role','student','SPA Switch view to a student of a suspended agency opens the student portal');
+select throws_like($$insert into public.application_signatures default values$$,'%Switch view%','SPA signing an application is blocked in Switch view');
+select throws_like($$insert into public.asm_pdf_signatures default values$$,'%Switch view%','SPA signing a workbook is blocked in Switch view');
+select throws_like($$insert into public.asm_results default values$$,'%Switch view%','SPA marking is blocked in Switch view');
+select throws_like($$insert into public.asm_unit_outcomes default values$$,'%Switch view%','SPA assessor sign-off is blocked in Switch view');
+select throws_like($$insert into public.asm_office_use default values$$,'%Switch view%','SPA office use is blocked in Switch view');
+select set_config('request.jwt.claims', '', true);
+update public.agencies set status='Active' where id='13000000-0000-0000-0000-000000000001';
 -- Migration 119: self-enrolment. A student enrols under a referral code or the direct business and gets the student
 -- invitation; an agent registers a pending business, can set a password at once, and waits for SLIT's decision.
 reset role;

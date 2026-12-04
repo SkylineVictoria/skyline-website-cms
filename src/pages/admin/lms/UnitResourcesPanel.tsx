@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { asmAdmin, type AssessmentDetail, type AssessmentRow } from "@/pages/admin/lib/assessments";
 import AssessmentPanel from "@/pages/admin/assessments/AssessmentPanel";
 import NewAssessmentDialog from "@/pages/admin/assessments/NewAssessmentDialog";
-import { accessLabels, bulkAdmin, categories, categoryLabel, categoryTitle, downloadResource, fitsPolicy, inProgress, listResources, relativePath,
+import { bulkAdmin, categories, categoryLabel, categoryTitle, downloadResource, fitsPolicy, inProgress, listResources, relativePath,
   sendImportFiles, splitCategoryTitle, studentFolder, visibilityOf, type BulkPolicy, type Category, type ImportFile, type Resource } from "@/pages/admin/lib/bulkResources";
 
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -129,8 +129,6 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     setWorkbooks(Object.fromEntries(details));
   }, [courseId, unitId]);
   const [policy, setPolicy] = useState<BulkPolicy | null>(null);
-  const [publishing, setPublishing] = useState<Resource | null>(null);
-  const [checked, setChecked] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const handleError = (e: unknown) => setError(e instanceof Error ? e.message : "The resource could not be updated.");
@@ -199,7 +197,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
 
   const act = async (action: string, data: Record<string, unknown>) => {
     setBusy(true); setError("");
-    try { await bulkAdmin(action, data); await load(); setPublishing(null); }
+    try { await bulkAdmin(action, data); await load(); }
     catch (e) { handleError(e); }
     finally { setBusy(false); }
   };
@@ -324,8 +322,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
               <td className="px-2.5 py-2.5 text-xs font-semibold">{doc.file_name?.includes(".") ? doc.file_name.split(".").at(-1)?.toUpperCase() : "File"}</td>
               <td className="whitespace-nowrap px-2.5 py-2.5 text-xs">{doc.size_bytes ? formatBytes(doc.size_bytes) : "—"}</td>
               <td className="px-2.5 py-2.5 text-xs"><span data-testid="unit-item-visibility" className={`whitespace-nowrap rounded-md px-2 py-0.5 font-semibold ${doc.visible_to_students ? "bg-green-100 text-green-900" : "bg-background-200 text-foreground-800"}`}>
-                {doc.visible_to_students ? "Visible to students" : parts.category === "assessor" ? "Assessor only" : "Hidden from students"}</span></td>
-              <td className="px-2.5 py-2.5 text-xs font-semibold">On unit</td>
+                {doc.visible_to_students ? "Visible to students" : studentFolder(parts.category) ? "Hidden from students" : "Trainers and assessors only"}</span></td>
+              <td className="px-2.5 py-2.5 text-xs font-semibold">Live</td>
               <td className="px-2.5 py-2.5"><div className="flex flex-wrap gap-1">
                 <button className={button} type="button" onClick={() => void openDoc(doc)}>Open</button>
                 {canEdit && <>
@@ -364,7 +362,9 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           </Fragment>;
         })}
         {shown?.map(resource => {
-          const status = resource.published_at ? "Published" : resources?.some(r => r.previous_id === resource.id && r.published_at) ? "Superseded" : "Unpublished";
+          // UPLOAD-AUTO-PUBLISH (owner, 2026-12-04): a saved file is live at once; only an earlier version is not (superseded).
+          // rule-policy: technical upload-auto-publish Status: Live, or Superseded for an earlier version; no configurable value.
+          const status = resource.published_at ? "Live" : "Superseded";
           return <tr key={resource.id} className="align-top">
             <td className="min-w-32 break-words px-2.5 py-2.5"><p className="font-semibold">{resource.title}</p>
               <p className="text-xs text-foreground-600">{resource.name}{resource.previous_id ? " · Updated version" : ""}</p>
@@ -377,7 +377,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
               <button className={button} type="button" onClick={() => void downloadResource(resource.path, resource.name).catch(handleError)}>Download</button>
             {canManage && <div className="flex flex-wrap items-center gap-2">
               {/* UPLOAD-REVIEW: one click shows a Learning Materials / Self-Assessment file to students (never assessor-only content), or hides it. */}
-              {studentFolder(resource.category) && !resource.security_hold && resource.audience !== "assessor" && (visibilityOf(resource).visible
+              {studentFolder(resource.category) && !resource.security_hold && resource.audience !== "assessor" && !!resource.published_at && (visibilityOf(resource).visible
                 ? <button type="button" className={button} disabled={busy} data-testid="unit-item-show" onClick={() => void act("visibility", { id: resource.id, visible: false })}>Hide from students</button>
                 // rule-policy: business lms.bulk_allow_publication One-click Show to students needs publication allowed in the upload settings.
                 : <button type="button" className={button} disabled={busy || !policy?.allow_publication} data-testid="unit-item-show" onClick={() => void act("visibility", { id: resource.id, visible: true })}>Show to students</button>)}
@@ -386,9 +386,6 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
                 <option value="">Move to…</option>
                 {categories.filter(c => c !== resource.category).map(c => <option key={c} value={c}>{categoryLabel(c, policy)}</option>)}
               </SearchableSelect>
-              {resource.published_at
-                ? <button type="button" className={button} disabled={busy} onClick={() => void act("unpublish", { id: resource.id })}>Unpublish</button>
-                : <button type="button" className={button} disabled={busy || status === "Superseded" || !policy?.allow_publication} onClick={() => { setPublishing(resource); setChecked(false); }}>Publish</button>}
               {resource.category === "assessment" && <>
                 <SearchableSelect className={button + " max-w-56"} aria-label={`Link assessment for ${resource.title}`} disabled={busy} value={resource.assessment_id ?? ""}
                   onChange={e => void act("link", { id: resource.id, assessmentId: e.target.value })}>
@@ -399,16 +396,6 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
                   ? <button type="button" className="text-primary-800 dark:text-primary-300 underline" onClick={() => setOpenAssessment(resource.assessment_id!)}>Open assessment</button>
                   : <button type="button" className={button} disabled={busy} onClick={() => void createAssessment(resource)}>Create assessment draft</button>}
               </>}
-            </div>}
-            {publishing?.id === resource.id && <div className="space-y-3 rounded-lg bg-primary-50 dark:bg-primary-950/40 p-3">
-              <p>Publish {resource.title} for {accessLabels[resource.audience].toLowerCase()}?</p>
-              {resource.audience === "student_staff" && <label className="flex items-center gap-2"><input type="checkbox" checked={checked} onChange={e => setChecked(e.target.checked)} />
-                I checked this document for assessor-only answers and marking guidance.</label>}
-              <div className="flex gap-2">
-                <button className={button + " bg-white"} type="button" disabled={busy || (resource.audience === "student_staff" && !checked)}
-                  onClick={() => void act("publish", { id: resource.id, contentChecked: checked })}>Confirm publication</button>
-                <button className={button} type="button" disabled={busy} onClick={() => setPublishing(null)}>Cancel</button>
-              </div>
             </div>}
             </td>
           </tr>;

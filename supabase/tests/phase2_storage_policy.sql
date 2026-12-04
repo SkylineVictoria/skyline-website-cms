@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(25);
+select plan(37);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -90,6 +90,18 @@ insert into public.lms_resource_import_files(id, import_id, name, source_path, o
 insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at) values
  (null, 'unit-p2-storage', '55000000-0000-0000-0000-000000000019', 'Slides', 'learning', 'student_staff', false, 'sha-p2-slides', now()),
  (null, 'unit-p2-review', '55000000-0000-0000-0000-000000000019', 'Slides', 'learning', 'staff', false, 'sha-p2-slides', null);
+-- UPLOAD-AUTO-PUBLISH fixture: notes (student safe), a reading guide the AI found mixed, a summary the AI read as a self-assessment (Check category).
+insert into public.lms_resource_import_files(id, import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
+ ('55000000-0000-0000-0000-000000000016','55000000-0000-0000-0000-000000000001','Week 1 notes.pdf','Week 1 notes.pdf','55000000-0000-0000-0000-000000000001/16',100,'pdf','review','sha-p2-notes',
+  '{"category":"learning","confidentiality":"student_safe","unitCode":"P2SU1","title":"Week 1 notes","confidence":99}'),
+ ('55000000-0000-0000-0000-000000000017','55000000-0000-0000-0000-000000000001','Reading guide.pdf','Reading guide.pdf','55000000-0000-0000-0000-000000000001/17',100,'pdf','review','sha-p2-reading',
+  '{"category":"learning","confidentiality":"mixed","unitCode":"P2SU1","title":"Reading guide","confidence":90}'),
+ ('55000000-0000-0000-0000-000000000018','55000000-0000-0000-0000-000000000001','Topic summary.pdf','Topic summary.pdf','55000000-0000-0000-0000-000000000001/18',100,'pdf','review','sha-p2-summary',
+  '{"category":"self_assessment","confidentiality":"student_safe","unitCode":"P2SU1","title":"Topic summary","confidence":90}');
+select is((select string_agg(f.name || '=' || (s->>'assessorOnly') || '/' || (s->>'mixed'), ',' order by f.id) from public.lms_resource_import_files f,
+    lateral public.lms_bulk_suggest(f.name, f.source_path, f.result) s where f.id between '55000000-0000-0000-0000-000000000015' and '55000000-0000-0000-0000-000000000017'),
+  'CPCCWHS2001_Assessment Benchmarks.pdf=true/false,Week 1 notes.pdf=false/false,Reading guide.pdf=false/true',
+  'the rules say which files hold assessor-only content and which may hold assessor content (mixed)');
 select is((select string_agg(t, ',') from unnest(public.lms_bulk_targets('55000000-0000-0000-0000-000000000011')) t), 'unit-p2-review,unit-p2-storage',
   'a file naming a course that is not offered goes, by default, to its unit in every course that has it');
 select is(public.lms_bulk_autofile('55000000-0000-0000-0000-000000000011') || ':' || (select state from public.lms_resource_import_files where id = '55000000-0000-0000-0000-000000000011')
@@ -118,10 +130,41 @@ select lives_ok($$select public.lms_bulk_admin('move', jsonb_build_object('id', 
   'a filed file moves to another folder');
 select lives_ok($$select public.lms_bulk_admin('visibility', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000011'), 'visible', false))$$,
   'one click hides a file from students');
+-- UPLOAD-AUTO-PUBLISH: a saved file is live at once; without a tick students see Learning Materials unless mixed or Check category.
+select is((select string_agg((e->>'ok') || ':' || (e->>'filed'), ',') from jsonb_array_elements(public.lms_bulk_admin('approve', '{"job":"55000000-0000-0000-0000-000000000001","items":[
+  {"id":"55000000-0000-0000-0000-000000000015","category":"assessor","units":["unit-p2-storage"]},
+  {"id":"55000000-0000-0000-0000-000000000016","category":"learning","units":["unit-p2-storage"]},
+  {"id":"55000000-0000-0000-0000-000000000017","category":"learning","units":["unit-p2-storage"]},
+  {"id":"55000000-0000-0000-0000-000000000018","category":"learning","units":["unit-p2-storage"]}]}')) e), 'true:1,true:1,true:1,true:1',
+  'files approved without a tick are filed');
+select lives_ok($$select public.lms_bulk_admin('visibility', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000017'), 'visible', true))$$,
+  'a person confirms a mixed file with Show to students');
+select throws_ok($$select public.lms_bulk_admin('move', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000015'), 'category', 'learning'))$$,
+  'P0001', 'This file was read as assessor-only content and stays in Assessor Resources.', 'an assessor-only file never moves to Learning Materials');
+select throws_ok($$select public.lms_bulk_admin('move', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000015'), 'category', 'self_assessment'))$$,
+  'P0001', 'This file was read as assessor-only content and stays in Assessor Resources.', 'an assessor-only file never moves to Self-Assessment');
+select throws_ok($$select public.lms_bulk_admin('visibility', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000015'), 'visible', true))$$,
+  'P0001', 'Assessments and assessor resources are never shown to students.', 'an assessor-only file is never shown to students');
+select throws_ok($$select public.lms_bulk_admin('publish', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000016')))$$,
+  'P0001', 'Files are live as soon as they are saved. Use Show to students or Hide from students instead.', 'Publish is gone');
+select throws_ok($$select public.lms_bulk_admin('unpublish', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000016')))$$,
+  'P0001', 'Files are live as soon as they are saved. Use Show to students or Hide from students instead.', 'Unpublish is gone');
 reset role;
+select is((select string_agg(right(file_id::text, 2) || ':' || category || ':' || audience || ':' || (published_at is not null)::text, ',' order by file_id) from public.lms_unit_resources
+    where unit_id = 'unit-p2-storage' and file_id between '55000000-0000-0000-0000-000000000015' and '55000000-0000-0000-0000-000000000018'),
+  '15:assessor:assessor:true,16:learning:student_staff:true,17:learning:student_staff:true,18:learning:staff:true',
+  'live at once: assessor-only for assessors, notes for students, the mixed guide once confirmed, the Check category summary hidden from students');
+select throws_ok($$update public.lms_unit_resources set audience = 'student_staff' where file_id = '55000000-0000-0000-0000-000000000012' and unit_id = 'unit-p2-storage'$$,
+  '23514', null, 'an assessment is never for students, whoever writes it');
+select throws_ok($$insert into public.unit_contents(unit_id, kind, title, body, visible_to_students) values ('unit-p2-storage', 'text', 'Assessments: Quiz', 'x', true)$$,
+  '23514', 'Assessments are never shown to students.', 'a plain Assessments file is never shown to students');
+insert into public.unit_contents(id, unit_id, kind, title, body, visible_to_students) values ('55000000-0000-0000-0000-0000000000c1', 'unit-p2-storage', 'text', 'Reading list', 'x', true);
+update public.unit_contents set visible_to_students = false where id = '55000000-0000-0000-0000-0000000000c1';
+select is((select string_agg(action || ':' || actor || ':' || (after->>'visible_to_students'), ',') from public.lms_audit_log where entity = 'unit_contents' and entity_id = '55000000-0000-0000-0000-0000000000c1'),
+  'hide:35000000-0000-0000-0000-000000000009:false', 'Hide from students on a plain unit file is logged with who did it');
 select is((select string_agg(unit_id || ':' || category || ':' || audience || ':' || (published_at is not null)::text, ',' order by unit_id, file_id) from public.lms_unit_resources where file_id in ('55000000-0000-0000-0000-000000000011','55000000-0000-0000-0000-000000000012')),
-  'unit-p2-review:assessor:assessor:false,unit-p2-storage:learning:staff:true,unit-p2-storage:assessment:assessor:false',
-  'the workbook only on the kept unit (shown, then hidden: staff); the pack (assessor content) assessor-only, moved to Assessor Resources in one course');
+  'unit-p2-review:assessor:assessor:true,unit-p2-storage:learning:staff:true,unit-p2-storage:assessment:staff:true',
+  'all live: the workbook only on the kept unit (shown, then hidden: staff); the pack for staff and trainers only, moved to Assessor Resources in one course');
 select is((select string_agg(action || coalesce(':' || (detail->>'from') || '>' || (detail->>'to'), ''), ',' order by action, detail->>'to') from public.lms_resource_audit where file_id in ('55000000-0000-0000-0000-000000000011','55000000-0000-0000-0000-000000000012') and actor is not null),
   'approve,approve,approve,hide,move:assessment>assessor', 'every review, move and visibility change is logged with who did it');
 select is((select (r->>'check')::boolean from jsonb_array_elements(public.lms_bulk_resources('unit-p2-review')) r where r->>'title' = 'Slides'), false,

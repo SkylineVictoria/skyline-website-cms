@@ -110,7 +110,10 @@ select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'd
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request')$$) like 'refused:%resume date%', 'deferring needs the resume date');
 -- DEFERRAL-REQUESTS (20261204210000): staff request a deferral; an Admin approves or rejects it (a rejection needs a reason, the status stays)
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
-select is(pg_temp.try($$select public.qualification_deferral_request(pg_temp.qid(), public.course_intake_today() + 3, public.course_intake_today() + 40, 'Student request')$$), 'ok', 'DEFERRAL-REQUESTS an Editor records the student''s deferral request');
+select ok(pg_temp.try($$select public.qualification_deferral_request(pg_temp.qid(), public.course_intake_today() + 3, public.course_intake_today() + 40, 'Student request')$$) like 'refused:%start of a unit%', 'DEFERRAL-RETURN-AT-UNIT-START the return date must be a day one of the student''s units starts');
+select pg_temp.as_postgres();
+insert into public.qualification_deferral_requests(enrolment_id, effective_on, resume_date, reason, requested_via) values (pg_temp.qid(), public.course_intake_today() + 3, public.course_intake_today() + 40, 'Student request', 'staff');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
 select ok(pg_temp.try($$select public.qualification_deferral_request(pg_temp.qid(), public.course_intake_today() + 5, public.course_intake_today() + 40, 'Student request')$$) like 'refused:%already waiting%', 'DEFERRAL-REQUESTS one request waits at a time');
 select ok(pg_temp.try($$select public.qualification_deferral_decide((select id from public.qualification_deferral_requests where enrolment_id = pg_temp.qid() and status = 'pending'), true)$$) like 'refused:%Admin or an RTO Manager%', 'DEFERRAL-REQUESTS an Editor cannot approve');
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');

@@ -251,7 +251,8 @@ export default function EnrolmentsWorkspacePage({ embedded = false }: { embedded
 // the portal: read-only, loaded with portal_my_enrolment (their own enrolment, no internal notes), no actions, Details without staff fields.
 // rule-policy: technical portal-my-qualification 2026-12-04 owner (PORTAL-MY-QUALIFICATION): the student's read-only enrolment view; no configurable value.
 type StudentView = { unitStatus: Record<string, unknown>; missed: Missed | null };
-export function EnrolmentDetail({ id, row, onChanged, compact = false, student = false }: { id: string; row?: Row; onChanged: () => Promise<void>; compact?: boolean; student?: boolean }) {
+export function EnrolmentDetail({ id, row, onChanged, compact = false, student = false, statusControl }: { id: string; row?: Row; onChanged: () => Promise<void>; compact?: boolean; student?: boolean;
+  /** The student view's status as a drop-down in place of the status badge (CHANGE-STATUS-PORTAL). */ statusControl?: React.ReactNode }) {
   const [params, setParams] = useSearchParams();
   const tabKey = student ? "qtab" : "tab";
   const [studentView, setStudentView] = useState<StudentView | null>(null);
@@ -341,7 +342,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-heading text-xl font-semibold text-foreground-950">{compact ? courseName || "Qualification" : studentName}</h2>
-              {q ? <span data-testid="qualification-status" className={`rounded-full border px-3 py-0.5 text-sm font-semibold ${qualificationTone(q.status)}`}>{q.label}</span> : null}
+              {q && student && statusControl ? statusControl : q ? <span data-testid="qualification-status" className={`rounded-full border px-3 py-0.5 text-sm font-semibold ${qualificationTone(q.status)}`}>{q.label}</span> : null}
               {q?.type ? <span className="rounded bg-background-200 px-1.5 py-0.5 text-[11px] font-bold text-foreground-700">{q.type}</span> : null}
             </div>
             {compact ? null : <p className="truncate text-sm text-foreground-600">{courseName || "—"}{q?.studentNumber ? ` · ${q.studentNumber}` : ""}</p>}

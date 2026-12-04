@@ -169,6 +169,12 @@ export const listDeferralRequests = (enrolmentId?: string) => rpc<DeferralReques
 export const requestDeferral = (input: { id: string; effectiveOn: string; resumeDate: string; reason: string; note?: string; evidenceId?: string }) =>
   rpc<DeferralRequest>("qualification_deferral_request", { p_enrolment: input.id, p_effective: input.effectiveOn, p_resume: input.resumeDate, p_reason: input.reason,
     p_note: input.note || null, p_evidence: input.evidenceId || null });
+/** DEFERRAL-RETURN-AT-UNIT-START: the days the student can come back on (a unit of theirs starts), after `from`. */
+export type ReturnOption = { date: string; units: { code: string; name: string; batchType: string | null }[] };
+export const deferralReturnOptions = (enrolmentId: string, from: string, portal = false) =>
+  rpc<ReturnOption[]>(portal ? "portal_deferral_return_options" : "qualification_deferral_return_options", { p_enrolment: enrolmentId, p_from: from });
+export const returnOptionLabel = (o: ReturnOption) =>
+  `${new Date(`${o.date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" })} · ${o.units.map((u) => u.code).join(", ")} starts`;
 export const decideDeferral = (requestId: string, approve: boolean, note?: string) =>
   rpc<DeferralRequest>("qualification_deferral_decide", { p_request: requestId, p_approve: approve, p_note: note || null });
 

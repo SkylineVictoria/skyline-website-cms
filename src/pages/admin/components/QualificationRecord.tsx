@@ -4,7 +4,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
   addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
-  decideDeferral, listDeferralRequests, requestDeferral, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
+  decideDeferral, deferralReturnOptions, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
   type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
 
@@ -86,6 +86,15 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
     return () => { live = false; };
   }, [q.id]);
   const pending = requests?.find((r) => r.status === "pending") ?? null;
+  // DEFERRAL-RETURN-AT-UNIT-START (owner, 2026-12-04): "Back on" is a day one of the student's units starts (the database refuses others)
+  const [returns, setReturns] = useState<ReturnOption[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setReturns(null);
+    if (!effectiveOn) return;
+    deferralReturnOptions(q.id, effectiveOn).then((r) => { if (live) { setReturns(r); setResumeDate((d) => (r.some((o) => o.date === d) ? d : "")); } }, () => { if (live) setReturns([]); });
+    return () => { live = false; };
+  }, [q.id, effectiveOn]);
   const reasons = q.reasons.filter((r) => r.status === "deferred");
   const reason = reasons.find((r) => r.id === reasonId);
   // the dates are checked as they are picked (Admins; for other staff the database checks them when the request is sent)
@@ -100,7 +109,6 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
   }, [pending, q.id, q.canChange, effectiveOn, resumeDate]);
   const breakFloor = q.history.filter((h) => ["deferred", "suspended"].includes(h.to) || ["deferred", "suspended"].includes(h.from ?? ""))
     .map((h) => h.effectiveOn?.slice(0, 10)).filter(Boolean).sort().pop() || undefined;
-  const nextDay = (d: string) => { if (!d) return undefined; const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toISOString().slice(0, 10); };
   const canSend = Boolean(!pending && reason && (!reason.isOther || note.trim()) && effectiveOn && resumeDate && !problems.length);
   const canDecide = Boolean(pending && q.canChange && approve !== null && (approve || note.trim()));
   const lastRejected = requests?.find((r) => r.status === "rejected");
@@ -156,7 +164,10 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
             <option value="">Choose a reason</option>{reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div><label className={LABEL} htmlFor="deferral-from">Deferred from</label><input id="deferral-from" type="date" className={INPUT} min={breakFloor} value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
-          <div><label className={LABEL} htmlFor="deferral-back">Back on (resume date)</label><input id="deferral-back" type="date" className={INPUT} min={nextDay(effectiveOn)} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} /></div>
+          <div><label className={LABEL} htmlFor="deferral-back">Back on (a unit's start)</label>
+            <select id="deferral-back" className={INPUT} value={resumeDate} disabled={!returns?.length} onChange={(e) => setResumeDate(e.target.value)}>
+              <option value="">{returns === null ? "Loading…" : returns.length ? "Choose the unit to come back to" : "No unit starts after that date"}</option>
+              {(returns ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</select></div>
         </div>
         {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
         <div><label className={LABEL} htmlFor="deferral-request-note">{reason?.isOther ? "What is the reason?" : "Note (optional)"}</label>

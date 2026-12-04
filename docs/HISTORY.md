@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### STUDENT-ASSESSMENTS-BY-UNIT (owner: "Need to provide clean ui to student show him all units with assessment. Which are open and gray out start button if assessment start time hasn't started"; "Push")
+- Frontend only (src/pages/agency/assessments/page.tsx): My assessments is one card per unit of the student's course (Results & progress data) with its assessments under it; filters All / Open now / Coming up / Done with counts; open first, then by opening time. Before the student's own opening time (asm_available_for) the row is greyed and Start is a disabled locked button with "Opens <date time>" (the server already refuses an early open); it enables itself when the time passes. One action per row: Start / Continue / Resubmit / View. No migration.
+- Checks: type-check, lint, build, 11 offline test:*, business rules, AVETMISS gate PASS; browser check with mock data (Pixel 7): 6 unit cards, 2 locked Start buttons disabled, filters 2 / 2 / 1, no console errors. NOT RUN: with a live student session.
+
 ### DEFERRAL-EXTEND-UNIT-START (owner: "If it gets extended allow user to extend deferred period and same logic when resume"; "Push")
 - Commit A 4014d36a: migration 20261205060000_deferral_extend_unit_start APPLIED hosted with history row (renumbered from 20261205050000, which UPLOAD-REVIEW took; applied after that release's HISTORY entry). Probe rolled back first (identity 7692130048193495360): on the 2 open pauses all 69 unit starts accepted, the day after each refused; portal_extend_request refuses a non-student. Repo = hosted: 864 versions, same md5.
 - Commit B (frontend): Admin Extend picks "Back on (a unit's start)" from the student's unit starts after today; a student's "more time" request pre-fills it ("Extend to <date>" / "Reject extension"). Portal My qualification: "I need more time" (button and status menu) next to "I'm coming back early"; both choose a unit start; pending / not approved / extended lines.

@@ -18,6 +18,8 @@ export const MIME: Record<string, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
   txt: "text/plain",
+  // rule-policy: technical upload-paths 2026-12-04 owner (UPLOAD-PATHS): the content type a CSV is stored under; no configurable value.
+  csv: "text/plain", // UPLOAD-PATHS: Add from documents keeps a CSV as plain text (text/csv is not allowed in the bucket)
 };
 export const extensionOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1].toLowerCase() ?? "";
 const SYSTEM_FILES = new Set(["thumbs.db", "desktop.ini", ".ds_store", "ehthumbs.db"]);
@@ -49,7 +51,7 @@ const OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 export function contentMatches(bytes: Uint8Array, extension: string, maxBytes: number): boolean {
   switch (extension) {
     case "doc": case "ppt": case "xls": return OLE.every((byte, index) => bytes[index] === byte);
-    case "txt": {
+    case "txt": case "csv": {
       if (bytes.includes(0)) return false;
       try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); return true; } catch { return false; }
     }

@@ -21,7 +21,11 @@ const MIB = 1048576;
 const CEILING_MIB = 25; // the same ceiling as lms-bulk-worker and the unit-content bucket's file_size_limit
 
 type Item = { entry?: string; title?: string; description?: string; visible?: boolean; sort?: number };
-type Meta = { unitId?: string; category?: string; mode?: string; items?: Item[] };
+type Meta = { unitId?: string; category?: string; mode?: string; items?: Item[]; studentId?: string };
+// UPLOAD-PATHS (owner, 2026-12-04: "no unchecked path left"): Add from documents sends each file in mode "file"; LMS › Results sends
+// outcome evidence in mode "evidence" (checked the same way, stored under <unit>/outcome-evidence/<student>/, no unit_contents row; the
+// path is returned for the result row). Once the screens use this, the bucket takes no browser upload (the UPLOAD-PATHS migration).
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Result = { key: string; ok: boolean; id?: string; error?: string };
 
 Deno.serve(async (request) => {
@@ -44,8 +48,12 @@ Deno.serve(async (request) => {
   const unitId = typeof meta.unitId === "string" ? meta.unitId : "";
   const category = (CATEGORIES as readonly string[]).includes(meta.category ?? "") ? meta.category as Category : null;
   const items = Array.isArray(meta.items) ? meta.items : [];
-  if (!unitId || !/^[A-Za-z0-9._-]+$/.test(unitId) || !category || !(file instanceof File) || !items.length || (meta.mode !== "file" && meta.mode !== "zip")) {
+  const studentId = typeof meta.studentId === "string" && UUID.test(meta.studentId) ? meta.studentId : "";
+  if (!unitId || !/^[A-Za-z0-9._-]+$/.test(unitId) || !(file instanceof File) || !["file", "zip", "evidence"].includes(meta.mode ?? "")) {
     return json({ message: "Choose a unit, a category and at least one file." }, 400);
+  }
+  if (meta.mode === "evidence" ? !studentId : !category || !items.length) {
+    return json({ message: meta.mode === "evidence" ? "Choose the student the evidence is for." : "Choose a unit, a category and at least one file." }, 400);
   }
 
   // Permission and the unit's own limit (raises 42501 unless the caller may edit this unit's learning content).
@@ -87,8 +95,8 @@ Deno.serve(async (request) => {
     self_assessment: String(policy.self_assessment_label ?? ""), assessor: String(policy.assessor_label ?? "") };
 
   const storage = admin.storage.from("unit-content");
-  /** Checks and saves one document; throws with a message for its row. */
-  const save = async (bytes: Uint8Array, name: string, item: Item): Promise<string> => {
+  /** Checks one document (type, size, content); throws with a message for its row. */
+  const check = async (bytes: Uint8Array, name: string): Promise<string> => {
     const extension = extensionOf(name);
     if (!Object.hasOwn(MIME, extension)) throw new Error(`.${extension || "?"} files are not accepted. Use PDF, Word, PowerPoint, Excel or an image.`);
     const limit = Math.min(maxBytes, await limitFor(extension));
@@ -97,12 +105,17 @@ Deno.serve(async (request) => {
     if (bytes.byteLength > limit) throw new Error(`The file is larger than the ${Math.floor(limit / MIB)} MiB limit.`);
     // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): upload checks shared with AI Bulk Upload; sizes from Business Rules, no new value.
     if (!contentMatches(bytes, extension, maxBytes)) throw new Error(`The content is not a real .${extension} file.`);
+    return extension;
+  };
+  /** Checks and saves one document; throws with a message for its row. */
+  const save = async (bytes: Uint8Array, name: string, item: Item): Promise<string> => {
+    const extension = await check(bytes, name);
     const path = `${unitId}/${crypto.randomUUID().slice(0, 8)}-${safeName(name.split("/").at(-1) ?? name)}`;
     const up = await storage.upload(path, bytes, { contentType: MIME[extension], upsert: false });
     if (up.error) throw new Error("The file could not be stored. Try again.");
     const visible = category === "assessor" ? false : item.visible !== false;
     const row = await caller.from("unit_contents").insert({
-      unit_id: unitId, kind: "file", title: storedTitle(category, item.title || titleFromName(name), labels),
+      unit_id: unitId, kind: "file", title: storedTitle(category ?? "learning", item.title || titleFromName(name), labels),
       body: String(item.description ?? "").slice(0, 20000), storage_path: path, file_name: (name.split("/").at(-1) ?? name).slice(0, 200),
       mime_type: MIME[extension], size_bytes: bytes.byteLength, sort: Number.isInteger(item.sort) ? item.sort : 0, visible_to_students: visible,
     }).select("id").single();
@@ -112,6 +125,19 @@ Deno.serve(async (request) => {
     }
     return row.data.id as string;
   };
+
+  // Outcome evidence (LMS › Results): one checked file, stored where the Results screen kept it; the path goes on the result row.
+  if (meta.mode === "evidence") {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const extension = await check(bytes, file.name);
+      // rule-policy: technical upload-paths 2026-12-04 owner (UPLOAD-PATHS): evidence file name length as the Results screen kept it; no configurable value.
+      const path = `${unitId}/outcome-evidence/${studentId}/${crypto.randomUUID()}-${safeName(file.name).slice(-80)}`;
+      const up = await storage.upload(path, bytes, { contentType: MIME[extension], upsert: false });
+      if (up.error) return json({ message: "The file could not be stored. Try again." }, 500);
+      return json({ path });
+    } catch (error) { return json({ message: (error as Error).message }, 422); }
+  }
 
   const results: Result[] = [];
   const skipped: { name: string; reason: string }[] = [];

@@ -9,9 +9,10 @@ import { accessLabels, bulkAdmin, categories, categoryLabel, categoryTitle, down
 import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AiReadingProgress from "./AiReadingProgress";
+import UnitFileUploader from "./UnitFileUploader";
 
 /** A document saved straight to the unit (Add from documents, no AI reader): a unit_contents file whose title carries its category. */
-type UnitDoc = { id: string; title: string; file_name: string | null; size_bytes: number | null; storage_path: string | null; visible_to_students: boolean };
+type UnitDoc = { id: string; title: string; file_name: string | null; size_bytes: number | null; storage_path: string | null; visible_to_students: boolean; sort: number };
 
 // One calm card style (owner 2026-11-25: colours did not match); only the icon carries a hint of colour.
 const categoryStyles: Record<Category, { icon: string; tone: string }> = {
@@ -51,8 +52,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const [docs, setDocs] = useState<UnitDoc[] | null>(null);
   const [editing, setEditing] = useState<{ id: string; title: string; category: Category; visible: boolean } | null>(null);
   const loadDocs = useCallback(async () => {
-    const { data, error } = await supabase.from("unit_contents").select("id,title,file_name,size_bytes,storage_path,visible_to_students")
-      .eq("unit_id", unitId).eq("kind", "file").order("sort");
+    const { data, error } = await supabase.from("unit_contents").select("id,title,file_name,size_bytes,storage_path,visible_to_students,sort")
+      .eq("unit_id", unitId).eq("kind", "file").order("sort").order("created_at");
     if (error) throw new Error(error.message);
     setDocs((data ?? []) as UnitDoc[]);
   }, [unitId]);
@@ -71,6 +72,19 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       if (error) throw new Error(error.message);
       setEditing(null); await loadDocs();
     } catch (e) { setError(e instanceof Error ? e.message : "The document could not be saved."); }
+    finally { setBusy(false); }
+  };
+  /** Swaps a document with its neighbour in the folder shown (UNIT-UPLOADS: the upload order follows the file names; change it here). */
+  const moveDoc = async (index: number, delta: number) => {
+    const a = shownDocs[index], b = shownDocs[index + delta];
+    if (!a || !b) return;
+    setBusy(true); setError("");
+    try {
+      const r1 = await supabase.from("unit_contents").update({ sort: b.sort === a.sort ? a.sort + delta : b.sort }).eq("id", a.id);
+      const r2 = await supabase.from("unit_contents").update({ sort: a.sort }).eq("id", b.id);
+      if (r1.error || r2.error) throw new Error((r1.error ?? r2.error)!.message);
+      await loadDocs();
+    } catch (e) { setError(e instanceof Error ? e.message : "The order could not be saved."); }
     finally { setBusy(false); }
   };
   const deleteDoc = async (doc: UnitDoc) => {
@@ -115,9 +129,11 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const [uploads, setUploads] = useState<ImportFile[]>([]);
   const [refused, setRefused] = useState<string[]>([]);
   const [sending, setSending] = useState<{ sent: number; total: number } | null>(null);
-  const zipInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
-  useEffect(() => { setJob(""); setUploads([]); setRefused([]); setSending(null); }, [unitId]);
+  // UNIT-UPLOADS (owner, 2026-12-04: "Both"): Upload ZIP package, + Add files and a drop open the plain uploader for this unit in place
+  // (UnitFileUploader, no AI); the AI upload above is the separate AI Bulk Upload button and works as before.
+  const [plain, setPlain] = useState<{ files?: File[] } | null>(null);
+  useEffect(() => { setJob(""); setUploads([]); setRefused([]); setSending(null); setPlain(null); }, [unitId]);
   const reading = uploads.some(inProgress);
   const filedCount = uploads.filter(file => file.state === "imported").length;
   useEffect(() => {
@@ -192,21 +208,23 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const countIn = (category: Category) => (resources?.filter(resource => resource.category === category).length ?? 0) + docsIn(category).length + (category === "assessment" ? assessments.length : 0);
   return <section className="space-y-3" aria-label="Unit resources">
     {canManage && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
-      onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!sending) void upload(Array.from(event.dataTransfer.files)); }}>
+      onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const files = Array.from(event.dataTransfer.files); if (files.length) setPlain({ files }); }}>
       <div className="flex items-center gap-3">
         <i className="ri-upload-cloud-2-line text-3xl text-primary-700 dark:text-primary-300" aria-hidden="true" />
         <div><h3 className="font-heading font-bold">Upload unit resources</h3>
-          <p className="text-sm text-foreground-600">Drop a ZIP package or files here. The AI puts each file in its folder below and rejects files that are not unit material.</p>
-          {policy && <p className="mt-1 text-xs text-foreground-600">{policy.formats.map(format => format.toUpperCase()).join(", ")} · Up to {policy.max_mib} MiB per file</p>}
+          {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
+          <p className="text-sm text-foreground-600">Drop files or a ZIP package here to add them to {categoryLabel(selected, policy)}, or let AI Bulk Upload read each file and put it in its folder.</p>
+          {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
+          {policy && <p className="mt-1 text-xs text-foreground-600">PDF, Word, PowerPoint, Excel, images or ZIP · Up to {Math.min(25, policy.max_mib)} MiB per file and per ZIP</p>}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
-          disabled={!!sending} onClick={() => zipInput.current?.click()}>Upload ZIP package</button>
+          data-testid="unit-upload-zip" disabled={!canEdit} title={canEdit ? undefined : "Only an Admin or RTO Manager can add files."} onClick={() => setPlain({})}>Upload ZIP package</button>
         <button type="button" className={button + " border-background-300 bg-background-50 text-foreground-800 hover:bg-background-100 dark:text-primary-300"}
-          disabled={!!sending} onClick={() => filesInput.current?.click()}>+ Add files</button>
-        <input ref={zipInput} className="hidden" type="file" accept=".zip,application/zip" multiple
-          onChange={event => { void upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
+          data-testid="unit-add-files" disabled={!canEdit} onClick={() => setPlain({})}>+ Add files</button>
+        <button type="button" className={button + " border-violet-300 bg-background-50 text-violet-800 hover:bg-violet-50 dark:text-violet-300"}
+          disabled={!!sending} onClick={() => filesInput.current?.click()}><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />AI Bulk Upload</button>
         {/* // rule-policy: business lms.bulk_formats The file picker offers the published formats. */}
         <input ref={filesInput} className="hidden" type="file" multiple accept={policy ? policy.formats.map(f => "." + f).join(",") : undefined}
           onChange={event => { void upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
@@ -228,6 +246,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
         {toReview > 0 && !sending && <button type="button" className={button} onClick={() => onReview(job)}>Check {toReview} in AI Bulk Upload</button>}
       </div>}
     </section>}
+    {plain && canEdit && <UnitFileUploader key={unitId} unitId={unitId} category={selected} initialFiles={plain.files}
+      onSaved={() => void loadDocs().catch(handleError)} onClose={() => setPlain(null)} />}
     <div className="grid grid-cols-2 gap-2 xl:grid-cols-4" aria-label="Resource categories">
       {categories.map(category => {
         const { icon, tone } = categoryStyles[category];
@@ -279,7 +299,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       <thead className="bg-background-100 text-xs text-foreground-700"><tr>
         {["File name", "Type", "Size", "Access", "Status", "Actions"].map(label => <th scope="col" className="px-2.5 py-2" key={label}>{label}</th>)}
       </tr></thead><tbody className="divide-y divide-background-200">
-        {shownDocs.map(doc => {
+        {shownDocs.map((doc, docIndex) => {
           const parts = splitCategoryTitle(doc.title, policy);
           const edit = editing?.id === doc.id ? editing : null;
           return <Fragment key={doc.id}>
@@ -291,6 +311,10 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
               <td className="px-2.5 py-2.5 text-xs font-semibold">On unit</td>
               <td className="px-2.5 py-2.5"><div className="flex flex-wrap gap-1">
                 <button className={button} type="button" onClick={() => void openDoc(doc)}>Open</button>
+                {canEdit && <>
+                  <button className={button} type="button" disabled={busy || docIndex === 0} aria-label={`Move ${parts.title} up`} onClick={() => void moveDoc(docIndex, -1)}><i className="ri-arrow-up-line" aria-hidden="true" /></button>
+                  <button className={button} type="button" disabled={busy || docIndex === shownDocs.length - 1} aria-label={`Move ${parts.title} down`} onClick={() => void moveDoc(docIndex, 1)}><i className="ri-arrow-down-line" aria-hidden="true" /></button>
+                </>}
                 {canEdit && !edit && <button className={button} type="button" disabled={busy} onClick={() => setEditing({ id: doc.id, title: parts.title, category: parts.category, visible: doc.visible_to_students })}>Edit</button>}
                 {canEdit && <button className={button + " text-red-700"} type="button" disabled={busy} onClick={() => void deleteDoc(doc)}>Delete</button>}
               </div></td>

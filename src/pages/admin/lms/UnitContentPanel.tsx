@@ -1,6 +1,7 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import UnitFileUploader from "./UnitFileUploader";
 
 type Kind = "text" | "link" | "video" | "file";
 interface Item { id: string; kind: Kind; title: string; body: string; url: string | null; storage_path: string | null; file_name: string | null; size_bytes: number | null; sort: number; visible_to_students: boolean; updated_at: string }
@@ -9,7 +10,6 @@ const KINDS: { id: Kind; label: string; icon: string }[] = [
   { id: "link", label: "Web link", icon: "ri-links-line" }, { id: "video", label: "Video link", icon: "ri-video-line" },
 ];
 const ICON: Record<Kind, string> = Object.fromEntries(KINDS.map(k => [k.id, k.icon])) as Record<Kind, string>;
-const ACCEPT = ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.txt";
 const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const safeName = (name: string) => name.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(-120) || "file";
 const size = (n: number | null) => n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
@@ -118,11 +118,11 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
               className={`rounded-md px-3 py-1.5 text-sm font-medium ${kind === k.id ? "bg-primary-500 text-white" : "border border-background-300 text-foreground-700"}`}>
               <i className={`${k.icon} mr-1`} aria-hidden="true" />{k.label}</button>)}
           </div> : null}
+          {/* UNIT-UPLOADS (owner, 2026-12-04): a new File is the multi-file / ZIP uploader (titles from the file names, checked on the server). */}
+          {kind === "file" && !editing ? <UnitFileUploader unitId={unitId} category="learning" onSaved={() => void load()} onClose={reset} /> : <>
           <label className="block text-xs font-medium text-foreground-500">Title<input className={input + " mt-1"} value={title} onChange={e => setTitle(e.target.value)} maxLength={200} placeholder="e.g. Week 1: Introduction" /></label>
           {kind === "link" || kind === "video" ? <label className="block text-xs font-medium text-foreground-500">{kind === "video" ? "Video address (YouTube, Vimeo, Stream…)" : "Web address"}
             <input className={input + " mt-1"} type="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://" /></label> : null}
-          {kind === "file" && !editing ? <label className="block text-xs font-medium text-foreground-500">File (PDF, Word, PowerPoint, Excel, image)
-            <input className={input + " mt-1"} type="file" accept={ACCEPT} onChange={e => setFile(e.currentTarget.files?.[0] ?? null)} /></label> : null}
           <label className="block text-xs font-medium text-foreground-500">{kind === "text" ? "Notes" : "Description (optional)"}
             <textarea className={input + " mt-1"} rows={kind === "text" ? 8 : 3} value={body} onChange={e => setBody(e.target.value)} maxLength={20000} /></label>
           <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" checked={visible} onChange={e => setVisible(e.target.checked)} />Show to students</label>
@@ -130,6 +130,7 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
             <button type="button" disabled={busy} onClick={() => void save()} className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : editing ? "Save changes" : "Add"}</button>
             <button type="button" onClick={reset} className="rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold">Cancel</button>
           </div>
+          </>}
         </div>
       ) : null}
 

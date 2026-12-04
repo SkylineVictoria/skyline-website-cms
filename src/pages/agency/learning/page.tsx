@@ -15,7 +15,7 @@ import { isMissingDbObject } from "@/lib/dbErrors";
 
 type Item = { id: string; kind: "text" | "link" | "video" | "file"; title: string; body: string; url: string | null; path: string | null; fileName: string | null; sizeBytes: number | null };
 type Unit = { unitId: string; code: string; name: string; startDate: string | null; endDate: string | null; items: Item[] };
-type Course = { enrolmentId: string; status: string; batchName: string; courseName: string; courseCode: string; intakeStart: string | null; attendance: AttendanceCounts; units: Unit[] };
+type Course = { enrolmentId: string; status: string; batchName: string; courseName: string; courseCode: string; intakeStart: string | null; startDate?: string | null; attendance: AttendanceCounts; units: Unit[] };
 
 const KIND_ICON: Record<Item["kind"], string> = { text: "ri-file-text-line", link: "ri-links-line", video: "ri-video-line", file: "ri-attachment-2-line" };
 const fmt = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -80,18 +80,20 @@ export default function StudentLearningPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
+  // UNIT-UPLOADS (owner, 2026-12-04: unit rows showed "0" and "0+ learning materials"): the published resources of every unit are read
+  // once, so each row counts the same way from the start (its own items + its published resources), not only the unit that is open.
   useEffect(() => {
-    if (!open) return;
-    const unitId = open.slice(open.indexOf(":") + 1);
-    if (imports[unitId]) return;
+    if (!courses) return;
     let active = true;
-    void listResources(unitId).then(rows => {
-      if (active) setImports(old => ({ ...old, [unitId]: rows.filter(r => r.published_at && r.audience === "student_staff" && r.category !== "assessor") }));
-    }).catch(e => {
-      if (active && !isMissingDbObject((e as Error)?.cause ?? e, "lms_bulk_resources")) setError("Published resources could not be loaded.");
+    const unitIds = courses.flatMap(c => c.units.map(u => u.unitId));
+    const group = (rows: Resource[]) => Object.fromEntries(unitIds.map(id => [id, rows.filter(r => r.unit_id === id && r.published_at && r.audience === "student_staff" && r.category !== "assessor")]));
+    void listResources(null).then(rows => { if (active) setImports(group(rows)); }).catch(e => {
+      if (!active) return;
+      setImports(group([]));
+      if (!isMissingDbObject((e as Error)?.cause ?? e, "lms_bulk_resources")) setError("Published resources could not be loaded.");
     });
     return () => { active = false; };
-  }, [open, imports]);
+  }, [courses]);
 
   // LEARNING-SIDE-TUTOR (owner, 2026-12-04: "the student can see the uploaded PDF for that unit"): a PDF opens on the page, others in a new tab
   const [viewing, setViewing] = useState<{ id: string; url: string } | null>(null);
@@ -150,7 +152,8 @@ export default function StudentLearningPage() {
                 <header className="flex flex-wrap items-start justify-between gap-3 border-b border-background-200 p-4">
                   <div className="min-w-0">
                     <h2 className="font-heading text-lg font-semibold text-foreground-950">{c.courseName}</h2>
-                    <p className="text-xs text-foreground-600">{[c.courseCode, `Class ${c.batchName}`, c.intakeStart ? `Started ${fmt(c.intakeStart)}` : "", c.status !== "active" ? c.status : ""].filter(Boolean).join(" · ")}</p>
+                    {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
+                    <p className="text-xs text-foreground-600">{[c.courseCode, `Class ${c.batchName}`, (c.startDate ?? c.intakeStart) ? `Started ${fmt(c.startDate ?? c.intakeStart)}` : "", c.status !== "active" ? c.status : ""].filter(Boolean).join(" · ")}</p>
                   </div>
                   <div className="text-right text-xs text-foreground-600">
                     <p className="mb-1 font-semibold text-foreground-800">My attendance</p>
@@ -172,7 +175,7 @@ export default function StudentLearningPage() {
                             className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-background-100">
                             <span className="min-w-0">
                               <span className="block font-semibold text-foreground-950">{u.code ? `${u.code} ` : ""}{u.name}</span>
-                              <span className="block text-xs text-foreground-500">{u.startDate ? `${fmt(u.startDate)} – ${fmt(u.endDate)} · ` : ""}{items.length + files.length}{loaded ? "" : "+"} {categoryLabels[category].toLowerCase()}</span>
+                              <span className="block text-xs text-foreground-500">{u.startDate ? `${fmt(u.startDate)} – ${fmt(u.endDate)} · ` : ""}{loaded ? `${items.length + files.length} ${categoryLabels[category].toLowerCase()}` : "Counting…"}</span>
                             </span>
                             <i className={isOpen ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" />
                           </button>

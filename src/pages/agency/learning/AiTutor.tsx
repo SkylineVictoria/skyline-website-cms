@@ -15,6 +15,24 @@ export default function AiTutor({ unitId, unitName, topic }: { unitId: string; u
   const [error, setError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "nearest" }); }, [turns]);
+  // STARTER-QUESTIONS (owner, 2026-12-04: "5 default questions for that unit based on the given PDF"): asked once per unit and browser
+  // session (they count towards the daily Learn with AI limit); the fixed prompts below stay when the material cannot be read.
+  const [starters, setStarters] = useState<string[] | null>(null);
+  const [startersBusy, setStartersBusy] = useState(false);
+  useEffect(() => {
+    const cacheKey = `tutor-starters:${unitId}`;
+    const cached = sessionStorage.getItem(cacheKey);
+    if (cached) { try { setStarters(JSON.parse(cached) as string[]); return; } catch { sessionStorage.removeItem(cacheKey); } }
+    let live = true;
+    setStartersBusy(true);
+    void supabase.functions.invoke<{ questions: string[] }>("student-practice", { body: { mode: "starters", unitId } }).then((res) => {
+      if (!live) return;
+      setStartersBusy(false);
+      const list = res.data?.questions?.filter((q) => typeof q === "string" && q.trim()) ?? [];
+      if (!res.error && list.length) { setStarters(list); sessionStorage.setItem(cacheKey, JSON.stringify(list)); }
+    });
+    return () => { live = false; };
+  }, [unitId]);
 
   const ask = async (text: string) => {
     const q = text.trim();
@@ -36,7 +54,7 @@ export default function AiTutor({ unitId, unitName, topic }: { unitId: string; u
     setTurns((all) => [...all, { role: "tutor", text: res.data!.answer, keyPoints: res.data!.keyPoints, sources: res.data!.sources }]);
   };
 
-  const quick = [
+  const quick = starters?.length ? starters : [
     "Explain this unit in simple words",
     "What are the key points I need to know?",
     ...(topic ? [`Explain ${topic} with an example`] : ["Give me an everyday example from this unit"]),
@@ -46,6 +64,7 @@ export default function AiTutor({ unitId, unitName, topic }: { unitId: string; u
   return (
     <section className="rounded-lg border border-primary-200 bg-white p-3" aria-label={`Learn ${unitName} with AI`}>
       <p className="flex items-center gap-1.5 text-sm font-semibold text-foreground-950"><i className="ri-sparkling-2-line text-primary-600" aria-hidden="true" />Learn with AI</p>
+      <p className="text-xs font-medium text-foreground-700">{unitName}</p>
       <p className="mt-0.5 text-xs text-foreground-600">Ask anything about this unit. Answers come only from this unit's learning materials; check with your trainer if unsure.</p>
       {turns.length ? <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">
         {turns.map((t, i) => <div key={i} className={`rounded-lg px-3 py-2 text-sm ${t.role === "student" ? "ml-auto max-w-[85%] bg-primary-50 text-foreground-900" : "max-w-[95%] border border-background-200 bg-background-50 text-foreground-800"}`}>
@@ -56,7 +75,8 @@ export default function AiTutor({ unitId, unitName, topic }: { unitId: string; u
         {busy ? <p className="text-xs text-foreground-500">Thinking…</p> : null}
         <div ref={endRef} />
       </div> : null}
-      <div className="mt-3 flex flex-wrap gap-1.5">{quick.map((q) => <button key={q} type="button" className={chip} disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
+      {startersBusy ? <p className="mt-3 text-xs text-foreground-500" data-testid="tutor-starters-loading">Preparing questions from this unit's material…</p> : null}
+      <div className="mt-3 flex flex-col items-start gap-1.5" data-testid="tutor-starters">{quick.map((q) => <button key={q} type="button" className={`${chip} text-left`} disabled={busy} onClick={() => void ask(q)}>{q}</button>)}</div>
       {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
       <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void ask(question); }}>
         <label htmlFor={`tutor-${unitId}`} className="sr-only">Your question</label>

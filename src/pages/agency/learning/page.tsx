@@ -27,10 +27,11 @@ const size = (n: number | null) => (!n ? "" : n < 1024 * 1024 ? `${Math.max(1, M
 // rule-policy: technical my-learning-tabs 2026-12-04 owner (MY-LEARNING-TABS): the student's learning tabs; fixed layout, no configurable value.
 type Tab = "learning" | "assessment" | "self_assessment" | "practice" | "progress";
 const TABS: { id: Tab; label: string; icon: string }[] = [
+  // LEARNING-SIDE-TUTOR (owner, 2026-12-04: "Practice should come next to Learning materials")
   { id: "learning", label: categoryLabels.learning, icon: "ri-book-open-line" },
+  { id: "practice", label: "Practice", icon: "ri-focus-3-line" },
   { id: "assessment", label: categoryLabels.assessment, icon: "ri-clipboard-line" },
   { id: "self_assessment", label: categoryLabels.self_assessment, icon: "ri-list-check-3" },
-  { id: "practice", label: "Practice", icon: "ri-focus-3-line" },
   { id: "progress", label: "Progress", icon: "ri-line-chart-line" },
 ];
 const EMPTY: Record<Category, string> = {
@@ -92,6 +93,18 @@ export default function StudentLearningPage() {
     return () => { active = false; };
   }, [open, imports]);
 
+  // LEARNING-SIDE-TUTOR (owner, 2026-12-04: "the student can see the uploaded PDF for that unit"): a PDF opens on the page, others in a new tab
+  const [viewing, setViewing] = useState<{ id: string; url: string } | null>(null);
+  const viewFile = async (item: Item) => {
+    if (!item.path) return;
+    if (viewing?.id === item.id) { setViewing(null); return; }
+    const { data, error: e } = await supabase.storage.from("unit-content").createSignedUrl(item.path, 600);
+    if (e || !data?.signedUrl) { setError("This file could not be opened. Please try again."); return; }
+    setViewing({ id: item.id, url: data.signedUrl });
+  };
+  const isPdf = (item: Item) => (item.fileName ?? "").toLowerCase().endsWith(".pdf");
+  // rule-policy: technical learning-side-tutor 2026-12-04 owner (LEARNING-SIDE-TUTOR): layout and tab order only; no configurable value.
+  const openUnit = open ? (courses ?? []).flatMap((c) => c.units.map((u) => ({ key: `${c.enrolmentId}:${u.unitId}`, u }))).find((x) => x.key === open)?.u ?? null : null;
   const openFile = async (item: Item) => {
     if (!item.path) return;
     const win = window.open("", "_blank");
@@ -129,6 +142,8 @@ export default function StudentLearningPage() {
           {courses && !courses.length ? <PortalEmpty icon="ri-book-open-line" title="No course yet" message="Once you are enrolled in a class, your units and learning materials appear here." /> : null}
           {category === "assessment" ? <p className="mb-4 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-foreground-800">
             <i className="ri-information-line mr-1 text-primary-700" aria-hidden="true" />These are the documents for your units&rsquo; assessments. You fill in and submit an assessment in <Link to="/agency/assessments" className="font-semibold text-primary-700 underline">My assessments</Link>.</p> : null}
+          {/* // rule-policy: technical learning-side-tutor 2026-12-04 owner (LEARNING-SIDE-TUTOR): layout and tab order only; no configurable value. */}
+          <div className={category === "learning" ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]" : ""}>
           <div className="space-y-6">
             {(courses ?? []).map((c) => (
               <section key={c.enrolmentId} className="rounded-card border border-background-200 bg-background-50">
@@ -164,7 +179,6 @@ export default function StudentLearningPage() {
                           {isOpen ? (
                             <div className="space-y-3 px-4 pb-4">
                               {category === "learning" ? <>
-                                <AiTutor unitId={u.unitId} unitName={`${u.code ?? ""} ${u.name}`.trim()} topic={wantUnit === u.unitId ? wantTopic : null} />
                                 {wantUnit === u.unitId && wantTopic ? <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-foreground-800">
                                   <i className="ri-lightbulb-line mr-1 text-primary-700" aria-hidden="true" />Revising <b>{wantTopic}</b>: read the materials below, then go back to practise.</p> : null}
                                 <Link className="inline-flex items-center gap-1 rounded-md border border-primary-200 px-3 py-1.5 text-sm font-semibold text-primary-800 dark:text-primary-300"
@@ -179,11 +193,15 @@ export default function StudentLearningPage() {
                                 <div key={it.id} className="rounded-lg border border-background-200 bg-white p-3">
                                   <p className="flex items-center gap-2 font-semibold text-foreground-900"><i className={KIND_ICON[it.kind]} aria-hidden="true" />{title}</p>
                                   {it.body ? <p className="mt-1 whitespace-pre-wrap text-sm text-foreground-700">{it.body}</p> : null}
+                                  {/* // rule-policy: technical learning-side-tutor 2026-12-04 owner (LEARNING-SIDE-TUTOR): layout and tab order only; no configurable value. */}
+                                  {it.kind === "file" && it.path && isPdf(it) ? <button type="button" onClick={() => void viewFile(it)} data-testid="learning-view-pdf"
+                                    className="mr-4 mt-2 inline-flex items-center gap-1 text-sm font-semibold text-primary-700 hover:underline"><i className={viewing?.id === it.id ? "ri-eye-off-line" : "ri-eye-line"} aria-hidden="true" />{viewing?.id === it.id ? "Hide" : "Read it here"}</button> : null}
                                   {it.kind === "file" && it.path ? (
                                     <button type="button" onClick={() => void openFile(it)} className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-primary-700 hover:underline">
                                       <i className="ri-download-2-line" aria-hidden="true" />Open {it.fileName ?? "file"}{it.sizeBytes ? ` (${size(it.sizeBytes)})` : ""}
                                     </button>
                                   ) : null}
+                                  {viewing?.id === it.id ? <iframe title={it.fileName ?? it.title} src={viewing.url} className="mt-3 h-[70vh] w-full rounded-md border border-background-200" /> : null}
                                   {(it.kind === "link" || it.kind === "video") && it.url ? (
                                     <a href={it.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-semibold text-primary-700 hover:underline">
                                       <i className={it.kind === "video" ? "ri-play-circle-line" : "ri-external-link-line"} aria-hidden="true" />{it.kind === "video" ? "Watch video" : "Open link"}
@@ -202,6 +220,12 @@ export default function StudentLearningPage() {
                 )}
               </section>
             ))}
+          </div>
+          {/* // rule-policy: technical learning-side-tutor 2026-12-04 owner (LEARNING-SIDE-TUTOR): layout and tab order only; no configurable value. */}
+          {/* LEARNING-SIDE-TUTOR (owner, 2026-12-04: "learn by chatbot in the right-hand window, with 5 default questions for that unit from its PDF") */}
+          {category === "learning" && openUnit ? <aside className="lg:sticky lg:top-4" data-testid="learning-side-tutor">
+            <AiTutor key={openUnit.unitId} unitId={openUnit.unitId} unitName={`${openUnit.code ?? ""} ${openUnit.name}`.trim()} topic={wantUnit === openUnit.unitId ? wantTopic : null} />
+          </aside> : null}
           </div>
         </> : null}
     </div>

@@ -11,6 +11,8 @@ import { asmAdmin, studentExtensionSources } from "@/pages/admin/lib/assessments
 import { extensionLabel, unitExtension, type ExtensionSource } from "@/lib/assessment/extension";
 import AttemptPdfButton from "@/pages/admin/assessments/panels/AttemptPdfButton";
 import AssessmentPanel from "@/pages/admin/assessments/AssessmentPanel";
+import { AssessmentWindowCell } from "@/pages/admin/lms/AssessmentWindow";
+import { useAssessmentWindows } from "@/pages/admin/lms/assessmentWindows";
 import type { AssessmentRow } from "@/pages/admin/lib/assessments";
 import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
@@ -819,6 +821,9 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // QUAL-ATTEMPTS (owner 2026-12-02): the Attempts column counts the unit's submitted assessment attempts (all rounds, not drafts or voids)
   const attemptsOf = (unitId: string): number | null => { const list = unitAttempts[unitId]; return list && list.length ? list.reduce((n, x) => n + (x.attempts ?? 0), 0) : null; };
   const studentId = qualification?.studentId;
+  // ASM-WINDOW (owner, 2026-12-04: "show assessment start and end date and allow admin to extend dates in case student request"): each unit's
+  // assessments with the period they are open to this student; staff screens only (the database decides who may change them).
+  const { byUnit: asmWindows, reload: reloadAsmWindows } = useAssessmentWindows(studentId, cal.units.map((u) => u.unitId), !ro);
   // ENROLMENT-UNIT-STATUS (owner, 2026-12-02): each unit's assessment status, days delivered and its status (an Admin changes it in the drop-down)
   const [unitStatus, setUnitStatus] = useState<Record<string, { assessment: string; deliveredDays: number; deliveredHours: number; neededHours: number | null; avetmiss: string | null; avetmissLabel: string | null; unitRow: boolean; intakeId: string | null; manual?: boolean }>>({});
   useEffect(() => {
@@ -1074,7 +1079,10 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <td className="px-3 py-2 text-xs" data-testid="unit-assessment-status">{unitAssessment[u.unitId]
           // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value.
           ? <button type="button" className="text-left font-semibold text-primary-700 hover:underline" title={`Open ${unitAssessment[u.unitId].title}`} onClick={() => setOpenAssessment(unitAssessment[u.unitId])} data-testid="unit-assessment-open">{unitStatus[u.unitId]?.assessment ?? "Open"}</button>
-          : unitStatus[u.unitId]?.assessment ?? "—"}</td>
+          : unitStatus[u.unitId]?.assessment ?? "—"}
+          {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
+          {!ro && studentId ? <AssessmentWindowCell items={asmWindows[u.unitId] ?? []} studentId={studentId} studentName={qualification?.studentName ?? "Student"}
+            unitStart={u.start} unitEnd={u.end} canChange onChanged={() => { void reloadAsmWindows(); onChanged("Assessment dates saved."); }} /> : null}</td>
         {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
         <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums" data-testid="unit-days-delivered">{unitStatus[u.unitId] ? <>{unitStatus[u.unitId].deliveredDays} day{unitStatus[u.unitId].deliveredDays === 1 ? "" : "s"}
           <div className="text-foreground-500">{hrs(unitStatus[u.unitId].deliveredHours)}{unitStatus[u.unitId].neededHours ? ` of ${hrs(unitStatus[u.unitId].neededHours)}` : ""}</div></> : "—"}</td>

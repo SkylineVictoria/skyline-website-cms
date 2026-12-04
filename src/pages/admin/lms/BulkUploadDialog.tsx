@@ -19,7 +19,7 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
   const [job, setJob] = useState(initialJob ?? "");
   const [rows, setRows] = useState<ImportFile[]>([]);
   const [waiting, setWaiting] = useState<Row[]>([]);
-  const [filed, setFiled] = useState<Record<string, { unit_id: string; category: Category }>>({});
+  const [filed, setFiled] = useState<Record<string, { unit_id: string; category: Category }[]>>({});
   const [refused, setRefused] = useState<string[]>([]);
   const [sending, setSending] = useState<{ sent: number; total: number } | null>(null);
   const [choice, setChoice] = useState<Record<string, { unit?: string; category?: Category }>>({});
@@ -93,13 +93,16 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
     finally { setSending(null); }
   };
 
-  const unitLabel = (id: string) => {
-    const unit = units.find(u => u.id === id);
-    return unit ? `${unit.code} (${courses.find(c => c.id === unit.course_id)?.code ?? "course"})` : "its unit";
+  // A unit shared by several courses: "CPCCWHS2001 (CPC30220, CPC30326)".
+  const unitLabel = (ids: string[]) => {
+    const found = units.filter(u => ids.includes(u.id));
+    if (!found.length) return "its unit";
+    const codes = [...new Set(found.map(u => u.code))];
+    return codes.map(code => `${code} (${found.filter(u => u.code === code).map(u => courses.find(c => c.id === u.course_id)?.code ?? "course").join(", ")})`).join(", ");
   };
   const outcome = (file: ImportFile): { text: string; tone: string } => {
     // rule-policy: technical lms-upload-outcome Maps an import file state to its line in the upload list.
-    if (file.state === "imported") return { text: filed[file.id] ? `Filed in ${unitLabel(filed[file.id].unit_id)} › ${categoryLabel(filed[file.id].category, policy)}` : "Filed", tone: "text-green-800 dark:text-green-300" };
+    if (file.state === "imported") return { text: filed[file.id]?.length ? `Filed in ${unitLabel(filed[file.id].map(p => p.unit_id))} › ${categoryLabel(filed[file.id][0].category, policy)}` : "Filed", tone: "text-green-800 dark:text-green-300" };
     if (file.state === "rejected") return { text: file.failure ?? "Not a unit resource", tone: "text-red-800 dark:text-red-300" };
     if (file.state === "excluded") return { text: file.failure ?? "Left out", tone: "text-foreground-600" };
     if (file.state === "failed") return { text: file.failure ?? "Could not be read", tone: "text-red-800 dark:text-red-300" };

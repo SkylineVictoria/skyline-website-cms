@@ -72,12 +72,14 @@ export async function sendImportFiles(job: string, assignments: { row: ImportFil
   await Promise.all(Array.from({ length: 3 }, send));
 }
 
-/** Where the AI (or a reviewer) filed each imported file: its unit and folder. */
-export async function filedPlaces(fileIds: string[]): Promise<Record<string, { unit_id: string; category: Category }>> {
+/** Where the AI (or a reviewer) filed each imported file: its units (a unit shared by several courses gets it in each) and folder. */
+export async function filedPlaces(fileIds: string[]): Promise<Record<string, { unit_id: string; category: Category }[]>> {
   if (!fileIds.length) return {};
   const result = await supabase.from("lms_unit_resources").select("file_id,unit_id,category").in("file_id", fileIds);
   if (result.error) throw new Error(result.error.message);
-  return Object.fromEntries((result.data ?? []).map(row => [row.file_id as string, { unit_id: row.unit_id as string, category: row.category as Category }]));
+  const places: Record<string, { unit_id: string; category: Category }[]> = {};
+  for (const row of result.data ?? []) (places[row.file_id as string] ??= []).push({ unit_id: row.unit_id as string, category: row.category as Category });
+  return places;
 }
 
 export function categoryLabel(key: Category, policy?: BulkPolicy | null) {

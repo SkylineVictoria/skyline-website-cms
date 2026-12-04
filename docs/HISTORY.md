@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### ASM-EXTEND-ONLY (owner: "Admin can't change start date only extend unit date for assessment")
+- Commit (frontend only): the admin's assessment-dates dialog is "Extend assessment end date": the start (the unit's start) is shown, not editable, and sent unchanged; the end date can't be before the unit's end. Reason required and logged as before; "Back to the unit dates" kept.
+- Not enforced in the database yet (asm_qual_override still accepts any start / an earlier end); a guard migration waits for the owner's go.
+- Checks: type-check, lint, build, 11 offline test:*, business rules, AVETMISS PASS. NOT RUN: browser check. No migration; highest hosted and local migration 20261205080000.
+
 ### ASM-WINDOW 3 (owner: "Show assessment dates on My assessments page too"; "Allow student to start assessment from this also")
 - Commit (frontend only): My assessments shows every assessment's Start / End (late until when it differs); e2e assessments.spec.ts reads "End <date>". The student's Units table on My Qualification: each assessment's Start / End, Open / Not open yet / Closed, and Start (greyed until it opens) / Continue / Resubmit / View opening it in a drawer over the table (?asm=<assignment>; src/pages/agency/qualification/UnitAssessments.tsx, useMyUnitAssessments.tsx).
 - Checks: type-check, lint, build, 11 offline test:*, business rules, AVETMISS PASS. NOT RUN: browser click-through (student login). No migration; highest hosted and local migration 20261205080000.

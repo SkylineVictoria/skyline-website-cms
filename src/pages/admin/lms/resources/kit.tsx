@@ -134,21 +134,88 @@ export function PopupTabs<T extends string>({ value, onChange, tabs }: { value: 
   </div>;
 }
 
-/** A week's classes, day by day (popup "This week" tab). */
-export function WeekList({ classes, show }: { classes: WeekClass[]; show: "room" | "trainer" }) {
-  if (!classes.length) return <p className="rounded-xl bg-background-100 px-4 py-8 text-center text-sm text-foreground-600">No classes this week.</p>;
-  const days = [...new Set(classes.map((c) => c.date))].sort();
-  // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-  return <div className="space-y-3">{days.map((d) => {
-    const list = classes.filter((c) => c.date === d).sort((a, b) => a.start.localeCompare(b.start));
-    return <section key={d}>
-      {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
-      <p className="mb-1.5 flex items-baseline justify-between text-xs font-bold uppercase tracking-wide text-foreground-500">{dayName(d)}<span className="font-semibold normal-case tracking-normal">{fmtH(list.reduce((s, c) => s + classHours(c), 0))}</span></p>
-      <ul className="space-y-1.5">{list.map((c) => <li key={c.id} className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm ring-1 ${KIND_STYLE[c.kind].soft}`}>
-        <span className="w-28 shrink-0 font-semibold tabular-nums">{clock(c.start)}–{clock(c.end)}</span>
-        <span className="min-w-0 flex-1 truncate"><b>{c.unitCode ?? c.courseCode}</b> · {c.cohortName ?? c.batch}</span>
-        <span className="hidden shrink-0 text-xs opacity-80 sm:inline">{show === "room" ? c.trainers.map((t) => t.name).join(", ") || "No trainer" : c.room ?? "No room"}</span>
-      </li>)}</ul>
-    </section>;
-  })}</div>;
+type Span = [number, number];
+// rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): interval arithmetic for display; no configurable value.
+const merge = (spans: Span[]) => [...spans].filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])
+  .reduce<Span[]>((out, s) => { const last = out[out.length - 1]; if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]); else out.push([s[0], s[1]]); return out; }, []);
+const total = (spans: Span[]) => spans.reduce((s, [a, b]) => s + b - a, 0);
+// rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): interval arithmetic for display; no configurable value.
+const minus = (from: Span[], cut: Span[]) => from.flatMap(([a, b]) => {
+  let parts: Span[] = [[a, b]];
+  for (const [c, d] of cut) parts = parts.flatMap(([x, y]): Span[] => d <= x || c >= y ? [[x, y]] : [...(c > x ? [[x, c] as Span] : []), ...(d < y ? [[d, y] as Span] : [])]);
+  return parts;
+});
+const hm = (m: number) => clock(`${Math.floor(m / 60)}:${m % 60}`);
+
+/** The week as a planner (popup "This week" tab): per day the set hours, the hours allocated to classes and the free hours left. */
+// rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value.
+export function WeekPlanner({ monday, classes, hours, timeOff, show }: { monday: string; classes: WeekClass[]; hours: { weekday: number; start: string; end: string }[]; timeOff: { start: string; end: string; note: string }[]; show: "room" | "trainer" }) {
+  // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value.
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const date = addDays(monday, i), weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+    const off = timeOff.find((o) => o.start.slice(0, 10) <= date && date <= o.end.slice(0, 10));
+    const open = off ? [] : merge(hours.filter((h) => h.weekday === weekday).map((h): Span => [toMin(h.start), toMin(h.end)]));
+    const list = classes.filter((c) => c.date === date).sort((a, b) => a.start.localeCompare(b.start));
+    const busy = merge(list.map((c): Span => [toMin(c.start), toMin(c.end)]));
+    const free = minus(open, busy), outside = minus(busy, open);
+    return { date, off, open, list, busy, free, allocated: total(busy), freeMin: total(free), openMin: total(open), outsideMin: total(outside) };
+  });
+  // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): the hour range shown follows the data, 7am to 6pm at least.
+  const all = days.flatMap((d) => [...d.open, ...d.busy]);
+  const lo = Math.floor(Math.min(7 * 60, ...all.map((s) => s[0])) / 60) * 60, hi = Math.ceil(Math.max(18 * 60, ...all.map((s) => s[1])) / 60) * 60, span = hi - lo;
+  const pos = ([a, b]: Span) => ({ left: `${((a - lo) / span) * 100}%`, width: `${((b - a) / span) * 100}%` });
+  // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value.
+  const sum = (k: "openMin" | "allocated" | "freeMin" | "outsideMin") => days.reduce((s, d) => s + d[k], 0) / 60;
+  // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value.
+  const ticks = Array.from({ length: span / 60 + 1 }, (_, i) => lo + i * 60).filter((_, i, a) => a.length <= 9 || i % 2 === 0);
+  const today = todayIso(), noun = show === "trainer" ? "available" : "open";
+  const usedPct = sum("openMin") ? Math.round(((sum("allocated") - sum("outsideMin")) / sum("openMin")) * 100) : 0;
+  const tile = (name: string, value: number, tone: string, hint: string) => <div className={`rounded-xl px-3 py-2.5 ring-1 ${tone}`}>
+    <p className="text-[11px] font-semibold uppercase tracking-wide opacity-80">{name}</p><p className="text-xl font-bold tabular-nums">{fmtH(value)}</p><p className="text-[11px] opacity-75">{hint}</p></div>;
+
+  return <div className="space-y-4" data-testid="week-planner">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
+      {tile(show === "trainer" ? "Available" : "Open", sum("openMin"), "bg-background-50 text-foreground-900 ring-background-200", show === "trainer" ? "Hours set, less time off" : "Open hours, less closures")}
+      {tile("Allocated", sum("allocated"), "bg-primary-50 text-primary-900 ring-primary-200", `${usedPct}% of the ${noun} hours`)}
+      {tile("Free", sum("freeMin"), "bg-emerald-50 text-emerald-900 ring-emerald-200", "Still open for classes")}
+      {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
+      {tile("Outside hours", sum("outsideMin"), sum("outsideMin") ? "bg-red-50 text-red-900 ring-red-200" : "bg-background-50 text-foreground-500 ring-background-200", sum("outsideMin") ? `Classes outside the ${noun} hours` : "Every class fits")}
+    </div>
+    <div className="flex flex-wrap gap-3 text-[11px] text-foreground-600">
+      <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-emerald-100 ring-1 ring-emerald-300" />Free</span>
+      <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-primary-500" />Allocated</span>
+      {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
+      <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-red-500" />Outside {noun} hours</span>
+      <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-background-200" />{show === "trainer" ? "Not available" : "Closed"}</span>
+    </div>
+    <div className="space-y-2">
+      <div className="relative ml-[95px] mr-[119px] h-4 text-[10px] text-foreground-400">{ticks.map((t) => <span key={t} className="absolute -translate-x-1/2 tabular-nums" style={{ left: `${((t - lo) / span) * 100}%` }}>{hm(t)}</span>)}</div>
+      {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
+      {days.map((d) => <section key={d.date} className={`rounded-xl border p-2.5 ${d.date === today ? "border-primary-300 bg-primary-50/40" : "border-background-200"}`}>
+        <div className="flex items-center gap-3">
+          <p className="w-[72px] shrink-0 text-xs font-bold text-foreground-800">{dayName(d.date)}{d.date === today ? <span className="block text-[10px] font-semibold text-primary-700">Today</span> : null}</p>
+          <div className="relative h-7 flex-1 overflow-hidden rounded-lg bg-background-200/70">
+            {ticks.map((t) => <span key={t} className="absolute inset-y-0 w-px bg-white/80" style={{ left: `${((t - lo) / span) * 100}%` }} />)}
+            {d.free.map((s) => <span key={`f${s[0]}`} title={`Free ${hm(s[0])}–${hm(s[1])}`} className="absolute inset-y-0 bg-emerald-100 ring-1 ring-inset ring-emerald-300" style={pos(s)} />)}
+            {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
+            {d.list.map((c) => { const s: Span = [toMin(c.start), toMin(c.end)]; const out = minus([s], d.open).length > 0;
+              return <span key={c.id} title={`${clock(c.start)}–${clock(c.end)} · ${c.unitCode ?? c.courseCode} · ${c.cohortName ?? c.batch}${out ? ` · outside the ${noun} hours` : ""}`}
+                className={`absolute inset-y-1 overflow-hidden whitespace-nowrap rounded-md px-1 text-[10px] font-semibold leading-5 text-white ${out ? "bg-red-500" : "bg-primary-500"}`} style={pos(s)}>{c.unitCode ?? c.courseCode}</span>; })}
+            {d.off ? <span className="absolute inset-0 grid place-items-center text-[11px] font-semibold text-rose-700">Time off{d.off.note ? ` · ${d.off.note}` : ""}</span> : null}
+          </div>
+          <p className="w-24 shrink-0 text-right text-[11px] leading-tight tabular-nums">
+            <b className="block text-foreground-900">{fmtH(d.allocated / 60)} allocated</b>
+            {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
+            <span className={d.freeMin ? "text-emerald-700" : "text-foreground-400"}>{d.openMin ? `${fmtH(d.freeMin / 60)} free` : d.off ? "Time off" : show === "trainer" ? "Not available" : "Closed"}</span></p>
+        </div>
+        {d.list.length || d.free.length ? <div className="ml-[84px] mt-1.5 space-y-0.5 text-[11px] text-foreground-600">
+          {d.list.map((c) => <p key={c.id} className="flex items-center gap-2"><span className={`h-2 w-2 shrink-0 rounded-full ${KIND_STYLE[c.kind].dot}`} />
+            <span className="w-24 shrink-0 font-semibold tabular-nums text-foreground-800">{clock(c.start)}–{clock(c.end)}</span>
+            <span className="min-w-0 truncate"><b className="text-foreground-900">{c.unitCode ?? c.courseCode}</b> · {c.cohortName ?? c.batch} · {show === "room" ? c.trainers.map((t) => t.name).join(", ") || "No trainer" : c.room ?? "No room"}</span></p>)}
+          {d.free.length ? <p className="text-emerald-700"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />Free {d.free.map((s) => `${hm(s[0])}–${hm(s[1])}`).join(", ")}</p> : null}
+        </div> : null}
+      </section>)}
+    </div>
+  </div>;
 }

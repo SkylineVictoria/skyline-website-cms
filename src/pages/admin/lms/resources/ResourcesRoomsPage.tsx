@@ -9,11 +9,11 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import RoomsBoard from "@/pages/admin/components/rto/RoomsBoard";
 import ResourceAvailability, { type ResourceKind } from "@/pages/bookings/ResourceAvailability";
-import { roomAvailability, saveRoomAvailability, type AvailabilityRow } from "@/lib/bookingApi";
+import { roomAvailability, saveRoomAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, todayIso } from "@/pages/admin/lib/rto";
-import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekList, WeekStepper, classHours, dangerBtn, field, fmtH, ghostBtn, label,
+import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, dangerBtn, field, fmtH, ghostBtn, label,
   nowTime, primaryBtn, surface, toMin, useWeekClasses } from "./kit";
 
 interface Room { id: string; name: string; capacity: number | null; isActive: boolean; locationId: string | null }
@@ -42,6 +42,7 @@ export default function ResourcesRoomsPage() {
   const [locations, setLocations] = useState<Location[]>([]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [hours, setHours] = useState<Record<string, number>>({});
+  const [roomAvail, setRoomAvail] = useState<Record<string, { hours: AvailabilityRow[]; off: TimeOffRow[] }>>({});
   const [canEdit, setCanEdit] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -72,8 +73,9 @@ export default function ResourcesRoomsPage() {
     setRooms(list);
     // Each room's weekly open hours (Bookings), for its use this week.
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-    const got = await Promise.all(list.map((rm) => roomAvailability(rm.id).then((a) => [rm.id, openHours(a.availability)] as const).catch(() => [rm.id, 0] as const)));
-    setHours(Object.fromEntries(got));
+    const got = await Promise.all(list.map((rm) => roomAvailability(rm.id).then((a) => [rm.id, { hours: a.availability, off: a.timeOff }] as const).catch(() => [rm.id, { hours: [] as AvailabilityRow[], off: [] as TimeOffRow[] }] as const)));
+    setRoomAvail(Object.fromEntries(got));
+    setHours(Object.fromEntries(got.map(([id, a]) => [id, openHours(a.hours)])));
   }, []);
   useEffect(() => {
     Promise.all([load(), rto<{ rtoManager: boolean }>("me").then((me) => setCanEdit(me.rtoManager))])
@@ -206,13 +208,13 @@ export default function ResourcesRoomsPage() {
         </section>;
       })}
 
-    {current && open ? <Modal open title={current.name} width="max-w-2xl" onClose={() => setOpen(null)}>
+    {current && open ? <Modal open title={current.name} width="max-w-3xl" onClose={() => setOpen(null)}>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <p className="mb-3 text-sm text-foreground-600">{locName(current.locationId)} · {current.capacity ? `${current.capacity} seats` : "seats not set"}{current.isActive ? "" : " · inactive"}</p>
       <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         { id: "hours", label: "Open hours", icon: "ri-time-line" }, { id: "details", label: "Details", icon: "ri-settings-3-line" }]} />
-      {open.tab === "week" ? <WeekList classes={byRoom.get(current.id) ?? []} show="room" />
+      {open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byRoom.get(current.id) ?? []} hours={roomAvail[current.id]?.hours ?? []} timeOff={roomAvail[current.id]?.off ?? []} show="room" />
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         : open.tab === "hours" ? <ResourceAvailability key={current.id} single kind={ROOM_KIND} canEdit={canEdit} initial={current.id}
           options={[{ id: current.id, name: current.name, group: locName(current.locationId), detail: "" }]}

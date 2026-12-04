@@ -8,7 +8,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import ResourceAvailability, { type ResourceKind } from "@/pages/bookings/ResourceAvailability";
 import { bookingTrainers, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type BookingTrainer, type TimeOffRow } from "@/lib/bookingApi";
 import { shortDate, todayIso } from "@/pages/admin/lib/rto";
-import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekList, WeekStepper, classHours, clock, dayName, fmtH, nowTime, surface, toMin, useWeekClasses } from "./kit";
+import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dayName, fmtH, nowTime, surface, toMin, useWeekClasses } from "./kit";
 
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
@@ -114,13 +114,13 @@ export default function ResourcesTrainersPage() {
       : !shown.length ? <Empty icon="ri-search-line" title="No trainers match" text="Try another search or filter." />
       : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{shown.map(card)}</div>}
 
-    {current && open ? <Modal open title={current.name} width="max-w-2xl" onClose={() => setOpen(null)}>
+    {current && open ? <Modal open title={current.name} width="max-w-3xl" onClose={() => setOpen(null)}>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <p className="mb-3 text-sm text-foreground-600">{current.email ?? "No email"} · {fmtH((byTrainer.get(current.id) ?? []).reduce((s, c) => s + classHours(c), 0))} teaching {week.thisWeek ? "this week" : "that week"}</p>
       <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         { id: "hours", label: "Hours & time off", icon: "ri-time-line" }]} />
-      {open.tab === "week" ? <WeekList classes={byTrainer.get(current.id) ?? []} show="trainer" />
+      {open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byTrainer.get(current.id) ?? []} hours={avail[current.id]?.hours ?? []} timeOff={avail[current.id]?.off ?? []} show="trainer" />
         : <ResourceAvailability key={current.id} single kind={TRAINER_KIND} canEdit={canEdit} initial={current.id}
           options={[{ id: current.id, name: current.name, group: "Trainers", detail: "" }]}
           onSaved={(m) => { setNotice(m); void load(); }} onError={(e) => setError(e instanceof Error ? e.message : "Not saved.")} />}

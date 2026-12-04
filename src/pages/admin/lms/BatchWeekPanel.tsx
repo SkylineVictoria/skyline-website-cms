@@ -81,10 +81,14 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
   if (!data) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : <LoadingState variant="table" rows={4} columns={6} label="Loading the week" />;
   const total = (draft ? weekHours(draft) : data.sessions.reduce((n, s) => n + hoursOf(s), 0));
   const perUnit = data.type !== "regular";
+  // COE-WEEK-CAP (owner, 2026-12-04: "we can't allow 24 hrs at all anywhere for a CoE week"): a CoE week over 20 h is shown red and is not saved
+  // (the database refuses it too, intake_class_times_coe_cap).
+  // rule-policy: technical coe-week-cap 2026-12-04 owner (COE-WEEK-CAP): a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database.
+  const over = data.calendar === "coe" && target != null && total > target + 0.001;
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2 text-sm">
       {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the week's hours, shown only; the server checks what the master needs. */}
-      {!perUnit ? <span className={total === target ? "font-semibold text-green-800" : "font-semibold text-foreground-900"}>{total} h a week{target ? ` (${data.calendar === "coe" ? "CoE" : "VoE"} ${target} h)` : ""}</span>
+      {!perUnit ? <span className={over ? "font-semibold text-red-700" : total === target ? "font-semibold text-green-800" : "font-semibold text-foreground-900"}>{total} h a week{target ? ` (${data.calendar === "coe" ? `CoE ${target} h at most` : `VoE ${target} h`})` : ""}{over ? ` · ${total - target} h too many: take classes off before saving` : ""}</span>
         : <span className="text-foreground-700">This batch&rsquo;s classes are set per unit; this is their weekly pattern.</span>}
       {canManage && data.editable && !draft ? <button type="button" disabled={!data.active} title={data.active ? "Change days, times, rooms and trainers; add or remove classes" : "Resume the batch first"}
         onClick={() => { setNotice(""); setError(""); setDraft(data.sessions.map((s) => ({ weekday: s.weekday, start: s.startTime, end: s.endTime, type: s.type, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "" }))); }}
@@ -124,7 +128,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
       {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button type="button" disabled={saving} onClick={() => { setDraft(editsHere && data ? fromSaved(data) : null); setError(""); }} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100">{editsHere ? "Undo changes" : "Cancel"}</button>
-        <button type="button" disabled={saving || !draft.length || problems.length > 0} onClick={() => void save()}
+        <button type="button" disabled={saving || !draft.length || problems.length > 0 || over} title={over ? `A CoE week is ${target} h at most` : undefined} onClick={() => void save()}
           className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{saving ? "Saving…" : "Save the week"}</button>
       </div>
     </> : <>

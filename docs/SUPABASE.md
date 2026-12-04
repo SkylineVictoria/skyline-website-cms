@@ -1740,6 +1740,10 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
   break or holiday name. Used by useClosedDays (src/pages/admin/lib/closedDays.ts) to grey them out in BreakDateField (catch-up / unit batch
   dates, CatchUpUnitEdit start date). Test: continuous_enrolment.sql closed-days.
 
+## Master blocks (MASTER-BLOCKS, 20261204020000)
+- `course_coe_units.block` (null = a block of its own), `hours_week`, `gap_days`, `ext_days`. `course_master_layout_blocks(course, start, rows)` lays the CoE master out block by block; `course_master_layout` wraps it with its old columns. Rows sent to `rto_master_timetable`: `{unitId, weeks, block?, hoursWeek?, gapDays?, extDays?}`; `get` / `preview` / `save` return them. `course_master_block_problems(course, rows)` adds the block checks (block over `lms.coe_weekly_study_hours`, missing hours a week, split block, prerequisite in the same block).
+- `course_master_classes`: a unit of a block takes classes up to its hours a week (class cut at that point; the next unit starts where it stopped). Units without a block are laid out as before.
+
 ## Course register data stored once (COURSE-REGISTER-ONCE, 20261204010000)
 - `cms_courses.tga_snapshot` / `tga_snapshot_at`: Training.gov.au's whole answer (action details) for the course's qualification.
   CRICOS uses the existing `cricos_snapshot` / `cricos_fetched_at` (the course's CRICOS fields are not changed).

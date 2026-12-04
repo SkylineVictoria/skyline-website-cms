@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### PRACTICE-UNITS-FROM-QUALIFICATION + DEFERRAL-ON-TOP (owner: "one student has practice material, I can not see that MCQ view"; "it should be on top"; approved test, apply and push)
+- Migration 20261204260000_enrolled_units_from_qualification APPLIED hosted with history row (md5 = file without its final newline), commit 73e5d097: student_enrolled_unit_ids = the intake units (as before) plus the units of the student's live Qualifications (student_units, withdrawn units left out). Under continuous enrolment intakes list no units, so Practice (MCQ), Learn with AI and My learning found none: ABHIJIT, HEMPRASAD and MIHIRKUMAR had 0, now 34. Rolled-back hosted probe PASS first: 5 students gain units, none lose any; authenticated still cannot call the function directly. Lab replay and suites NOT RUN (no Docker here).
+- Frontend: My Qualification shows "Deferral and course documents" (the deferral answer) above the units.
+- Practice material on hosted: one file (CPCCCA2002, "Test Content"); lms_unit_resources is empty, so other units still answer "needs published learning materials". AI question generation has not yet run on hosted (lms_practice_requests empty): NOT RUN end to end.
+- Checks: type-check, lint, build, offline test:* (11 before, 3 rerun), AVETMISS gate, business rules (LF checkout) PASS. Browser check NOT RUN.
+
 ### PORTAL-MENU-SPLIT (frontend; owner: "change the name of My record to My Qualification; Profile, Fees and Attendance on the menu"; released from the session that ran out of usage, owner: "push it to main")
 - Commit 91cae8f0 (frontend only, no migration, no function): portal menu My Qualification / My Profile / My fees / My attendance; new pages /agency/fees and /agency/attendance; My study plan off the menu (/agency/study-plan opens My Qualification); old My record tab links (?tab=profile / fees / progress) open the new pages.
 - Checks: type-check, lint, build, offline test:* (11), AVETMISS gate PASS; business rules PASS on an LF checkout (fails on a Windows CRLF checkout only: the rule-policy regex ends with $ before ). Browser check NOT RUN.

@@ -67,9 +67,8 @@ function MyQualification() {
             // rule-policy: technical deferral-requests-portal 2026-12-04 owner (DEFERRAL-REQUESTS-PORTAL): a deferral can be asked for while In Progress or Tentative, one at a time; no configurable value.
             return (
             <div key={q.id} className="space-y-3">
-            {/* PORTAL-MY-QUALIFICATION (owner, 2026-12-04): the admin's enrolment view, read-only (header, Units / Details / Fees). */}
-            <EnrolmentDetail id={q.id} student compact onChanged={async () => undefined}
-              statusControl={<StatusMenu status={q.status} label={q.label} pending={latest?.status === "pending"} onRequest={() => { setNotice(""); setAsking(q); }} />} />
+            {/* // rule-policy: technical deferral-on-top 2026-12-04 owner (DEFERRAL-ON-TOP): layout order only; no configurable value. */}
+            {/* DEFERRAL-ON-TOP (owner, 2026-12-04: "it should be on top"): the deferral answer and course documents above the enrolment view. */}
             <section className="rounded-card border border-background-200 bg-background-50 p-4 sm:p-5">
               <h2 className="font-heading text-sm font-semibold text-foreground-900">Deferral and course documents</h2>
               {latest?.status === "pending" ? <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="my-deferral-pending">
@@ -90,6 +89,11 @@ function MyQualification() {
                 </ul>
               ) : <p className="mt-3 text-xs text-foreground-500">No documents yet.</p>}
             </section>
+            {/* // rule-policy: technical deferral-on-top 2026-12-04 owner (DEFERRAL-ON-TOP): layout order only; no configurable value. */}
+            {/* PORTAL-MY-QUALIFICATION (owner, 2026-12-04): the admin's enrolment view, read-only (header, Units / Details / Fees). */}
+            {/* // rule-policy: technical deferral-on-top 2026-12-04 owner (DEFERRAL-ON-TOP): layout order only; no configurable value. */}
+            <EnrolmentDetail id={q.id} student compact onChanged={async () => undefined}
+              statusControl={<StatusMenu status={q.status} label={q.label} pending={latest?.status === "pending"} onRequest={() => { setNotice(""); setAsking(q); }} />} />
             </div>
             );
           })}

@@ -4,7 +4,7 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 
 // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts, early-return requests and CoE week exceptions shown to staff; no configurable value.
-export interface ReturnRequest { id: string; enrolmentId: string; returnOn: string; note: string | null; status: "pending" | "resumed" | "rejected" | "withdrawn"; requestedVia: "staff" | "student"; requestedAt: string; decidedAt: string | null; decisionNote: string | null }
+export interface ReturnRequest { id: string; enrolmentId: string; kind: "return" | "extend"; returnOn: string; note: string | null; status: "pending" | "resumed" | "extended" | "rejected" | "withdrawn"; requestedVia: "staff" | "student"; requestedAt: string; decidedAt: string | null; decisionNote: string | null }
 export interface DeferralAlert { enrolmentId: string; studentId: string; student: string | null; status: string; kind: "deferral" | "suspension"; start: string; expectedReturn: string | null; over: boolean; request: ReturnRequest | null }
 export interface WeekExceptionRow { week: string; reason: string; at: string; by: string | null }
 
@@ -20,4 +20,4 @@ export const rejectReturnRequest = (id: string, note: string) => call<ReturnRequ
 export const weekExceptionCounts = () => call<Record<string, number>>("coe_week_exceptions_counts").then((x) => x ?? {});
 export const weekExceptions = (studentId: string) => call<WeekExceptionRow[]>("coe_week_exceptions_list", { p_student: studentId }).then((x) => x ?? []);
 /** The alert's one-line label (badge / banner). */
-export const alertLabel = (a: DeferralAlert) => a.request ? "Wants to return early" : `${a.kind === "suspension" ? "Suspension" : "Deferral"} period over`;
+export const alertLabel = (a: DeferralAlert) => a.request ? (a.request.kind === "extend" ? "Asks for more time" : "Wants to return early") : `${a.kind === "suspension" ? "Suspension" : "Deferral"} period over`;

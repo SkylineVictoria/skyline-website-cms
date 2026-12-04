@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### COHORT-STUDENT-SEARCH (frontend; owner: "inside Cohorts allow a search bar to search by student name, course, CoE / VoE, and all batches should open up"; approved push)
+- Cohorts has a student search (qualification_list: name, number, course): each match shows its course, CoE / VoE and status and every batch it is placed in (active batch_allocations: PreReq, Regular, Catch-up with dates); a click opens that batch (course, intake side, batch; All batches shown). Read only.
+- Auto catch-up on deferral: owner chose to keep it at return (Return wizard), no change.
+- Checks: type-check, lint, build, business rules (LF checkout) PASS. Browser check NOT RUN.
+
 ### MY-LEARNING-UNITS-FROM-QUALIFICATION + STARTER-QUESTIONS + LEARNING-SIDE-TUTOR (owner: "Learning material should display all units vertically and the student can see the uploaded PDF; learn by chatbot in the right-hand window with 5 default questions for that unit from the PDF; Practice next to Learning materials; practice should start generating MCQ"; approved trial run, apply, deploy and push)
 - Migration 20261204270000_my_learning_units_from_qualification APPLIED hosted with history row (md5 = file without its final newline), commit 88e4bb8a: student_my_learning lists the intake units plus the Qualification's own units (student_units, withdrawn left out; dated by the latest unit allocation). Rolled-back hosted probe as ABHIJIT PASS first: 0 units before, 34 after (CPCCCA2002 included). Lab NOT RUN (no Docker).
 - student-practice 6 deployed from a fresh clone of main 88e4bb8a (live 5 was identical to main before, unrecorded): practice questions are written from what the material teaches even when it differs from the unit title (the two hosted requests had returned no questions: an induction PDF on a carpentry unit); new mode "starters" = five suggested questions from the unit's material (same access and daily limit as the tutor). Smoke: starters without a unit -> 400 "Choose one of your units."; anon caller -> 403.

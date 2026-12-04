@@ -14,6 +14,7 @@ import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
 import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
+import CohortStudentSearch, { type SearchBatch } from "@/pages/admin/lms/CohortStudentSearch";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
@@ -784,6 +785,17 @@ export default function CohortsPage() {
           </details>;
         })()}
       </header>
+      {/* COHORT-STUDENT-SEARCH (owner, 2026-12-04): find a student and open any of their batches */}
+      {/* // rule-policy: technical cohort-student-search 2026-12-04 owner (COHORT-STUDENT-SEARCH): search and links only; no configurable value. */}
+      <CohortStudentSearch batches={rows.map((r) => ({ id: r.id, name: r.name || r.code, type: r.type, calendar: r.calendar, courseId: r.courseId, start: r.start, end: r.end }))}
+        onOpen={(b: SearchBatch) => {
+          if (b.courseId) setPickCourse(b.courseId);
+          if (b.courseId && b.calendar) setPickIntake((m) => ({ ...m, [b.courseId!]: b.calendar! }));
+          const g = cohortGroups.find((x) => Object.values(x.batches).includes(b.id) || x.parallels?.some((y) => y.id === b.id));
+          if (g) setPickItem((m) => ({ ...m, [g.id]: b.id }));
+          setShowAllBatches(true); setBatchQuery(""); setSelected(b.id);
+          window.setTimeout(() => document.querySelector('[data-testid="cohort-group"]')?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+        }} />
       {error && loadState !== "failed" ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       {stillMissing ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">

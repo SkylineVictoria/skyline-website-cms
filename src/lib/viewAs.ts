@@ -8,7 +8,8 @@ import { onRules, rulesLoaded, ruleNumber } from "@/lib/businessRules";
 
 export type ViewKind = "student" | "agent" | "staff";
 export const VIEW_LABELS: Record<ViewKind, string> = { student: "Student", agent: "Agent", staff: "Staff" };
-const VIEW_HOME: Record<ViewKind, string> = { student: "/agency/dashboard", agent: "/agency/dashboard", staff: "/staff" };
+// STUDENT-PORTAL-NOT-AGENCY-GATED (owner 2026-12-04): the portal home sends each person to their role's page (student: their applications and learning).
+const VIEW_HOME: Record<ViewKind, string> = { student: "/agency", agent: "/agency", staff: "/staff" };
 const KEY = "skyline.viewAs";
 /** How long the kept admin session lasts: Business Rule admin.view_as_hours (12 until the values load). */
 const maxAgeMs = () => Math.max(1, ruleNumber("admin.view_as_hours", 12)) * 60 * 60 * 1000;

@@ -1757,3 +1757,10 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
   qualification / CRICOS code. Saved at onboarding (TrainingGovCourseImport create) and on the first open of an older course; the
   course Overview (TrainingGovOverview, CricosOverview) reads the stored copy and calls the register only on "Refresh from ...".
   Test: continuous_enrolment.sql register-once.
+
+## Student portal not gated by the agency (20261204200000)
+- portal_student_id() no longer requires the agency to be Active; portal_resolve_access() returns 'active' for an Active student whatever the
+  agency's status or agreement (agency gates apply to agency admins and agents only); portal_scope_options() opens the legacy scope for a student.
+- Applications: portal_applications_student_read and the restrictive wizard_application_scope let a student read their own rows
+  (student_id = portal_student_id()); portal_scoped_applications() lists them whichever agency. Writes keep the agency check.
+  Test: phase4_authorization_positive.sql (SPA).

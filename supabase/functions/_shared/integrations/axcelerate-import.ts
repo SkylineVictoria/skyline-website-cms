@@ -493,6 +493,34 @@ export function attendanceRows(rows: Row[], contactId: string): Row[] {
   return out;
 }
 
+/**
+ * IMPORTED-UNIT-STATUS (owner 2026-12-04: "we can't miss any status"): a Qualification's unit rows (its study plan, often still
+ * Not yet started / 85) carry the student's real result for the same unit code from their unit enrolments (/contact/enrolments, any
+ * enrolment): a final result (anything but 70 / 85) first, then Continuing (70), the latest finish first. The plan row keeps its own
+ * workshop and activities; only the result, its dates and status come from the unit enrolment.
+ */
+// rule-policy: technical imported-unit-status 2026-12-04 owner (IMPORTED-UNIT-STATUS): every aXcelerate unit result is read; no configurable value.
+export function withUnitResults(plan: Row[], unitRows: Row[]): Row[] {
+  // rule-policy: technical imported-unit-status 2026-12-04 owner (IMPORTED-UNIT-STATUS): every aXcelerate unit result is read; no configurable value.
+  const rank = (r: Row) => { const o = text(r, 'OUTCOMECODE'); return !o || o === '85' ? 0 : o === '70' ? 1 : 2; };
+  const best = new Map<string, Row>();
+  for (const r of unitRows) {
+    if (text(r, 'TYPE').toLowerCase() !== 's' || rank(r) === 0) continue;
+    const code = text(r, 'CODE').toUpperCase(), cur = best.get(code);
+    const end = (x: Row) => text(x, 'COMPLETIONDATE', 'FINISHDATE');
+    if (!cur || rank(r) > rank(cur) || (rank(r) === rank(cur) && end(r) > end(cur))) best.set(code, r);
+  }
+  return plan.map((u) => {
+    const r = best.get(text(u, 'CODE').toUpperCase());
+    if (!r || rank(r) <= rank(u)) return u;
+    const out: Row = { ...u };
+    // rule-policy: technical imported-unit-status 2026-12-04 owner (IMPORTED-UNIT-STATUS): every aXcelerate unit result is read; no configurable value.
+    for (const k of ['OUTCOMECODE', 'STATUS', 'STARTDATE', 'FINISHDATE', 'COMMENCEDDATE', 'COMPLETIONDATE']) { if (k in r) out[k] = r[k]; else delete out[k]; }
+    out.RESULT_ENROLID = r.ENROLID ?? null;
+    return out;
+  });
+}
+
 /** AXCELERATE-DRAFT-APPLICATIONS: a draft application (with the course when it is in Skyline) for a student the import gave no Qualification. */
 async function draftApplication(deps: ImportDeps, studentId: string, courseCode: string, label: string): Promise<string | null> {
   const r = await deps.rpc('axcelerate_draft_application', { p_connection: deps.connection, p_run: deps.run, p_actor: deps.actor, p_student: studentId, p_course_code: courseCode || null, p_label: label || null });
@@ -519,7 +547,8 @@ async function importStudentQualifications(deps: ImportDeps, c: Cursor, studentI
       // kept with the unit (read only) for the daily timetable.
       const enrolId = text(e, 'ENROLID');
       const own = list(e.ACTIVITIES).filter((u) => text(u, 'TYPE').toLowerCase() === 's');
-      const mine = own.length ? own : unitRows.filter((u) => text(u, 'TYPE').toLowerCase() === 's' && (!enrolId || !text(u, 'ENROLID') || text(u, 'ENROLID') === enrolId));
+      // rule-policy: technical imported-unit-status 2026-12-04 owner (IMPORTED-UNIT-STATUS): every aXcelerate unit result is read; no configurable value.
+      const mine = withUnitResults(own.length ? own : unitRows.filter((u) => text(u, 'TYPE').toLowerCase() === 's' && (!enrolId || !text(u, 'ENROLID') || text(u, 'ENROLID') === enrolId)), unitRows);
       for (const u of mine) {
         const w = list(u.ACTIVITIES).find((x) => text(x, 'TYPE').toLowerCase() === 'w' && text(x, 'INSTANCEID'));
         if (!w) continue;
@@ -718,8 +747,11 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
         } else {
           // The student's enrolments. /contact/enrolments/:id lists unit enrolments (TYPE s, with their outcome) and e-learning (el);
           // the qualification enrolments themselves (TYPE p, with their class) come from /course/enrolments for the contact.
-          const en = await deps.client.get(`/contact/enrolments/${id}`, {});
-          const enrolments = en.status < 300 ? list(en.data).filter((e) => !['w', 'el'].includes(text(e, 'TYPE').toLowerCase())) : [];
+          // IMPORTED-UNIT-STATUS (owner 2026-12-04: "we can't miss any status"): every page (the default page is 10 rows)
+          // rule-policy: technical imported-unit-status 2026-12-04 owner (IMPORTED-UNIT-STATUS): every aXcelerate unit result is read; no configurable value.
+          const enrolments = (await deps.client.getAll(`/contact/enrolments/${id}`, {}, { sizeParam: 'displayLength', maxRows: 2000 })
+            .catch(async () => { const en = await deps.client.get(`/contact/enrolments/${id}`, {}); return en.status < 300 ? list(en.data) : []; }))
+            .filter((e) => !['w', 'el'].includes(text(e, 'TYPE').toLowerCase()));
           const programs = await deps.client.getAll('/course/enrolments', { contactID: id, type: 'p' }, { sizeParam: 'limit', maxRows: 200 })
             .then((rows) => rows.filter((e) => text(e, 'INSTANCEID') && String(text(e, 'CONTACTID') || id) === id)).catch(() => [] as Row[]);
           const raw = { ...rec, CONTACTID: text(rec, 'CONTACTID') || id, ENROLMENTS: enrolments, PROGRAMS: programs };

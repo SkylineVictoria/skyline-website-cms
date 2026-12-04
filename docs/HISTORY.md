@@ -8,7 +8,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ### COURSE-REGISTER-ONCE (owner: "when a course is onboarded we need to grab the data once; we can't call training.gov all the time")
 - The course Overview called Training.gov.au and the CRICOS register on every open ("Training.gov.au did not answer in time"). Now the answer is stored on the course (migration 20261204010000_course_register_snapshots: cms_courses.tga_snapshot / tga_snapshot_at, course_register_snapshot_save; CRICOS keeps cricos_snapshot) at onboarding, or on the first open of a course added before this, and the Overview shows the stored copy with "Saved <date>" and "Refresh from Training.gov.au" / "Refresh from CRICOS"; a refresh that fails keeps the stored copy on screen.
-- Checks: type-check, lint, build, offline test:* 11/11, business rules, AVETMISS PASS; rolled-back hosted probe PASS (CPC30220 / 119300M stored, another qualification refused, non-staff refused; nothing left after rollback). Lab: see the release note.
+- Checks: type-check, lint, build, offline test:* 11/11, business rules, AVETMISS PASS; rolled-back hosted probe PASS (CPC30220 / 119300M stored, another qualification refused, non-staff refused; nothing left after rollback). Fresh lab: continuous_enrolment 187/187 (register-once 4/4), every other suite PASS except the known phase2_authorization_red 476/477 (lab Edge runtime did not come up, as before).
 
 ## 2026-12-03
 

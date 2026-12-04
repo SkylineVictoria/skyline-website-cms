@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### DEFERRAL-GUARDS dialog (frontend; owner: "Deferred should not allow dates which are already deferred"; confirmed: a later deferral that does not overlap the first is allowed)
+- Change Qualification status: the effective date can't be picked before the last break started or ended (the database already refuses those dates: qualification_status_date_problems, "previous pause ended" / "pause started"). The database part (no re-dating a break by another change, no overlap, catch-up exactly the hours missed) is migration 20261204130000 on branch deferral-guards: NOT applied, NOT on main (needs the lab: no Docker on this machine).
+- Checks: type-check, lint, build, offline test:* PASS (test:e2e NOT RUN: needs local Supabase), business rules, AVETMISS gate PASS; deno NOT RUN (not installed; no function changed). Browser check NOT RUN.
+
 ### SESSION-POPUP (frontend; owner: "open popups, not a card, with easy modification based on selection, don't open all"; "I like Monday, Tuesday… against Morning, Afternoon and Evening and show + only where a combination is available")
 - Weekly session grid (WeekClassesEditor, every batch's session planner): tapping a session opens it in a popup over the grid (a bottom sheet on a phone) instead of the card under it; still one field at a time (chips, tap one to change it); Esc or a tap outside closes it. The grid and its + only where free are unchanged. Lint fix: resources/kit.tsx (RESOURCES-GROUP) gets a file-level react-refresh disable (8 warnings had made `npm run lint` fail on main).
 - Not done: catch-up batch with planned units at deferral (owner chose "Batch with planned units"): needs a migration; BLOCKED here (no Docker for the lab, no deno / psql).

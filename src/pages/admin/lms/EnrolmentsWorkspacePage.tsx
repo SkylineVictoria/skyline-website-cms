@@ -1,4 +1,4 @@
-import StudentUnits from "@/pages/agency/qualification/StudentUnits";
+import UnitWeekPlan from "@/pages/agency/qualification/UnitWeekPlan";
 import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
@@ -415,8 +415,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
           className={`-mb-px border-b-2 px-3 py-1.5 text-sm font-semibold ${tab === item.id ? "border-primary-500 text-primary-800" : "border-transparent text-foreground-600 hover:bg-background-100"}`}>{item.label}</button>)}
       </div>
       {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
-      {!q ? (error ? null : <LoadingState variant="panel" rows={4} label="Loading the enrolment" />) : tab === "units" && student ? <StudentUnits units={cal?.units ?? []} />
-        : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} qualification={q} extra={extra} onStartReturn={() => setReturning(true)} onChanged={(msg) => void refresh(msg)} student={studentView ?? undefined} /> : null}{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
+      {!q ? (error ? null : <LoadingState variant="panel" rows={4} label="Loading the enrolment" />) : tab === "units" ? <>{cal ? <EnrolmentCalendar enrolmentId={id} cal={cal} status={q.status} qualification={q} extra={extra} onStartReturn={() => setReturning(true)} onChanged={(msg) => void refresh(msg)} student={studentView ?? undefined} /> : null}{extra?.outside?.length ? <OutsideUnits units={extra.outside} courseUnits={extra.units} onChanged={(msg) => void refresh(msg)} /> : null}</>
         : tab === "details" && student ? <dl className="grid gap-3 text-sm sm:grid-cols-2" data-testid="my-qualification-details">
           {([
             ["Student number", q.studentNumber ?? "—"], ["Enrolment type", q.type], ["CoE number", q.coeNumber ?? "—"], ["VoE number", q.voeNumber ?? "—"],
@@ -832,6 +831,15 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   qualification?: QualificationDetail; extra?: Extra | null; onStartReturn?: () => void; onChanged: (msg: string) => void;
   /** PORTAL-MY-QUALIFICATION: the student's own view (read-only; status and missed hours come with portal_my_enrolment). */ student?: StudentView }) {
   const ro = Boolean(student);
+  // MY-UNITS-WITH-CLASSES (owner, 2026-12-04): in the student's own view a unit row opens to its 7-day class plan; the current unit is open
+  // to begin with, the rest closed (the units can arrive after the first render: the current one opens once it is known).
+  // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
+  const [planOpen, setPlanOpen] = useState<Set<string>>(() => new Set());
+  const [currentUnit, setCurrentUnit] = useState("");
+  const localToday = new Date().toLocaleDateString("en-CA");
+  const nowUnit = ro ? cal.units.find((u) => u.state === "placed" && !!u.start && !!u.end && u.start <= localToday && localToday <= u.end)?.unitId ?? "" : "";
+  if (nowUnit && nowUnit !== currentUnit) { setCurrentUnit(nowUnit); setPlanOpen((o) => new Set(o).add(nowUnit)); }
+  const togglePlan = (id: string) => setPlanOpen((o) => { const x = new Set(o); if (x.has(id)) x.delete(id); else x.add(id); return x; });
   // UNIT-RESULTS (owner, 2026-12-01: "no need for the second unit list; add result and attempts columns on the view above")
   const results = new Map((qualification?.units ?? []).map((x) => [x.unitId, x]));
   const sched = new Map((extra?.units ?? []).map((x) => [x.unitId, x]));
@@ -1056,7 +1064,12 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           : i === finished.length && remaining.length ? <tr className="bg-primary-50"><td colSpan={10} className="px-3 py-1.5 text-xs font-semibold text-primary-800">Remaining ({remaining.length}), in date order</td></tr> : null}
         <tr className="border-t border-background-100 align-top">
         <td className="px-3 py-2 tabular-nums text-foreground-500">{u.state === "finished" ? <i className="ri-check-line text-green-700" aria-label="Finished" /> : i - finished.length + 1}</td>
-        <td className="px-3 py-2"><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></td>
+        <td className="px-3 py-2">{ro ? <button type="button" onClick={() => togglePlan(u.unitId)} aria-expanded={planOpen.has(u.unitId)} data-testid="unit-plan-toggle"
+            className="flex items-start gap-1.5 text-left hover:text-primary-700">
+            {/* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value. */}
+            <span className="mt-0.5 rounded-md border border-background-200 p-1 leading-none text-foreground-700"><i className={planOpen.has(u.unitId) ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" /></span>
+            <span><b>{u.code}</b><span className="block text-xs text-foreground-500">{u.name}</span><span className="block text-[11px] font-semibold text-primary-700">{planOpen.has(u.unitId) ? "Hide class days" : "Show class days"}</span></span></button>
+          : <><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></>}</td>
         <td className="px-3 py-2">{u.state === "finished"
           ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${TONE.finished}`}>{u.label}</span>
           : <><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold ${stage(u).c}`}>{stage(u).t}</span>
@@ -1110,6 +1123,10 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums" data-testid="unit-days-delivered">{unitStatus[u.unitId] ? <>{unitStatus[u.unitId].deliveredDays} day{unitStatus[u.unitId].deliveredDays === 1 ? "" : "s"}
           <div className="text-foreground-500">{hrs(unitStatus[u.unitId].deliveredHours)}{unitStatus[u.unitId].neededHours ? ` of ${hrs(unitStatus[u.unitId].neededHours)}` : ""}</div></> : "—"}</td>
       </tr>
+      {/* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value. */}
+      {ro && planOpen.has(u.unitId) ? <tr className="border-b border-background-200 bg-primary-50/30"><td colSpan={10} className="p-0">
+        <div className="sticky left-0 w-[min(100%,calc(100vw-2rem))] px-3 py-3 sm:w-auto sm:max-w-[calc(100vw-4rem)]">
+          <UnitWeekPlan code={u.code} start={u.start ?? null} end={u.end ?? null} batch={u.batch} /></div></td></tr> : null}
       {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={10} className="px-3 py-3 text-sm">
         <div className="flex flex-wrap items-end gap-3">
           <p className="basis-full font-semibold text-foreground-900">Correct the dates of {u.code} <span className="font-normal text-foreground-600">(reported to NCVER as the unit's start and end; the result itself does not change)</span></p>

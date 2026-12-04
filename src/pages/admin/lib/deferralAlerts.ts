@@ -20,4 +20,5 @@ export const rejectReturnRequest = (id: string, note: string) => call<ReturnRequ
 export const weekExceptionCounts = () => call<Record<string, number>>("coe_week_exceptions_counts").then((x) => x ?? {});
 export const weekExceptions = (studentId: string) => call<WeekExceptionRow[]>("coe_week_exceptions_list", { p_student: studentId }).then((x) => x ?? []);
 /** The alert's one-line label (badge / banner). */
-export const alertLabel = (a: DeferralAlert) => a.request ? (a.request.kind === "extend" ? "Asks for more time" : "Wants to return early") : `${a.kind === "suspension" ? "Suspension" : "Deferral"} period over`;
+// rule-policy: technical deferral-im-back 2026-12-04 owner (DEFERRAL-IM-BACK): the student says they are back (a return request at the next unit start); no configurable value.
+export const alertLabel = (a: DeferralAlert) => a.request ? (a.request.kind === "extend" ? "Asks for more time" : a.request.note?.startsWith("I'm back.") ? "Says they're back" : "Wants to return early") : `${a.kind === "suspension" ? "Suspension" : "Deferral"} period over`;

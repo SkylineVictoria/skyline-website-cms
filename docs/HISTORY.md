@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-04
+
+### COURSE-REGISTER-ONCE (owner: "when a course is onboarded we need to grab the data once; we can't call training.gov all the time")
+- The course Overview called Training.gov.au and the CRICOS register on every open ("Training.gov.au did not answer in time"). Now the answer is stored on the course (migration 20261204010000_course_register_snapshots: cms_courses.tga_snapshot / tga_snapshot_at, course_register_snapshot_save; CRICOS keeps cricos_snapshot) at onboarding, or on the first open of a course added before this, and the Overview shows the stored copy with "Saved <date>" and "Refresh from Training.gov.au" / "Refresh from CRICOS"; a refresh that fails keeps the stored copy on screen.
+- Checks: type-check, lint, build, offline test:* 11/11, business rules, AVETMISS PASS; rolled-back hosted probe PASS (CPC30220 / 119300M stored, another qualification refused, non-staff refused; nothing left after rollback). Lab: see the release note.
+
 ## 2026-12-03
 
 ### CLASS-DELIVERY-AUTOMATIC + ONE-FIELD-AT-A-TIME + WEEK-THEN-UNITS + CLOSED-DAYS (owner: "No need punch in punch out; if the trainer is off the class needs to get rescheduled and the admin needs a popup"; "one drop-down at a time, available based on the input"; "week first, then units"; "the calendar allows only available days, catch-up batch too")

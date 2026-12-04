@@ -9,6 +9,7 @@ import StudyProgress, { type ProgressCourse } from "@/pages/admin/components/Stu
 import { asmStudent } from "@/lib/assessment/api";
 import PortalDocumentsPage from "@/pages/agency/documents/page";
 import MyAttendance from "@/pages/agency/learning/MyAttendance";
+import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, PortalModal } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, qualificationTone, type PortalQualification } from "@/lib/qualification";
@@ -103,19 +104,11 @@ function MyQualification() {
             // rule-policy: technical deferral-requests-portal 2026-12-04 owner (DEFERRAL-REQUESTS-PORTAL): a deferral can be asked for while In Progress or Tentative, one at a time; no configurable value.
             const canAsk = ["active", "tentative"].includes(q.status) && latest?.status !== "pending";
             return (
-            <section key={q.id} className="rounded-card border border-background-200 bg-background-50 p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <h2 className="font-heading text-base font-semibold text-foreground-900">{[q.courseCode, q.courseName].filter(Boolean).join(" ")}</h2>
-                  {q.intakeName ? <p className="text-sm text-foreground-600">{q.intakeName}</p> : null}
-                </div>
-                <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${qualificationTone(q.status)}`}>{q.label}</span>
-              </div>
-              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-                <div><dt className="text-xs text-foreground-500">Start</dt><dd className="text-foreground-900">{formatQualificationDate(q.startDate) || "Not set"}</dd></div>
-                <div><dt className="text-xs text-foreground-500">End</dt><dd className="text-foreground-900">{formatQualificationDate(q.endDate) || "Not set"}</dd></div>
-                {q.resumeDate ? <div><dt className="text-xs text-foreground-500">Resumes</dt><dd className="text-foreground-900">{formatQualificationDate(q.resumeDate)}</dd></div> : null}
-              </dl>
+            <div key={q.id} className="space-y-3">
+            {/* PORTAL-MY-QUALIFICATION (owner, 2026-12-04): the admin's enrolment view, read-only (header, Units / Details / Fees). */}
+            <EnrolmentDetail id={q.id} student compact onChanged={async () => undefined} />
+            <section className="rounded-card border border-background-200 bg-background-50 p-4 sm:p-5">
+              <h2 className="font-heading text-sm font-semibold text-foreground-900">Deferral and course documents</h2>
               {latest?.status === "pending" ? <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="my-deferral-pending">
                 <i className="ri-time-line mr-1" aria-hidden="true" />Deferral requested on {formatQualificationDate(latest.requestedAt.slice(0, 10))}: {formatQualificationDate(latest.effectiveOn)} to {formatQualificationDate(latest.resumeDate)}. Waiting for approval.</p>
                 : latest?.status === "rejected" ? <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
@@ -139,6 +132,7 @@ function MyQualification() {
                   <i className="ri-pause-circle-line" aria-hidden="true" />Request a deferral</button>
               </div> : null}
             </section>
+            </div>
             );
           })}
       </div>

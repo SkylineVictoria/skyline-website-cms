@@ -1,7 +1,7 @@
 // MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "Merge my timetable with units and expanding units should give daywise allocation show. unit must be
 // expanding timetable is not needed"): the student's units on My Qualification, in the order of their calendar. Each unit opens to show its
-// classes day by day (grouped by week: day, date, time, kind, room, trainer), so My timetable is no longer a separate page. The unit that is on
-// now is open to begin with. Classes come from my_class_schedule (the student's own units, 120 days per call), units from portal_my_enrolment.
+// classes day by day (grouped by week: day, date, time, kind, room, trainer), so My timetable is no longer a separate page. Every unit starts
+// closed and opens on a tap (owner 2026-12-04: "don't expand all default"). Classes come from my_class_schedule (the student's own units, 120 days per call), units from portal_my_enrolment.
 // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -49,8 +49,7 @@ function status(u: StudentUnit, today: string): { text: string; tone: string } {
 export default function StudentUnits({ units }: { units: StudentUnit[] }) {
   const today = iso(new Date());
   const ordered = useMemo(() => [...units].sort((a, b) => a.order - b.order), [units]);
-  const onNow = ordered.find((u) => u.state === "placed" && u.start && u.end && u.start <= today && today <= u.end);
-  const [open, setOpen] = useState<Set<string>>(() => new Set(onNow ? [onNow.unitId] : []));
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [next, setNext] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
     let live = true;

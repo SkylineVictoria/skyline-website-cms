@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Button, EmptyState, Field, PageHeader, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissLabel, avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
+import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
 
 /**
  * AVETMISS-UI screen 6 (2026-11-25): LMS › Results. One unit batch (CONTINUOUS-ENROLMENT 6 F2: course → unit batch, no intake): every
@@ -132,14 +133,12 @@ export default function LmsResultsPage() {
     if (problem) setError(problem); else setBulk({ apply: {} });
   };
 
+  // UPLOAD-PATHS: evidence goes through unit-content-upload (type by content, the unit's size limit); the bucket takes no browser upload.
   const upload = async (r: ResultRow, file: File) => {
-    const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "evidence";
-    const path = `${r.unitId}/outcome-evidence/${r.studentId}/${crypto.randomUUID()}-${safe}`;
     setBusy(`upload-${keyOf(r)}`); setRowError((x) => ({ ...x, [keyOf(r)]: "" }));
-    const { error: e } = await supabase.storage.from("unit-content").upload(path, file, { upsert: false, contentType: file.type || undefined });
-    setBusy("");
-    if (e) { setRowError((x) => ({ ...x, [keyOf(r)]: `The file could not be uploaded: ${e.message}` })); return; }
-    edit(r, { evidencePath: path });
+    try { edit(r, { evidencePath: await sendOutcomeEvidence(r.unitId, r.studentId, file) }); }
+    catch (e) { setRowError((x) => ({ ...x, [keyOf(r)]: `The file could not be uploaded: ${e instanceof Error ? e.message : "try again"}` })); }
+    finally { setBusy(""); }
   };
   const viewEvidence = async (path: string) => {
     const { data, error: e } = await supabase.storage.from("unit-content").createSignedUrl(path, 60);

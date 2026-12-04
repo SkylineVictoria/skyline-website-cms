@@ -11,7 +11,6 @@ const KINDS: { id: Kind; label: string; icon: string }[] = [
 ];
 const ICON: Record<Kind, string> = Object.fromEntries(KINDS.map(k => [k.id, k.icon])) as Record<Kind, string>;
 const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
-const safeName = (name: string) => name.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(-120) || "file";
 const size = (n: number | null) => n == null ? "" : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 
 /** LMS > Courses > Units > a unit > Learning content: notes, files, links and videos for the unit, in order. RTO Managers edit. */
@@ -27,7 +26,6 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [url, setUrl] = useState("");
-  const [file, setFile] = useState<File | null>(null);
   const [visible, setVisible] = useState(true);
 
   const load = useCallback(async () => {
@@ -39,7 +37,7 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
   }, [unitId]);
   useEffect(() => { void load(); }, [load]);
 
-  const reset = () => { setAdding(false); setEditing(null); setKind("text"); setTitle(""); setBody(""); setUrl(""); setFile(null); setVisible(true); };
+  const reset = () => { setAdding(false); setEditing(null); setKind("text"); setTitle(""); setBody(""); setUrl(""); setVisible(true); };
   const run = async (job: () => Promise<void>) => {
     setBusy(true); setError("");
     try { await job(); await load(); } catch (e) { setError(e instanceof Error ? e.message : "That did not work. Try again."); } finally { setBusy(false); }
@@ -53,24 +51,14 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
       if (error) throw new Error(error.message);
       reset(); return;
     }
-    let path: string | null = null;
-    if (kind === "file") {
-      if (!file) throw new Error("Choose a file.");
-      const filename = safeName(file.name);
-      const extension = filename.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? null;
-      const limit = await supabase.rpc("unit_learning_file_limit", { p_unit_id: unitId, p_extension: extension });
-      if (limit.error || typeof limit.data !== "number") throw new Error("The learning file limit could not be verified. Try again or ask an administrator to review the rule.");
-      if (file.size > limit.data) throw new Error(`The learning file exceeds the current limit of ${size(limit.data)}.`);
-      path = `${unitId}/${crypto.randomUUID().slice(0, 8)}-${filename}`;
-      const up = await supabase.storage.from("unit-content").upload(path, file, { contentType: file.type || undefined, upsert: false });
-      if (up.error) throw new Error(`The file could not be uploaded: ${up.error.message}`);
-    }
+    // UPLOAD-PATHS: a file is only ever added through UnitFileUploader (unit-content-upload); this saves text, links and videos.
+    if (kind === "file") throw new Error("Add files with the file uploader.");
     const next = items.length ? Math.max(...items.map(i => i.sort)) + 1 : 0;
     const { error } = await supabase.from("unit_contents").insert({
       unit_id: unitId, kind, title: title.trim(), body, url: kind === "link" || kind === "video" ? url.trim() : null,
-      storage_path: path, file_name: file?.name ?? null, mime_type: file?.type || null, size_bytes: file?.size ?? null, sort: next, visible_to_students: visible,
+      storage_path: null, file_name: null, mime_type: null, size_bytes: null, sort: next, visible_to_students: visible,
     });
-    if (error) { if (path) await supabase.storage.from("unit-content").remove([path]); throw new Error(error.message); }
+    if (error) throw new Error(error.message);
     reset();
   });
   const remove = (it: Item) => {
@@ -101,7 +89,7 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
     if (error || !data?.signedUrl) { setError("The file could not be opened."); return; }
     window.open(data.signedUrl, "_blank", "noopener");
   };
-  const startEdit = (it: Item) => { setAdding(true); setEditing(it.id); setKind(it.kind); setTitle(it.title); setBody(it.body); setUrl(it.url ?? ""); setFile(null); setVisible(it.visible_to_students); };
+  const startEdit = (it: Item) => { setAdding(true); setEditing(it.id); setKind(it.kind); setTitle(it.title); setBody(it.body); setUrl(it.url ?? ""); setVisible(it.visible_to_students); };
 
   return (
     <div className="space-y-4" data-testid="unit-content">

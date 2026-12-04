@@ -63,10 +63,10 @@ export async function listZip(file: File, maxBytes: number, maxFiles: number): P
 export type UploadItem = { entry?: string; title: string; description: string; visible: boolean; sort: number };
 export type UploadResult = { results: { key: string; ok: boolean; id?: string; error?: string }[]; skipped: { name: string; reason: string }[] };
 
-/** Sends one file (mode "file") or one ZIP with the entries to save (mode "zip") to unit-content-upload. */
-export async function sendUnitFiles(unitId: string, category: Category, mode: "file" | "zip", file: File, items: UploadItem[]): Promise<UploadResult> {
+/** Posts one upload to unit-content-upload; a refusal throws with the server's own message. */
+async function invokeUpload<T>(meta: Record<string, unknown>, file: File): Promise<T> {
   const body = new FormData();
-  body.set("meta", JSON.stringify({ unitId, category, mode, items }));
+  body.set("meta", JSON.stringify(meta));
   body.set("file", file, file.name);
   const { data, error } = await supabase.functions.invoke("unit-content-upload", { body });
   if (error) {
@@ -75,5 +75,25 @@ export async function sendUnitFiles(unitId: string, category: Category, mode: "f
     if (context instanceof Response) { try { const reply = await context.clone().json(); if (typeof reply?.message === "string") message = reply.message; } catch { /* keep */ } }
     throw new Error(message);
   }
-  return data as UploadResult;
+  return data as T;
+}
+
+/** Sends one file (mode "file") or one ZIP with the entries to save (mode "zip") to unit-content-upload. */
+export function sendUnitFiles(unitId: string, category: Category, mode: "file" | "zip", file: File, items: UploadItem[]): Promise<UploadResult> {
+  return invokeUpload<UploadResult>({ unitId, category, mode, items }, file);
+}
+
+/** UPLOAD-PATHS: a single file into a unit (Add from documents): the server's checks, one row; throws with the reason it was refused. */
+export async function sendUnitFile(unitId: string, category: Category, file: File, item: Omit<UploadItem, "entry">): Promise<string> {
+  const reply = await sendUnitFiles(unitId, category, "file", file, [item]);
+  const result = reply.results[0];
+  if (!result?.ok || !result.id) throw new Error(result?.error ?? "The file could not be added to the unit.");
+  return result.id;
+}
+
+/** UPLOAD-PATHS: outcome evidence for a student's unit result (LMS › Results), checked on the server; returns the stored path. */
+export async function sendOutcomeEvidence(unitId: string, studentId: string, file: File): Promise<string> {
+  const reply = await invokeUpload<{ path?: string }>({ unitId, studentId, mode: "evidence" }, file);
+  if (!reply?.path) throw new Error("The file could not be stored. Try again.");
+  return reply.path;
 }

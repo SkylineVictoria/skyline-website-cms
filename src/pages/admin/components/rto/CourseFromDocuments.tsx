@@ -12,6 +12,7 @@ import { invokeTga } from "@/pages/admin/lib/tga";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { autoPickElectives, checkElectives, groupSizes, parseElectiveRules, type ElectiveUnit } from "../../../../../supabase/functions/tga-course-import/packaging";
 import { bulkAdmin, categories, categoryLabel, type BulkPolicy, type Category } from "@/pages/admin/lib/bulkResources";
+import { sendUnitFile } from "@/pages/admin/lms/unitFileUpload";
 import { loadUnitHours, rto, saveUnitHours, suggestHours, weeksForHours, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
@@ -35,20 +36,12 @@ const READABLE = /\.(pdf|docx|txt|csv)$/i;
 const ACCEPTED = /\.(pdf|docx?|pptx?|xlsx?|txt|csv|png|jpe?g|webp)$/i;
 const ZIP_MAX_FILES = 200;
 const ZIP_MAX_MB = 200;
-// The types the unit-content bucket accepts (20261117064117); a CSV is stored as plain text (text/csv is not allowed there).
-const MIME: Record<string, string> = {
-  pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  ppt: "application/vnd.ms-powerpoint", pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  xls: "application/vnd.ms-excel", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-  txt: "text/plain", csv: "text/plain", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
-};
 /** A kept file: its text when it can be read (an unreadable one keeps "" and is mapped by its name). */
 async function keep(name: string, path: string, bytes: Uint8Array): Promise<ReadFile> {
   const text = READABLE.test(path) ? await readText(path, bytes).catch(() => "") : "";
   return { name, path, text, bytes };
 }
 const NONE = "";
-const safeName = (name: string) => name.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(-120) || "file";
 const baseName = (path: string) => path.split("/").pop() ?? path;
 
 async function tga<T>(body: Record<string, unknown>): Promise<T> {
@@ -291,19 +284,13 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
         const fileName = baseName(f.path).slice(0, 200);
         if (names.has(fileName)) { out.push({ file: f.path, unit: code, status: "already" }); continue; }
         if (!f.bytes) { out.push({ file: f.path, unit: code, status: "failed", reason: "the file could not be read" }); continue; }
-        const extension = fileName.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? null;
-        const limit = await supabase.rpc("unit_learning_file_limit", { p_unit_id: unitId, p_extension: extension });
-        if (limit.error || typeof limit.data !== "number") { out.push({ file: f.path, unit: code, status: "failed", reason: limit.error?.message ?? "the file limit could not be checked" }); continue; }
-        if (f.bytes.byteLength > limit.data) { out.push({ file: f.path, unit: code, status: "failed", reason: `larger than the unit content limit (${Math.round(limit.data / 1048576)} MB)` }); continue; }
-        const mime = MIME[extension ?? ""] ?? "application/octet-stream";
-        const path = `${unitId}/${crypto.randomUUID().slice(0, 8)}-${safeName(fileName)}`;
-        const up = await supabase.storage.from("unit-content").upload(path, new Blob([f.bytes.slice()], { type: mime }), { contentType: mime, upsert: false });
-        if (up.error) { out.push({ file: f.path, unit: code, status: "failed", reason: up.error.message }); continue; }
-        const { error } = await supabase.from("unit_contents").insert({
-          unit_id: unitId, kind: "file", title: `${categoryLabel(categoryOf(f), policy)}: ${fileName.replace(/\.[a-z0-9]+$/i, "") || fileName}`.slice(0, 200), body: "", url: null, storage_path: path,
-          file_name: fileName, mime_type: mime, size_bytes: f.bytes.byteLength, sort: ++sort, visible_to_students: STUDENT_VISIBLE[categoryOf(f)],
-        });
-        if (error) { await supabase.storage.from("unit-content").remove([path]); out.push({ file: f.path, unit: code, status: "failed", reason: error.message }); continue; }
+        // UPLOAD-PATHS: stored through unit-content-upload (permission, the unit's size limit, type by content), like the unit uploader.
+        try {
+          await sendUnitFile(unitId, categoryOf(f), new File([f.bytes.slice()], fileName), {
+            title: fileName.replace(/\.[a-z0-9]+$/i, "") || fileName, description: "", visible: STUDENT_VISIBLE[categoryOf(f)], sort: ++sort,
+          });
+        // rule-policy: technical upload-paths 2026-12-04 owner (UPLOAD-PATHS): shows the server's reason a document was refused; no configurable value.
+        } catch (e) { out.push({ file: f.path, unit: code, status: "failed", reason: e instanceof Error ? e.message : "the file could not be saved" }); continue; }
         names.add(fileName); out.push({ file: f.path, unit: code, status: "saved", reason: `Learning content · ${categoryLabel(categoryOf(f), policy)}` });
       }
     }

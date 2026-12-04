@@ -566,7 +566,9 @@ test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled stude
    if(p==='/contact/900')return{status:200,data:[{CONTACTID:'900',EMAILADDRESS:'ann@agency.example'}]};
    if(p==='/organisation/55')return{status:200,data:{NAME:'Agency X'}};
    const id=p.split('/')[2];return{status:200,data:[{CONTACTID:id,GIVENNAME:'Zz',SURNAME:`S${id}`,AGENTCONTACTID:'900'}]};},
-  getAll:async(p:string,q:Record<string,unknown>={})=>{gets.push([p,q]);
+  getAll:async(p:string,q:Record<string,unknown>={}):Promise<Record<string,unknown>[]>=>{gets.push([p,q]);
+   // IMPORTED-UNIT-STATUS: the unit enrolments are read page by page (displayLength); the mock serves them as one page from get
+   if(p.startsWith('/contact/enrolments/')){gets.pop();const a=await client.get(p,{});return Array.isArray(a.data)?a.data as Record<string,unknown>[]:[];}
    if(p==='/courses')return[{ID:'C1'},{ID:'C2'}];
    if(p==='/course/enrolments'&&q.contactID)return q.contactID==='11'?[{CONTACTID:'11',INSTANCEID:'I9',NAME:'Graduate Diploma',STATUS:'Active',ENROLID:13232039,TYPE:'p'}]:[];
    if(p==='/course/enrolments')return enrol[String(q.ID)]??[];return[];}};
@@ -645,6 +647,16 @@ test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled stude
  const q0=r.cursor.results?.[0].qualifications?.[0];
  assert.equal(q0?.action,'error');assert.ok(q0?.warnings?.[0].startsWith('Draft application SLIT-2026-0100 made with BSB80120'));
  assert.deepEqual(r.counts.application,{draft:1});
+ // IMPORTED-UNIT-STATUS (owner 2026-12-04: "we can't miss any status"): the plan row (85) takes the student's real result for the unit
+ const {withUnitResults}=await import('../supabase/functions/_shared/integrations/axcelerate-import.ts');
+ const plan=[{CODE:'CPCCWHS2001',TYPE:'s',OUTCOMECODE:'85',STATUS:'NYS',STARTDATE:'2026-12-07',ENROLID:1,ACTIVITIES:[]},{CODE:'CPCCCA2002',TYPE:'s',OUTCOMECODE:'85',STATUS:'NYS',ENROLID:2},{CODE:'CPCCCA3001',TYPE:'s',OUTCOMECODE:'85',ENROLID:3}];
+ const results=[{CODE:'CPCCWHS2001',TYPE:'s',OUTCOMECODE:'70',STATUS:'CA',STARTDATE:'2026-01-05',FINISHDATE:'2026-01-11',ENROLID:9},
+  {CODE:'cpccwhs2001',TYPE:'s',OUTCOMECODE:'20',STATUS:'C',STARTDATE:'2026-01-12',FINISHDATE:'2026-01-18',ENROLID:9},
+  {CODE:'CPCCCA2002',TYPE:'s',OUTCOMECODE:'70',STATUS:'CA',STARTDATE:'2026-11-16',ENROLID:9},{CODE:'CPCCCA3001',TYPE:'s',OUTCOMECODE:'85',ENROLID:9},{CODE:'X1',TYPE:'el',OUTCOMECODE:'20'}];
+ const merged=withUnitResults(plan,results);
+ assert.deepEqual([merged[0].OUTCOMECODE,merged[0].STATUS,merged[0].STARTDATE,merged[0].FINISHDATE,merged[0].ENROLID,merged[0].RESULT_ENROLID,Array.isArray(merged[0].ACTIVITIES)],['20','C','2026-01-12','2026-01-18',1,9,true]);
+ assert.deepEqual([merged[1].OUTCOMECODE,merged[1].STATUS],['70','CA']);assert.equal(merged[2],plan[2]);
+ assert.ok(gets.length>0);
  // Only GETs on the read-only list (the engine has no other way to reach aXcelerate).
  const {axcelerateAllowed}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
  assert.ok(['/contact/11','/course/enrolments','/courses','/contacts/search'].every(axcelerateAllowed));

@@ -1,3 +1,4 @@
+import { RecordDrawer } from "@/router/recordDrawer";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -137,7 +138,7 @@ export default function StaffPortalLayout() {
       nav={nav} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
       notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut}>
       {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
-      <StaffContext.Provider value={{ me, team }}><Outlet /></StaffContext.Provider>
+      <StaffContext.Provider value={{ me, team }}><Outlet /><RecordDrawer area="staff" /></StaffContext.Provider>
     </WorkspaceShell>
   );
 }

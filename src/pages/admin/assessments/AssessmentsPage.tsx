@@ -1,3 +1,4 @@
+import { useLiveLocation } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import OfficeUsePanel from "@/pages/admin/assessments/panels/OfficeUsePanel";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -26,6 +27,8 @@ const fail = (e: unknown) => (e instanceof Error ? e.message : "Something went w
 export default function AssessmentsPage() {
   const [params, setParams] = useSearchParams();
   const { id: routeId = "" } = useParams();
+  // STAY-ON-SCREEN: the address this screen is shown at (the drawer's own when it is in a record drawer)
+  const liveLocation = useLiveLocation();
   const navigate = useNavigate();
   // an old address /admin/assessments/<id>?tab=mapping opens the list with that assessment's drawer on that tab
   const tab = routeId ? "library" : params.get("tab") ?? "library";
@@ -37,20 +40,20 @@ export default function AssessmentsPage() {
   const [reload, setReload] = useState(0);
   const openedHere = useRef(false);
   const withPanel = useCallback((id: string | null, extra: Record<string, string | null> = {}, push = false) => {
-    const next = new URLSearchParams(window.location.search);
+    const next = new URLSearchParams(liveLocation().search);
     if (id) next.set("assessment", id); else { next.delete("assessment"); next.delete("atab"); }
     for (const [k, v] of Object.entries(extra)) { if (v) next.set(k, v); else next.delete(k); }
     const search = next.toString() ? `?${next}` : "";
     navigate({ pathname: "/admin/assessments", search }, { replace: !push });
-  }, [navigate]);
+  }, [navigate, liveLocation]);
   useEffect(() => {
     if (!routeId) return;
-    const next = new URLSearchParams(window.location.search);
+    const next = new URLSearchParams(liveLocation().search);
     const old = next.get("tab");
     next.delete("tab"); next.set("assessment", routeId);
     if (old && !next.get("atab")) next.set("atab", old);
     navigate({ pathname: "/admin/assessments", search: `?${next}` }, { replace: true });
-  }, [routeId, navigate]);
+  }, [routeId, navigate, liveLocation]);
   const openAssessment = (id: string) => { openedHere.current = true; withPanel(id, { atab: null }, true); };
   const closeAssessment = useCallback(() => {
     if (openedHere.current) { openedHere.current = false; navigate(-1); } else withPanel(null);

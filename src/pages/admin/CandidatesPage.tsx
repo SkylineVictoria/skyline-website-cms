@@ -1,3 +1,4 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useEffect, useState, type FormEvent } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
@@ -53,6 +54,9 @@ export default function CandidatesPage() {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const navigate = useNavigate();
+  // STAY-ON-SCREEN: a candidate changed in the drawer over this list shows here once the drawer closes
+  const [drawerClosed, setDrawerClosed] = useState(0);
+  useRecordDrawerClosed(() => setDrawerClosed((n) => n + 1));
 
   useEffect(() => {
     let current = true;
@@ -72,7 +76,7 @@ export default function CandidatesPage() {
       );
     }, 150);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [treeView, jobsLoaded, jobs, job, state, search]);
+  }, [treeView, jobsLoaded, jobs, job, state, search, drawerClosed]);
   const setView = (view: string) => setParams(() => { const next = new URLSearchParams(params); if (view === "tree") next.set("view", "tree"); else next.delete("view"); return next; });
 
   useEffect(() => {
@@ -85,7 +89,7 @@ export default function CandidatesPage() {
       );
     }, 150);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [treeView, job, state, search, offset]);
+  }, [treeView, job, state, search, offset, drawerClosed]);
 
   return <div>
     <PageHeader breadcrumb="Website" title="Candidates" description="Careers applications and candidates entered by hand, in one pipeline: screening, shortlist, interview, selected, then hire (the document link) or decline."

@@ -1,3 +1,4 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { listAgencies } from "@/pages/agency/lib/portalData";
@@ -32,6 +33,9 @@ export default function AllApplicationsPage() {
   // The business is the agency record, so the id in the link is the agency id.
   const initialAgencyId = businessParam;
 
+
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => void load());
   const load = useCallback(async () => {
     setLoading(true);
     setError("");

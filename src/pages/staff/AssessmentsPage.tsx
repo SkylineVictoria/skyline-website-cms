@@ -1,3 +1,4 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { categoryLabel, downloadResource, listResources, type Resource } from "@/pages/admin/lib/bulkResources";
@@ -29,6 +30,9 @@ export default function StaffAssessmentsPage() {
   const [progress, setProgress] = useState<Record<string, Progress>>({});
   const [notes, setNotes] = useState<Notification[] | null>(null);
   const [error, setError] = useState("");
+
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => void load());
   const load = useCallback(async () => {
     try {
       const m = await asmTrainer<Me>("me"); setMe(m);

@@ -1,3 +1,4 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import LoadingState from "@/components/ui/LoadingState";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
@@ -58,6 +59,8 @@ export default function AgentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => setReload((n) => n + 1));
   const [activating, setActivating] = useState<AgentToActivate | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [confirm, setConfirm] = useState<DirectoryAgent | null>(null);

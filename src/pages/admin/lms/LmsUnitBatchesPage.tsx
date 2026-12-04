@@ -1,3 +1,4 @@
+import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -28,11 +29,13 @@ const STYLE: Record<BType, string> = { prerequisite: "bg-amber-100 text-amber-80
 // rule-policy: technical resource-calendar-popups 2026-12-03 owner (RESOURCE-CALENDAR-POPUPS): the starting filter only; no configurable value.
 export default function LmsUnitBatchesPage({ type }: { type?: BType } = {}) {
   const { courses, unfinished, role, courseId, setCourseId, search, setSearch, error, setError } = useCoursesAndRole();
+  // STAY-ON-SCREEN: the address this screen is shown at (the drawer's own when it is in a record drawer)
+  const liveLocation = useLiveLocation();
   const [rows, setRows] = useState<Batch[]>([]);
   const [loadedFor, setLoadedFor] = useState("");
   const [unitId, setUnitId] = useState("");
   // Cohort / Intake › Batches › Catch-up batches opens this page with ?type=catchup (MENU-REARRANGE, owner 2026-12-01).
-  const [filter, setFilter] = useState<"all" | BType>(() => { if (type) return type; const q = new URLSearchParams(window.location.search).get("type"); return q === "catchup" || q === "prerequisite" || q === "regular" ? q : "all"; });
+  const [filter, setFilter] = useState<"all" | BType>(() => { if (type) return type; const q = new URLSearchParams(liveLocation().search).get("type"); return q === "catchup" || q === "prerequisite" || q === "regular" ? q : "all"; });
   const [batchId, setBatchId] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [busy, setBusy] = useState(false);

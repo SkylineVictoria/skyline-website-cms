@@ -8,6 +8,9 @@ import TestingModePage from "@/pages/admin/integrations/TestingModePage";
 import ApplicationStatusesPage from "@/pages/admin/ApplicationStatusesPage";
 import { Navigate } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
+import { registerDrawerRoutes } from "@/router/recordDrawerCore";
+import { DrawerScreen } from "@/router/recordDrawer";
+import { AgencyAssessmentInDrawer, AssessmentInDrawer, StudentInDrawer } from "@/router/drawerRecords";
 import SiteLayout from "@/components/feature/SiteLayout";
 import Home from "@/pages/home/page";
 import ContentPageRoute from "@/pages/content/page";
@@ -379,5 +382,39 @@ const routes: RouteObject[] = [
     ],
   },
 ];
+
+// STAY-ON-SCREEN (owner, 2026-12-04: "Take whole application no jumps in application only drawers"): the records each area opens in a
+// drawer over the screen (src/router/recordDrawer.tsx); the drawer's own addresses, the same pages as above without their screen layout.
+// rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
+const markingRoute: RouteObject = { path: "/staff/assessments/attempts/:id", element: <MarkingPage /> };
+registerDrawerRoutes("admin", [
+  {
+    path: "/admin/applications",
+    element: <RequireAdmin><ApplicationsArea /></RequireAdmin>,
+    children: [{ path: "new", element: <NewApplicationPage /> }, { path: ":id", element: <ApplicationDetailPage /> }],
+  },
+  { path: "/admin/agencies/:id", element: <AgencyRedirect /> },
+  { path: "/admin/businesses/:id", element: <RequireAdmin><BusinessDetailPage /></RequireAdmin> },
+  { path: "/admin/agents/:id", element: <RequireAdmin><AgentDetailPage /></RequireAdmin> },
+  { path: "/admin/students/:id", element: <RequireAdmin><StudentInDrawer /></RequireAdmin> },
+  { path: "/admin/assessments/:id", element: <RequireAdmin><AssessmentInDrawer /></RequireAdmin> },
+  { path: "/admin/tickets/:id", element: <RequireAdmin><TicketDetailPage /></RequireAdmin> },
+  { path: "/admin/staff/employees/:id", element: <RequireAdmin><StaffDetailPage /></RequireAdmin> },
+  { path: "/admin/staff/candidates/:id", element: <RequireAdmin><CandidateDetailPage /></RequireAdmin> },
+  { path: "/admin/forms/:id", element: <FormBuilderPage /> },
+  { path: "/admin/courses/:slug", element: <CourseEditorPage /> },
+  { path: "/admin/courses/:id/:step", element: <OldCoursePage /> },
+  // a tool screen opened for one item (a course's setup or calendars, an enrolment, an old intake, office use)
+  { path: "/admin/lms/:area", element: <RequireAdmin><DrawerScreen area="admin"><LmsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/assessments", element: <RequireAdmin><DrawerScreen area="admin"><AssessmentsPage /></DrawerScreen></RequireAdmin> },
+  markingRoute,
+]);
+registerDrawerRoutes("agency", [
+  { path: "/agency/applications/new", element: <NewApplicationPage /> },
+  { path: "/agency/applications/:id", element: <ApplicationDetailPage /> },
+  { path: "/agency/tickets/:id", element: <PortalTicketDetailPage /> },
+  { path: "/agency/assessments/:id", element: <AgencyAssessmentInDrawer /> },
+]);
+registerDrawerRoutes("staff", [markingRoute]);
 
 export default routes;

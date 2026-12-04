@@ -1,3 +1,4 @@
+import { RecordDrawer } from "@/router/recordDrawer";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
@@ -139,6 +140,7 @@ export default function PortalLayout() {
       onSignOut={() => void handleSignOut()}
     >
       <Outlet key={scopeEpoch} />
+      <RecordDrawer area="agency" />
       {unsavedAsk ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="signout-unsaved-title" data-testid="signout-unsaved">
         <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
           <h2 id="signout-unsaved-title" className="text-base font-semibold text-foreground-900">You have unsaved answers</h2>

@@ -1,3 +1,4 @@
+import { RecordDrawer } from "@/router/recordDrawer";
 import { useEffect, useState } from "react";
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/pages/admin/lib/authContext";
@@ -236,6 +237,7 @@ export default function AdminLayout() {
           </main>
         </div>
       </div>
+      <RecordDrawer area="admin" />
       {picking ? <ViewAsPicker kind={picking} onClose={() => setPicking(null)} /> : null}
     </div>
     </DraftProvider>

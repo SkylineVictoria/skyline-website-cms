@@ -98,6 +98,7 @@ function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_W
 
 /** LMS entrypoints reuse the authoritative CRM/RTO screens. */
 function LmsAreaPage({ area }: { area: Area | undefined }) {
+  const lmsSearch = useLocation().search;
   // Retired areas stay in the URL space so old links redirect instead of 404ing.
   const selected = LMS_MENU.find(x => x.id === area);
   // LMS-DASHBOARD (owner 2026-12-01): the LMS opens on its dashboard.
@@ -111,7 +112,7 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   // SIMPLE-MENU (owner 2026-11-29): the Weekly calendar (the old intake week) opens the Timetable; the Master calendar opens the Course calendar.
   // WEEKLY-CALENDARS (owner, 2026-12-03): Calendars › Weekly CoE / VoE / CoE PreReq / VoE PreReq calendar (?load=); without a calendar it opens the Timetable.
   // MASTER-CALENDARS-ONE-PAGE (owner, 2026-12-04): the weekly calendars are part of Master calendars; old links open it on that calendar.
-  if (area === "weekly-calendar") return <Navigate to={`/admin/lms/master-calendar${window.location.search}`} replace />;
+  if (area === "weekly-calendar") return <Navigate to={`/admin/lms/master-calendar${lmsSearch}`} replace />;
   // The intake list is the same screen as Courses › Intakes; old ?intake= links open that intake in its sheet.
   // CONTINUOUS-ENROLMENT 6 F1: the old Intakes and intake Batches screens open Unit batches.
   // rule-policy: technical continuous-enrolment-6-f1 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F1): the old Intakes and Batches screens are hidden; their addresses open Unit batches; fixed, no configurable value.
@@ -137,7 +138,7 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "timetable-create") return <CreateTimetablePage />;
   // Timetable settings removed (owner, 2026-11-30: the same as Holidays and Rooms); old links open those pages.
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-  if (area === "timetable-settings") return <Navigate to={new URLSearchParams(window.location.search).get("tab") === "locations" ? "/admin/lms/rooms" : "/admin/lms/holidays"} replace />;
+  if (area === "timetable-settings") return <Navigate to={new URLSearchParams(lmsSearch).get("tab") === "locations" ? "/admin/lms/rooms" : "/admin/lms/holidays"} replace />;
   // RESOURCES-GROUP: the old Term breaks and Locations & rooms addresses open the Resources screens.
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
   if (area === "term-breaks") return <Navigate to="/admin/lms/holidays" replace />;

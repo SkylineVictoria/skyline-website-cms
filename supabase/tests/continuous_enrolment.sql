@@ -971,6 +971,63 @@ do $rs$ declare v_at timestamptz; v_e text; c record; begin
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('register-once', 'scenario ran', false, sqlerrm);
 end $rs$;
+-- MASTER-BLOCKS (owner 2026-12-04): units of one block start together and share the CoE week (at most 20 h); a block's gap and extra
+-- days move every later block; the next cycles copy the blocks; a batch's classes give each unit of a block its hours a week.
+do $mb$ declare c text := 'zz-ce-blk'; s0 date; r jsonb; rows jsonb; v_e text; i uuid; b uuid; x record; y record; z record; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ s0 := public.course_intake_today() + 15 - extract(isodow from public.course_intake_today() + 14)::integer;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZBLK1', 'ZZ CE blocks', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-blk-x', c, 'ZZBX', 'Block X', 40, '080301', true), ('zz-blk-y', c, 'ZZBY', 'Block Y', 20, '080301', true), ('zz-blk-z', c, 'ZZBZ1', 'After Z', 20, '080301', true);
+ rows := jsonb_build_array(jsonb_build_object('unitId', 'zz-blk-x', 'weeks', 4, 'block', 1, 'hoursWeek', 10),
+  jsonb_build_object('unitId', 'zz-blk-y', 'weeks', 2, 'block', 1, 'hoursWeek', 10), jsonb_build_object('unitId', 'zz-blk-z', 'weeks', 1));
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', rows));
+ perform pg_temp.chk('master-blocks', 'units of one block start together; the next unit starts after the longest one',
+   jsonb_array_length(r->'problems') = 0 and (r->'rows'->0->>'startDate')::date = s0 and (r->'rows'->1->>'startDate')::date = s0
+   and (r->'rows'->2->>'startDate')::date = (r->'rows'->0->>'endDate')::date + 1 and (r->'rows'->1->>'endDate')::date < (r->'rows'->0->>'endDate')::date, left(r::text, 400));
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', jsonb_set(rows, '{0,hoursWeek}', '12')));
+ perform pg_temp.chk('master-blocks', 'a block over 20 hours a week is refused', r->'problems' ? 'Block 1 has 22 hours a week: a CoE week has at most 20.', (r->'problems')::text);
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', jsonb_build_array(rows->0, rows->2, rows->1)));
+ perform pg_temp.chk('master-blocks', 'a block''s units must be next to each other', r->'problems' ? 'Block 1: its units must be next to each other.', (r->'problems')::text);
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', jsonb_set(rows, '{1}', (rows->1) - 'hoursWeek')));
+ perform pg_temp.chk('master-blocks', 'a unit sharing a block needs its hours a week', r->'problems' ? 'Give ZZBY its hours a week: it shares block 1.', (r->'problems')::text);
+ begin perform public.rto_master_timetable('save', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', jsonb_set(rows, '{0,hoursWeek}', '12'))); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('master-blocks', 'saving a block over 20 hours a week is refused', v_e like 'Block 1 has 22 hours a week%', v_e);
+ -- gap before Z and extra days after block 1: Z moves by both
+ r := public.rto_master_timetable('preview', jsonb_build_object('courseId', c, 'startDate', s0, 'rows',
+   jsonb_set(jsonb_set(rows, '{2,gapDays}', '7'), '{0,extDays}', '3')));
+ perform pg_temp.chk('master-blocks', 'gap and extra days move the later blocks',
+   (r->'rows'->2->>'startDate')::date = (r->'rows'->0->>'endDate')::date + 8 and (r->'rows'->0->>'extDays')::integer = 3, left(r::text, 400));
+ -- saved, read back, and copied into the next cycle
+ set local session_replication_role = replica;
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0, 'coe', 'open') returning id into i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (i, 'ZZBK', 'ZZ CE blocks', c, 'regular', 'coe', 'planned', s0) returning id into b;
+ insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type)
+  select i, b, d, 'am', '09:00', '13:00', 'theory' from generate_series(1, 5) d;
+ set local session_replication_role = origin;
+ r := public.rto_master_timetable('save', jsonb_build_object('courseId', c, 'startDate', s0, 'rows', rows));
+ r := public.rto_master_timetable('get', jsonb_build_object('courseId', c));
+ perform pg_temp.chk('master-blocks', 'the saved master reads back with its blocks',
+   r->'rows'->0->>'block' = '1' and (r->'rows'->1->>'hoursWeek')::numeric = 10 and r->'rows'->2->>'block' is null, left(r::text, 400));
+ r := public.rto_master_cycles('set', jsonb_build_object('courseId', c, 'cycles', 2));
+ select * into x from public.course_coe_units where course_id = c and unit_id = 'zz-blk-x' and cycle = 2;
+ select * into y from public.course_coe_units where course_id = c and unit_id = 'zz-blk-y' and cycle = 2;
+ perform pg_temp.chk('master-blocks', 'the next cycle copies the blocks', x.start_date = y.start_date and x.block = 1 and y.hours_week = 10, x.start_date || ' / ' || y.start_date);
+ perform pg_temp.chk('master-blocks', 'the hours a week a group needs add up a block', public.course_master_weekly_need(c) = 20, public.course_master_weekly_need(c)::text);
+ -- the batch's classes: both units of block 1 get 10 h in the first week
+ perform set_config('rto.auto_place', 'on', true);
+ r := public.rto_class_sessions_generate(i);
+ perform set_config('rto.auto_place', '', true);
+ select coalesce(sum(extract(epoch from end_time - start_time) / 3600.0) filter (where unit_id = 'zz-blk-x'), 0) as xh,
+        coalesce(sum(extract(epoch from end_time - start_time) / 3600.0) filter (where unit_id = 'zz-blk-y'), 0) as yh into z
+   from public.class_sessions where intake_id = i and session_date between s0 and s0 + 6 and status <> 'cancelled';
+ perform pg_temp.chk('master-blocks', 'a batch''s first week gives each unit of the block its hours a week', z.xh = 10 and z.yh = 10,
+   z.xh || ' h X, ' || z.yh || ' h Y; ' || left(r::text, 200));
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('master-blocks', 'scenario ran', false, sqlerrm);
+end $mb$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

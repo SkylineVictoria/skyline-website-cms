@@ -108,7 +108,7 @@ select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'd
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', null, null, null, current_date + 30)$$) like 'refused:%reason%', 'deferring needs a reason');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'deferred', 'Student request')$$) like 'refused:%resume date%', 'deferring needs the resume date');
--- DEFERRAL-REQUESTS (20261204140000): staff request a deferral; an Admin approves or rejects it (a rejection needs a reason, the status stays)
+-- DEFERRAL-REQUESTS (20261204210000): staff request a deferral; an Admin approves or rejects it (a rejection needs a reason, the status stays)
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
 select is(pg_temp.try($$select public.qualification_deferral_request(pg_temp.qid(), public.course_intake_today() + 3, public.course_intake_today() + 40, 'Student request')$$), 'ok', 'DEFERRAL-REQUESTS an Editor records the student''s deferral request');
 select ok(pg_temp.try($$select public.qualification_deferral_request(pg_temp.qid(), public.course_intake_today() + 5, public.course_intake_today() + 40, 'Student request')$$) like 'refused:%already waiting%', 'DEFERRAL-REQUESTS one request waits at a time');

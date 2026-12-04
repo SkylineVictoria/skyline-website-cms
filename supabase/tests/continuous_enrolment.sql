@@ -952,6 +952,25 @@ do $cd$ declare r jsonb; n int; v_e text; begin
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('closed-days', 'scenario ran', false, sqlerrm);
 end $cd$;
+-- COURSE-REGISTER-ONCE (owner 2026-12-04): the register answer is stored on the course once and read from the database after that.
+do $rs$ declare v_at timestamptz; v_e text; c record; begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.cms_courses(id, slug, code, name, status, cricos_course_code) values ('zz-ce-reg', 'zz-ce-reg', 'ZZC12345', 'ZZ CE register', 'Draft', '123456Z');
+ v_at := public.course_register_snapshot_save('zz-ce-reg', 'tga', '{"code": "zzc12345", "name": "ZZ"}'::jsonb);
+ v_e := public.course_register_snapshot_save('zz-ce-reg', 'cricos', '{"fields": {"cricos_course_code": "123456Z"}, "locations": []}'::jsonb)::text;
+ select * into c from public.cms_courses where id = 'zz-ce-reg';
+ perform pg_temp.chk('register-once', 'Training.gov.au and CRICOS answers are stored on the course with the time',
+   c.tga_snapshot->>'name' = 'ZZ' and c.tga_snapshot_at = v_at and c.cricos_snapshot->'fields'->>'cricos_course_code' = '123456Z' and c.cricos_fetched_at is not null, c.tga_snapshot::text);
+ begin perform public.course_register_snapshot_save('zz-ce-reg', 'tga', '{"code": "BSB80120"}'::jsonb); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('register-once', 'an answer for another qualification is refused', v_e = 'This Training.gov.au answer is for another qualification.', v_e);
+ begin perform public.course_register_snapshot_save('zz-ce-reg', 'cricos', '{"fields": {"cricos_course_code": "999999X"}}'::jsonb); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('register-once', 'a CRICOS answer for another course is refused', v_e = 'This CRICOS answer is for another course.', v_e);
+ perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+ begin perform public.course_register_snapshot_save('zz-ce-reg', 'tga', '{"code": "ZZC12345"}'::jsonb); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('register-once', 'someone who is not staff is refused', v_e = 'Staff only', v_e);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('register-once', 'scenario ran', false, sqlerrm);
+end $rs$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

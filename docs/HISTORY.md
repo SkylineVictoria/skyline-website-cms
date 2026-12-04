@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### UNITS-MENU / UNIT-TABS (frontend; owner: "make unit separate link not as sublink for course. Unit details removed, Assessment setup removed, Settings to Unit hours, hours and AVETMISS, no prereqs")
+- Menu: Units is its own LMS link after Courses (no longer under Courses). Units screen (/admin/lms/units): tabs Resources and Unit hours only; Unit hours shows AVETMISS fields and Hours (no prerequisites, no Active tick: set in the course). Old ?tab= links open Resources; Add learning content still works. The unit list inside a course is unchanged. No migration, no function change.
+- Checks: type-check, lint, build, offline test:* PASS (test:e2e NOT RUN: needs local Supabase), business rules, AVETMISS gate PASS; deno check NOT RUN (deno not installed; no function changed). Browser check NOT RUN.
+
 ### STUDENT-PANEL (owner: "make it one page application so student don't move from one screen when click on student name menu should be coming from right to left with all same sub thing which we have today")
 - Students: clicking a student (row, waiting-placement name, Catch-up, Units popup "Open student") slides the whole student record in from the right over the list (same tabs: Qualification, Profile & applications, Fees, Documents, Progress & attendance, Signing, aXcelerate). Previous / Next walk the list in its current order and filters; Esc, the close arrow or the dimmed list closes it and refreshes the list. Address: /admin/students?student=<id>; /admin/students/<id> (links from other pages) is the same list with that panel open. Full width on a phone. StudentDetailPage's body is now StudentRecord (StudentPanel.tsx); e2e/qualification.spec.ts expects the panel address.
 - Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN), business rules, AVETMISS gate PASS. Browser check PASS on the panel itself (Playwright with a stand-in record, 1300 px and 400 px: slides in, Previous / Next, first-in-list disabled, Esc and the dimmed list close it, no console errors). Live click-through with real students NOT RUN (lab Docker down).

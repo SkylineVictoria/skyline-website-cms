@@ -166,7 +166,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   }, [courseId, docsKey, drawerTab, selected, canManageResources, bulk]);
   /** Open a unit on one of its document tabs. */
   const unitPage = (entry: Entry, tab?: string) => navigate(`/admin/lms/units?course=${encodeURIComponent(entry.course.id)}${entry.unit.id ? `&unit=${encodeURIComponent(entry.unit.id)}` : ""}${tab ? `&tab=${tab}` : ""}`);
-  const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { if (embeddedCourseId) { unitPage(entry, tab); return; } open(entry); setDrawerTab(tab); };
+  const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { if (embeddedCourseId) { unitPage(entry, tab); return; } open(entry); setDrawerTab(tab === "assessments" ? "resources" : tab); };
   const shownCourses = courses.filter(c => (c.code+" "+c.name).toLowerCase().includes(courseQuery.toLowerCase()));
   const uniqueCount = new Set(rows.map(r => r.unit.code.trim().toLowerCase())).size;
   const hoursOf = (u: RtoUnit) => shownHours(u.id ? hours[u.id] : undefined, u.nominalHours);
@@ -225,7 +225,8 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       ?? rows.find(row => row.course.id === courseId);
     if (!first) return;
     open(first);
-    if (asked && (wantedTab === "learning" || wantedTab === "resources" || wantedTab === "assessments" || wantedTab === "details")) setDrawerTab(wantedTab);
+    // UNIT-TABS (owner, 2026-12-04): the Units screen has Resources and Unit hours only; old ?tab= links open Resources.
+    if (asked && wantedTab === "learning") setDrawerTab("learning");
   }, [courseId, embeddedCourseId, open, picking, rows, selected, wantedUnit, wantedTab]);
   const hoursSum = hoursDraft ? hoursDraft.theoryHours + hoursDraft.practicalHours + hoursDraft.assessmentHours : 0;
   const hoursValid = !!hoursDraft && [hoursDraft.slitHours, hoursDraft.theoryHours, hoursDraft.practicalHours, hoursDraft.assessmentHours]
@@ -297,8 +298,11 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   };
   const workspaceTabs = embeddedCourseId
     ? ([["details", "Unit details"], ["resources", "Resources"], ["assessments", "Assessment setup"], ["learning", "Learning content"]] as const)
-    : ([["resources", "Resources"], ["details", "Unit details"], ["assessments", "Assessment setup"], ["settings", "Settings"]] as const);
-  const activeTab = !embeddedCourseId && (drawerTab === "learning" || drawerTab === "content") ? "details" : drawerTab;
+    // UNIT-TABS (owner, 2026-12-04: "Unit details removed, Assessment setup removed, Settings becomes Unit hours: hours and AVETMISS, no prereqs").
+    // rule-policy: technical unit-tabs 2026-12-04 owner (UNIT-TABS): the Units screen tabs; fixed, no configurable value.
+    : ([["resources", "Resources"], ["settings", "Unit hours"]] as const);
+  // rule-policy: technical unit-tabs 2026-12-04 owner (UNIT-TABS): every other Units-screen tab shows as Resources; fixed, no configurable value.
+  const activeTab = !embeddedCourseId && drawerTab !== "settings" ? "resources" : drawerTab;
   const editingSettings = drawerTab === "settings" || (embeddedCourseId && drawerTab === "details");
   const documentSummary = (entry: Entry) => {
     const d = entry.unit.id ? docs[entry.unit.id] : undefined;
@@ -352,16 +356,16 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           {drawerTab==="learning" && draft.id ? <UnitContentPanel key={draft.id} unitId={draft.id} canEdit={canEditContent} initiallyAdding={startContent} /> : null}
           {drawerTab==="resources" && draft.id && selectedCourse ? <UnitResourcesPanel key={draft.id} courseId={selectedCourse.id} unitId={draft.id}
             canManage={canManageResources} canEdit={canEditContent} onBulk={files => setBulk({ hint: draft.id, files })} onAddContent={canEditContent ? () => { setStartContent(true); setDrawerTab("learning"); } : undefined} /> : null}
-          {drawerTab==="assessments" && draft.id && selectedCourse ? <UnitAssessmentsPanel key={draft.id} courseId={selectedCourse.id} unitId={draft.id} canEdit={canEdit} /> : null}
+          {drawerTab==="assessments" && embeddedCourseId && draft.id && selectedCourse ? <UnitAssessmentsPanel key={draft.id} courseId={selectedCourse.id} unitId={draft.id} canEdit={canEdit} /> : null}
           {(drawerTab==="details" || editingSettings) ? <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-[160px_minmax(0,1fr)]">
             {drawerTab === "details" && <>
             <label className="block text-xs font-medium text-foreground-500">Unit code<input readOnly tabIndex={-1} className={readOnlyClass + " mt-1"} value={draft.code} /></label>
             <label className="block text-xs font-medium text-foreground-500">Unit name<input readOnly tabIndex={-1} className={readOnlyClass + " mt-1"} value={draft.name} /></label>
             </>}
-            {editingSettings && <label className="flex items-center gap-2 text-sm font-medium text-foreground-800 sm:col-span-2"><input type="checkbox" disabled={!canEdit} checked={draft.isActive} onChange={e=>setDraft(d=>d?{...d,isActive:e.target.checked}:d)}/>Active in this course</label>}
+            {editingSettings && embeddedCourseId && <label className="flex items-center gap-2 text-sm font-medium text-foreground-800 sm:col-span-2"><input type="checkbox" disabled={!canEdit} checked={draft.isActive} onChange={e=>setDraft(d=>d?{...d,isActive:e.target.checked}:d)}/>Active in this course</label>}
           </div>
-          {editingSettings && draft.id && selectedCourse ? <UnitPrerequisitesPicker key={draft.id} unitId={draft.id} canEdit={canEdit} needs={needs}
+          {editingSettings && embeddedCourseId && draft.id && selectedCourse ? <UnitPrerequisitesPicker key={draft.id} unitId={draft.id} canEdit={canEdit} needs={needs}
             courseUnits={details.find(d => d.course.id === selectedCourse.id)?.units ?? []} onSaved={setNeeds} /> : null}
           {editingSettings && draft.id ? <UnitAvetmissFields key={`avetmiss-${draft.id}`} unitId={draft.id} canEdit={canEdit} /> : null}
           {editingSettings && draft.id ? <div className="space-y-3 border-t border-background-200 pt-4">

@@ -85,9 +85,11 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // Calendars, Rooms to Timetable, Compliance settings to Reports.
   // Units sit under Courses in the sidebar (owner, 2026-11-30); fees are shown inside each course, so Course fees is not listed.
   { id: "courses", label: "Courses", icon: "ri-book-open-line", route: "/admin/lms/courses", links: [
-    { route: "/admin/lms/units", label: "Units" },
     { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
   ] },
+  // UNITS-MENU (owner, 2026-12-04: "make unit separate link not as sublink for course").
+  // rule-policy: technical units-menu 2026-12-04 owner (UNITS-MENU): menu link to the Units screen; fixed, no configurable value.
+  { id: "units", label: "Units", icon: "ri-stack-line", route: "/admin/lms/units" },
   // MASTER-CALENDARS-TOP (owner, 2026-12-02: "Master calendars on its own, under Courses and above Cohort / Intake").
   // MASTER-CALENDARS-ONE-PAGE (owner, 2026-12-04): one menu item in place of the 8 Master / Weekly calendar links; the page lists the
   // CoE, VoE, CoE PreReq and VoE PreReq calendars in its first column, each with its week and its master.

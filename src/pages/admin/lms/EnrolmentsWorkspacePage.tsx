@@ -945,17 +945,27 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // Start return, every other unit can move to the next batch running it (the first batch after its current end).
   // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
   const [master, setMaster] = useState<Record<string, { start: string; end: string; cycle: number | null }[]>>({});
+  // the prerequisite units (PreReq master calendar): their row picks the cycle from a drop-down, the course starts with them
+  const [preUnits, setPreUnits] = useState<Set<string>>(() => new Set());
   const courseId = qualification?.courseId;
   useEffect(() => {
     if (ro || !courseId || !["coe", "voe"].includes(cal.calendar)) return;
     let live = true;
-    void supabase.from(cal.calendar === "voe" ? "course_voe_units" : "course_coe_units").select("unit_id, start_date, end_date, cycle").eq("course_id", courseId).order("start_date")
-      .then(({ data }) => {
-        if (!live) return;
-        const m: Record<string, { start: string; end: string; cycle: number | null }[]> = {};
-        for (const r of (data ?? []) as { unit_id: string; start_date: string; end_date: string; cycle: number | null }[]) (m[r.unit_id] ??= []).push({ start: r.start_date, end: r.end_date, cycle: r.cycle });
-        setMaster(m);
-      });
+    // the prerequisite units repeat in the course's CoE / VoE PreReq master calendar, cycle after cycle (prereq_calendar)
+    // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
+    void Promise.all([
+      supabase.from(cal.calendar === "voe" ? "course_voe_units" : "course_coe_units").select("unit_id, start_date, end_date, cycle").eq("course_id", courseId).order("start_date"),
+      supabase.rpc("prereq_calendar", { p_action: "get", p_data: { courseId } }),
+    ]).then(([main, pre]) => {
+      if (!live) return;
+      const m: Record<string, { start: string; end: string; cycle: number | null }[]> = {};
+      for (const r of (main.data ?? []) as { unit_id: string; start_date: string; end_date: string; cycle: number | null }[]) (m[r.unit_id] ??= []).push({ start: r.start_date, end: r.end_date, cycle: r.cycle });
+      const preRows = ((pre.data as Record<string, { rows?: { cycle: number; unitId: string; startDate: string; endDate: string }[] } | undefined> | null)?.[cal.calendar]?.rows) ?? [];
+      const preM: Record<string, { start: string; end: string; cycle: number | null }[]> = {};
+      for (const r of preRows) (preM[r.unitId] ??= []).push({ start: r.startDate, end: r.endDate, cycle: r.cycle });
+      for (const [unitId, list] of Object.entries(preM)) if (!m[unitId]) m[unitId] = list.sort((a, b) => a.start.localeCompare(b.start));
+      setMaster(m); setPreUnits(new Set(Object.keys(preM)));
+    });
     return () => { live = false; };
   }, [ro, courseId, cal.calendar]);
   const todayIso = new Date().toLocaleDateString("en-CA");
@@ -967,6 +977,18 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     return rows.find((r) => r.start >= todayIso && (!after || r.start > after)) ?? null;
   };
   const dayAfter = (d: string) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toLocaleDateString("en-CA"); };
+  // a prerequisite unit moved to the run of the cycle chosen in its drop-down
+  // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
+  const moveToCycle = async (u: { unitId: string; code: string }, c: { start: string; end: string; cycle: number | null }) => {
+    setBusy(true); setError("");
+    // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
+    const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: u.unitId, p_from: c.start });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const o = ((data as { options?: BatchOption[] } | null)?.options ?? []).find((x) => x.start === c.start && !x.current);
+    if (!o) { setError(`There is no prerequisite batch for ${u.code} on ${fmtD(c.start)} yet.`); return; }
+    await moveTo(u.code, o);
+  };
   const moveNext = async (u: { unitId: string; code: string; start: string | null; end: string | null; nextStart: string | null; nextEnd: string | null }) => {
     const n = nextRun(u);
     if (!n) { setError(`${u.code} has no later cycle in the master calendar.`); return; }
@@ -1160,13 +1182,22 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}
           <ExtensionLine rows={extensionRows} unitId={u.unitId} unitEnd={u.end ?? u.nextEnd} /></td>
         {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
-        <td className="px-3 py-2 text-xs" data-testid="unit-next-cycle">{u.state === "finished" ? "—" : (() => { const n = nextRun(u); return n ? <>{fmtD(n.start)} – {fmtD(n.end)}{n.cycle ? <div className="text-foreground-500">Cycle {n.cycle}</div> : null}{u.start && n.start < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>; })()}</td>
+        <td className="px-3 py-2 text-xs" data-testid="unit-next-cycle">{u.state === "finished" ? "—" : !ro && preUnits.has(u.unitId) ? (() => {
+          // PreReq: every cycle ahead in a drop-down; choosing one moves the student to that run (the course starts with it)
+          // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
+          const ahead = (master[u.unitId] ?? []).filter((c) => c.start >= todayIso && c.start !== u.start);
+          return ahead.length ? <select aria-label={`Prerequisite cycle for ${u.code}`} className="w-48 rounded-md border border-background-300 bg-white px-1.5 py-1 text-xs" disabled={busy || ended}
+            value="" onChange={(e) => { const c = ahead.find((x) => x.start === e.target.value); if (c) void moveToCycle(u, c); }} data-testid="unit-prereq-cycle">
+            <option value="">{u.start ? "Move to another cycle…" : "Choose the cycle…"}</option>
+            {ahead.map((c) => <option key={c.start} value={c.start}>{c.cycle ? `Cycle ${c.cycle} · ` : ""}{fmtD(c.start)} – {fmtD(c.end)}</option>)}
+          </select> : <span className="text-foreground-500">No PreReq cycle ahead</span>;
+        })() : (() => { const n = nextRun(u); return n ? <>{fmtD(n.start)} – {fmtD(n.end)}{n.cycle ? <div className="text-foreground-500">Cycle {n.cycle}</div> : null}{u.start && n.start < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>; })()}</td>
         {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
         {/* CHANGE-EVERY-UNIT (owner, 2026-12-02: "allow it to change also"): every unit not finished has Change… (replaces SAME-AS-MASTER of 2026-12-01). */}
         {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
         <td className="px-3 py-2 text-right">{ro || u.state === "finished" || ended ? null : <div className="flex flex-col items-end gap-1">
           {paused && pausedUnit(u) ? <button type="button" className={`${btn} whitespace-nowrap`} onClick={() => onStartReturn?.()}>Start return</button>
-            : <>{u.state === "placed" ? <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => void moveNext(u)} data-testid="unit-move-next"
+            : <>{u.state === "placed" && !preUnits.has(u.unitId) ? <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => void moveNext(u)} data-testid="unit-move-next"
                 title="Move this unit to the next batch that runs it, after its current dates">Move to next batch</button> : null}
               {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
               {paused ? null : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>Change…</button>}</>}</div>}</td>

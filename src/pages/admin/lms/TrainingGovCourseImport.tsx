@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { invokeTga } from "@/pages/admin/lib/tga";
+import { invokeTga, saveRegisterSnapshot } from "@/pages/admin/lib/tga";
 import UnitTgaList from "./UnitTgaList";
 import type { RtoUnit } from "@/pages/admin/lib/rto";
 
@@ -75,10 +75,8 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-/** A qualification as Training.gov.au has it now (action details: read only, nothing is saved). An older import service returns
- * no register data; empty fields are shown rather than failing. */
-async function loadReview(code: string): Promise<Review> {
-  const data = await request<Review>({ action: "details", code });
+/** Fills what an older import service (or an older stored copy) leaves out, so empty fields are shown rather than failing. */
+function normalise(data: Review): Review {
   return {
     ...data, core: data.core ?? [], electives: data.electives ?? [], groups: data.groups ?? {},
     specialisations: data.specialisations ?? [], sources: data.sources ?? [], cricos: data.cricos ?? null,
@@ -89,29 +87,54 @@ async function loadReview(code: string): Promise<Review> {
     },
   };
 }
-/** Read once per qualification while the page is open, so moving between courses does not call Training.gov.au again. */
-const liveReviews = new Map<string, Promise<Review>>();
+/** A qualification as Training.gov.au has it now (action details: read only). */
+async function loadReview(code: string): Promise<Review> {
+  return normalise(await request<Review>({ action: "details", code }));
+}
+const savedOn = (at: string) => new Date(at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
 /**
- * Course Overview (owner, 2026-11-30: "call Training.gov.au and display all data, so we don't ask the user to click"): everything
- * Training.gov.au returns for the course's qualification, read live (nothing is saved). A spinner until it answers; if it does not, Sync again.
- * (No warnings are shown, owner 2026-11-30.)
+ * Course Overview (owner, 2026-11-30: "display all data, so we don't ask the user to click"; COURSE-REGISTER-ONCE, owner 2026-12-04:
+ * "grab the data once; we can't call training.gov all the time"): Training.gov.au's answer for the qualification is stored on the course
+ * (cms_courses.tga_snapshot) at onboarding, or the first time a course added before then is opened, and shown from the database after that.
+ * Training.gov.au is called again only by "Refresh from Training.gov.au"; if it does not answer, the stored copy stays on screen.
  */
 export function TrainingGovOverview({ courseId, courseCode, units }: { courseId: string; courseCode: string; units: RtoUnit[] }) {
   const code = courseCode.trim().toUpperCase();
-  const [state, setState] = useState<{ code: string; review?: Review; error?: string } | null>(null);
-  // Sync again (owner, 2026-11-30: no warnings; if the read fails or times out, a button to try once more).
+  const [state, setState] = useState<{ code: string; review?: Review; savedAt?: string | null; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [refresh, setRefresh] = useState<{ busy: boolean; note: string }>({ busy: false, note: "" });
   useEffect(() => {
     let live = true;
     if (!/^[A-Z]{3}\d{5}$/.test(code)) { setState({ code, error: "This course code is not a Training.gov.au qualification code." }); return; }
     setState(null);
-    let pending = liveReviews.get(code);
-    if (!pending) { pending = loadReview(code); liveReviews.set(code, pending); }
-    pending.then(review => { if (live) setState({ code, review }); })
-      .catch((cause: unknown) => { liveReviews.delete(code); if (live) setState({ code, error: cause instanceof Error ? cause.message : "Training.gov.au could not be read." }); });
+    void (async () => {
+      const { data } = await supabase.from("cms_courses").select("tga_snapshot, tga_snapshot_at").eq("id", courseId).maybeSingle<{ tga_snapshot: Review | null; tga_snapshot_at: string | null }>();
+      if (data?.tga_snapshot && String(data.tga_snapshot.code ?? "").toUpperCase() === code) {
+        if (live) setState({ code, review: normalise(data.tga_snapshot), savedAt: data.tga_snapshot_at });
+        return;
+      }
+      try {
+        const review = await loadReview(code);
+        const savedAt = await saveRegisterSnapshot(courseId, "tga", review);
+        if (live) setState({ code, review, savedAt });
+      } catch (cause) {
+        if (live) setState({ code, error: cause instanceof Error ? cause.message : "Training.gov.au could not be read." });
+      }
+    })();
     return () => { live = false; };
-  }, [code, attempt]);
+  }, [code, courseId, attempt]);
+  const refreshNow = async () => {
+    setRefresh({ busy: true, note: "" });
+    try {
+      const review = await loadReview(code);
+      const savedAt = await saveRegisterSnapshot(courseId, "tga", review);
+      setState({ code, review, savedAt });
+      setRefresh({ busy: false, note: "Updated from Training.gov.au." });
+    } catch {
+      setRefresh({ busy: false, note: "Training.gov.au did not answer; the saved copy is shown." });
+    }
+  };
 
   const card = "rounded-xl border border-background-200 bg-background-50";
   const heading = (icon: string, text: string, extra?: ReactNode) => <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
@@ -122,7 +145,7 @@ export function TrainingGovOverview({ courseId, courseCode, units }: { courseId:
   if (!state.review) return <div className="flex flex-col items-center gap-3 rounded-xl border border-background-200 bg-background-50 px-4 py-12 text-center">
     <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-50 text-2xl text-primary-600"><i className="ri-government-line" aria-hidden="true" /></span>
     <span className="text-sm text-foreground-700">Training.gov.au did not answer in time.</span>
-    <button type="button" onClick={() => { liveReviews.delete(code); setState(null); setAttempt(n => n + 1); }}
+    <button type="button" onClick={() => { setState(null); setAttempt(n => n + 1); }}
       className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-refresh-line" aria-hidden="true" />Sync again</button>
   </div>;
 
@@ -148,8 +171,13 @@ export function TrainingGovOverview({ courseId, courseCode, units }: { courseId:
     <p className="whitespace-pre-line px-4 py-3 text-sm text-foreground-800">{value}</p></section> : null;
   return <div className="space-y-4">
     <section className={card}>
-      {heading("ri-government-line", "Training.gov.au", <a href={`https://training.gov.au/training/details/${encodeURIComponent(r.code)}`} target="_blank" rel="noreferrer"
-        className="ml-auto text-xs font-medium text-primary-700 underline">View on Training.gov.au</a>)}
+      {heading("ri-government-line", "Training.gov.au", <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs font-normal">
+        {state.savedAt ? <span className="text-foreground-500" data-testid="tga-saved-on">Saved {savedOn(state.savedAt)}</span> : null}
+        <button type="button" disabled={refresh.busy} onClick={() => void refreshNow()} data-testid="tga-refresh"
+          className="font-medium text-primary-700 underline disabled:opacity-50">{refresh.busy ? "Refreshing…" : "Refresh from Training.gov.au"}</button>
+        <a href={`https://training.gov.au/training/details/${encodeURIComponent(r.code)}`} target="_blank" rel="noreferrer"
+        className="font-medium text-primary-700 underline">View on Training.gov.au</a></span>)}
+      {refresh.note ? <p role="status" className="border-b border-background-200 px-4 py-2 text-xs text-foreground-600">{refresh.note}</p> : null}
       <dl className="grid gap-x-8 gap-y-4 p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">{facts.map(([label, value]) => <div key={label} className="min-w-0">
         <dt className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}</dt>
         <dd className="break-words font-medium text-foreground-950">{value}</dd></div>)}</dl>
@@ -206,6 +234,7 @@ export default function TrainingGovCourseImport({ onClose, onSaved }: {
     if (!review || busy) return;
     void run("Adding the course…", async () => {
       const result = await request<{ courseId: string }>({ action: "create_core", code: review.code });
+      await saveRegisterSnapshot(result.courseId, "tga", review); // stored once at onboarding (COURSE-REGISTER-ONCE)
       onSaved(result.courseId, "units");
     });
   }

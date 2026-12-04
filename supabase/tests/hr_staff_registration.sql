@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(699);
+select plan(706);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -1318,6 +1318,19 @@ select is((select r.template_version || '|' || r.original_hash from hr.sign_requ
 select is((select string_agg(f.type || ':' || f.label, ',' order by f.type) from hr.sign_fields f where f.request_id = 'd0000000-0000-0000-0000-0000000000c1'), 'initials:Student Initial,text:[Guardian Name]', 'TPL-02: the first signer owns the initials and the token field');
 select is((select header_html || '|' || bracket_variables from hr.sign_templates where id = pg_temp.v('tpl-copy')), '<p>HEAD</p>|true', 'TPL-02: a copy keeps the header and the [variables]');
 select is((select count(*)::int from hr.sign_templates where (header_html is not null or footer_html is not null or bracket_variables) and id not in (pg_temp.v('tpl-doc'), pg_temp.v('tpl-copy'))), (select n from tpl02_before), 'TPL-02: no other template changed');
+
+-- MENU-EDITOR (owner, 2026-12-04): only an Admin arranges the sidebar; the layout is checked; null goes back to the standard menu.
+set local role authenticated;
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
+select throws_ok($$select public.admin_menu_layout_save('{"groups":[{"id":"learning-management","items":["lms-courses"]}]}')$$, '42501', 'Only an Admin can change the menu.', 'MENU-EDITOR: a non-admin cannot change the menu');
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select throws_ok($$select public.admin_menu_layout_save('{"groups":[{"id":"a","items":["x"]},{"id":"b","items":["x"]}]}')$$, '22023', 'A menu item is placed twice.', 'MENU-EDITOR: a link is placed once');
+select throws_ok($$select public.admin_menu_layout_save('{"groups":"x"}')$$, '22023', 'The menu layout is not valid.', 'MENU-EDITOR: the shape is checked');
+select throws_ok($$select public.admin_menu_layout_save(jsonb_build_object('groups', '[]'::jsonb, 'labels', jsonb_build_object('x', repeat('a', 61))))$$, '22023', 'Menu names are at most 60 characters.', 'MENU-EDITOR: names are at most 60 characters');
+select lives_ok($$select public.admin_menu_layout_save('{"groups":[{"id":"learning-management","label":"Training","items":["lms-courses"]}],"labels":{"lms-courses":"Programs"}}')$$, 'MENU-EDITOR: an admin saves the menu');
+select is((select layout->'labels'->>'lms-courses' from public.admin_menu_layout), 'Programs', 'MENU-EDITOR: staff read the saved menu');
+select lives_ok($$select public.admin_menu_layout_save(null)$$, 'MENU-EDITOR: back to the standard menu');
+reset role;
 
 select * from finish();
 rollback;

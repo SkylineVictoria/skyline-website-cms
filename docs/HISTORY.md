@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### NEXT-CYCLE-MOVE (owner: "Next cycle dates r wrong follow master table and plz give dat accordingly. start return should be for deffered only. or for all other batches allow to move batch to next available batch which is in next column. remove days delivered")
+- Commit (frontend only), the student's Units table (staff): "Next cycle (master calendar)" = the master calendar row (course_coe_units / course_voe_units, staff read) of the unit after the batch the student is in, with its cycle (before: the next row from today, often the current batch). Start return only on the units the open pause takes (placed before the expected return, or with missed classes); every other placed unit has "Move to next batch" (enrolment_unit_batch_options from the day after its end, the batch starting on the next cycle's date, else the first after it; batch_move_student, confirm); Change... kept for a student who is not paused. Days delivered column removed (staff and student view).
+- Checked on hosted: CPC30220 CPCCCA3003 cycle 2 (26 Feb 2028) has its CoE batch. NOT RUN: browser check, a real move for a deferred student (the database may refuse it; its message is shown). enrolment_full_calendar's nextStart (from today) is unchanged in the database.
+- Checks: type-check, lint, build, 11 offline test:*, business rules, AVETMISS PASS. No migration; highest hosted and local migration 20261205080000.
+
 ### ASM-EXTEND-ONLY (owner: "Admin can't change start date only extend unit date for assessment")
 - Commit (frontend only): the admin's assessment-dates dialog is "Extend assessment end date": the start (the unit's start) is shown, not editable, and sent unchanged; the end date can't be before the unit's end. Reason required and logged as before; "Back to the unit dates" kept.
 - Not enforced in the database yet (asm_qual_override still accepts any start / an earlier end); a guard migration waits for the owner's go.

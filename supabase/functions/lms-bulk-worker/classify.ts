@@ -22,7 +22,7 @@ const confidentiality = ["student_safe", "assessor_only", "mixed", "unknown"];
 const schema = {
   type: "object", additionalProperties: false,
   required: ["title", "documentType", "courseCode", "unitCode", "qualification", "intendedAudience",
-    "assessmentPurpose", "confidentiality", "category", "confidence", "explanation", "evidence"],
+    "assessmentPurpose", "confidentiality", "category", "confidence", "explanation", "evidence", "isUnitResource", "rejectionReason"],
   properties: {
     title: { type: "string" }, documentType: { type: "string" },
     courseCode: { type: ["string", "null"] }, unitCode: { type: ["string", "null"] },
@@ -31,6 +31,7 @@ const schema = {
     confidentiality: { type: "string", enum: confidentiality },
     category: { type: "string", enum: categories }, confidence: { type: "number" },
     explanation: { type: "string" }, evidence: { type: "string" },
+    isUnitResource: { type: "boolean" }, rejectionReason: { type: ["string", "null"] },
   },
 };
 
@@ -93,6 +94,8 @@ export async function classify(bytes: Uint8Array<ArrayBuffer>, extension: string
           "Return course and unit codes only if they appear explicitly in the document or supporting package path. Do not infer a code from a title. Return null when missing or conflicting.",
           "Distinguish learner workbooks and delivery presentations (learning); formal student tasks, instructions, packs, and blank observation checklists (assessment); ungraded readiness checks (self_assessment); benchmarks, model answers, marking instructions and mapping matrices (assessor).",
           "Any answers for assessors, marking keys, or confidential grading instructions must be assessor_only or mixed. If the content is incomplete or unreadable, use unknown. Never assume student_safe from the filename or student folder alone.",
+          // rule-policy: security lms-bulk-reject-junk Files that are not unit material are rejected and never filed.
+          "First decide isUnitResource: true only when the file is training material that belongs in one of the four unit folders (learning, assessment, self_assessment, assessor). Set it false, with a short rejectionReason, for anything else: invoices, receipts, timetables, enrolment or application forms, identity or personal documents, letters, marketing, policies, photos or videos without training content, blank, corrupt or unreadable files, and anything unrelated to a VET unit. A rejected file is never filed, so when it is training material choose the folder whose characteristics it actually has. rejectionReason is null when isUnitResource is true.",
           "Return evidence describing what you read, a succinct rationale and a confidence score from 0 to 100 based on that evidence.",
           "SLIT category labels: " + JSON.stringify({ learning: settings.learning_label, assessment: settings.assessment_label,
             self_assessment: settings.self_assessment_label, assessor: settings.assessor_label }),
@@ -113,7 +116,8 @@ export async function classify(bytes: Uint8Array<ArrayBuffer>, extension: string
     if (body.status !== "completed" || !categories.includes(result.category) || !confidentiality.includes(result.confidentiality)
       || !Number.isFinite(result.confidence) || result.confidence < 0 || result.confidence > 100
       || typeof result.title !== "string" || typeof result.evidence !== "string" || !result.evidence.trim()
-      || !validCode(result.unitCode) || !validCode(result.courseCode)) throw new Error("Invalid result");
+      || !validCode(result.unitCode) || !validCode(result.courseCode) || typeof result.isUnitResource !== "boolean"
+      || !(result.rejectionReason === null || typeof result.rejectionReason === "string")) throw new Error("Invalid result");
     const input = Number(body.usage?.input_tokens ?? 0);
     const output = Number(body.usage?.output_tokens ?? 0);
     const cost = config.inputPrice !== undefined && config.outputPrice !== undefined

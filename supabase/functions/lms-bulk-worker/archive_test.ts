@@ -52,12 +52,22 @@ Deno.test("classifier sends actual PDF bytes and preserves structured usage with
       courseCode: "CPC30620", unitCode: "CPCCWHS2001", qualification: "Certificate III in Painting and Decorating",
       intendedAudience: "Assessors", assessmentPurpose: "Marking guidance", confidence: 93.2,
       explanation: "The content contains a marking guide.", evidence: "The heading says Assessment Benchmarks.",
+      isUnitResource: true, rejectionReason: null,
     }) });
   };
   const result = await classify(bytes, "pdf", "example.pdf", "folder/example.pdf", settings,
     { apiKey: "mock-key", model: "mock-model", inputPrice: 2, outputPrice: 5 }, mockedProvider);
   verify(result.classification.confidence === 93.2 && result.classification.category === "assessor", "Result was replaced");
   verify(result.usage.estimated_usd === 0.00249, "Provider usage was not priced");
+  verify(JSON.parse(String((await (async () => { let body = ""; await classify(bytes, "pdf", "a.pdf", "a.pdf", settings,
+    { apiKey: "k", model: "m" }, async (_u, init) => { body = String(init?.body); return mockedProvider(_u, init); }); return body; })()))).text.format.schema.required.includes("isUnitResource"), "The provider is not asked whether the file is a unit resource");
+  let missing = false;
+  try {
+    await classify(bytes, "pdf", "a.pdf", "a.pdf", settings, { apiKey: "k", model: "m" }, async () => Response.json({ status: "completed",
+      output_text: JSON.stringify({ title: "x", documentType: "x", category: "learning", confidentiality: "student_safe", courseCode: null, unitCode: null,
+        qualification: null, intendedAudience: "x", assessmentPurpose: null, confidence: 90, explanation: "x", evidence: "x" }) }));
+  } catch { missing = true; }
+  verify(missing, "A classification without isUnitResource must not be accepted");
   try {
     await classify(bytes, "pdf", "example.pdf", "example.pdf", settings, { apiKey: "", model: "" }, mockedProvider);
   } catch (error) {

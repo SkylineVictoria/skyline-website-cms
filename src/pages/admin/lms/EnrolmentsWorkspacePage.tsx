@@ -57,7 +57,7 @@ const TILES = [
   { id: "tentative", label: "Pending" }, { id: "active", label: "In progress" }, { id: "deferred", label: "Deferred" }, { id: "suspended", label: "Suspended" },
   { id: "withdrawn", label: "Cancelled" }, { id: "completed", label: "Completed" }, { id: "problems", label: "Needs attention" },
 ] as const;
-const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", deferred: "Defer", suspended: "Suspend", withdrawn: "Cancel", completed: "Mark completed" };
+const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", deferred: "Deferral (request / approve)", suspended: "Suspend", withdrawn: "Cancel", completed: "Mark completed" };
 // STUDENT-STATUS-LABELS (owner, 2026-12-02: aXcelerate's list Tentative, In Progress, Deferred, Suspended, Cancelled, Completed): the stored
 // "withdrawn" status is shown as Cancelled everywhere (as qualification_label and src/lib/qualification.ts already do).
 const fmt = formatQualificationDate;

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(8);
+select plan(25);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -50,5 +50,81 @@ reset role;
 set local role service_role;
 select lives_ok($$insert into storage.objects(bucket_id,name) values('unit-content','unit-p2-storage/checked.pdf')$$,'the upload function (service role) still stores unit files');
 reset role;
+-- UPLOAD-REVIEW (owner 2026-12-04): the folder rules on the owner's ZIP (file names and folders as fixtures, no contents), nothing filed
+-- without a person, the review's folder / units / "Show to students", move and one-click visibility, and where an identical copy is.
+create temp table p2_review_names(o int, path text, ai text, conf text) on commit drop;
+insert into p2_review_names values
+ (1,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Assessor/CPCCWHS2001_Assessment Benchmarks.pdf','assessor','assessor_only'),
+ (2,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Assessor/CPCCWHS2001_Assessment Mapping Matrix.pdf','assessor','assessor_only'),
+ (3,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Assessment Instructions.pdf','assessment','student_safe'),
+ (4,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Direct observation checklist.pdf','assessment','mixed'),
+ (5,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Learner Workbook.pdf','learning','student_safe'),
+ (6,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Self-Assessment Checklist.pdf','assessment','student_safe'),
+ (7,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Student Assessment Pack.pdf','assessment','mixed'),
+ (8,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Training Delivery Presentation.pdf','learning','student_safe');
+create temp view p2_review_suggest as select o, public.lms_bulk_suggest(regexp_replace(path,'^.*/',''), path, jsonb_build_object('category',ai,'confidentiality',conf)) s from p2_review_names;
+select is((select string_agg(s->>'category', ',' order by o) from p2_review_suggest),
+  'assessor,assessor,learning,assessor,learning,self_assessment,assessment,learning',
+  'folder rules: benchmarks / mapping / observation -> Assessor Resources, self-assessment -> Self-Assessment, the pack -> Assessments, the rest Learning Materials');
+select is((select string_agg(o::text, ',' order by o) from p2_review_suggest where (s->>'check')::boolean), '3',
+  'only Assessment Instructions (the AI read an assessment) is marked Check category');
+select is((select string_agg(o::text, ',' order by o) from p2_review_suggest where (s->>'studentSafe')::boolean), '3,5,6,8',
+  'only Learning Materials / Self-Assessment without assessor content may be shown to students');
+-- Fixture: the same unit code in a second course, an AI import of three files (review), and an identical copy of the slides on both units.
+insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('course-p2-review', 'p2-review-course', 'P2R101', 'Review Course', 'Draft', 'Face to Face', '0403', '331212', 'Certificate III');
+insert into public.cms_course_units(id, course_id, code, name) values ('unit-p2-review', 'course-p2-review', 'P2SU1', 'Storage unit');
+insert into public.lms_resource_imports(id, tenant_id, created_by, unit_hint) values ('55000000-0000-0000-0000-000000000001', null, '35000000-0000-0000-0000-000000000009', null);
+insert into public.lms_resource_import_files(id, import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
+ ('55000000-0000-0000-0000-000000000011','55000000-0000-0000-0000-000000000001','CPCCWHS2001_Learner Workbook.pdf','pack.zip/P2SU1/Student/CPCCWHS2001_Learner Workbook.pdf','55000000-0000-0000-0000-000000000001/11',100,'pdf','review','sha-p2-workbook',
+  '{"category":"learning","confidentiality":"student_safe","unitCode":"P2SU1","courseCode":"ZZ999","title":"Learner Workbook","confidence":99}'),
+ ('55000000-0000-0000-0000-000000000012','55000000-0000-0000-0000-000000000001','CPCCWHS2001_Student Assessment Pack.pdf','pack.zip/P2SU1/Student/CPCCWHS2001_Student Assessment Pack.pdf','55000000-0000-0000-0000-000000000001/12',100,'pdf','review','sha-p2-pack',
+  '{"category":"assessment","confidentiality":"mixed","unitCode":"P2SU1","courseCode":"ZZ999","title":"Student Assessment Pack","confidence":100}'),
+ ('55000000-0000-0000-0000-000000000013','55000000-0000-0000-0000-000000000001','CPCCWHS2001_Training Delivery Presentation.pdf','pack.zip/P2SU1/Student/CPCCWHS2001_Training Delivery Presentation.pdf','55000000-0000-0000-0000-000000000001/13',100,'pdf','review','sha-p2-slides',
+  '{"category":"learning","confidentiality":"student_safe","unitCode":"P2SU1","courseCode":"ZZ999","title":"Training Delivery Presentation","confidence":98}'),
+ ('55000000-0000-0000-0000-000000000014','55000000-0000-0000-0000-000000000001','CPCCWHS2001_Assessment Instructions.pdf','pack.zip/P2SU1/Student/CPCCWHS2001_Assessment Instructions.pdf','55000000-0000-0000-0000-000000000001/14',100,'pdf','review','sha-p2-instructions',
+  '{"category":"assessment","confidentiality":"student_safe","unitCode":"P2SU1","title":"Assessment Instructions","confidence":95}'),
+ ('55000000-0000-0000-0000-000000000015','55000000-0000-0000-0000-000000000001','CPCCWHS2001_Assessment Benchmarks.pdf','pack.zip/P2SU1/Assessor/CPCCWHS2001_Assessment Benchmarks.pdf','55000000-0000-0000-0000-000000000001/15',100,'pdf','review','sha-p2-benchmarks',
+  '{"category":"assessor","confidentiality":"assessor_only","unitCode":"P2SU1","title":"Assessment Benchmarks","confidence":99}'),
+ ('55000000-0000-0000-0000-000000000019','55000000-0000-0000-0000-000000000001','older slides.pdf','older slides.pdf','55000000-0000-0000-0000-000000000001/19',100,'pdf','imported','sha-p2-slides',
+  '{"category":"learning","confidentiality":"student_safe","unitCode":"P2SU1","title":"Slides","confidence":98}');
+insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at) values
+ (null, 'unit-p2-storage', '55000000-0000-0000-0000-000000000019', 'Slides', 'learning', 'student_staff', false, 'sha-p2-slides', now()),
+ (null, 'unit-p2-review', '55000000-0000-0000-0000-000000000019', 'Slides', 'learning', 'staff', false, 'sha-p2-slides', null);
+select is((select string_agg(t, ',') from unnest(public.lms_bulk_targets('55000000-0000-0000-0000-000000000011')) t), 'unit-p2-review,unit-p2-storage',
+  'a file naming a course that is not offered goes, by default, to its unit in every course that has it');
+select is(public.lms_bulk_autofile('55000000-0000-0000-0000-000000000011') || ':' || (select state from public.lms_resource_import_files where id = '55000000-0000-0000-0000-000000000011')
+  || ':' || (select count(*) from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000011'), '0:review:0',
+  'nothing is filed without a person: a confident reading waits in the review table');
+select is(public.lms_bulk_autofile('55000000-0000-0000-0000-000000000013'), 0, 'an identical file is not filed again');
+select is((select state || ': ' || failure from public.lms_resource_import_files where id = '55000000-0000-0000-0000-000000000013'),
+  'excluded: Already on P2SU1 in P2R101 (Learning Materials, hidden from students); P2SU1 in P2S101 (Learning Materials, visible to students) (identical file).',
+  'the skip says where the existing copies are (unit, course, folder, visibility)');
+set local role authenticated;
+set local request.jwt.claim.sub='35000000-0000-0000-0000-000000000009';
+select matches(public.lms_bulk_admin('approve', '{"job":"55000000-0000-0000-0000-000000000001","items":[{"id":"55000000-0000-0000-0000-000000000012","category":"assessment","units":["unit-p2-storage"],"visible":true}]}')->0->>'error',
+  'cannot be shown to students', 'an assessment is never shown to students');
+select is(public.lms_bulk_admin('approve', '{"job":"55000000-0000-0000-0000-000000000001","items":[
+  {"id":"55000000-0000-0000-0000-000000000011","category":"learning","units":["unit-p2-storage"],"visible":true},
+  {"id":"55000000-0000-0000-0000-000000000012","category":"assessment","units":["unit-p2-storage","unit-p2-review"],"visible":false}]}'),
+  '[{"id": "55000000-0000-0000-0000-000000000011", "ok": true, "filed": 1}, {"id": "55000000-0000-0000-0000-000000000012", "ok": true, "filed": 2}]'::jsonb,
+  'Confirm files each file into the folder and the units the reviewer kept');
+select is(public.lms_bulk_admin('approve', '{"job":"55000000-0000-0000-0000-000000000001","items":[{"id":"55000000-0000-0000-0000-000000000014","category":"learning","units":["unit-p2-storage"],"visible":true}]}')->0->>'filed',
+  '1', 'the reviewer decides the folder: Assessment Instructions (read as an assessment, no assessor content) go to Learning Materials, shown to students');
+select is(public.lms_bulk_admin('approve', '{"job":"55000000-0000-0000-0000-000000000001","items":[{"id":"55000000-0000-0000-0000-000000000015","category":"learning","units":["unit-p2-storage"],"visible":false}]}')->0->>'error',
+  'This file was read as assessor-only content and stays in Assessor Resources.', 'a file read as assessor-only content never leaves Assessor Resources');
+select throws_ok($$select public.lms_bulk_admin('visibility', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000012' and unit_id = 'unit-p2-storage'), 'visible', true))$$,
+  'P0001', 'Assessments and assessor resources are never shown to students.', 'one click never shows an assessment to students');
+select lives_ok($$select public.lms_bulk_admin('move', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000012' and unit_id = 'unit-p2-review'), 'category', 'assessor'))$$,
+  'a filed file moves to another folder');
+select lives_ok($$select public.lms_bulk_admin('visibility', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000011'), 'visible', false))$$,
+  'one click hides a file from students');
+reset role;
+select is((select string_agg(unit_id || ':' || category || ':' || audience || ':' || (published_at is not null)::text, ',' order by unit_id, file_id) from public.lms_unit_resources where file_id in ('55000000-0000-0000-0000-000000000011','55000000-0000-0000-0000-000000000012')),
+  'unit-p2-review:assessor:assessor:false,unit-p2-storage:learning:staff:true,unit-p2-storage:assessment:assessor:false',
+  'the workbook only on the kept unit (shown, then hidden: staff); the pack (assessor content) assessor-only, moved to Assessor Resources in one course');
+select is((select string_agg(action || coalesce(':' || (detail->>'from') || '>' || (detail->>'to'), ''), ',' order by action, detail->>'to') from public.lms_resource_audit where file_id in ('55000000-0000-0000-0000-000000000011','55000000-0000-0000-0000-000000000012') and actor is not null),
+  'approve,approve,approve,hide,move:assessment>assessor', 'every review, move and visibility change is logged with who did it');
+select is((select (r->>'check')::boolean from jsonb_array_elements(public.lms_bulk_resources('unit-p2-review')) r where r->>'title' = 'Slides'), false,
+  'a filed resource is not marked Check category when the rules agree with its folder');
 select * from finish();
 rollback;

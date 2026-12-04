@@ -20,7 +20,7 @@ const MIB = 1048576;
 // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): upload checks shared with AI Bulk Upload; sizes from Business Rules, no new value.
 const CEILING_MIB = 25; // the same ceiling as lms-bulk-worker and the unit-content bucket's file_size_limit
 
-type Item = { entry?: string; title?: string; description?: string; visible?: boolean; sort?: number };
+type Item = { entry?: string; title?: string; description?: string; visible?: boolean; sort?: number; category?: string };
 type Meta = { unitId?: string; category?: string; mode?: string; items?: Item[]; studentId?: string };
 // UPLOAD-PATHS (owner, 2026-12-04: "no unchecked path left"): Add from documents sends each file in mode "file"; LMS › Results sends
 // outcome evidence in mode "evidence" (checked the same way, stored under <unit>/outcome-evidence/<student>/, no unit_contents row; the
@@ -113,9 +113,12 @@ Deno.serve(async (request) => {
     const path = `${unitId}/${crypto.randomUUID().slice(0, 8)}-${safeName(name.split("/").at(-1) ?? name)}`;
     const up = await storage.upload(path, bytes, { contentType: MIME[extension], upsert: false });
     if (up.error) throw new Error("The file could not be stored. Try again.");
-    const visible = category === "assessor" ? false : item.visible !== false;
+    // UPLOAD-REVIEW (owner, 2026-12-04): each file may carry its own folder (the uploader's per-file choice); only Learning Materials and
+    // Self-Assessment are ever shown to students (never Assessments or Assessor Resources).
+    const folder: Category = (CATEGORIES as readonly string[]).includes(item.category ?? "") ? item.category as Category : category ?? "learning";
+    const visible = (folder === "learning" || folder === "self_assessment") && item.visible !== false;
     const row = await caller.from("unit_contents").insert({
-      unit_id: unitId, kind: "file", title: storedTitle(category ?? "learning", item.title || titleFromName(name), labels),
+      unit_id: unitId, kind: "file", title: storedTitle(folder, item.title || titleFromName(name), labels),
       body: String(item.description ?? "").slice(0, 20000), storage_path: path, file_name: (name.split("/").at(-1) ?? name).slice(0, 200),
       mime_type: MIME[extension], size_bytes: bytes.byteLength, sort: Number.isInteger(item.sort) ? item.sort : 0, visible_to_students: visible,
     }).select("id").single();

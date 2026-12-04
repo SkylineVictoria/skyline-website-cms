@@ -39,7 +39,9 @@ export type Resource = { id: string; unit_id: string; title: string; category: C
 
 /** UPLOAD-REVIEW (owner, 2026-12-04): the folder rules' answer for one file (lms_bulk_suggest). check: not sure, look at it;
  *  studentSafe: it may be shown to students (Learning Materials or Self-Assessment without assessor-only content). */
-export type Suggestion = { category: Category; check: boolean; reason: string; studentSafe: boolean };
+export type Suggestion = { category: Category; check: boolean; reason: string; studentSafe: boolean;
+  /** UPLOAD-AUTO-PUBLISH: assessor-only content (never students); mixed: may hold assessor content (hidden until a person shows it). */
+  assessorOnly?: boolean; mixed?: boolean };
 /** Only Learning Materials and Self-Assessment are ever shown to students (never Assessments or Assessor Resources). */
 export const studentFolder = (category: Category) => category === "learning" || category === "self_assessment";
 /** The rules' suggestions for the plain uploader (file names or ZIP paths, in order). */
@@ -50,11 +52,14 @@ export async function suggestNames(paths: string[]): Promise<Suggestion[]> {
   return result.data as Suggestion[];
 }
 /** What a student sees of a filed resource, as a label for the unit's list. */
-export function visibilityOf(resource: Pick<Resource, "audience" | "published_at">): { text: string; tone: string; visible: boolean } {
-  if (resource.audience === "student_staff" && resource.published_at) return { text: "Visible to students", tone: "bg-green-100 text-green-900", visible: true };
-  if (resource.audience === "student_staff") return { text: "Waiting for publish", tone: "bg-amber-100 text-amber-900", visible: false };
-  if (resource.audience === "assessor") return { text: "Assessor only", tone: "bg-background-200 text-foreground-800", visible: false };
-  return { text: "Hidden from students", tone: "bg-background-200 text-foreground-800", visible: false };
+/** UPLOAD-AUTO-PUBLISH (owner, 2026-12-04): every saved file is live; Learning Materials / Self-Assessment for students and staff unless
+ *  hidden, Assessments and Assessor Resources for trainers and assessors only. An earlier version is no longer shown to anyone but admins. */
+export function visibilityOf(resource: Pick<Resource, "audience" | "published_at" | "category">): { text: string; tone: string; visible: boolean } {
+  const grey = "bg-background-200 text-foreground-800";
+  if (!resource.published_at) return { text: "Earlier version", tone: grey, visible: false };
+  if (!studentFolder(resource.category) || resource.audience === "assessor") return { text: "Trainers and assessors only", tone: grey, visible: false };
+  if (resource.audience === "student_staff") return { text: "Visible to students", tone: "bg-green-100 text-green-900", visible: true };
+  return { text: "Hidden from students", tone: grey, visible: false };
 }
 
 /** Still with the AI reader (uploading, waiting, being read or a ZIP being unpacked). */

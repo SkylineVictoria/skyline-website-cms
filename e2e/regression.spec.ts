@@ -1732,7 +1732,7 @@ test("unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refu
 // UPLOAD-REVIEW (owner 2026-12-04): AI Bulk Upload files nothing by itself. The review table shows the folder the rules suggest, the units in
 // every course that has the unit (untick a course), and "Show to students" ticked only for Learning Materials / Self-Assessment; Confirm files
 // them. The unit's list then shows each file's visibility, with one-click Show / Hide and Move to, all logged.
-test("upload review: suggested folders, units per course, Show to students, then visibility labels, one-click show / hide and move", async ({ page }) => {
+test("upload review: suggested folders, units per course, Show to students, live at once, visibility labels, one-click show / hide and move", async ({ page }) => {
   test.setTimeout(120_000);
   const tag = Date.now().toString(36).toUpperCase();
   const low = tag.toLowerCase(), code = `ZZRV${tag}`;
@@ -1761,7 +1761,10 @@ test("upload review: suggested folders, units per course, Show to students, then
   await expect(selectOf(row("ZZ Assessment Instructions").getByTestId("upload-review-folder"))).toHaveValue("learning");
   await expect(row("ZZ Assessment Instructions")).toContainText("Check category");
   await expect(row("ZZ Learner Workbook").getByTestId("upload-review-visible")).toBeChecked();
-  await expect(row("ZZ Assessment Instructions").getByTestId("upload-review-visible")).toBeChecked();
+  // UPLOAD-AUTO-PUBLISH: a Check category file stays hidden from students until a person ticks it.
+  await expect(row("ZZ Assessment Instructions").getByTestId("upload-review-visible")).not.toBeChecked();
+  await expect(row("ZZ Assessment Instructions")).toContainText("hidden until you tick it");
+  await row("ZZ Assessment Instructions").getByTestId("upload-review-visible").check();
   await expect(row("ZZ Student Assessment Pack").getByTestId("upload-review-visible")).toBeDisabled();
   await expect(row("ZZ Student Assessment Pack").getByTestId("upload-review-visible")).not.toBeChecked();
   await expect(row("ZZ Assessment Benchmarks").getByTestId("upload-review-visible")).toBeDisabled();
@@ -1778,16 +1781,19 @@ test("upload review: suggested folders, units per course, Show to students, then
     from public.lms_unit_resources r join public.lms_resource_import_files f on f.id = r.file_id join public.cms_course_units u on u.id = r.unit_id
     join public.cms_courses c on c.id = u.course_id where f.import_id = '${job}'`);
   expect(filed()).toBe([
-    `ZZ Assessment Benchmarks.pdf@ZZR1${tag}:assessor:assessor:false`, `ZZ Assessment Benchmarks.pdf@ZZR2${tag}:assessor:assessor:false`,
+    `ZZ Assessment Benchmarks.pdf@ZZR1${tag}:assessor:assessor:true`, `ZZ Assessment Benchmarks.pdf@ZZR2${tag}:assessor:assessor:true`,
     `ZZ Assessment Instructions.pdf@ZZR1${tag}:learning:student_staff:true`, `ZZ Assessment Instructions.pdf@ZZR2${tag}:learning:student_staff:true`,
     `ZZ Learner Workbook.pdf@ZZR1${tag}:learning:student_staff:true`,
-    `ZZ Student Assessment Pack.pdf@ZZR1${tag}:assessment:assessor:false`, `ZZ Student Assessment Pack.pdf@ZZR2${tag}:assessment:assessor:false`,
+    `ZZ Student Assessment Pack.pdf@ZZR1${tag}:assessment:staff:true`, `ZZ Student Assessment Pack.pdf@ZZR2${tag}:assessment:staff:true`,
   ].join(","));
 
   // The unit's list: a visibility label per file, one-click Hide / Show and Move to, each logged with who did it.
   await page.goto(`/admin/lms/units?course=course-zz-review1-${low}&unit=unit-zz-review1-${low}`);
   const item = (name: string) => page.locator("tr").filter({ hasText: name });
   await expect(item("ZZ Learner Workbook").getByTestId("unit-item-visibility")).toHaveText("Visible to students", { timeout: 30_000 });
+  // Live at once: no Publish / Unpublish any more.
+  await expect(item("ZZ Learner Workbook")).toContainText("Live");
+  await expect(item("ZZ Learner Workbook").getByRole("button", { name: /publish/i })).toHaveCount(0);
   await item("ZZ Learner Workbook").getByTestId("unit-item-show").click();
   await expect(item("ZZ Learner Workbook").getByTestId("unit-item-visibility")).toHaveText("Hidden from students");
   await item("ZZ Learner Workbook").getByTestId("unit-item-show").click();

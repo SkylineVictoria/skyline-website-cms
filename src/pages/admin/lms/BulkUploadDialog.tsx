@@ -121,8 +121,12 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
   // is saved until Confirm.
   // rule-policy: technical upload-review 2026-12-04 owner (UPLOAD-REVIEW): review-table defaults from the owner's folder rules; no configurable value.
   const folderOf = (file: Row): Category => choice[file.id]?.category ?? file.suggestion?.category ?? "learning";
-  const canShow = (file: Row, category: Category) => studentFolder(category) && !!file.suggestion?.studentSafe;
-  const visibleOf = (file: Row) => canShow(file, folderOf(file)) && (choice[file.id]?.visible ?? true);
+  // UPLOAD-AUTO-PUBLISH (owner, 2026-12-04): a confirmed file is live at once. "Students" is ticked for Learning Materials / Self-Assessment
+  // unless the file needs its category checked or may hold assessor content (mixed): then ticking it is the person's confirmation.
+  // Assessor-only content, Assessments and Assessor Resources are never for students.
+  const canShow = (file: Row, category: Category) => studentFolder(category) && !file.suggestion?.assessorOnly;
+  const unsure = (file: Row) => !file.suggestion?.studentSafe || !!file.suggestion?.check || !!file.suggestion?.mixed;
+  const visibleOf = (file: Row) => canShow(file, folderOf(file)) && (choice[file.id]?.visible ?? !unsure(file));
   const identicalIn = (file: Row) => new Set((file.identical ?? []).map(place => place.unit_id));
   const unitOptions = (file: Row) => {
     const ids = [...new Set([...(file.targets ?? []), ...(file.matches ?? []).map(u => u.id), ...(choice[file.id]?.units ?? [])])];
@@ -255,7 +259,8 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
               <td className="px-2 py-2">
                 <label className="flex items-center gap-1.5"><input type="checkbox" checked={visibleOf(file)} disabled={!canShow(file, folder)} data-testid="upload-review-visible"
                   aria-label={`Show ${file.name} to students`} onChange={e => setChoice(old => ({ ...old, [file.id]: { ...old[file.id], visible: e.target.checked } }))} />
-                  {canShow(file, folder) ? "Students" : studentFolder(folder) ? "Hidden (assessor content)" : "Never"}</label>
+                  {canShow(file, folder) ? (unsure(file) && !visibleOf(file) ? "Students (hidden until you tick it)" : "Students")
+                    : studentFolder(folder) ? "Never (assessor-only content)" : "Never (trainers and assessors only)"}</label>
               </td>
               <td className="px-2 py-2">
                 <button type="button" className="underline" disabled={busy} onClick={() => void act("exclude", file)}>Leave out</button>

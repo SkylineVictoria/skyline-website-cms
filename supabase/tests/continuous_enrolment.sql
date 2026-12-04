@@ -1092,6 +1092,72 @@ do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid
  perform pg_temp.chk('coe-week-cap', 'releasing a place (fewer hours) always saves', v_e = 'saved', v_e);
 exception when others then perform pg_temp.chk('coe-week-cap', 'scenario ran', false, sqlerrm);
 end $cw$;
+-- CATCH-UP-DAYS (owner 2026-12-04, 20261204350000): the Return wizard books each missed class on a day the Admin clicks; catch_up_days_create
+-- makes the catch-up batch from exactly those days (each with its room and trainer), no hour rules; refuses past days and clashes.
+do $cdays$ declare rb uuid; rub uuid; rub2 uuid; c text := 'zz-ce-days'; s0 date; i uuid; g uuid; st uuid; e uuid; v_loc uuid; r1 uuid; r2 uuid; t1 uuid := gen_random_uuid(); r jsonb; v_e text; v_days jsonb; begin
+ s0 := date_trunc('week', current_date)::date + 21;
+ set local session_replication_role = replica;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZCD1', 'ZZ CE days', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-cd-u', c, 'ZZCDU', 'Days unit', 8, '080301', true), ('zz-cd-v', c, 'ZZCDV', 'Days unit 2', 24, '080301', true);
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0 - 14, 'coe', 'open') returning id into i;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ CE days intake', s0 - 14) returning id into g;
+ select id into v_loc from public.locations limit 1;
+ insert into public.classrooms(name, location_id) values ('ZZ CD room 1', v_loc) returning id into r1;
+ insert into public.classrooms(name, location_id) values ('ZZ CD room 2', v_loc) returning id into r2;
+ insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, status) values (t1, 'ce000000-0000-0000-0000-0000000000d1', 'ZZ', 'Days trainer', 'active');
+ insert into public.enrollment_students(agency_id, full_name, email, details)
+  values ((select agency_id from public.enrollment_students where agency_id is not null limit 1), 'ZZ Days Student', 'zz.ce.days@example.test', '{}'::jsonb) returning id into st;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (st, i, c, 'active', 'CoE', '01', s0 - 14) returning id into e;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date) values (i, 'ZZCDR', 'ZZ CD regular', c, 'regular', 'coe', g, 'running', s0 - 14) returning id into rb;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (rb, c, 'zz-cd-u', 'regular', current_date - 9, current_date - 2) returning id into rub;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-cd-u', rub);
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (rb, c, 'zz-cd-v', 'regular', current_date - 9, current_date - 2) returning id into rub2;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-cd-v', rub2);
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, rb, rub2, current_date - 4, '09:00', '13:00', 'theory', 'zz-cd-v');
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, rb, rub, current_date - 5, '09:00', '13:00', 'theory', 'zz-cd-u');
+ insert into public.enrolment_pauses(enrolment_id, kind, start_date, actual_return, ended_as, reason) values (e, 'deferral', current_date - 10, current_date - 1, 'returned', 'catch-up days test');
+ set local session_replication_role = origin;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ -- 1. a past day
+ v_days := jsonb_build_array(jsonb_build_object('unitId', 'zz-cd-u', 'date', current_date - 1, 'start', '09:00', 'end', '13:00', 'roomId', r1, 'trainerId', t1));
+ begin r := public.catch_up_days_create(g, e, v_days); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('catch-up-days', 'a past day is refused', v_e = 'Catch-up days can''t be in the past.', v_e);
+ -- 2. two classes at once
+ v_days := jsonb_build_array(jsonb_build_object('unitId', 'zz-cd-u', 'date', s0, 'start', '09:00', 'end', '13:00', 'roomId', r1, 'trainerId', t1),
+   jsonb_build_object('unitId', 'zz-cd-u', 'date', s0, 'start', '11:00', 'end', '15:00', 'roomId', r2, 'trainerId', t1));
+ begin r := public.catch_up_days_create(g, e, v_days); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('catch-up-days', 'two catch-up classes at the same time are refused', v_e = 'Two catch-up classes are booked at the same time.', v_e);
+ -- 3. the Admin's own classes, any length and any total (5 h for an 8 h unit): two Tuesdays at 13:00 ending at different times, rooms of their own
+ v_days := jsonb_build_array(jsonb_build_object('unitId', 'zz-cd-u', 'date', s0 + 1, 'start', '13:00', 'end', '15:30', 'roomId', r2, 'trainerId', t1),
+   jsonb_build_object('unitId', 'zz-cd-u', 'date', s0 + 8, 'start', '13:00', 'end', '14:00', 'roomId', r1, 'trainerId', t1),
+   jsonb_build_object('unitId', 'zz-cd-u', 'date', s0 + 9, 'start', '10:00', 'end', '11:30', 'roomId', r1, 'trainerId', t1));
+ begin r := public.catch_up_days_create(g, e, v_days); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('catch-up-days', 'the Admin''s classes save as a catch-up batch, with no hour rules', v_e = 'saved' and (r->>'classes')::int = 3 and (r->>'hours')::numeric = 5, v_e || ' ' || coalesce(left(r::text, 200), ''));
+ if v_e = 'saved' then
+  perform pg_temp.chk('catch-up-days', 'exactly the chosen days, times and rooms become classes',
+   (select count(*) from public.class_sessions s where s.batch_id = (r->>'batchId')::uuid and s.status <> 'cancelled'
+     and ((s.session_date = s0 + 1 and s.start_time = '13:00' and s.end_time = '15:30' and s.room_id = r2)
+       or (s.session_date = s0 + 8 and s.start_time = '13:00' and s.end_time = '14:00' and s.room_id = r1)
+       or (s.session_date = s0 + 9 and s.start_time = '10:00' and s.end_time = '11:30' and s.room_id = r1))) = 3);
+  perform pg_temp.chk('catch-up-days', 'the student is placed in the catch-up unit', exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+   where a.enrolment_id = e and a.allocation_status = 'active' and u.batch_id = (r->>'batchId')::uuid));
+ end if;
+ -- 4. COE-WEEK-EXCEPTION: 24 h in one week for this CoE student is refused; allowed as one of the student's 2 week exceptions
+ v_days := (select jsonb_agg(jsonb_build_object('unitId', 'zz-cd-v', 'date', s0 + 14 + k, 'start', '09:00', 'end', '13:00', 'roomId', r1, 'trainerId', t1)) from generate_series(0, 5) k);
+ begin r := public.catch_up_days_create(g, e, v_days); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-exception', 'a CoE week over 20 h without an exception is refused', v_e like 'ZZ Days Student would have 24 h of classes in the week of %', v_e);
+ begin r := public.catch_up_days_create(g, e, v_days, jsonb_build_array(jsonb_build_object('week', s0 + 14, 'reason', 'Catch-up before the next unit'))); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-exception', 'the same week saves as one of the student''s exceptions (reason kept)', v_e = 'saved' and (r->>'classes')::int = 6
+   and exists (select 1 from public.coe_week_exceptions x where x.student_id = st and x.week = s0 + 14 and x.reason = 'Catch-up before the next unit'), v_e);
+ perform pg_temp.chk('coe-week-exception', 'the Admin reads the student''s exceptions', jsonb_array_length(public.coe_week_exceptions_list(st)) = 1);
+ insert into public.coe_week_exceptions(student_id, week, reason) values (st, s0 + 21, 'second');
+ begin insert into public.coe_week_exceptions(student_id, week, reason) values (st, s0 + 28, 'third'); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-exception', 'a third exception for the student is refused', v_e = 'A student can have 2 weeks over the CoE weekly hours at most: this student has used both.', v_e);
+ begin insert into public.coe_week_exceptions(student_id, week, reason) values (st, s0 + 2, 'not a monday'); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-exception', 'an exception is for a week (its Monday)', v_e like '%coe_week_exceptions_week_check%', v_e);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform pg_temp.chk('catch-up-days', 'scenario ran', false, sqlerrm);
+end $cdays$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

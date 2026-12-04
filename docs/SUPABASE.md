@@ -1625,7 +1625,7 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 
 ## Catch-up days and CoE week exceptions (20261204350000)
 - `catch_up_days_create(p_group, p_enrolment, p_days, p_exceptions default '[]')`: the Return wizard's catch-up step. `p_days` = [{unitId, date, start, end, roomId, trainerId}], each class chosen by the Admin (no hour rules, nothing auto-picked). Refuses a past day, a term break, two catch-up classes at once, the student / trainer / room busy; makes one catch-up batch with exactly those classes and places the student. `p_exceptions` = [{week (Monday), reason}] recorded first, in the same transaction.
-- `coe_week_exceptions` (student_id, week Monday, reason, created_by / at; unique per student and week; RLS staff read; Switch view write guard): at most 2 per student (trigger `coe_week_exceptions_limit`, 23514). `coe_week_cap_problem` skips an excepted week, so the COE-WEEK-CAP triggers allow it. `coe_week_exceptions_list(p_student)` (Admin / RTO Manager).
+- `coe_week_exceptions` (student_id, week Monday, reason, created_by / at; unique per student and week; RLS staff read; Switch view write guard): at most 2 per student (trigger `coe_week_exceptions_limit`, 23514). `coe_week_cap_problem` skips an excepted week, so the COE-WEEK-CAP triggers allow it. `coe_week_exceptions_list(p_student)` (any staff since 20261205040000, with `by` = who allowed it); `coe_week_exceptions_counts()` = {studentId: n} for the Students list column.
 
 ## Catch-up assignment (20261201004000)
 - cohort_catch_up_needed(group), catch_up_assign(group, enrolment, unit, start, end, week).
@@ -1779,3 +1779,8 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - Applications: portal_applications_student_read and the restrictive wizard_application_scope let a student read their own rows
   (student_id = portal_student_id()); portal_scoped_applications() lists them whichever agency. Writes keep the agency check.
   Test: phase4_authorization_positive.sql (SPA).
+
+## Deferral alerts and early return (DEFERRAL-RETURN-ALERTS, 20261205040000)
+- `deferral_alerts()` (staff): open pauses of deferred / suspended Qualifications whose expected return has passed, or with a pending early-return request: {enrolmentId, studentId, student, status, kind, start, expectedReturn, over, request}. Students list chip "Deferral over / return asked" + badge; the enrolment's pause card shows it with Review.
+- `deferral_extend(p_enrolment, p_until, p_note)` (Admin / RTO Manager): a later expected return (after today and the pause start) on the open pause and the Qualification's resume_date; note appended; lms_audit `pause_extended`.
+- `qualification_return_requests` (one pending per Qualification; RLS staff read; Switch view write guard). `portal_return_request(p_enrolment, p_return, p_note)` (the student, while deferred / suspended, date from today and not before the pause start); `portal_return_info()`; `return_request_reject(p_request, p_note)` (Admin / RTO Manager, reason required). Trigger `return_requests_close` on enrolment_pauses.actual_return: pending -> resumed (ended_as returned, i.e. the Return wizard) or withdrawn.

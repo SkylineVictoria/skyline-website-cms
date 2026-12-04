@@ -20,6 +20,8 @@ import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import { ReturnWizard } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { ChangeStatusDialog, DeferralDialog } from "@/pages/admin/components/QualificationRecord";
+import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
+import { alertLabel, listDeferralAlerts, weekExceptionCounts, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
 import { getQualification, listDeferralRequests, type DeferralRequest, type QualificationDetail } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
@@ -112,9 +114,17 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // DEFERRAL-REQUESTS (owner, 2026-12-04): the deferral requests waiting for an Admin, by Qualification.
   const [deferrals, setDeferrals] = useState<Map<string, DeferralRequest>>(new Map());
   const [deferring, setDeferring] = useState<{ q: QualificationDetail; decision?: "approve" | "reject" } | null>(null);
+  // DEFERRAL-RETURN-ALERTS (owner, 2026-12-04): pauses past their expected return and early return requests; COE-WEEK-EXCEPTION-VIEW: exceptions used.
+  // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value.
+  const [alerts, setAlerts] = useState<Map<string, DeferralAlert>>(new Map());
+  const [alertFor, setAlertFor] = useState<DeferralAlert | null>(null);
+  const [returnOn, setReturnOn] = useState<string | null>(null);
+  const [exCounts, setExCounts] = useState<Record<string, number>>({});
   useEffect(() => {
     let live = true;
     listDeferralRequests().then((list) => { if (live) setDeferrals(new Map(list.map((r) => [r.enrolmentId, r]))); }, () => undefined);
+    listDeferralAlerts().then((list) => { if (live) setAlerts(new Map(list.map((a) => [a.enrolmentId, a]))); }, () => undefined);
+    weekExceptionCounts().then((m) => { if (live) setExCounts(m); }, () => undefined);
     return () => { live = false; };
   }, [reload]);
   const request = useRef(0);
@@ -124,6 +134,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const search = params.get("q") ?? "";
   const attention = params.has("attention");
   const lonely = params.has("nointake");
+  const returns = params.has("returns");
+  const usedEx = params.has("exceptions");
   const task = TASK_FILTERS.find((f) => f.id === params.get("task"));
   const [course, setCourse] = useState(""); const [cohort, setCohort] = useState(""); const [agent, setAgent] = useState("");
   const [business, setBusiness] = useState(""); const [access, setAccess] = useState<PortalAccess | "">(""); const [stage, setStage] = useState<EnrolmentStage | "">("");
@@ -187,6 +199,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     if (tab !== "all" && statusOf(i) !== tab) return false;
     if (attention && !needsAttention(i)) return false;
     if (lonely && !noIntake.has(i.studentId)) return false;
+    if (returns && !(e && alerts.has(e.id))) return false;
+    if (usedEx && !exCounts[i.studentId]) return false;
     if (taskIds && !(e && taskIds.has(e.id))) return false;
     if (course && courseOf(i) !== course) return false;
     if (cohort && (e?.homeCohort ?? "") !== cohort) return false;
@@ -198,7 +212,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     return [nameOf(i), s?.email, s?.phone, s?.passportNumber, s?.businessName, s?.agentName, e?.studentNumber, e?.usi, e?.email, e?.courseCode, e?.courseName,
       e?.qualification?.coeNumber, e?.qualification?.voeNumber, ...(s?.applicationRows ?? []).flatMap((a) => [a.reference, a.course])]
       .some((v) => (v ?? "").toLowerCase().includes(term));
-  }), [items, tab, attention, lonely, taskIds, course, cohort, agent, business, access, stage, term, noIntake]);
+  }), [items, tab, attention, lonely, taskIds, course, cohort, agent, business, access, stage, term, noIntake, returns, alerts, usedEx, exCounts]);
 
   const value = (i: Item, k: SortKey): string | number => k === "student" ? nameOf(i).toLowerCase() : k === "course" ? courseOf(i) ?? "~"
     : k === "status" ? (i.enrolment?.label ?? "~" + (i.student?.enrolment?.label ?? "")) : k === "units" ? (i.enrolment?.unitsTotal ? i.enrolment.unitsDone / i.enrolment.unitsTotal : -1)
@@ -249,6 +263,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const chips = [
     { id: "attention", label: "Needs attention", count: enrolledTodo, on: attention, toggle: () => setParam("attention", attention ? "" : "1"), testid: "filter-attention" },
     { id: "nointake", label: "No batch", count: noIntake.size, on: lonely, toggle: () => setParam("nointake", lonely ? "" : "1"), testid: "filter-nointake" },
+    // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value.
+    { id: "returns", label: "Deferral over / return asked", count: alerts.size, on: returns, toggle: () => setParam("returns", returns ? "" : "1"), testid: "filter-returns" },
+    { id: "exceptions", label: "CoE exceptions used", count: Object.keys(exCounts).length, on: usedEx, toggle: () => setParam("exceptions", usedEx ? "" : "1"), testid: "filter-exceptions" },
     ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => setParam("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
   ];
   const waiting = task ? (tasks[task.kind] ?? []).filter((x) => !x.enrolmentId) : [];
@@ -336,9 +353,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-sm" aria-label="Students">
           <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>
             {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
-            {head("student", "Student")}{head("course", "Batch")}{head("status", "Student status")}<th className="px-3 py-2 font-semibold uppercase">Application</th>{head("units", "Units")}{head("access", "Sign-in")}<th className="w-10" />
+            {head("student", "Student")}{head("course", "Batch")}{head("status", "Student status")}<th className="px-3 py-2 font-semibold uppercase">Application</th>{head("units", "Units")}<th className="px-3 py-2 font-semibold uppercase" title="CoE weeks over 20 h allowed (2 per student)">CoE exceptions</th>{head("access", "Sign-in")}<th className="w-10" />
           </tr></thead>
-          <tbody>{!items ? <tr><td colSpan={7} className="p-4"><LoadingState variant="table" columns={7} label="Loading students" /></td></tr> : slice.map((i, n) => {
+          <tbody>{!items ? <tr><td colSpan={8} className="p-4"><LoadingState variant="table" columns={8} label="Loading students" /></td></tr> : slice.map((i, n) => {
             const s = i.student, e = i.enrolment;
             const g = groupOf(i);
             const newGroup = group !== "none" && (n === 0 || groupOf(slice[n - 1]) !== g);
@@ -352,7 +369,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
             const lone = noIntake.get(i.studentId);
             const menu = rowMenu(i);
             return <Fragment key={i.key}>
-              {newGroup ? <tr className="bg-background-100/70"><td colSpan={7} className="px-3 py-1.5 text-xs font-bold text-foreground-800">{g} <span className="font-normal text-foreground-500">({ordered.filter((x) => groupOf(x) === g).length})</span></td></tr> : null}
+              {newGroup ? <tr className="bg-background-100/70"><td colSpan={8} className="px-3 py-1.5 text-xs font-bold text-foreground-800">{g} <span className="font-normal text-foreground-500">({ordered.filter((x) => groupOf(x) === g).length})</span></td></tr> : null}
               <tr onClick={() => open(i)} data-testid="students-row" className={`cursor-pointer border-t border-background-100 hover:bg-primary-50 ${off ? "bg-background-100/60 opacity-70" : ""}`}>
                 <td className="px-3 py-2">
                   <span className="font-semibold text-foreground-950">{nameOf(i) || <span className="italic text-foreground-500">Name not read from passport yet</span>}</span>
@@ -395,6 +412,10 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                   {e && deferrals.has(e.id) ? <button type="button" data-testid="students-deferral-requested" onClick={() => { void getQualification(e.id).then((q) => setDeferring({ q }), (err) => push(err instanceof Error ? err.message : String(err), "error")); }}
                     title={`Deferral requested: ${formatQualificationDate(deferrals.get(e.id)?.effectiveOn ?? "")} to ${formatQualificationDate(deferrals.get(e.id)?.resumeDate ?? "")}, waiting for an Admin`}
                     className="mt-1 flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-time-line" aria-hidden="true" />Deferral requested</button> : null}
+                  {/* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value. */}
+                  {e && alerts.has(e.id) ? <button type="button" data-testid="students-deferral-alert" onClick={() => setAlertFor(alerts.get(e.id)!)}
+                    className={`mt-1 flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${alerts.get(e.id)!.request ? "border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100" : "border-red-300 bg-red-50 text-red-800 hover:bg-red-100"}`}>
+                    <i className={alerts.get(e.id)!.request ? "ri-user-received-line" : "ri-alarm-warning-line"} aria-hidden="true" />{alertLabel(alerts.get(e.id)!)}</button> : null}
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   {moveMenu?.key === i.key ? <div role="listbox" className="absolute left-3 top-[calc(100%-4px)] z-30 w-44 overflow-hidden rounded-md border border-background-300 bg-white py-1 text-left shadow-lg">
                     {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
@@ -442,6 +463,11 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     {place?.current.length ? <span className="mt-0.5 text-[11px] text-foreground-700"><span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-green-500 align-middle" />Now: <b>{place.current.join(", ")}</b></span> : <span className="mt-0.5 text-[11px] text-foreground-400">no unit running today</span>}
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   </button> : <span className="text-xs text-foreground-400">not enrolled</span>}</td>
+                {/* // rule-policy: technical coe-week-exception 2026-12-04 owner (COE-WEEK-EXCEPTION): exceptions used of the 2 a student has; no configurable value. */}
+                <td className="px-3 py-2 text-xs tabular-nums" data-testid="students-exceptions">{exCounts[i.studentId]
+                  ? <button type="button" onClick={(ev) => { ev.stopPropagation(); openStudent(i.studentId, { tab: "progress" }); }} title="See the weeks on Progress & attendance"
+                    className={`rounded-full px-2 py-0.5 font-semibold ${exCounts[i.studentId] >= 2 ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"}`}>{exCounts[i.studentId]} of 2</button>
+                  : e?.type === "CoE" ? <span className="text-foreground-400">0 of 2</span> : <span className="text-foreground-300">—</span>}</td>
                 <td className="px-3 py-2" onClick={(ev) => ev.stopPropagation()}>{acc ? <span className="inline-flex flex-wrap items-center gap-1.5">
                   <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE[acc]}`}>{PORTAL_ACCESS_LABEL[acc]}</span>
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
@@ -460,7 +486,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
               </tr>
             </Fragment>;
           })}
-            {items && !slice.length ? <tr><td colSpan={7} className="p-8 text-center text-sm text-foreground-500">{items.length ? "No students match. Check the spelling, or choose another tab or filter." : "No students yet. Add a student, or import them from aXcelerate."}</td></tr> : null}</tbody>
+            {items && !slice.length ? <tr><td colSpan={8} className="p-8 text-center text-sm text-foreground-500">{items.length ? "No students match. Check the spelling, or choose another tab or filter." : "No students yet. Add a student, or import them from aXcelerate."}</td></tr> : null}</tbody>
         </table></div>
         {pages > 1 ? <div className="flex items-center justify-end gap-2 border-t border-background-200 px-3 py-2 text-xs">
           <button type="button" disabled={at === 0} onClick={() => setPage(at - 1)} className="rounded-md border border-background-300 px-2 py-1 font-semibold disabled:opacity-40">Previous</button>
@@ -489,11 +515,13 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
       {assignFor ? <EnrolInBatch key={assignFor} studentId={assignFor} open onClose={() => setAssignFor("")} onDone={() => setReload((n) => n + 1)} /> : null}
       {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
       {rejoinFor ? <ReturnWizard enrolmentId={rejoinFor.id} studentName={rejoinFor.studentName ?? "Student"} studentId={rejoinFor.studentId} coe={rejoinFor.type === "CoE"} pauseStart={rejoinFor.pause?.start ?? null}
-        expectedReturn={rejoinFor.pause?.expectedReturn ?? rejoinFor.qualification?.resumeDate ?? null} onClose={() => setRejoinFor(null)}
+        expectedReturn={returnOn ?? rejoinFor.pause?.expectedReturn ?? rejoinFor.qualification?.resumeDate ?? null} onClose={() => { setRejoinFor(null); setReturnOn(null); }}
         onDone={(msg) => { setRejoinFor(null); push(msg, "success"); setReload((n) => n + 1); }} /> : null}
       {panelId ? <StudentPanel id={panelId} name={panelAt >= 0 ? panelOrder[panelAt].name : undefined}
         prev={panelAt > 0 ? panelOrder[panelAt - 1] : null} next={panelAt >= 0 && panelAt < panelOrder.length - 1 ? panelOrder[panelAt + 1] : null}
         onPick={(sid) => openStudent(sid)} onClose={closeStudent} /> : null}
+      {alertFor ? <DeferralAlertDialog alert={alertFor} onClose={() => setAlertFor(null)} onDone={(msg) => { setAlertFor(null); push(msg, "success"); setReload((n) => n + 1); }}
+        onResume={(on) => { const row = (enrolments ?? []).find((x) => x.id === alertFor.enrolmentId) ?? null; setAlertFor(null); setReturnOn(on); setRejoinFor(row); }} /> : null}
       {deferring ? <DeferralDialog q={deferring.q} decision={deferring.decision} onClose={() => setDeferring(null)} onDone={(msg) => { setDeferring(null); push(msg); setReload((n) => n + 1); }} /> : null}
       {changing ? <ChangeStatusDialog q={changing.q} initial={changing.to} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); push(msg); setReload((n) => n + 1); }} /> : null}
     </div>

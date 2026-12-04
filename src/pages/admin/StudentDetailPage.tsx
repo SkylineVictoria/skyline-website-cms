@@ -31,6 +31,7 @@ import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDoc
 import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
 import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
+import CoeExceptionsCard from "@/pages/admin/students/CoeExceptionsCard";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): the student page's tabs; fixed layout, no configurable value.
@@ -66,7 +67,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   // STUDENTS-ONE-LIST: Qualification first when the student is enrolled (or a link names an enrolment), else Profile & AVETMISS.
   const [params, setParams] = useSearchParams();
   // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
-  const [tab, setTabState] = useState<string | null>(params.get("enrolment") ? "qualification" : null);
+  const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : params.get("enrolment") ? "qualification" : null);
   const [quals, setQuals] = useState<QualificationRow[] | null>(null);
   const [enrolmentRows, setEnrolmentRows] = useState<EnrolmentRow[]>([]);
   useEffect(() => {
@@ -187,6 +188,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         <StudentProgressPanel studentId={id} />
         {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
         <div className="mt-4"><Card className="p-5"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><AttendanceSummary studentId={id} /></Card></div>
+        <div className="mt-4"><CoeExceptionsCard studentId={id} /></div>
         <div className="mt-4"><StudentTimelinePanel studentId={id} /></div></>
       : tab === "signing" ? <SubjectSigningPanel type="student" id={id} name={student.name} />
       : tab === null ? <LoadingState variant="panel" rows={5} label="Loading student" />

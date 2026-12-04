@@ -43,13 +43,17 @@ function MyQualification() {
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const [asking, setAsking] = useState<MyQualification | null>(null);
+  // DEFERRAL-RETURN-ALERTS (owner, 2026-12-04: "a student can join back early and request it"): early-return requests while deferred / suspended.
+  const [returns, setReturns] = useState<ReturnRequestRow[]>([]);
+  const [returning, setReturning] = useState<MyQualification | null>(null);
   useEffect(() => {
     let live = true;
-    void Promise.all([supabase.rpc("portal_my_qualifications"), supabase.rpc("portal_deferral_info")]).then(([q, d]) => {
+    void Promise.all([supabase.rpc("portal_my_qualifications"), supabase.rpc("portal_deferral_info"), supabase.rpc("portal_return_info")]).then(([q, d, r]) => {
       if (!live) return;
       if (q.error) { setError(q.error.message); setRows([]); return; }
       setError(""); setRows((q.data ?? []) as MyQualification[]);
       if (!d.error && d.data) setDeferral(d.data as DeferralInfo);
+      setReturns(r.error ? [] : (r.data ?? []) as ReturnRequestRow[]);
     });
     return () => { live = false; };
   }, [reload]);
@@ -64,6 +68,9 @@ function MyQualification() {
           : rows.length === 0 ? <PortalEmpty icon="ri-graduation-cap-line" title="No qualification yet" message="Your qualification appears here once you are enrolled in a course." />
           : rows.map((q) => {
             const latest = deferral.requests.find((r) => r.enrolmentId === q.id);
+            // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value.
+            const paused = ["deferred", "suspended"].includes(q.status);
+            const back = returns.find((r) => r.enrolmentId === q.id);
             // rule-policy: technical deferral-requests-portal 2026-12-04 owner (DEFERRAL-REQUESTS-PORTAL): a deferral can be asked for while In Progress or Tentative, one at a time; no configurable value.
             return (
             <div key={q.id} className="space-y-3">
@@ -77,6 +84,17 @@ function MyQualification() {
                   Your deferral request ({formatQualificationDate(latest.effectiveOn)} to {formatQualificationDate(latest.resumeDate)}) was not approved{latest.rejectReason ? `: ${latest.rejectReason}` : "."}</p>
                 : latest?.status === "approved" && q.status === "deferred" ? <p className="mt-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
                   Your deferral was approved: {formatQualificationDate(latest.effectiveOn)} to {formatQualificationDate(latest.resumeDate)}.</p> : null}
+              {/* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value. */}
+              {paused && back?.status === "pending" ? <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="my-return-pending">
+                <i className="ri-time-line mr-1" aria-hidden="true" />You asked to come back on {formatQualificationDate(back.returnOn)}. Waiting for the college to resume you.</p>
+                // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value.
+                : paused && back?.status === "rejected" ? <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900" data-testid="my-return-rejected">
+                  Your early return ({formatQualificationDate(back.returnOn)}) was not approved{back.decisionNote ? `: ${back.decisionNote}` : "."}</p> : null}
+              {/* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value. */}
+              {paused && back?.status !== "pending" ? <button type="button" data-testid="my-return-request" onClick={() => { setNotice(""); setReturning(q); }}
+                className="mt-3 inline-flex items-center gap-1 rounded-md border border-primary-300 bg-white px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-50">
+                {/* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value. */}
+                <i className="ri-user-received-line" aria-hidden="true" />I'm coming back early</button> : null}
               {q.documents.length ? (
                 <ul className="mt-3 flex flex-wrap gap-2">
                   {q.documents.map((d) => (
@@ -93,13 +111,17 @@ function MyQualification() {
             {/* PORTAL-MY-QUALIFICATION (owner, 2026-12-04): the admin's enrolment view, read-only (header, Units / Details / Fees). */}
             {/* // rule-policy: technical deferral-on-top 2026-12-04 owner (DEFERRAL-ON-TOP): layout order only; no configurable value. */}
             <EnrolmentDetail id={q.id} student compact onChanged={async () => undefined}
-              statusControl={<StatusMenu status={q.status} label={q.label} pending={latest?.status === "pending"} onRequest={() => { setNotice(""); setAsking(q); }} />} />
+              statusControl={<StatusMenu status={q.status} label={q.label} pending={latest?.status === "pending"} onRequest={() => { setNotice(""); setAsking(q); }}
+                /* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value. */
+                returnPending={back?.status === "pending"} onReturn={() => { setNotice(""); setReturning(q); }} />} />
             </div>
             );
           })}
       </div>
       {asking ? <RequestDeferral q={asking} reasons={deferral.reasons} onClose={() => setAsking(null)}
         onDone={() => { setAsking(null); setNotice("Your deferral request was sent. You will see the answer here."); setReload((n) => n + 1); }} /> : null}
+      {returning ? <RequestReturn q={returning} onClose={() => setReturning(null)}
+        onDone={() => { setReturning(null); setNotice("Your request to come back early was sent. The college will resume you and plan any catch-up."); setReload((n) => n + 1); }} /> : null}
     </div>
   );
 }
@@ -160,9 +182,11 @@ function RequestDeferral({ q, reasons, onClose, onDone }: { q: MyQualification; 
  * drop-down (as the admin's Students list); it lists the moves the student may ask for: a deferral (In Progress or Tentative), approved or
  * rejected by the college; one request at a time. */
 // rule-policy: technical change-status-portal 2026-12-04 owner (CHANGE-STATUS-PORTAL): a student can only request a deferral; no configurable value.
-function StatusMenu({ status, label, pending, onRequest }: { status: string; label: string; pending: boolean; onRequest: () => void }) {
+function StatusMenu({ status, label, pending, onRequest, returnPending, onReturn }: { status: string; label: string; pending: boolean; onRequest: () => void; returnPending: boolean; onReturn: () => void }) {
   const [open, setOpen] = useState(false);
   const canAsk = ["active", "tentative"].includes(status) && !pending;
+  // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value.
+  const canReturn = ["deferred", "suspended"].includes(status) && !returnPending;
   return (
     <div className="relative" onMouseLeave={() => setOpen(false)}>
       <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="my-status-menu" title="Change status"
@@ -173,8 +197,50 @@ function StatusMenu({ status, label, pending, onRequest }: { status: string; lab
         {canAsk ? <button type="button" role="menuitem" data-testid="my-deferral-request" onClick={() => { setOpen(false); onRequest(); }}
           className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground-800 hover:bg-primary-50">
           <span className={`h-2.5 w-2.5 rounded-full border ${qualificationTone("deferred")}`} />Deferral requested</button>
+          : canReturn ? <button type="button" role="menuitem" data-testid="my-return-menu" onClick={() => { setOpen(false); onReturn(); }}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-foreground-800 hover:bg-primary-50">
+            <span className={`h-2.5 w-2.5 rounded-full border ${qualificationTone("active")}`} />Back early (return request)</button>
+          : returnPending ? <p className="px-3 py-2 text-xs text-foreground-500">Your early return request is waiting for the college.</p>
           : <p className="px-3 py-2 text-xs text-foreground-500">{pending ? "Your deferral request is waiting for approval." : "No change can be asked for now. Contact the college."}</p>}
       </div> : null}
     </div>
+  );
+}
+
+// rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value.
+interface ReturnRequestRow { id: string; enrolmentId: string; returnOn: string; note: string | null; status: "pending" | "resumed" | "rejected" | "withdrawn"; decisionNote: string | null }
+
+/** DEFERRAL-RETURN-ALERTS (owner, 2026-12-04): the deferred / suspended student says they are back early; the college resumes them (Return
+ * wizard, catch-up plan) or rejects the request with a reason. */
+// rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): one pending early-return request, date from today; no configurable value.
+function RequestReturn({ q, onClose, onDone }: { q: MyQualification; onClose: () => void; onDone: () => void }) {
+  const [on, setOn] = useState(today());
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const send = async () => {
+    if (!on || busy) return;
+    setBusy(true); setError("");
+    // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value.
+    const { error: e } = await supabase.rpc("portal_return_request", { p_enrolment: q.id, p_return: on, p_note: note.trim() || null });
+    if (e) { setError(e.message); setBusy(false); return; }
+    onDone();
+  };
+  return (
+    <PortalModal open title="Come back early" description={[q.courseCode, q.courseName].filter(Boolean).join(" ")} onClose={onClose}
+      footer={<div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} disabled={busy} className="rounded-md border border-background-300 px-3 py-2 text-sm font-semibold">Cancel</button>
+        <button type="button" onClick={() => void send()} disabled={!on || busy} data-testid="my-return-send"
+          className="rounded-md bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Sending…" : "Send request"}</button>
+      </div>}>
+      <div className="space-y-3">
+        {/* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value. */}
+        <p className="text-sm text-foreground-600">Your college resumes you and plans catch-up classes for the units you missed. Your status stays {q.label} until then.</p>
+        <div><label className={LABEL} htmlFor="my-return-on">I can come back on</label><input id="my-return-on" type="date" className={INPUT} min={today()} value={on} onChange={(e) => setOn(e.target.value)} /></div>
+        <div><label className={LABEL} htmlFor="my-return-note">Anything else (optional)</label>
+          <textarea id="my-return-note" rows={3} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
+      </div>
+    </PortalModal>
   );
 }

@@ -25,6 +25,8 @@ import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import CatchUpDaysPlanner, { type CatchUpDay, type WeekException } from "@/pages/admin/lms/CatchUpDaysPlanner";
 import { toMin, useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { ruleNumber } from "@/lib/businessRules";
+import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
+import { alertLabel, listDeferralAlerts, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -273,6 +275,10 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [uploading, setUploading] = useState(false);
   const [closing, setClosing] = useState<QualificationTask | null>(null);
   const [returning, setReturning] = useState(false);
+  // DEFERRAL-RETURN-ALERTS: this enrolment's alert (pause period over / early return asked), with Resume / Extend / Reject.
+  const [pauseAlert, setPauseAlert] = useState<DeferralAlert | null>(null);
+  const [alertOpen, setAlertOpen] = useState(false);
+  const [returnOn, setReturnOn] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const copyStarted = useRef(false);
   const detailRequest = useRef(0);
@@ -308,6 +314,13 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
     copyStarted.current = true;
     void copyPendingDocuments(q.documents).then((count) => { if (count) void load(); }, () => undefined);
   }, [q, load]);
+  const hasOpenPause = Boolean(extra?.pauses?.some((x) => !x.actualReturn));
+  useEffect(() => {
+    let live = true;
+    if (!hasOpenPause) { setPauseAlert(null); return; }
+    listDeferralAlerts().then((rows) => { if (live) setPauseAlert(rows.find((a) => a.enrolmentId === id) ?? null); }, () => { if (live) setPauseAlert(null); });
+    return () => { live = false; };
+  }, [id, hasOpenPause, extra]);
   const refresh = async (message: string) => {
     setNotice(message);
     await Promise.all([load(), onChanged()]);
@@ -382,6 +395,12 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         return <>
           {open ? <p className="rounded-lg border border-background-300 bg-background-100 p-2 text-sm text-foreground-800">{open.kind === "suspension" ? "Suspended" : "Deferred"} since <b>{fmt(open.start)}</b>
             {open.expectedReturn ? <> · expected back <b>{fmt(open.expectedReturn)}</b></> : null}{open.reason ? ` · ${open.reason}` : ""}. The student is off the registers while paused; units in progress show as Paused.</p> : null}
+          {/* // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value. */}
+          {open && pauseAlert ? <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="enrolment-deferral-alert">
+            <i className={pauseAlert.request ? "ri-user-received-line" : "ri-alarm-warning-line"} aria-hidden="true" />
+            <span className="flex-1"><b>{alertLabel(pauseAlert)}</b>{pauseAlert.request ? <>: back on {fmt(pauseAlert.request.returnOn)}{pauseAlert.request.note ? ` (“${pauseAlert.request.note}”)` : ""}</> : <>: ended {fmt(pauseAlert.expectedReturn)}. Resume the student or extend it.</>}</span>
+            <button type="button" className="rounded-lg border border-amber-400 bg-white px-3 py-1 text-sm font-semibold hover:bg-amber-100" onClick={() => setAlertOpen(true)}>Review</button>
+          </div> : null}
           {extra?.outside?.some((o) => o.decision === "pending") ? <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-800">
             <b>{extra.outside.filter((o) => o.decision === "pending").length} unit{extra.outside.filter((o) => o.decision === "pending").length === 1 ? "" : "s"} from aXcelerate {extra.outside.filter((o) => o.decision === "pending").length === 1 ? "is" : "are"} not in this course.</b> Decide under Units: credit transfer, added to the course, or ignore.</p> : null}
           {extra?.onCatchUp ? <p className="rounded-lg border border-sky-200 bg-sky-50 p-2 text-sm text-sky-900">On catch-up: a unit missed during a pause is not competent yet. The tag clears by itself once it is.</p> : null}
@@ -422,8 +441,10 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}
       {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database. */}
-      {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} studentId={q.studentId} coe={q.type === "CoE"} pauseStart={extra?.pauses?.find((x) => !x.actualReturn)?.start ?? null} expectedReturn={extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}
-        onClose={() => setReturning(false)} onDone={(msg) => { setReturning(false); void refresh(msg); }} /> : null}
+      {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} studentId={q.studentId} coe={q.type === "CoE"} pauseStart={extra?.pauses?.find((x) => !x.actualReturn)?.start ?? null} expectedReturn={returnOn ?? extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}
+        onClose={() => { setReturning(false); setReturnOn(null); }} onDone={(msg) => { setReturning(false); setReturnOn(null); void refresh(msg); }} /> : null}
+      {alertOpen && pauseAlert ? <DeferralAlertDialog alert={pauseAlert} onClose={() => setAlertOpen(false)}
+        onResume={(on) => { setAlertOpen(false); setReturnOn(on); setReturning(true); }} onDone={(msg) => { setAlertOpen(false); void refresh(msg); }} /> : null}
       {closing ? <CloseTaskDialog task={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); void refresh("Task marked done."); }} /> : null}
       </div>
     </section>

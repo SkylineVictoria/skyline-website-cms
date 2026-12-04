@@ -14,6 +14,11 @@ verify_jwt = false
 # mail is sent through Supabase Auth.
 verify_jwt = false
 
+[functions.unit-content-upload]
+# LMS › Units: several files or a ZIP for one unit. The gateway verifies the caller's JWT; the function asks unit_learning_file_limit with
+# that token (Admin / RTO Manager only), checks each file by content and stores it in unit-content with the service role.
+verify_jwt = true
+
 [functions.calendly-admin]
 # CMS "Test connection" for the Calendly booking link. The gateway verifies the caller's JWT; the function then asks
 # cms_integration_can_manage with that token before reading the saved Calendly token with the service role.

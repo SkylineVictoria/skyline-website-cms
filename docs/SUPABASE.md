@@ -1620,6 +1620,10 @@ Stages (each is its own probe, approval and push; every stage keeps the old path
 ## VoE shared week (20261201003000)
 - cohort_create: booked-week classes are made once per day and time, overlapping ones skipped, and shared in turn by units running on the same day (VoE).
 
+## Catch-up days and CoE week exceptions (20261204350000)
+- `catch_up_days_create(p_group, p_enrolment, p_days, p_exceptions default '[]')`: the Return wizard's catch-up step. `p_days` = [{unitId, date, start, end, roomId, trainerId}], each class chosen by the Admin (no hour rules, nothing auto-picked). Refuses a past day, a term break, two catch-up classes at once, the student / trainer / room busy; makes one catch-up batch with exactly those classes and places the student. `p_exceptions` = [{week (Monday), reason}] recorded first, in the same transaction.
+- `coe_week_exceptions` (student_id, week Monday, reason, created_by / at; unique per student and week; RLS staff read; Switch view write guard): at most 2 per student (trigger `coe_week_exceptions_limit`, 23514). `coe_week_cap_problem` skips an excepted week, so the COE-WEEK-CAP triggers allow it. `coe_week_exceptions_list(p_student)` (Admin / RTO Manager).
+
 ## Catch-up assignment (20261201004000)
 - cohort_catch_up_needed(group), catch_up_assign(group, enrolment, unit, start, end, week).
 

@@ -22,7 +22,7 @@ import { mergeEnrolmentRows, TASK_FILTERS, type Row } from "@/pages/admin/lms/en
 export type { Row } from "@/pages/admin/lms/enrolmentRows";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
-import CatchUpCalendar, { type CatchUpResult } from "@/pages/admin/lms/CatchUpCalendar";
+import CatchUpDaysPlanner, { type CatchUpDay, type WeekException } from "@/pages/admin/lms/CatchUpDaysPlanner";
 import { toMin, useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { ruleNumber } from "@/lib/businessRules";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
@@ -462,40 +462,23 @@ export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expecte
     // rule-policy: technical rejoin-next-units 2026-12-04 owner (REJOIN-NEXT-UNITS): rejoin only at a unit start on or after the return date, the next three shown; the return date not before the pause started; no configurable value.
     const next3 = p.rejoinOptions.filter((o) => o.start >= date).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 3);
     setPlan({ ...p, rejoinOptions: next3 });
-    setCuStart(date);
     setRejoin(next3.some((o) => o.batchId === p.nextUnit?.batchId) ? p.nextUnit!.batchId : next3[0]?.batchId ?? "");
     setStep(2);
   };
-  // a change of start, hours or class time moves the end date so the catch-up covers the hours (the end can still be changed by hand)
-  // CATCH-UP-CONSOLIDATE (owner, 2026-12-01): each missed unit stays in Regular or goes into ONE catch-up batch with the others kept for catch-up
-  // CLASS-DELIVERY (owner, 2026-12-02: "a deferred student's missed classes all need to be given to him in a catch-up batch"): no "Stay in Regular" for missed hours.
-  // RETURN-WEEK (owner, 2026-12-02: "always give the same view as when we create a batch"): the catch-up batch's start date and a Monday to
-  // Friday week of classes (times, kind, room, trainer; only free ones offered), as in the catch-up batch popup.
-  // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): a starting week offered; every value is changed by the admin. No configurable value.
-  const [cuWeek, setCuWeek] = useState<WeekRow[]>(() => [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: "09:00", end: "13:00", type: "theory" as const, roomId: "", trainerId: "" })));
-  const [cuStart, setCuStart] = useState(date);
+  // CLASS-DELIVERY (owner, 2026-12-02): a deferred student's missed hours go into one catch-up batch.
+  // CATCH-UP-DAYS (owner, 2026-12-04: "give admin free hand for each unit where and when to schedule hrs, no AI help"): the Admin books each
+  // catch-up class on the month calendar (CatchUpDaysPlanner): day, times, room and trainer; no hour rules and nothing picked for them.
+  // rule-policy: technical catch-up-days 2026-12-04 owner (CATCH-UP-DAYS): catch-up classes booked one by one by the Admin; no configurable value.
+  const [cuDays, setCuDays] = useState<CatchUpDay[]>([]);
+  // COE-WEEK-EXCEPTION (owner, 2026-12-04): weeks over the CoE hours allowed as one of the student's 2 exceptions, recorded with the classes
+  const [cuExceptions, setCuExceptions] = useState<WeekException[]>([]);
+  const [cuOver, setCuOver] = useState<string[]>([]);
   const toCatchUp = missed;
   const catchUpHours = toCatchUp.reduce((t, u) => t + Number(u.missedHours ?? 0), 0);
-  // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): the availability window and weeks needed, shown only; no configurable value.
-  const cuPerWeek = weekHours(cuWeek);
-  const cuWeeks = cuPerWeek > 0 ? Math.ceil(catchUpHours / cuPerWeek) : 0;
-  // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): the week sent and the catch-up hours shown; the database checks it. No configurable value.
-  const cuUntil = (() => { const d = new Date(`${cuStart}T00:00:00`); d.setDate(d.getDate() + Math.max(cuWeeks, 1) * 7 + 42); return d.toISOString().slice(0, 10); })();
-  const cuAv = useWeekAvailability(cuWeek, cuStart, cuUntil);
-  const cuProblems = weekProblems(cuWeek, cuAv);
-  // CATCH-UP-FREE-TIME (owner, 2026-12-04: "give me a month-wise calendar to plan each unit's missing hours"): CatchUpCalendar shows the
-  // student's own classes and where each missed unit's catch-up classes land (full CoE weeks, clashes and term breaks skipped, as the
-  // database does), and reports whether every hour fits.
-  // rule-policy: technical catch-up-free-time 2026-12-04 owner (CATCH-UP-FREE-TIME): catch-up only in the student's free time; a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database.
-  const cap = ruleNumber("lms.coe_weekly_study_hours", 20);
-  const addDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  const [cuFit, setCuFit] = useState<CatchUpResult | null>(null);
-  // rule-policy: technical catch-up-free-time 2026-12-04 owner (CATCH-UP-FREE-TIME): catch-up only in the student's free time; a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database.
-  const afterUnits = plan?.expectedEnd ? addDays(plan.expectedEnd, 1) : null;
+  const unbooked = toCatchUp.filter((u) => !cuDays.some((d) => d.unitId === u.unitId));
   const problems = !toCatchUp.length ? [] : !plan?.catchUpCohort ? ["The student has no intake to make the catch-up batch in: place the student in an intake first (every missed hour goes into a catch-up batch)."]
-    : !cuWeek.length ? ["Add the catch-up batch's classes for the week."]
-    // rule-policy: technical catch-up-free-time 2026-12-04 owner (CATCH-UP-FREE-TIME): catch-up only in the student's free time; checked again by the database.
-    : [...cuProblems, ...(cuFit && !cuFit.done ? [`The student's free time does not hold all ${hrs(catchUpHours)} with these class times: add classes on other days (weekends) or times.`] : [])];
+    : !cuDays.length ? ["Book at least one catch-up class: pick a unit, then click a day."]
+    : cuOver.length ? [`${cuOver.length} week${cuOver.length === 1 ? " is" : "s are"} over the CoE weekly hours: allow an exception or move classes.`] : [];
   const complete = async () => {
     setBusy(true); setError("");
     // every missed unit stays where it is at the return; the ones kept for catch-up then go together into one catch-up batch
@@ -505,23 +488,22 @@ export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expecte
     if (e) { setError(e.message); return; }
     const r = data as { catchUpJoined: number; arrangeLater: number; rejoinPlaces: number; expectedEnd: string | null };
     let extra = "";
-    if (toCatchUp.length && plan?.catchUpCohort && cuWeek.length) {
+    if (toCatchUp.length && plan?.catchUpCohort && cuDays.length) {
       setBusy(true);
-      // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): the week sent and the catch-up hours shown; the database checks it. No configurable value.
-      const c = await supabase.rpc("catch_up_week_create", { p_group: plan.catchUpCohort.groupId, p_enrolment: enrolmentId, p_units: toCatchUp.map((u) => u.unitId), p_start: cuStart,
-        p_week: cuWeek.map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, type: w.type, roomId: w.roomId, trainerId: w.trainerId })) });
+      // rule-policy: technical catch-up-days 2026-12-04 owner (CATCH-UP-DAYS): the Admin's classes sent as booked; the database checks clashes. No configurable value.
+      const c = await supabase.rpc("catch_up_days_create", { p_group: plan.catchUpCohort.groupId, p_enrolment: enrolmentId, p_days: cuDays, p_exceptions: cuExceptions });
       setBusy(false);
       if (c.error) { onDone(`${studentName} returns on ${fmt(date)}, but the catch-up batch was not made: ${c.error.message} Make it from the Full calendar (Missed while deferred).`); return; }
-      const k = c.data as { name: string; start: string; end: string; classes: number; skipped?: number };
-      extra = ` ${k.name}: ${toCatchUp.length} unit(s), ${k.classes} classes, ${fmt(k.start)} – ${fmt(k.end)}${k.skipped ? ` (${k.skipped} class time${k.skipped === 1 ? "" : "s"} left out where the student was busy or the week was full)` : ""}.`;
+      const k = c.data as { name: string; start: string; end: string; classes: number; hours: number };
+      extra = ` ${k.name}: ${k.classes} classes, ${hrs(k.hours)}, ${fmt(k.start)} – ${fmt(k.end)}.`;
     }
-    onDone(`${studentName} returns on ${fmt(date)}. ${missed.length - toCatchUp.length} unit(s) stay in Regular, ${r.rejoinPlaces} home cohort place${r.rejoinPlaces === 1 ? "" : "s"}${r.expectedEnd ? `; expected completion ${fmt(r.expectedEnd)}` : ""}.${extra}`);
+    onDone(`${studentName} returns on ${fmt(date)}. ${r.rejoinPlaces} home cohort place${r.rejoinPlaces === 1 ? "" : "s"}${r.expectedEnd ? `; expected completion ${fmt(r.expectedEnd)}` : ""}.${extra}`);
   };
   // RETURN-REJOIN-FIRST (owner, 2026-12-04): Rejoin comes before the catch-up plan, so the catch-up is planned around the student's own classes
   const STEPS = ["Return date", "Gap check", "Rejoin", "Catch-up plan"];
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
-      <section role="dialog" aria-modal="true" aria-label="Return wizard" className="flex max-h-full w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <section role="dialog" aria-modal="true" aria-label="Return wizard" className="flex max-h-full w-full max-w-5xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <header className="flex items-start justify-between gap-3 border-b border-background-200 p-4">
           <div><h2 className="font-heading text-lg font-bold text-foreground-950">Return: {studentName}</h2>
             <ol className="mt-1 flex flex-wrap gap-2 text-xs">{STEPS.map((label, i) => <li key={label} className={`rounded-full px-2 py-0.5 ${step === i + 1 ? "bg-primary-500 text-white" : step > i + 1 ? "bg-green-100 text-green-800" : "bg-background-100 text-foreground-600"}`}>{i + 1}. {label}</li>)}</ol></div>
@@ -546,16 +528,12 @@ export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expecte
           {step === 4 && plan ? <>
             {!missed.length ? <p className="rounded-lg bg-green-50 p-2 text-green-800">No hours were missed: nothing to catch up.</p> : <>
               {toCatchUp.length && plan.catchUpCohort ? <div className="space-y-2 rounded-lg border border-background-200 p-3">
-                <p className="font-semibold">One catch-up batch: {toCatchUp.map((u) => u.code).join(", ")} · {hrs(catchUpHours)}</p>
-                {/* // rule-policy: technical catch-up-free-time 2026-12-04 owner (CATCH-UP-FREE-TIME): catch-up only in the student's free time; a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database. */}
-                <p className="text-xs font-semibold text-foreground-800">1. Catch-up class times <span className="font-normal text-foreground-500">(the days and times it may use, with a room and trainer; weekends are fine)</span></p>
-                {/* // rule-policy: technical session-planner 2026-12-03 owner (SESSION-PLANNER): a suggested week from free rooms and trainers; no configurable value. */}
-                <SessionPlanner av={cuAv} onWeek={setCuWeek} disabled={busy} />
-                <WeekClassesTable week={cuWeek} onChange={setCuWeek} av={cuAv} disabled={busy} fitKey={cuStart} />
-                <p className="pt-1 text-xs font-semibold text-foreground-800">2. Calendar <span className="font-normal text-foreground-500">(starts {fmt(cuStart)}; click a day to change)</span></p>
-                {/* // rule-policy: technical catch-up-free-time 2026-12-04 owner (CATCH-UP-FREE-TIME): catch-up only in the student's free time; a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database. */}
-                <CatchUpCalendar enrolmentId={enrolmentId} coe={coe} cap={cap} units={toCatchUp.map((u) => ({ unitId: u.unitId, code: u.code, hours: Number(u.missedHours ?? 0) }))}
-                  week={cuWeek} start={cuStart} minStart={date} afterUnits={afterUnits} onStart={setCuStart} onResult={setCuFit} />
+                <p className="font-semibold">One catch-up batch · missed {hrs(catchUpHours)} in {toCatchUp.length} unit{toCatchUp.length === 1 ? "" : "s"}</p>
+                {/* // rule-policy: technical catch-up-days 2026-12-04 owner (CATCH-UP-DAYS): catch-up classes booked one by one by the Admin; no configurable value. */}
+                <CatchUpDaysPlanner enrolmentId={enrolmentId} studentId={studentId} coe={coe} minStart={date} days={cuDays} onChange={setCuDays} disabled={busy}
+                  exceptions={cuExceptions} onExceptions={setCuExceptions} onOverCap={setCuOver}
+                  units={toCatchUp.map((u) => ({ unitId: u.unitId, code: u.code, name: u.name, missedHours: Number(u.missedHours ?? 0) }))} />
+                {cuDays.length && unbooked.length ? <p className="text-xs text-foreground-600">No catch-up classes booked yet for {unbooked.map((u) => u.code).join(", ")}.</p> : null}
               </div> : toCatchUp.length ? null : <p className="rounded-lg bg-background-100 p-2 text-sm">Every missed unit stays in Regular: no catch-up batch is made.</p>}
             </>}
             {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}

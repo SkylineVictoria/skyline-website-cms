@@ -18,12 +18,14 @@ import LmsCoursesPage from "./LmsCoursesPage";
 import LmsUnitsPage from "./LmsUnitsPage";
 import LmsCourseCalendarsPage from "./LmsCourseCalendarsPage";
 import LmsTimetableHub from "./timetable/LmsTimetableHub";
-import LmsTermBreaksPage from "./LmsTermBreaksPage";
 import SetupCourseMasterPage from "./SetupCourseMasterPage";
 import CohortsPage from "./CohortsPage";
 import SetupCompliancePage from "./SetupCompliancePage";
-import LmsLocationsPage from "./LmsLocationsPage";
 import CreateTimetablePage from "./timetable/CreateTimetablePage";
+import ResourcesRoomsPage from "./resources/ResourcesRoomsPage";
+import ResourcesTrainersPage from "./resources/ResourcesTrainersPage";
+import ResourcesBatchesPage from "./resources/ResourcesBatchesPage";
+import ResourcesHolidaysPage from "./resources/ResourcesHolidaysPage";
 
 /** /admin/batches/:id (old links): intakes are retired (CONTINUOUS-ENROLMENT 6 F1), so old batch links open Unit batches. */
 export function OldBatchRedirect() {
@@ -81,6 +83,8 @@ function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_W
   if (workspace.id === "calendars") return null;
   // Cohort / Intake has no tab bar either (BATCHES-FLAT, owner 2026-12-01: "remove batches screen"); its batch pages are in the menu.
   if (workspace.id === "cohorts") return null;
+  // RESOURCES-GROUP (owner, 2026-12-04): each Resources screen stands alone (the menu lists them); no tab bar.
+  if (workspace.id === "resources") return null;
   const homeLabel = workspace.id === "courses" ? "Courses" : workspace.label;
   return <nav aria-label={`${workspace.label} pages`} className="mb-4 flex flex-wrap gap-1 border-b border-background-300">
     {[{ route: workspace.route, label: homeLabel }, ...links.filter((link) => !link.hidden && (!link.configured || allowedRoutes.includes(link.route)))].map(({ route, label }) => (
@@ -111,7 +115,15 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   // The intake list is the same screen as Courses › Intakes; old ?intake= links open that intake in its sheet.
   // CONTINUOUS-ENROLMENT 6 F1: the old Intakes and intake Batches screens open Unit batches.
   // rule-policy: technical continuous-enrolment-6-f1 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F1): the old Intakes and Batches screens are hidden; their addresses open Unit batches; fixed, no configurable value.
-  if (area === "intakes" || area === "batches" || area === "batch-allocation" || area === "unit-delivery") return <Navigate to="/admin/lms/unit-batches" replace />;
+  // RESOURCES-GROUP (owner, 2026-12-04): Resources › Rooms, Trainers, Batches, Holidays; the group itself opens the Resource calendar.
+  // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): the Resources screens; fixed, no configurable value.
+  if (area === "resources") return <Navigate to="/admin/lms/resource-calendar" replace />;
+  if (area === "rooms") return <ResourcesRoomsPage />;
+  if (area === "trainers") return <ResourcesTrainersPage />;
+  if (area === "batches") return <ResourcesBatchesPage />;
+  // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+  if (area === "holidays") return <ResourcesHolidaysPage />;
+  if (area === "intakes" || area === "batch-allocation" || area === "unit-delivery") return <Navigate to="/admin/lms/unit-batches" replace />;
   if (area === "assessments") return <LmsAssessmentsPage />;
   if (area === "assessment-allocation") return <Navigate to="/admin/lms/courses" replace />;
   if (area === "submissions") return <Navigate to="/admin/lms/courses" replace />;
@@ -124,13 +136,16 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "timetable") return <LmsTimetableHub />;
   if (area === "timetable-create") return <CreateTimetablePage />;
   // Timetable settings removed (owner, 2026-11-30: the same as Holidays and Rooms); old links open those pages.
-  if (area === "timetable-settings") return <Navigate to={new URLSearchParams(window.location.search).get("tab") === "locations" ? "/admin/lms/locations" : "/admin/lms/term-breaks"} replace />;
-  if (area === "term-breaks") return <LmsTermBreaksPage />;
+  // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+  if (area === "timetable-settings") return <Navigate to={new URLSearchParams(window.location.search).get("tab") === "locations" ? "/admin/lms/rooms" : "/admin/lms/holidays"} replace />;
+  // RESOURCES-GROUP: the old Term breaks and Locations & rooms addresses open the Resources screens.
+  // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+  if (area === "term-breaks") return <Navigate to="/admin/lms/holidays" replace />;
   if (area === "cohorts") return <CohortsPage />;
   if (area === "setup-course-master") return <SetupCourseMasterPage />;
   if (area === "setup-slots") return <LmsCourseCalendarsPage key="classes" kind="classes" />;
   if (area === "setup-compliance") return <SetupCompliancePage />;
-  if (area === "locations") return <LmsLocationsPage />;
+  if (area === "locations") return <Navigate to="/admin/lms/rooms" replace />;
   // Course timetable templates are gone (owner, 2026-11-19): a timetable is made in Create timetable.
   if (area === "timetable-templates") return <Navigate to="/admin/lms/timetable-create" replace />;
   if (area === "room-grid") return <Navigate to="/admin/lms/timetable" replace />;

@@ -37,8 +37,11 @@ function freeTimes(hours: AvailabilityRow[], booked: { startTime: string; endTim
   return { free, freeMin, bookedMin };
 }
 
-export default function ResourceAvailability({ kind, options, canEdit, initial, onSaved, onError }: {
+// rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+export default function ResourceAvailability({ kind, options, canEdit, initial, onSaved, onError, single = false }: {
   kind: ResourceKind; options: ResourceOption[]; canEdit: boolean; initial?: string | null;
+  /** RESOURCES-GROUP: opened for one room or trainer (its popup): no picker. */
+  single?: boolean;
   onSaved: (message: string) => void; onError: (e: unknown) => void;
 }) {
   const [id, setId] = useState(initial && options.some((o) => o.id === initial) ? initial : options[0]?.id ?? "");
@@ -70,13 +73,13 @@ export default function ResourceAvailability({ kind, options, canEdit, initial, 
   const groups = [...new Set(options.map((o) => o.group))];
   return (
     <div className="space-y-5">
-      <label className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground-900">{label}
+      {single ? null : <label className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground-900">{label}
         <Select className="w-auto min-w-[16rem]" value={id} onChange={(e) => setId(e.target.value)}>
           {groups.map((g) => <optgroup key={g} label={g}>{options.filter((o) => o.group === g).map((o) => (
             <option key={o.id} value={o.id}>{o.name}{o.detail ? ` · ${o.detail}` : ""}</option>
           ))}</optgroup>)}
         </Select>
-      </label>
+      </label>}
       {!canEdit ? <p className="rounded-md border border-background-200 bg-background-100 px-3 py-2 text-sm text-foreground-700">Only an RTO Manager can change {kind.noun} availability.</p> : null}
       {data && kind.noun === "trainer" ? <p className="text-sm text-foreground-600">{data.ownPage
         ? "These are the trainer's own Bookings hours: they see and can change the same hours under Availability › Me."

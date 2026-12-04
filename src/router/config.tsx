@@ -323,7 +323,7 @@ const routes: RouteObject[] = [
           { path: "intakes", element: <Navigate to="/admin/lms/unit-batches" replace /> },
           { path: "intakes/:id", element: <Navigate to="/admin/lms/unit-batches" replace /> },
           // Rooms live in LMS › Locations & rooms (one place for rooms and their seats).
-          { path: "classrooms", element: <Navigate to="/admin/lms/locations" replace /> },
+          { path: "classrooms", element: <Navigate to="/admin/lms/rooms" replace /> },
           // The old batch page: a batch is its intake (same id), so the address opens that intake.
           { path: "batches/:id", element: <OldBatchRedirect /> },
           // Assessment Management (ASM-01): library, builder, mapping, assignments, submissions, outcomes, reports, settings, audit.

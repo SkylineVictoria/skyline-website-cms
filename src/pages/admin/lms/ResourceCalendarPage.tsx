@@ -227,7 +227,7 @@ export default function ResourceCalendarPage() {
 
   return <SidePopups><div className="mx-auto max-w-[1500px] space-y-3 pb-10" data-testid="resource-calendar">
     <div className="flex flex-wrap items-end gap-3">
-      <div><p className="text-xs text-foreground-500">LMS › Scheduling</p><h1 className="text-xl font-bold text-foreground-950">Resource calendar</h1></div>
+      <div><p className="text-xs text-foreground-500">Resources</p><h1 className="text-xl font-bold text-foreground-950">Resource calendar</h1></div>
       <div className="ml-auto flex flex-wrap items-center gap-2 text-sm">
         <div className="flex items-center rounded-lg border border-background-300 bg-white">
           <button type="button" aria-label="Earlier" onClick={() => go(-1)} className="px-2 py-1.5"><i className="ri-arrow-left-s-line" /></button>

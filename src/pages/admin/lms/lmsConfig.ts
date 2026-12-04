@@ -3,7 +3,7 @@
  * All references resolve through existing authoritative APIs.
  */
 // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own.
-export type LmsArea = "resource-calendar" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "hours-delivered"
+export type LmsArea = "resource-calendar" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "hours-delivered"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -30,8 +30,10 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // LMS-RESTRUCTURE phase 1: Setup (below the workspaces). Holidays and Rooms reuse the term-breaks and locations screens.
   { id: "setup-course-master", label: "Course master", route: "/admin/lms/setup-course-master", icon: "ri-list-ordered", dependencies: ["course"] },
   { id: "setup-slots", label: "Weekly class times", route: "/admin/lms/setup-slots", icon: "ri-time-line", dependencies: [] },
-  { id: "setup-holidays", label: "Holidays", route: "/admin/lms/term-breaks", icon: "ri-sun-line", dependencies: [] },
-  { id: "setup-rooms", label: "Rooms", route: "/admin/lms/locations", icon: "ri-door-open-line", dependencies: [] },
+  // RESOURCES-GROUP (owner, 2026-12-04): Holidays and Rooms are Resources screens.
+  // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+  { id: "setup-holidays", label: "Holidays", route: "/admin/lms/holidays", icon: "ri-sun-line", dependencies: [] },
+  { id: "setup-rooms", label: "Rooms", route: "/admin/lms/rooms", icon: "ri-door-open-line", dependencies: [] },
   { id: "setup-compliance", label: "Compliance settings", route: "/admin/lms/setup-compliance", icon: "ri-shield-check-line", dependencies: [] },
   // LMS-RESTRUCTURE phase 2: cohorts (home cohort per student; regular cohorts follow the CoE / VoE master calendar).
   { id: "cohorts", label: "Cohorts", route: "/admin/lms/cohorts", icon: "ri-group-line", dependencies: ["course"] },
@@ -53,6 +55,8 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // RESOURCE-CALENDAR (owner 2026-12-03): every class by room, trainer or batch, with what needs fixing.
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): the Resource calendar page; fixed, no configurable value.
   { id: "resource-calendar", label: "Resource calendar", route: "/admin/lms/resource-calendar", icon: "ri-calendar-schedule-line", dependencies: [] },
+  // RESOURCES-GROUP (owner, 2026-12-04): Resources › Trainers.
+  { id: "trainers", label: "Trainers", route: "/admin/lms/trainers", icon: "ri-user-star-line", dependencies: [] },
   { id: "assessments", label: "Assessments", route: "/admin/lms/assessments", icon: "ri-file-list-3-line", dependencies: ["course", "intake", "unit"], primaryAction: "Add Assessment" },
 ] as const;
 /** A selected child must resolve all ancestor IDs without additional user selections.
@@ -99,11 +103,12 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     // BATCH-CALENDARS (owner, 2026-12-01: "move calendars under batches so users know these batches inherit the calendar; Holidays separate;
     // remove Calendars"): each batch lists the master calendar it inherits under it.
     // MASTER-CALENDARS-MENU (owner, 2026-12-02: "remove the 4 calendars under the batches; one Master calendars drop-down with them under it").
-    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches" },
-    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches" },
-    { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches" },
-    { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches" },
-    { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches" },
+    // RESOURCES-GROUP (owner, 2026-12-04: "move ... Batches" under Resources): the batch pages leave the Cohorts menu (their addresses still open).
+    { route: "/admin/lms/setup-slots?load=coe", label: "CoE batches", hidden: true },
+    { route: "/admin/lms/setup-slots?load=voe", label: "VoE batches", hidden: true },
+    { route: "/admin/lms/setup-slots?load=coe-prereq", label: "CoE PreReq batches", hidden: true },
+    { route: "/admin/lms/setup-slots?load=voe-prereq", label: "VoE PreReq batches", hidden: true },
+    { route: "/admin/lms/unit-batches?type=catchup", label: "Catch-up batches", hidden: true },
     { route: "/admin/lms/setup-slots", label: "Batches", hidden: true },
     { route: "/admin/lms/unit-batches", label: "Unit batches", hidden: true },
   ] },
@@ -115,14 +120,22 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
   // NO-TRAINER-WORKSPACE (owner, 2026-12-02: "remove it"): Trainer workspace is out of the admin menu; trainers keep My workspace (/staff/workspace).
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): menu link to the Resource calendar; fixed, no configurable value.
-  { id: "resource-calendar", label: "Resource calendar", icon: "ri-calendar-schedule-line", route: "/admin/lms/resource-calendar" },
+  // RESOURCES-GROUP (owner, 2026-12-04: "one group called Resources under Learning Management; move Resource calendar, Rooms, Trainers,
+  // Batches, Holidays under it, a separate screen for each"). The group opens the Resource calendar.
+  // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): menu links to the Resources screens; fixed, no configurable value.
+  { id: "resources", label: "Resources", icon: "ri-building-2-line", route: "/admin/lms/resources", links: [
+    { route: "/admin/lms/resource-calendar", label: "Resource calendar" },
+    { route: "/admin/lms/rooms", label: "Rooms" },
+    { route: "/admin/lms/trainers", label: "Trainers" },
+    { route: "/admin/lms/batches", label: "Batches" },
+    // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+    { route: "/admin/lms/holidays", label: "Holidays" },
+  ] },
   { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): menu link to Hours delivered; fixed, no configurable value.
   { id: "hours-delivered", label: "Hours delivered", icon: "ri-timer-line", route: "/admin/lms/hours-delivered" },
-  { id: "rooms", label: "Rooms", icon: "ri-door-open-line", route: "/admin/lms/locations" },
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
   { id: "availability", label: "Availability", icon: "ri-time-line", route: "/admin/bookings?tab=availability" },
-  { id: "holidays", label: "Holidays", icon: "ri-sun-line", route: "/admin/lms/term-breaks" },
   { id: "assessments", label: "Assessments", icon: "ri-file-list-3-line", route: "/admin/lms/assessments", badge: "toMark", links: [
     { route: "/admin/assessments", label: "Assessment library", configured: true },
     { route: "/admin/lms/results", label: "Results" },

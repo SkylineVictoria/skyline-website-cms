@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
+import Drawer from "@/components/ui/Drawer";
+import StudentAssessmentPage from "@/pages/agency/assessments/detail/page";
+import StudentPracticePage from "@/pages/agency/practice/page";
 import { Badge, SectionTabs } from "@/pages/admin/components/ui";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import ProgressList, { type Progress } from "@/components/assessment/ProgressList";
@@ -62,6 +65,13 @@ export default function StudentAssessmentsPage() {
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<"all" | Phase>("all");
   const [now, setNow] = useState(() => Date.now());
+  // STAY-ON-SCREEN (owner, 2026-12-04): an assessment (?open=<id>) or its practice (?practise=1&assessment=<id>) opens in a drawer over the list
+  const [params, setParams] = useSearchParams();
+  const openId = params.get("open");
+  const practising = params.has("practise");
+  const openAssessment = (id: string) => setParams({ open: id });
+  const openPractice = (id: string) => setParams({ practise: "1", assessment: id });
+  const closeDrawer = () => { setParams({}); void load(); };
   const load = useCallback(async () => {
     try { setRows(await asmStudent<MyAssessment[]>("my_assessments")); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Your assessments did not load."); }
     setProgressFailed(false);
@@ -125,17 +135,26 @@ export default function StudentAssessmentsPage() {
           </div>
           {shown.length === 0 ? <p className="rounded-card border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">Nothing here right now.</p> : (
             <ul className="space-y-3" data-testid="asm-units">
-              {shown.map((g) => <UnitCard key={g.key} group={g} now={now} />)}
+              {shown.map((g) => <UnitCard key={g.key} group={g} now={now} onOpen={openAssessment} onPractise={openPractice} />)}
             </ul>
           )}
         </>
       )) : null}
-      {tab === "progress" ? (progress ? <ProgressList progress={progress} onOpenAssignment={(id) => { window.location.href = `/agency/assessments/${id}`; }} /> : progressFailed ? <PortalError /> : <PortalLoading label="Loading your progress" />) : null}
+      {openId ? <Drawer title={titleOf(rows, openId)} onClose={closeDrawer} testId="asm-drawer">
+        <StudentAssessmentPage key={openId} id={openId} onClose={closeDrawer} onSwitch={(id) => setParams({ open: id }, { replace: true })} /></Drawer> : null}
+      {practising ? <Drawer title={`Practise · ${titleOf(rows, params.get("assessment") ?? "")}`} onClose={closeDrawer} testId="practice-drawer">
+        <div className="pt-4"><StudentPracticePage embedded keep={{ practise: "1" }} /></div></Drawer> : null}
+      {tab === "progress" ? (progress ? <ProgressList progress={progress} onOpenAssignment={openAssessment} /> : progressFailed ? <PortalError /> : <PortalLoading label="Loading your progress" />) : null}
     </div>
   );
 }
 
-function UnitCard({ group, now }: { group: UnitGroup; now: number }) {
+const titleOf = (rows: MyAssessment[] | null, id: string) => {
+  const a = rows?.find((x) => x.assignmentId === id);
+  return a ? [a.unitCode, a.unitName ?? a.title].filter(Boolean).join(" · ") : "Assessment";
+};
+
+function UnitCard({ group, now, onOpen, onPractise }: { group: UnitGroup; now: number; onOpen: (id: string) => void; onPractise: (id: string) => void }) {
   return (
     <li className="overflow-hidden rounded-card border border-background-200 bg-background-50" data-testid="asm-unit">
       <div className="flex flex-wrap items-center gap-2 border-b border-background-200 bg-white px-4 py-3">
@@ -145,14 +164,14 @@ function UnitCard({ group, now }: { group: UnitGroup; now: number }) {
       </div>
       {group.items.length === 0 ? <p className="px-4 py-3 text-sm text-foreground-500">No assessment for this unit yet.</p> : (
         <ul className="divide-y divide-background-200">
-          {group.items.map((a) => <AssessmentRow key={a.assignmentId} a={a} unitName={group.name} now={now} />)}
+          {group.items.map((a) => <AssessmentRow key={a.assignmentId} a={a} unitName={group.name} now={now} onOpen={onOpen} onPractise={onPractise} />)}
         </ul>
       )}
     </li>
   );
 }
 
-function AssessmentRow({ a, unitName, now }: { a: MyAssessment; unitName: string | null; now: number }) {
+function AssessmentRow({ a, unitName, now, onOpen, onPractise }: { a: MyAssessment; unitName: string | null; now: number; onOpen: (id: string) => void; onPractise: (id: string) => void }) {
   const s = statusOf(a, now);
   const phase = phaseOf(a, now);
   // rule-policy: technical student-assessments-by-unit 2026-12-04 owner (STUDENT-ASSESSMENTS-BY-UNIT): portal layout only; opening time from the database; no configurable value.
@@ -176,16 +195,16 @@ function AssessmentRow({ a, unitName, now }: { a: MyAssessment; unitName: string
         {a.events.length ? <ul className="mt-1 text-xs text-foreground-600">{a.events.map((e, i) => <li key={i}><i className="ri-map-pin-line mr-1" aria-hidden="true" />{e.title}: {fmtDateTime(e.startsAt)}{e.room ? ` · ${e.room}` : ""}</li>)}</ul> : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {a.unitCode && phase !== "done" ? <Link className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-primary-800 hover:bg-primary-50 dark:text-primary-300" to={`/agency/learning?tab=practice&assessment=${a.assignmentId}`}>Practise</Link> : null}
+        {a.unitCode && phase !== "done" ? <button type="button" className="rounded-md px-2.5 py-1.5 text-xs font-semibold text-primary-800 hover:bg-primary-50 dark:text-primary-300" onClick={() => onPractise(a.assignmentId)} data-testid="asm-practise">Practise</button> : null}
         {notOpen ? (
           <button type="button" disabled aria-disabled="true" title={`Opens ${fmtDateTime(a.availableFrom)}`} data-testid="asm-start-disabled"
             /* // rule-policy: technical student-assessments-by-unit 2026-12-04 owner (STUDENT-ASSESSMENTS-BY-UNIT): portal layout only; opening time from the database; no configurable value. */
             className="inline-flex cursor-not-allowed items-center gap-1 rounded-md bg-background-200 px-3 py-1.5 text-sm font-semibold text-foreground-500">
             <i className="ri-lock-line" aria-hidden="true" />Start</button>
         ) : (
-          <Link to={`/agency/assessments/${a.assignmentId}`} data-testid="asm-open"
+          <button type="button" onClick={() => onOpen(a.assignmentId)} data-testid="asm-open"
             className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-sm font-semibold ${phase === "done" ? "border border-background-300 bg-white text-foreground-800 hover:bg-background-100" : "bg-primary-600 text-white hover:bg-primary-700"}`}>
-            {actionLabel(a)}<i className="ri-arrow-right-line" aria-hidden="true" /></Link>
+            {actionLabel(a)}<i className="ri-arrow-right-line" aria-hidden="true" /></button>
         )}
       </div>
     </li>

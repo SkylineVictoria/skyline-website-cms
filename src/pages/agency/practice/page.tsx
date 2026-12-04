@@ -43,7 +43,9 @@ async function requestQuestions(data: object): Promise<Result> {
 }
 
 /** `embedded`: shown as the Practice tab of My learning (owner, 2026-11-23: one page for learning and practice). */
-export default function StudentPracticePage({ embedded = false }: { embedded?: boolean } = {}) {
+/** `keep`: address parameters the page keeps when it changes scope (STAY-ON-SCREEN: the drawer over My assessments keeps ?practise=1). */
+// rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): practice opens in a drawer over My assessments; no configurable value.
+export default function StudentPracticePage({ embedded = false, keep: keepParams }: { embedded?: boolean; keep?: Record<string, string> } = {}) {
   const [params, setParams] = useSearchParams();
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [catalogueError, setCatalogueError] = useState("");
@@ -93,7 +95,7 @@ export default function StudentPracticePage({ embedded = false }: { embedded?: b
   const resetQuestion = () => { setQuestion(null); setChoice(null); setError(""); setNotice(""); };
   const go = (mode: "unlimited" | "assessment", nextAssignment = "") => {
     resetQuestion();
-    const keep = embedded ? { tab: "practice" } : {};
+    const keep = keepParams ?? (embedded ? { tab: "practice" } : {});
     setParams(mode === "assessment" ? { ...keep, assessment: nextAssignment } : unitId ? { ...keep, unit: unitId } : keep);
   };
   const next = async () => {
@@ -158,7 +160,7 @@ export default function StudentPracticePage({ embedded = false }: { embedded?: b
         {embedded ? null : <Link className={secondary} to={unitId ? `/agency/learning?unit=${encodeURIComponent(unitId)}` : "/agency/learning"}>Learn</Link>}
         <button type="button" className={progressView ? secondary : primary} disabled={!!busy} aria-current={!progressView ? "page" : undefined}
           onClick={() => { const target = new URLSearchParams(params); target.delete("view"); setParams(target); }}>Practice</button>
-        <Link className={secondary} to="/agency/assessments">Assessments</Link>
+        {keepParams ? null : <Link className={secondary} to="/agency/assessments">Assessments</Link>}
         <button type="button" className={progressView ? primary : secondary} disabled={!!busy} aria-current={progressView ? "page" : undefined}
           onClick={() => { const target = new URLSearchParams(params); target.set("view", "progress"); setParams(target); }}>Progress</button>
       </nav>

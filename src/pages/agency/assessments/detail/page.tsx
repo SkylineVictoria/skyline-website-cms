@@ -39,13 +39,15 @@ type AttemptDateRule =
 /** A calendar day (yyyy-mm-dd) as 18 Dec 2026. */
 const fmtDay = (d: string | null | undefined) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
 
-export default function StudentAssessmentPage() {
-  const { id = "" } = useParams();
+/** `id` / `onClose` / `onSwitch` (STAY-ON-SCREEN, owner 2026-12-04): shown in a drawer over My assessments; the Back links close it. */
+export default function StudentAssessmentPage({ id: drawerId, onClose, onSwitch }: { id?: string; onClose?: () => void; onSwitch?: (id: string) => void } = {}) {
+  const { id: routeId = "" } = useParams();
+  const id = drawerId ?? routeId;
   // ASM-QUAL-ASSIGN (owner 2026-12-02): an old batch-assignment link (converted to per-student assignments) opens the student's own one
   const navigate = useNavigate();
   useEffect(() => {
     let live = true;
-    if (id) void supabase.rpc("asm_student_assignment_for", { p_assignment: id }).then(({ data }) => { if (live && typeof data === "string" && data !== id) navigate(`/agency/assessments/${data}${location.search}`, { replace: true }); });
+    if (id) void supabase.rpc("asm_student_assignment_for", { p_assignment: id }).then(({ data }) => { if (live && typeof data === "string" && data !== id) { if (onSwitch) onSwitch(data); else navigate(`/agency/assessments/${data}${location.search}`, { replace: true }); } });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the search part is kept as it was when the link opened
   }, [id, navigate]);
@@ -132,7 +134,7 @@ export default function StudentAssessmentPage() {
     return "Your latest answers are not saved yet (retrying). Submit once they show as saved.";
   };
 
-  if (error && (!data || !pdfChecked)) return <div className="p-4"><PortalError message={error} onRetry={() => void load()} /><Link className="mt-3 inline-block text-sm underline" to="/agency/assessments">Back to my assessments</Link></div>;
+  if (error && (!data || !pdfChecked)) return <div className="p-4"><PortalError message={error} onRetry={() => void load()} />{onClose ? <button type="button" className="mt-3 inline-block text-sm underline" onClick={onClose}>Back to my assessments</button> : <Link className="mt-3 inline-block text-sm underline" to="/agency/assessments">Back to my assessments</Link>}</div>;
   if (!data || !attempt || !pdfChecked) return <PortalLoading label="Loading the assessment…" />;
 
   const unitCode = data.assignment.unitCode ?? "";
@@ -153,7 +155,8 @@ export default function StudentAssessmentPage() {
   if (!pdfTpl) return <div className="mx-auto max-w-3xl px-0 sm:px-2" data-testid="no-workbook">
     {topBar}
     <PortalError message="This assessment has no workbook PDF yet. Ask your trainer." />
-    <Link className="mt-3 inline-block text-sm font-semibold text-primary-700 hover:underline" to="/agency/assessments">← All assessments</Link>
+    {onClose ? <button type="button" className="mt-3 inline-block text-sm font-semibold text-primary-700 hover:underline" onClick={onClose}>← All assessments</button>
+      : <Link className="mt-3 inline-block text-sm font-semibold text-primary-700 hover:underline" to="/agency/assessments">← All assessments</Link>}
   </div>;
 
   /* ---------------- a submitted attempt (or an earlier one, ?results=): the result on the workbook ---------------- */

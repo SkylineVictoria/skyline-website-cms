@@ -8,7 +8,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ### PORTAL-MENU-SPLIT (frontend; owner: "change the name of My record to My Qualification; Profile, Fees and Attendance on the menu"; released from the session that ran out of usage, owner: "push it to main")
 - Commit 91cae8f0 (frontend only, no migration, no function): portal menu My Qualification / My Profile / My fees / My attendance; new pages /agency/fees and /agency/attendance; My study plan off the menu (/agency/study-plan opens My Qualification); old My record tab links (?tab=profile / fees / progress) open the new pages.
-- Checks: type-check, lint, build, offline test:* (11), AVETMISS gate PASS; business rules PASS on an LF checkout (fails on a Windows CRLF checkout only: the rule-policy regex ends with $ before ). Browser check NOT RUN.
+- Checks: type-check, lint, build, offline test:* (11), AVETMISS gate PASS; business rules PASS on an LF checkout (fails on a Windows CRLF checkout only: the rule-policy regex ends with $ before ). Browser check NOT RUN.
 - Not released (still uncommitted in the VSCode working folder): DEFERRAL-VIEW-SPEED (migration file 20261204250000_deferral_view_speed, NOT applied hosted; its version now clashes with the applied 20261204250000_assessment_dates_follow_placement, so it needs a new version above it) with MissedClassesBox, DeferralRequestsCard, UnitDailyClasses and the My Qualification missed-classes box; untracked AssessmentWindow.tsx / assessmentWindows.ts and 20261127235937_application_delete_guards.sql (not this release).
 
 ### ASM-DATES-PLACEMENT + ASSESSMENT-PANEL (owner: "Build both tasks as proposed"; "Before release": guard proof, moves, My Learning; "go ahead and push to main")

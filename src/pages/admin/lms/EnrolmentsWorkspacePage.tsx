@@ -979,15 +979,45 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const dayAfter = (d: string) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toLocaleDateString("en-CA"); };
   // a prerequisite unit moved to the run of the cycle chosen in its drop-down
   // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
+  // PREREQ-PUSHES-CYCLE (owner, 2026-12-04: "If I change date in prereq batch it must push 1st cycle calender after prereq"): moving the
+  // prerequisite to another week moves, with it, every regular unit of the student that would start on or before the new prerequisite end
+  // to that unit's next run in the master calendar after it (its batch starting that day); units already after it stay where they are.
+  // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
+  const optionAt = async (unitId: string, from: string, start: string) => {
+    const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: unitId, p_from: from });
+    if (e) throw new Error(e.message);
+    return ((data as { options?: BatchOption[] } | null)?.options ?? []).find((x) => x.start === start && !x.current) ?? null;
+  };
   const moveToCycle = async (u: { unitId: string; code: string }, c: { start: string; end: string; cycle: number | null }) => {
+    // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
+    const follow = cal.units.filter((x) => x.unitId !== u.unitId && !preUnits.has(x.unitId) && x.state !== "finished" && (!x.start || x.start <= c.end))
+      .map((x) => ({ u: x, run: (master[x.unitId] ?? []).find((r) => r.start > c.end) ?? null }));
+    if (!window.confirm(`Move ${u.code} to the prerequisite run ${fmtD(c.start)} – ${fmtD(c.end)}?`
+      + (follow.length ? `\n\n${follow.length} regular unit${follow.length === 1 ? "" : "s"} that would start before it ends move to their next run in the master calendar after ${fmtD(c.end)}.` : ""))) return;
     setBusy(true); setError("");
-    // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
-    const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: u.unitId, p_from: c.start });
+    const problems: string[] = [];
+    let moved = 0;
+    try {
+      const o = await optionAt(u.unitId, c.start, c.start);
+      if (!o) throw new Error(`There is no prerequisite batch for ${u.code} on ${fmtD(c.start)} yet.`);
+      // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
+      const { error: e } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: o.unitBatchId, p_reason: `Prerequisite moved to ${fmtD(c.start)} from the enrolment calendar`, p_override: false });
+      if (e) throw new Error(e.message);
+      // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
+      for (const { u: x, run } of follow) {
+        if (!run) { problems.push(`${x.code}: no run after ${fmtD(c.end)} in the master calendar`); continue; }
+        try {
+          const ox = await optionAt(x.unitId, run.start, run.start);
+          if (!ox) { problems.push(`${x.code}: no batch on ${fmtD(run.start)}`); continue; }
+        // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
+          const { error: ex } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: ox.unitBatchId, p_reason: `Follows the prerequisite (ends ${fmtD(c.end)})`, p_override: false });
+          if (ex) problems.push(`${x.code}: ${ex.message}`); else moved++;
+        } catch (err) { problems.push(`${x.code}: ${err instanceof Error ? err.message : String(err)}`); }
+      }
+    } catch (err) { setBusy(false); setError(err instanceof Error ? err.message : String(err)); return; }
     setBusy(false);
-    if (e) { setError(e.message); return; }
-    const o = ((data as { options?: BatchOption[] } | null)?.options ?? []).find((x) => x.start === c.start && !x.current);
-    if (!o) { setError(`There is no prerequisite batch for ${u.code} on ${fmtD(c.start)} yet.`); return; }
-    await moveTo(u.code, o);
+    if (problems.length) setError(`Not moved: ${problems.join("; ")}.`);
+    onChanged(`${u.code} moved to ${fmtD(c.start)} – ${fmtD(c.end)}${follow.length ? `; ${moved} of ${follow.length} regular units moved after it` : ""}.`);
   };
   const moveNext = async (u: { unitId: string; code: string; start: string | null; end: string | null; nextStart: string | null; nextEnd: string | null }) => {
     const n = nextRun(u);

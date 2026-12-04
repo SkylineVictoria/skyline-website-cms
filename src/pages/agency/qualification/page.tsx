@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, PortalModal } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
+import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/MissedClassesBox";
 import { deferralReturnOptions, DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, qualificationTone, returnOptionLabel, type PortalQualification, type ReturnOption } from "@/lib/qualification";
 
 type MyQualification = PortalQualification & { type: string };
@@ -158,6 +159,8 @@ function RequestDeferral({ q, reasons, onClose, onDone }: { q: MyQualification; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const picked = reasons.find((r) => r.label === reason);
+  // DEFERRAL-VIEW-SPEED (owner, 2026-12-04): the days away and the classes each unit would miss, as the admin sees them
+  const { missed, loading: missedLoading } = useDeferralMissed(q.id, from, back, "student");
   const ready = Boolean(picked && (!picked.isOther || note.trim()) && from && back && back > from);
   const send = async () => {
     if (!ready || busy) return;
@@ -185,6 +188,7 @@ function RequestDeferral({ q, reasons, onClose, onDone }: { q: MyQualification; 
               <option value="">{returns === null ? "Loading…" : returns.length ? "Choose the unit to come back to" : "No unit starts after that date"}</option>
               {(returns ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</select></div>
         </div>
+        <MissedClassesBox from={from} to={back} missed={missed} loading={missedLoading} student />
         <div><label className={LABEL} htmlFor="my-deferral-note">{picked?.isOther ? "What is the reason?" : "Anything else (optional)"}</label>
           <textarea id="my-deferral-note" rows={3} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
         {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}

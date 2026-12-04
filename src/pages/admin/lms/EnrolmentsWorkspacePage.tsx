@@ -357,6 +357,9 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   ] : [];
   const unitsDone = extra?.units.filter((u) => u.status === "completed" || u.status === "recognised").length ?? row?.unitsDone ?? 0;
   const unitsTotal = extra?.units.length ?? row?.unitsTotal ?? 0;
+  // DEFERRAL-VIEW-SPEED (owner, 2026-12-04: "while My qualification loads show a loader, then open the page when it is ready")
+  if (student && !q) return error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+    : <LoadingState variant="panel" rows={6} label="Loading your qualification" />;
   return (
     <section data-testid="qualification-detail" aria-label={`Enrolment of ${studentName}`} className="overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm">
       {/* ENROLMENT-VIEW (owner, 2026-12-01): a header card with the key facts, the one next step as the main button, the rest under More actions. */}

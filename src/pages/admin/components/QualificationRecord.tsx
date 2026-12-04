@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
+import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/MissedClassesBox";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
   addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
@@ -90,6 +91,9 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
   // Admin / RTO Manager defers the student here (the request is recorded and approved in one step, so the dates are checked the same way).
   // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value.
   const direct = !pending && q.canChange;
+  // DEFERRAL-VIEW-SPEED (owner, 2026-12-04): the days away and the classes each unit would miss, for the request and for the decision (Admins)
+  const missedFrom = pending ? pending.effectiveOn : effectiveOn, missedTo = pending ? pending.resumeDate : resumeDate;
+  const { missed, loading: missedLoading } = useDeferralMissed(q.id, missedFrom, missedTo, "admin", Boolean(requests && q.canChange));
   // DEFERRAL-RETURN-AT-UNIT-START (owner, 2026-12-04): "Back on" is a day one of the student's units starts (the database refuses others)
   const [returns, setReturns] = useState<ReturnOption[] | null>(null);
   useEffect(() => {
@@ -153,6 +157,7 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
           <dt className="text-xs font-semibold">Reason</dt><dd>{pending.reason}</dd>
           {pending.note ? <><dt className="text-xs font-semibold">Note</dt><dd className="whitespace-pre-wrap">{pending.note}</dd></> : null}
         </dl>
+        {q.canChange ? <MissedClassesBox from={missedFrom} to={missedTo} missed={missed} loading={missedLoading} /> : null}
         {q.canChange ? <>
           <div className="flex gap-2" role="radiogroup" aria-label="Decision">
             {([[true, "Deferral approved", "border-emerald-400 bg-emerald-50 text-emerald-900"], [false, "Deferral rejected", "border-red-400 bg-red-50 text-red-900"]] as const).map(([v, label, tone]) =>
@@ -178,6 +183,7 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
               {(returns ?? []).map((o) => <option key={o.date} value={o.date}>{returnOptionLabel(o)}</option>)}</select></div>
         </div>
         {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+        {q.canChange && !problems.length ? <MissedClassesBox from={missedFrom} to={missedTo} missed={missed} loading={missedLoading} /> : null}
         <div><label className={LABEL} htmlFor="deferral-request-note">{reason?.isOther ? "What is the reason?" : "Note (optional)"}</label>
           <textarea id="deferral-request-note" className={INPUT} rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></div>
         <div><label className={LABEL} htmlFor="deferral-evidence">Evidence (optional, staff only)</label>

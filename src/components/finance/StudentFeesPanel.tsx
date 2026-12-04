@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { InvoiceEditorModal, InvoicePaymentModal } from "@/components/finance/InvoiceEditor";
@@ -10,7 +11,7 @@ import { INVOICE_STATUS, studentInvoices, type Invoice, type InvoiceTotals } fro
 const day = (value: string | null) => (value ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { dateStyle: "medium" }) : "—");
 
 /** One invoice: number, dates, status, items and payments. Used by the student's Fees tab and Finance › Invoices. */
-export function InvoiceCard({ invoice, showStudent = false, onChanged }: { invoice: Invoice; showStudent?: boolean; onChanged?: () => void }) {
+export function InvoiceCard({ invoice, showStudent = false, onChanged, forStudent = false }: { invoice: Invoice; showStudent?: boolean; onChanged?: () => void; /** The student portal: no staff notes. */ forStudent?: boolean }) {
   const s = INVOICE_STATUS[invoice.status];
   const [editing, setEditing] = useState(false); const [paying, setPaying] = useState(false); const [error, setError] = useState("");
   const toggleVoid = async () => {
@@ -46,33 +47,39 @@ export function InvoiceCard({ invoice, showStudent = false, onChanged }: { invoi
       {invoice.status !== "void" && invoice.balanceCents > 0 ? <Button size="sm" icon="ri-bank-card-line" onClick={() => setPaying(true)} data-testid="invoice-record-payment">Record payment</Button> : null}
       {invoice.status !== "void" ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setEditing(true)}>Edit</Button> : null}
       <Button size="sm" variant="outline" onClick={() => void toggleVoid()}>{invoice.status === "void" ? "Restore" : "Void"}</Button>
-    </div> : invoice.source === "axcelerate" ? <p className="mt-3 text-xs text-foreground-500">Read only: change it or record payments in aXcelerate; Refresh from aXcelerate brings them.</p> : null}
+    </div> : invoice.source === "axcelerate" && !forStudent ? <p className="mt-3 text-xs text-foreground-500">Read only: change it or record payments in aXcelerate; Refresh from aXcelerate brings them.</p> : null}
     {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
     {onChanged ? <><InvoiceEditorModal open={editing} invoice={invoice} onClose={() => setEditing(false)} onSaved={onChanged} />
       <InvoicePaymentModal open={paying} invoice={invoice} onClose={() => setPaying(false)} onSaved={onChanged} /></> : null}
   </Card>;
 }
 
-/** The student page's Fees tab: every invoice of the student with totals (admins). */
-export default function StudentFeesPanel({ studentId }: { studentId: string }) {
+/** The student page's Fees tab: every invoice of the student with totals (admins). PORTAL-MY-RECORD (owner, 2026-12-04): with `mine` it is the
+ * student's own Fees tab in the portal (portal_my_fees), read-only. */
+export default function StudentFeesPanel({ studentId, mine = false }: { studentId?: string; mine?: boolean }) {
   const [data, setData] = useState<{ invoices: Invoice[]; totals: InvoiceTotals } | null>(null);
   const [error, setError] = useState(""); const [adding, setAdding] = useState(false);
   const load = useCallback(() => {
-    studentInvoices(studentId).then(setData).catch((e) => setError(e instanceof Error ? e.message : "The fees could not be loaded."));
-  }, [studentId]);
+    const fail = (e: unknown) => setError(e instanceof Error ? e.message : "The fees could not be loaded.");
+    if (mine) {
+      void supabase.rpc("portal_my_fees").then(({ data: d, error: e }) => { if (e) fail(e); else setData(d as { invoices: Invoice[]; totals: InvoiceTotals }); });
+      return;
+    }
+    if (studentId) studentInvoices(studentId).then(setData).catch(fail);
+  }, [studentId, mine]);
   useEffect(() => { load(); }, [load]);
   if (error) return <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error === "Admins only" ? "Only administrators can see a student's fees." : error}</p>;
   if (!data) return <LoadingState variant="panel" label="Loading fees" />;
   const t = data.totals;
   return <div className="space-y-4" data-testid="student-fees">
-    <div className="flex justify-end"><Button icon="ri-add-line" onClick={() => setAdding(true)} data-testid="student-fees-new-invoice">New invoice</Button></div>
-    <InvoiceEditorModal open={adding} studentId={studentId} onClose={() => setAdding(false)} onSaved={load} />
+    {!mine && studentId ? <><div className="flex justify-end"><Button icon="ri-add-line" onClick={() => setAdding(true)} data-testid="student-fees-new-invoice">New invoice</Button></div>
+    <InvoiceEditorModal open={adding} studentId={studentId} onClose={() => setAdding(false)} onSaved={load} /></> : null}
     <div className="grid gap-3 sm:grid-cols-4">
       {[["Invoiced", t.totalCents], ["Paid", t.paidCents], ["Balance", t.balanceCents], ["Overdue", t.overdueCents]].map(([label, cents]) =>
         <div key={label as string} className="rounded-lg border border-background-300 bg-background-50 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label}</p>
           <p className={`mt-1 text-xl font-bold ${label === "Overdue" && (cents as number) > 0 ? "text-red-700" : "text-foreground-950"}`}>{formatMoney(cents as number, "AUD")}</p></div>)}
     </div>
-    {data.invoices.length ? data.invoices.map((i) => <InvoiceCard key={`${i.id}:${i.paidCents}:${i.status}:${i.totalCents}`} invoice={i} onChanged={load} />)
-      : <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">No invoices yet. Add one with New invoice, or bring them from aXcelerate with Refresh from aXcelerate.</p>}
+    {data.invoices.length ? data.invoices.map((i) => <InvoiceCard key={`${i.id}:${i.paidCents}:${i.status}:${i.totalCents}`} invoice={i} onChanged={mine ? undefined : load} forStudent={mine} />)
+      : <p className="rounded-lg border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">{mine ? "No invoices yet." : "No invoices yet. Add one with New invoice, or bring them from aXcelerate with Refresh from aXcelerate."}</p>}
   </div>;
 }

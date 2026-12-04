@@ -1855,7 +1855,7 @@ select is((select dates_source from public.asm_assignments where id = pg_temp.as
 select is((select to_char(assigned_start_date, 'YYYY-MM-DD') || '|' || to_char(assigned_end_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'),
   to_char(current_date + 30, 'YYYY-MM-DD') || '|' || to_char(current_date + 36, 'YYYY-MM-DD'), 'PLACEMENT the Skyline student''s unit row has the week''s dates');
 select is(pg_temp.win('e5000000-0000-0000-0000-000000000024'), pg_temp.day(30, '00:00') || '|' || pg_temp.day(36, '23:59'), 'PLACEMENT an aXcelerate-linked student gets their placement''s dates');
-select ok(not exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000024'), 'PLACEMENT no unit enrolment is created for an aXcelerate-linked student');
+select ok(exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000024'), 'PLACEMENT an aXcelerate-linked student also gets the unit enrolment from the placement (IMPORTED-UNIT-STATUS)');
 select is(pg_temp.notes('e5000000-0000-0000-0000-000000000022', 'published'), 1::bigint, 'PLACEMENT a brand-new assignment notifies once ("New assessment")');
 -- MOVE: Mo leaves week 1 for week 2 (release, then a new placement): the unit row follows (same four conditions), logged as a placement change
 select is((select to_char(assigned_start_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000025' and unit_id = 'unit-asm-1'), to_char(current_date + 30, 'YYYY-MM-DD'), 'MOVE Mo starts on week 1''s dates');
@@ -1898,7 +1898,7 @@ select pg_temp.put('ext0', pg_temp.notes('e5000000-0000-0000-0000-000000000022',
 update public.intake_batch_units set start_date = current_date + 27 where id = pg_temp.v('w1');
 select is(pg_temp.win('e5000000-0000-0000-0000-000000000022'), pg_temp.day(27, '00:00') || '|' || pg_temp.day(36, '23:59'), 'BATCH-DATE a batch week''s date change moves the assessment');
 select is(pg_temp.win('e5000000-0000-0000-0000-000000000024'), pg_temp.day(27, '00:00') || '|' || pg_temp.day(36, '23:59'), 'BATCH-DATE ...for an aXcelerate-linked student too');
-select ok(not exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000024'), 'BATCH-DATE still no unit enrolment for the aXcelerate-linked student');
+select ok(exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000024'), 'BATCH-DATE the aXcelerate-linked student keeps their unit enrolment (IMPORTED-UNIT-STATUS)');
 select is((select to_char(assigned_start_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'),
   to_char(current_date + 27, 'YYYY-MM-DD'), 'BATCH-DATE the unit row follows (no outcome, dates the week''s, not started, not in a locked report)');
 select ok(exists (select 1 from public.avetmiss_unit_date_changes where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1' and applied and cause = 'batch date change'

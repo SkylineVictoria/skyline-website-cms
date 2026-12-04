@@ -8,7 +8,7 @@ import { useState } from "react";
 import type { AssessmentWindowItem } from "./assessmentWindows";
 import { Button, Field, Modal, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { fromLocalInput, toLocalInput } from "@/lib/assessment/api";
-import { qualOverride } from "@/pages/admin/lib/assessments";
+import { qualOverride, qualOverrideClear } from "@/pages/admin/lib/assessments";
 
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }) : "");
 const isoDay = (iso: string | null) => (iso ? toLocalInput(iso).slice(0, 10) : "");
@@ -26,7 +26,8 @@ export function AssessmentWindowCell({ items, studentId, studentName, unitStart,
       return <div key={w.assessmentId} className="rounded-md border border-background-200 bg-white px-1.5 py-1 text-[11px] leading-tight">
         {items.length > 1 ? <span className="block truncate font-semibold text-foreground-800" title={w.title}>{w.title}</span> : null}
         {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
-        {w.opensAt && w.dueAt ? <span className="block whitespace-nowrap text-foreground-700">{open ? "Open " : "Opens "}{day(w.opensAt)} – {day(w.dueAt)}</span>
+        {w.opensAt && w.dueAt ? <span className="block whitespace-nowrap text-foreground-700">Start {day(w.opensAt)} · End {day(w.dueAt)}
+            <span className={`ml-1 rounded px-1 text-[10px] font-semibold uppercase ${open ? "bg-green-100 text-green-800" : now < new Date(w.opensAt).getTime() ? "bg-background-100 text-foreground-600" : "bg-red-50 text-red-700"}`}>{open ? "Open" : now < new Date(w.opensAt).getTime() ? "Not open yet" : "Closed"}</span></span>
           : <span className="block text-foreground-500">No dates yet</span>}
         {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
         {w.lateUntil && w.dueAt && w.lateUntil !== w.dueAt ? <span className="block text-foreground-500">Late until {day(w.lateUntil)}</span> : null}
@@ -48,6 +49,14 @@ function ChangeDatesDialog({ item, studentId, studentName, unitStart, unitEnd, o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const ready = Boolean(from && due && due >= from && reason.trim().length >= 3);
+  // ASM-WINDOW: a changed period can go back to following the unit's dates (asm_qual_override_clear, logged with the reason)
+  // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value.
+  const reset = async () => {
+    if (reason.trim().length < 3 || busy) return;
+    setBusy(true); setError("");
+    try { await qualOverrideClear({ assessmentId: item.assessmentId, studentId, reason: reason.trim() }); onDone(); }
+    catch (e) { setError(e instanceof Error ? e.message : "The dates were not reset."); setBusy(false); }
+  };
   const save = async () => {
     if (!ready || busy) return;
     setBusy(true); setError("");
@@ -58,14 +67,16 @@ function ChangeDatesDialog({ item, studentId, studentName, unitStart, unitEnd, o
     } catch (e) { setError(e instanceof Error ? e.message : "The dates were not saved."); setBusy(false); }
   };
   return <Modal open title={`Assessment dates: ${studentName}`} onClose={onClose}
-    footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button disabled={!ready || busy} onClick={() => void save()} data-testid="assessment-window-save">{busy ? "Saving…" : "Save dates"}</Button></>}>
+    footer={<>{item.override ? <Button variant="outline" disabled={busy || reason.trim().length < 3} onClick={() => void reset()} data-testid="assessment-window-reset"
+      title="Write a reason first">Back to the unit dates</Button> : null}<Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button disabled={!ready || busy} onClick={() => void save()} data-testid="assessment-window-save">{busy ? "Saving…" : "Save dates"}</Button></>}>
     <div className="space-y-3 text-sm" data-testid="assessment-window-dialog">
       <p className="font-semibold text-foreground-900">{item.title}</p>
       <p className="text-foreground-700">{unitStart ? <>Unit dates: <b>{day(`${unitStart}T00:00:00+11:00`)} – {day(`${unitEnd}T00:00:00+11:00`)}</b>. </> : null}
-        The assessment is open to this student from the first day to the due day (Melbourne time). New dates apply to this student only.</p>
+      {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
+        The assessment is open to this student from the start date to the end date (Melbourne time): before it they can't open it, after it they can't submit. By default it follows the unit's start and end. New dates apply to this student only.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Opens on"><TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="assessment-window-from" /></Field>
-        <Field label="Due on (end of day)"><TextInput type="date" value={due} min={from || undefined} onChange={(e) => setDue(e.target.value)} data-testid="assessment-window-due" /></Field>
+        <Field label="Start date (opens)"><TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} data-testid="assessment-window-from" /></Field>
+        <Field label="End date (due, end of day)"><TextInput type="date" value={due} min={from || undefined} onChange={(e) => setDue(e.target.value)} data-testid="assessment-window-due" /></Field>
       </div>
       {unitEnd && due && due > unitEnd ? <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">Extended past the unit end ({day(`${unitEnd}T00:00:00+11:00`)}).</p> : null}
       {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}

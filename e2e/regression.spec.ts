@@ -1682,14 +1682,19 @@ test("unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refu
     { name: "ZZ Week 4.pdf", mimeType: "application/pdf", buffer: PDF },
     { name: "ZZ Week 5.pdf", mimeType: "application/pdf", buffer: PDF },
     { name: "ZZ Fake.pdf", mimeType: "application/pdf", buffer: fake },
+    { name: "ZZ Marking Guide.pdf", mimeType: "application/pdf", buffer: PDF },
   ]);
-  await expect(uploader.getByTestId("uploader-row")).toHaveCount(6);
+  await expect(uploader.getByTestId("uploader-row")).toHaveCount(7);
+  // UPLOAD-REVIEW: each file gets the folder the rules suggest (the marking guide: Assessor Resources), with the reason.
+  await expect(selectOf(uploader.getByTestId("uploader-row").filter({ hasText: "ZZ Marking Guide" }).getByTestId("uploader-row-category"))).toHaveValue("assessor");
+  await expect(selectOf(uploader.getByTestId("uploader-row").filter({ hasText: "ZZ Week 4" }).getByTestId("uploader-row-category"))).toHaveValue("learning");
   await expect(uploader.getByTestId("uploader-skipped")).toContainText("Hidden or system file");
   await uploader.getByTestId("uploader-save").click();
-  await expect(uploader.getByTestId("uploader-summary")).toContainText("5 added", { timeout: 60_000 });
+  await expect(uploader.getByTestId("uploader-summary")).toContainText("6 added", { timeout: 60_000 });
   await expect(uploader.getByTestId("uploader-row").filter({ hasText: "not a real .pdf" })).toHaveCount(1);
   await shot(page, "unit-uploads-results");
   expect(sql(`select string_agg(title, ',' order by sort) from public.unit_contents where unit_id = '${unitId}' and title like 'ZZ Week%'`)).toBe("ZZ Week 1,ZZ Week 2,ZZ Week 3,ZZ Week 4,ZZ Week 5");
+  expect(sql(`select title || ':' || visible_to_students from public.unit_contents where unit_id = '${unitId}' and title like '%Marking%'`)).toBe("Assessor Resources: ZZ Marking Guide:false");
 
   const client = await signedInClient(admin.email);
   const token = (await client.auth.getSession()).data.session?.access_token ?? "";
@@ -1721,5 +1726,76 @@ test("unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refu
   const direct = await client.storage.from("unit-content").upload(`${unitId}/ZZ-direct.pdf`, new Blob([PDF], { type: "application/pdf" }));
   expect(direct.error, "a direct upload to unit-content is refused").not.toBeNull();
   expect(sql(`select count(*) from public.unit_contents where unit_id = '${unitId}' and title like 'ZZ refused%'`)).toBe("0");
-  expect(sql(`select count(*) from storage.objects where bucket_id = 'unit-content' and name like '${unitId}/%ZZ-%' and name not like '%outcome-evidence%'`)).toBe("5");
+  expect(sql(`select count(*) from storage.objects where bucket_id = 'unit-content' and name like '${unitId}/%ZZ-%' and name not like '%outcome-evidence%'`)).toBe("6");
+});
+
+// UPLOAD-REVIEW (owner 2026-12-04): AI Bulk Upload files nothing by itself. The review table shows the folder the rules suggest, the units in
+// every course that has the unit (untick a course), and "Show to students" ticked only for Learning Materials / Self-Assessment; Confirm files
+// them. The unit's list then shows each file's visibility, with one-click Show / Hide and Move to, all logged.
+test("upload review: suggested folders, units per course, Show to students, then visibility labels, one-click show / hide and move", async ({ page }) => {
+  test.setTimeout(120_000);
+  const tag = Date.now().toString(36).toUpperCase();
+  const low = tag.toLowerCase(), code = `ZZRV${tag}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values
+      ('course-zz-review1-${low}', 'course-zz-review1-${low}', 'ZZR1${tag}', 'ZZ Review One ${tag}', 'Draft', 'Face to Face', '0403', '331212', 'Certificate III'),
+      ('course-zz-review2-${low}', 'course-zz-review2-${low}', 'ZZR2${tag}', 'ZZ Review Two ${tag}', 'Draft', 'Face to Face', '0403', '331212', 'Certificate III');
+    insert into public.cms_course_units(id, course_id, code, name) values ('unit-zz-review1-${low}', 'course-zz-review1-${low}', '${code}', 'ZZ review unit'),
+      ('unit-zz-review2-${low}', 'course-zz-review2-${low}', '${code}', 'ZZ review unit');`);
+  const admin = await createAdmin("review");
+  const job = sql(`insert into public.lms_resource_imports(tenant_id, created_by) values (public.tenant_current(), '${admin.id}') returning id`).split("\n")[0];
+  const file = (n: number, name: string, folder: string, category: string, confidentiality: string) => `('${job}', '${name}', 'ZZ pack.zip/${folder}/${name}', '${job}/${n}', 100, 'pdf', 'review', 'sha-zz-${low}-${n}',
+    jsonb_build_object('title', '${name}', 'category', '${category}', 'confidentiality', '${confidentiality}', 'unitCode', '${code}', 'courseCode', null, 'confidence', 97))`;
+  sql(`insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
+    ${file(1, "ZZ Learner Workbook.pdf", "Student", "learning", "student_safe")}, ${file(2, "ZZ Student Assessment Pack.pdf", "Student", "assessment", "mixed")},
+    ${file(3, "ZZ Assessment Benchmarks.pdf", "Assessor", "assessor", "assessor_only")}, ${file(4, "ZZ Assessment Instructions.pdf", "Student", "assessment", "student_safe")}`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/lms/units");
+  await page.getByRole("button", { name: "AI Bulk Upload" }).first().click();
+  const review = page.getByTestId("upload-review");
+  const row = (name: string) => review.getByTestId("upload-review-row").filter({ hasText: name }).filter({ hasText: `names unit ${code}` });
+  await expect(row("ZZ Learner Workbook")).toHaveCount(1, { timeout: 30_000 });
+  await expect(selectOf(row("ZZ Learner Workbook").getByTestId("upload-review-folder"))).toHaveValue("learning");
+  await expect(selectOf(row("ZZ Student Assessment Pack").getByTestId("upload-review-folder"))).toHaveValue("assessment");
+  await expect(selectOf(row("ZZ Assessment Benchmarks").getByTestId("upload-review-folder"))).toHaveValue("assessor");
+  await expect(selectOf(row("ZZ Assessment Instructions").getByTestId("upload-review-folder"))).toHaveValue("learning");
+  await expect(row("ZZ Assessment Instructions")).toContainText("Check category");
+  await expect(row("ZZ Learner Workbook").getByTestId("upload-review-visible")).toBeChecked();
+  await expect(row("ZZ Assessment Instructions").getByTestId("upload-review-visible")).toBeChecked();
+  await expect(row("ZZ Student Assessment Pack").getByTestId("upload-review-visible")).toBeDisabled();
+  await expect(row("ZZ Student Assessment Pack").getByTestId("upload-review-visible")).not.toBeChecked();
+  await expect(row("ZZ Assessment Benchmarks").getByTestId("upload-review-visible")).toBeDisabled();
+  // Every course with the unit is ticked; the workbook stays out of the second course.
+  await expect(row("ZZ Learner Workbook").getByLabel(`${code} in ZZR2${tag} for ZZ Learner Workbook.pdf`)).toBeChecked();
+  await row("ZZ Learner Workbook").getByLabel(`${code} in ZZR2${tag} for ZZ Learner Workbook.pdf`).uncheck();
+  await row("ZZ Learner Workbook").scrollIntoViewIfNeeded();
+  await shot(page, "upload-review");
+  expect(sql(`select count(*) from public.lms_unit_resources where file_id in (select id from public.lms_resource_import_files where import_id = '${job}')`), "nothing saved before Confirm").toBe("0");
+  // Confirm files every row in the review table; only ours are checked here.
+  await page.getByTestId("upload-review-confirm").click();
+  await expect(row("ZZ Learner Workbook")).toHaveCount(0, { timeout: 30_000 });
+  const filed = () => sql(`select string_agg(f.name || '@' || c.code || ':' || r.category || ':' || r.audience || ':' || (r.published_at is not null), ',' order by f.name, c.code)
+    from public.lms_unit_resources r join public.lms_resource_import_files f on f.id = r.file_id join public.cms_course_units u on u.id = r.unit_id
+    join public.cms_courses c on c.id = u.course_id where f.import_id = '${job}'`);
+  expect(filed()).toBe([
+    `ZZ Assessment Benchmarks.pdf@ZZR1${tag}:assessor:assessor:false`, `ZZ Assessment Benchmarks.pdf@ZZR2${tag}:assessor:assessor:false`,
+    `ZZ Assessment Instructions.pdf@ZZR1${tag}:learning:student_staff:true`, `ZZ Assessment Instructions.pdf@ZZR2${tag}:learning:student_staff:true`,
+    `ZZ Learner Workbook.pdf@ZZR1${tag}:learning:student_staff:true`,
+    `ZZ Student Assessment Pack.pdf@ZZR1${tag}:assessment:assessor:false`, `ZZ Student Assessment Pack.pdf@ZZR2${tag}:assessment:assessor:false`,
+  ].join(","));
+
+  // The unit's list: a visibility label per file, one-click Hide / Show and Move to, each logged with who did it.
+  await page.goto(`/admin/lms/units?course=course-zz-review1-${low}&unit=unit-zz-review1-${low}`);
+  const item = (name: string) => page.locator("tr").filter({ hasText: name });
+  await expect(item("ZZ Learner Workbook").getByTestId("unit-item-visibility")).toHaveText("Visible to students", { timeout: 30_000 });
+  await item("ZZ Learner Workbook").getByTestId("unit-item-show").click();
+  await expect(item("ZZ Learner Workbook").getByTestId("unit-item-visibility")).toHaveText("Hidden from students");
+  await item("ZZ Learner Workbook").getByTestId("unit-item-show").click();
+  await expect(item("ZZ Learner Workbook").getByTestId("unit-item-visibility")).toHaveText("Visible to students");
+  await shot(page, "unit-visibility-labels");
+  await choose(item("ZZ Assessment Instructions").getByTestId("unit-item-move"), "self_assessment");
+  await expect(item("ZZ Assessment Instructions")).toHaveCount(0);
+  expect(filed()).toContain(`ZZ Assessment Instructions.pdf@ZZR1${tag}:self_assessment:student_staff:true`);
+  expect(sql(`select string_agg(a.action, ',' order by a.created_at) from public.lms_resource_audit a join public.lms_resource_import_files f on f.id = a.file_id
+    where f.import_id = '${job}' and a.actor = '${admin.id}' and a.action in ('hide','show','move')`)).toBe("hide,show,move");
 });

@@ -4,7 +4,7 @@ import { asmAdmin, type AssessmentDetail, type AssessmentRow } from "@/pages/adm
 import AssessmentPanel from "@/pages/admin/assessments/AssessmentPanel";
 import NewAssessmentDialog from "@/pages/admin/assessments/NewAssessmentDialog";
 import { accessLabels, bulkAdmin, categories, categoryLabel, categoryTitle, downloadResource, fitsPolicy, inProgress, listResources, relativePath,
-  sendImportFiles, splitCategoryTitle, type BulkPolicy, type Category, type ImportFile, type Resource } from "@/pages/admin/lib/bulkResources";
+  sendImportFiles, splitCategoryTitle, studentFolder, visibilityOf, type BulkPolicy, type Category, type ImportFile, type Resource } from "@/pages/admin/lib/bulkResources";
 
 import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -37,7 +37,7 @@ function uploadOutcome(file: ImportFile, policy: BulkPolicy | null): { text: str
   if (file.state === "rejected") return { text: file.failure ?? "Not a unit resource", tone: "text-red-800 dark:text-red-300" };
   if (file.state === "excluded") return { text: file.failure ?? "Excluded", tone: "text-foreground-600" };
   if (file.state === "failed") return { text: file.failure ?? "Could not be read", tone: "text-red-800 dark:text-red-300" };
-  if (file.state === "review") return { text: file.result?.unitCode ? `Needs your check: it names unit ${file.result.unitCode} (${read})` : `Needs your check (${read || "not sure"})`, tone: "text-amber-800 dark:text-amber-300" };
+  if (file.state === "review") return { text: `Ready for your review${file.result?.unitCode ? `: it names unit ${file.result.unitCode}` : ""} (AI: ${read || "not sure"})`, tone: "text-amber-800 dark:text-amber-300" };
   if (file.state === "extracted") return { text: "Unpacked", tone: "text-foreground-600" };
   return { text: file.state === "uploading" ? "Uploading…" : "AI is reading it…", tone: "text-foreground-600" };
 }
@@ -85,6 +85,21 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       if (r1.error || r2.error) throw new Error((r1.error ?? r2.error)!.message);
       await loadDocs();
     } catch (e) { setError(e instanceof Error ? e.message : "The order could not be saved."); }
+    finally { setBusy(false); }
+  };
+  // UPLOAD-REVIEW (owner, 2026-12-04): one click "Show to students" / "Hide from students" and "Move to" another folder in the list.
+  // Only Learning Materials and Self-Assessment are ever shown to students.
+  const updateDoc = async (doc: UnitDoc, patch: { category?: Category; visible?: boolean }) => {
+    const parts = splitCategoryTitle(doc.title, policy);
+    const category = patch.category ?? parts.category;
+    setBusy(true); setError("");
+    try {
+      // rule-policy: technical upload-review A plain unit document moves folder through its title prefix; only Learning Materials / Self-Assessment stay visible.
+      const { error } = await supabase.from("unit_contents").update({ title: categoryTitle(category, parts.title, policy),
+        visible_to_students: studentFolder(category) && (patch.visible ?? doc.visible_to_students) }).eq("id", doc.id);
+      if (error) throw new Error(error.message);
+      await loadDocs();
+    } catch (e) { setError(e instanceof Error ? e.message : "The document could not be saved."); }
     finally { setBusy(false); }
   };
   const deleteDoc = async (doc: UnitDoc) => {
@@ -234,7 +249,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
         <AiReadingProgress key={job || "new"} rows={uploads} sending={sending} leaveHint="leave this page" />
         {/* // rule-policy: technical lms-upload-outcome The Done line shows once every file is uploaded and read. */}
         {!sending && !reading && <p className="text-sm font-semibold" role="status">
-          Done: {filedCount} filed{rejected > 0 && ` · ${rejected} rejected`}{toReview > 0 && ` · ${toReview} to check`}
+          Done: {toReview} ready for review{filedCount > 0 && ` · ${filedCount} saved`}{rejected > 0 && ` · ${rejected} rejected`}
         </p>}
         <ul className="max-h-56 space-y-1 overflow-auto text-xs">
           {uploadLines.map(file => {
@@ -243,10 +258,10 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           })}
           {refused.map((line, index) => <li key={"refused" + index} className="text-red-800 dark:text-red-300">{line}</li>)}
         </ul>
-        {toReview > 0 && !sending && <button type="button" className={button} onClick={() => onReview(job)}>Check {toReview} in AI Bulk Upload</button>}
+        {toReview > 0 && !sending && <button type="button" className={button} onClick={() => onReview(job)} data-testid="unit-upload-review">Review {toReview} before saving</button>}
       </div>}
     </section>}
-    {plain && canEdit && <UnitFileUploader key={unitId} unitId={unitId} category={selected} initialFiles={plain.files}
+    {plain && canEdit && <UnitFileUploader key={unitId} unitId={unitId} initialFiles={plain.files}
       onSaved={() => void loadDocs().catch(handleError)} onClose={() => setPlain(null)} />}
     <div className="grid grid-cols-2 gap-2 xl:grid-cols-4" aria-label="Resource categories">
       {categories.map(category => {
@@ -297,7 +312,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[34rem] text-left text-sm">
       <thead className="bg-background-100 text-xs text-foreground-700"><tr>
-        {["File name", "Type", "Size", "Access", "Status", "Actions"].map(label => <th scope="col" className="px-2.5 py-2" key={label}>{label}</th>)}
+        {/* // rule-policy: technical upload-review The Visibility column says what students see of each file. */}
+        {["File name", "Type", "Size", "Visibility", "Status", "Actions"].map(label => <th scope="col" className="px-2.5 py-2" key={label}>{label}</th>)}
       </tr></thead><tbody className="divide-y divide-background-200">
         {shownDocs.map((doc, docIndex) => {
           const parts = splitCategoryTitle(doc.title, policy);
@@ -307,7 +323,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
               <td className="min-w-32 break-words px-2.5 py-2.5"><p className="font-semibold">{parts.title}</p><p className="text-xs text-foreground-600">{doc.file_name}</p></td>
               <td className="px-2.5 py-2.5 text-xs font-semibold">{doc.file_name?.includes(".") ? doc.file_name.split(".").at(-1)?.toUpperCase() : "File"}</td>
               <td className="whitespace-nowrap px-2.5 py-2.5 text-xs">{doc.size_bytes ? formatBytes(doc.size_bytes) : "—"}</td>
-              <td className="px-2.5 py-2.5 text-xs">{doc.visible_to_students ? "Student & Staff" : "Staff only"}</td>
+              <td className="px-2.5 py-2.5 text-xs"><span data-testid="unit-item-visibility" className={`whitespace-nowrap rounded-md px-2 py-0.5 font-semibold ${doc.visible_to_students ? "bg-green-100 text-green-900" : "bg-background-200 text-foreground-800"}`}>
+                {doc.visible_to_students ? "Visible to students" : parts.category === "assessor" ? "Assessor only" : "Hidden from students"}</span></td>
               <td className="px-2.5 py-2.5 text-xs font-semibold">On unit</td>
               <td className="px-2.5 py-2.5"><div className="flex flex-wrap gap-1">
                 <button className={button} type="button" onClick={() => void openDoc(doc)}>Open</button>
@@ -315,6 +332,13 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
                   <button className={button} type="button" disabled={busy || docIndex === 0} aria-label={`Move ${parts.title} up`} onClick={() => void moveDoc(docIndex, -1)}><i className="ri-arrow-up-line" aria-hidden="true" /></button>
                   <button className={button} type="button" disabled={busy || docIndex === shownDocs.length - 1} aria-label={`Move ${parts.title} down`} onClick={() => void moveDoc(docIndex, 1)}><i className="ri-arrow-down-line" aria-hidden="true" /></button>
                 </>}
+                {canEdit && studentFolder(parts.category) && <button className={button} type="button" disabled={busy} data-testid="unit-item-show"
+                  onClick={() => void updateDoc(doc, { visible: !doc.visible_to_students })}>{doc.visible_to_students ? "Hide from students" : "Show to students"}</button>}
+                {canEdit && <SearchableSelect className={button + " max-w-48"} aria-label={`Move ${parts.title} to`} value="" disabled={busy}
+                  onChange={e => { if (e.target.value) void updateDoc(doc, { category: e.target.value as Category }); }}>
+                  <option value="">Move to…</option>
+                  {categories.filter(c => c !== parts.category).map(c => <option key={c} value={c}>{categoryLabel(c, policy)}</option>)}
+                </SearchableSelect>}
                 {canEdit && !edit && <button className={button} type="button" disabled={busy} onClick={() => setEditing({ id: doc.id, title: parts.title, category: parts.category, visible: doc.visible_to_students })}>Edit</button>}
                 {canEdit && <button className={button + " text-red-700"} type="button" disabled={busy} onClick={() => void deleteDoc(doc)}>Delete</button>}
               </div></td>
@@ -343,14 +367,25 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           const status = resource.published_at ? "Published" : resources?.some(r => r.previous_id === resource.id && r.published_at) ? "Superseded" : "Unpublished";
           return <tr key={resource.id} className="align-top">
             <td className="min-w-32 break-words px-2.5 py-2.5"><p className="font-semibold">{resource.title}</p>
-              <p className="text-xs text-foreground-600">{resource.name}{resource.previous_id ? " · Updated version" : ""}</p></td>
+              <p className="text-xs text-foreground-600">{resource.name}{resource.previous_id ? " · Updated version" : ""}</p>
+              {resource.check && <span className="mt-1 inline-block rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">Check category</span>}</td>
             <td className="px-2.5 py-2.5 text-xs font-semibold text-primary-800 dark:text-primary-300">{resource.name.includes(".") ? resource.name.split(".").at(-1)?.toUpperCase() : "File"}</td>
             <td className="whitespace-nowrap px-2.5 py-2.5 text-xs">{formatBytes(resource.bytes)}</td>
-            <td className="px-2.5 py-2.5 text-xs">{accessLabels[resource.audience]}</td>
+            <td className="px-2.5 py-2.5 text-xs"><span data-testid="unit-item-visibility" className={`whitespace-nowrap rounded-md px-2 py-0.5 font-semibold ${visibilityOf(resource).tone}`}>{visibilityOf(resource).text}</span></td>
             <td className="px-2.5 py-2.5 text-xs font-semibold">{status}</td>
             <td className="space-y-2 px-2.5 py-2.5">
               <button className={button} type="button" onClick={() => void downloadResource(resource.path, resource.name).catch(handleError)}>Download</button>
             {canManage && <div className="flex flex-wrap items-center gap-2">
+              {/* UPLOAD-REVIEW: one click shows a Learning Materials / Self-Assessment file to students (never assessor-only content), or hides it. */}
+              {studentFolder(resource.category) && !resource.security_hold && resource.audience !== "assessor" && (visibilityOf(resource).visible
+                ? <button type="button" className={button} disabled={busy} data-testid="unit-item-show" onClick={() => void act("visibility", { id: resource.id, visible: false })}>Hide from students</button>
+                // rule-policy: business lms.bulk_allow_publication One-click Show to students needs publication allowed in the upload settings.
+                : <button type="button" className={button} disabled={busy || !policy?.allow_publication} data-testid="unit-item-show" onClick={() => void act("visibility", { id: resource.id, visible: true })}>Show to students</button>)}
+              <SearchableSelect className={button + " max-w-48"} aria-label={`Move ${resource.title} to`} value="" disabled={busy} data-testid="unit-item-move"
+                onChange={e => { if (e.target.value) void act("move", { id: resource.id, category: e.target.value }); }}>
+                <option value="">Move to…</option>
+                {categories.filter(c => c !== resource.category).map(c => <option key={c} value={c}>{categoryLabel(c, policy)}</option>)}
+              </SearchableSelect>
               {resource.published_at
                 ? <button type="button" className={button} disabled={busy} onClick={() => void act("unpublish", { id: resource.id })}>Unpublish</button>
                 : <button type="button" className={button} disabled={busy || status === "Superseded" || !policy?.allow_publication} onClick={() => { setPublishing(resource); setChecked(false); }}>Publish</button>}

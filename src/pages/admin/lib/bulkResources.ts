@@ -27,11 +27,35 @@ export type ImportFile = {
   };
   matches?: UnitOption[];
   related?: { id: string; unit_id: string; title: string; identical: boolean }[];
+  /** UPLOAD-REVIEW: the folder the owner's rules suggest, the default units (ticked in the review table) and where identical copies are. */
+  suggestion?: Suggestion | null;
+  targets?: string[];
+  identical?: { unit_id: string; where: string }[];
   usage?: { estimated_usd: number | null; input: number; output: number } | null;
   failure: string | null;
 };
 export type Resource = { id: string; unit_id: string; title: string; category: Category; audience: Audience; published_at: string | null;
-  path: string; name: string; bytes: number; previous_id: string | null; assessment_id: string | null; security_hold: boolean };
+  path: string; name: string; bytes: number; previous_id: string | null; assessment_id: string | null; security_hold: boolean; check?: boolean };
+
+/** UPLOAD-REVIEW (owner, 2026-12-04): the folder rules' answer for one file (lms_bulk_suggest). check: not sure, look at it;
+ *  studentSafe: it may be shown to students (Learning Materials or Self-Assessment without assessor-only content). */
+export type Suggestion = { category: Category; check: boolean; reason: string; studentSafe: boolean };
+/** Only Learning Materials and Self-Assessment are ever shown to students (never Assessments or Assessor Resources). */
+export const studentFolder = (category: Category) => category === "learning" || category === "self_assessment";
+/** The rules' suggestions for the plain uploader (file names or ZIP paths, in order). */
+export async function suggestNames(paths: string[]): Promise<Suggestion[]> {
+  if (!paths.length) return [];
+  const result = await supabase.rpc("lms_bulk_suggest_names", { p_names: paths });
+  if (result.error) throw new Error(result.error.message);
+  return result.data as Suggestion[];
+}
+/** What a student sees of a filed resource, as a label for the unit's list. */
+export function visibilityOf(resource: Pick<Resource, "audience" | "published_at">): { text: string; tone: string; visible: boolean } {
+  if (resource.audience === "student_staff" && resource.published_at) return { text: "Visible to students", tone: "bg-green-100 text-green-900", visible: true };
+  if (resource.audience === "student_staff") return { text: "Waiting for publish", tone: "bg-amber-100 text-amber-900", visible: false };
+  if (resource.audience === "assessor") return { text: "Assessor only", tone: "bg-background-200 text-foreground-800", visible: false };
+  return { text: "Hidden from students", tone: "bg-background-200 text-foreground-800", visible: false };
+}
 
 /** Still with the AI reader (uploading, waiting, being read or a ZIP being unpacked). */
 export const inProgress = (file: ImportFile) => ["uploading", "queued", "processing"].includes(file.state);

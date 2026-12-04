@@ -60,7 +60,7 @@ export async function listZip(file: File, maxBytes: number, maxFiles: number): P
   return { entries: files.filter((entry) => !skipReason(entry.path)).map(({ path, size }) => ({ path, size })), skipped };
 }
 
-export type UploadItem = { entry?: string; title: string; description: string; visible: boolean; sort: number };
+export type UploadItem = { entry?: string; title: string; description: string; visible: boolean; sort: number; category?: Category };
 export type UploadResult = { results: { key: string; ok: boolean; id?: string; error?: string }[]; skipped: { name: string; reason: string }[] };
 
 /** Posts one upload to unit-content-upload; a refusal throws with the server's own message. */

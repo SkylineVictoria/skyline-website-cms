@@ -107,7 +107,7 @@ export default function UnitContentPanel({ unitId, canEdit, initiallyAdding = fa
               <i className={`${k.icon} mr-1`} aria-hidden="true" />{k.label}</button>)}
           </div> : null}
           {/* UNIT-UPLOADS (owner, 2026-12-04): a new File is the multi-file / ZIP uploader (titles from the file names, checked on the server). */}
-          {kind === "file" && !editing ? <UnitFileUploader unitId={unitId} category="learning" onSaved={() => void load()} onClose={reset} /> : <>
+          {kind === "file" && !editing ? <UnitFileUploader unitId={unitId} onSaved={() => void load()} onClose={reset} /> : <>
           <label className="block text-xs font-medium text-foreground-500">Title<input className={input + " mt-1"} value={title} onChange={e => setTitle(e.target.value)} maxLength={200} placeholder="e.g. Week 1: Introduction" /></label>
           {kind === "link" || kind === "video" ? <label className="block text-xs font-medium text-foreground-500">{kind === "video" ? "Video address (YouTube, Vimeo, Stream…)" : "Web address"}
             <input className={input + " mt-1"} type="url" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://" /></label> : null}

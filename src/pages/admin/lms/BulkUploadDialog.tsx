@@ -2,13 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AiReadingProgress from "./AiReadingProgress";
-import { bulkAdmin, categoryLabel, filedPlaces, fitsPolicy, inProgress, relativePath, sendImportFiles,
+import { bulkAdmin, categories, categoryLabel, filedPlaces, fitsPolicy, inProgress, relativePath, sendImportFiles, studentFolder,
   type BulkPolicy, type Category, type CourseOption, type ImportFile, type ImportJob, type UnitOption } from "@/pages/admin/lib/bulkResources";
 
 /** AI Bulk Upload (owner 2026-12-04: a popup, not a page): upload ZIP packages in bulk; the AI reads every file inside, finds
- *  its course and unit and files it in Learning Materials, Assessments, Self-Assessment or Assessor Resources. Files that are
- *  not unit material are rejected. Files the AI could not place with confidence are listed under "Waiting for you", where
- *  staff pick the unit (the folder is the one the AI read, or Assessor Resources). */
+ *  its course and unit, and the owner's folder rules suggest Learning Materials, Assessments, Self-Assessment or Assessor Resources.
+ *  Files that are not unit material are rejected. UPLOAD-REVIEW (owner, 2026-12-04): nothing is filed until a person confirms the
+ *  review table (folder, units, Show to students). */
 type Row = ImportFile & { job: string };
 const message = (e: unknown) => e instanceof Error ? e.message : "The request could not be completed.";
 const control = "rounded-lg border border-background-300 bg-background-50 px-2 py-1 text-xs";
@@ -23,7 +23,8 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
   const [filed, setFiled] = useState<Record<string, { unit_id: string; category: Category }[]>>({});
   const [refused, setRefused] = useState<string[]>([]);
   const [sending, setSending] = useState<{ sent: number; total: number } | null>(null);
-  const [choice, setChoice] = useState<Record<string, { unit?: string; category?: Category }>>({});
+  const [choice, setChoice] = useState<Record<string, { units?: string[]; category?: Category; visible?: boolean }>>({});
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,6 +48,7 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
 
   const reading = rows.some(inProgress);
   const filedCount = rows.filter(file => file.state === "imported").length;
+  const reviewCount = rows.filter(file => file.state === "review").length;
   useEffect(() => {
     if (!job || sending) return;
     let active = true;
@@ -61,7 +63,7 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
     const timer = window.setInterval(() => void tick(), 4000);
     return () => { active = false; window.clearInterval(timer); };
   }, [job, sending, reading]);
-  // When the AI has finished this upload: the unsure files join "Waiting for you"; the Units page recounts its folders.
+  // When the AI has finished this upload: its files join the review table; the Units page recounts its folders.
   useEffect(() => {
     if (!job || sending || !rows.length || reading || finished.current === job) return;
     finished.current = job;
@@ -107,34 +109,47 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
     if (file.state === "rejected") return { text: file.failure ?? "Not a unit resource", tone: "text-red-800 dark:text-red-300" };
     if (file.state === "excluded") return { text: file.failure ?? "Left out", tone: "text-foreground-600" };
     if (file.state === "failed") return { text: file.failure ?? "Could not be read", tone: "text-red-800 dark:text-red-300" };
-    if (file.state === "review") return { text: "Waiting for you (below)", tone: "text-amber-800 dark:text-amber-300" };
+    if (file.state === "review") return { text: "Ready for your review (below)", tone: "text-amber-800 dark:text-amber-300" };
     if (file.state === "extracted") return { text: "Unpacked", tone: "text-foreground-600" };
     if (file.extension === "zip") return { text: file.state === "uploading" ? "Uploading…" : "Unpacking…", tone: "text-foreground-600" };
     return { text: file.state === "uploading" ? "Uploading…" : "AI is reading it…", tone: "text-foreground-600" };
   };
 
-  // The unit the AI read (its code, and course code when it read one); the person picks when there is none or several.
-  const suggestedUnit = (file: ImportFile) => {
-    const code = file.result?.unitCode?.toUpperCase();
-    const course = file.result?.courseCode?.toUpperCase();
-    const found = units.filter(u => u.code.toUpperCase() === code && (!course || courses.find(c => c.id === u.course_id)?.code.toUpperCase() === course));
-    return found.length === 1 ? found[0].id : "";
+  // UPLOAD-REVIEW (owner, 2026-12-04): the review table. Each file: the folder the rules suggest (changeable), the units it goes to
+  // (every course with the unit it names, untick any; a unit that already holds the identical file says where), "Show to students"
+  // (ticked for Learning Materials and Self-Assessment, never for Assessments, Assessor Resources or assessor-only content). Nothing
+  // is saved until Confirm.
+  // rule-policy: technical upload-review 2026-12-04 owner (UPLOAD-REVIEW): review-table defaults from the owner's folder rules; no configurable value.
+  const folderOf = (file: Row): Category => choice[file.id]?.category ?? file.suggestion?.category ?? "learning";
+  const canShow = (file: Row, category: Category) => studentFolder(category) && !!file.suggestion?.studentSafe;
+  const visibleOf = (file: Row) => canShow(file, folderOf(file)) && (choice[file.id]?.visible ?? true);
+  const identicalIn = (file: Row) => new Set((file.identical ?? []).map(place => place.unit_id));
+  const unitOptions = (file: Row) => {
+    const ids = [...new Set([...(file.targets ?? []), ...(file.matches ?? []).map(u => u.id), ...(choice[file.id]?.units ?? [])])];
+    return ids.map(id => units.find(u => u.id === id)).filter((u): u is UnitOption => !!u);
   };
-  const fileIt = async (file: Row) => {
-    const unit = choice[file.id]?.unit ?? suggestedUnit(file);
-    const category = choice[file.id]?.category ?? file.result?.category;
-    if (!unit || !category || !policy) return;
-    const restricted = file.result?.confidentiality !== "student_safe" || category === "assessor";
-    setBusy(true); setRowError(old => ({ ...old, [file.id]: "" }));
+  const unitsOf = (file: Row) => choice[file.id]?.units ?? (file.targets ?? []).filter(id => !identicalIn(file).has(id));
+  const courseCode = (unit: UnitOption) => courses.find(c => c.id === unit.course_id)?.code ?? "course";
+  const confirmAll = async (list: Row[]) => {
+    const ready = list.filter(file => unitsOf(file).length > 0);
+    if (!ready.length) return;
+    setBusy(true); setRowError({}); setNotes({});
     try {
-      // rule-policy: business lms.bulk_default_audience A file filed by a person gets assessor access when restricted, else the published default.
-      const [result] = await bulkAdmin<{ id: string; ok: boolean; error?: string }[]>("approve", { job: file.job, items: [{
-        // rule-policy: business lms.bulk_default_audience Restricted material stays assessor-only; identical files are skipped.
-        id: file.id, unit, category, audience: restricted ? "assessor" : policy.default_audience, reviewed: true, skipExisting: true,
-      }] });
-      if (!result?.ok) setRowError(old => ({ ...old, [file.id]: result?.error ?? "The file could not be filed." }));
-      else { setWaiting(old => old.filter(row => row.id !== file.id)); filedRef.current(); }
-    } catch (e) { setRowError(old => ({ ...old, [file.id]: message(e) })); }
+      for (const jobId of [...new Set(ready.map(file => file.job))]) {
+        const items = ready.filter(file => file.job === jobId).map(file => ({ id: file.id, category: folderOf(file), units: unitsOf(file), visible: visibleOf(file) }));
+        // rule-policy: business lms.bulk_allow_publication Each reviewed file goes with its folder, units and Show to students tick; the server refuses what may not be shown.
+        const results = await bulkAdmin<{ id: string; ok: boolean; error?: string; skipped?: string }[]>("approve", { job: jobId, items });
+        for (const result of results) {
+          if (!result.ok) setRowError(old => ({ ...old, [result.id]: result.error ?? "The file could not be saved." }));
+          else {
+            if (result.skipped) setNotes(old => ({ ...old, [result.id]: result.skipped! }));
+            setWaiting(old => old.filter(row => row.id !== result.id));
+          }
+        }
+      }
+      filedRef.current();
+      await loadWaiting();
+    } catch (e) { setError(message(e)); }
     finally { setBusy(false); }
   };
   const act = async (name: "exclude" | "retry", file: Row) => {
@@ -156,8 +171,8 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
       <div className="rounded-xl border-2 border-dashed border-primary-300 bg-primary-50/40 p-4 dark:bg-primary-950/30"
         onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!sending) void upload(Array.from(event.dataTransfer.files)); }}>
         <p className="font-semibold">Drop ZIP packages here</p>
-        <p className="mt-1 text-sm text-foreground-600">The AI reads every file inside, finds its course and unit and files it in Learning Materials,
-          Assessments, Self-Assessment or Assessor Resources. Files that are not unit material are rejected.</p>
+        <p className="mt-1 text-sm text-foreground-600">The AI reads every file inside and finds its course and unit; the folder rules suggest Learning Materials,
+          Assessments, Self-Assessment or Assessor Resources. You review and confirm every file before anything is saved. Files that are not unit material are rejected.</p>
         {/* // rule-policy: business lms.bulk_max_files Shows the published size and file-count limits. */}
         {policy && <p className="mt-1 text-xs text-foreground-600">ZIP · up to {policy.max_mib} MiB each · {policy.max_files} files per upload</p>}
         <div className="mt-3">
@@ -174,7 +189,7 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
         <AiReadingProgress key={job || "new"} rows={rows} sending={sending} leaveHint="close this window" />
         {/* // rule-policy: technical lms-upload-outcome The Done line shows once every file is uploaded and read. */}
         {!sending && !reading && <h3 className="text-sm font-semibold" role="status">
-          Done: {filedCount} filed{rejected > 0 && ` · ${rejected} rejected`}
+          Done: {reviewCount} ready for review{filedCount > 0 && ` · ${filedCount} saved`}{rejected > 0 && ` · ${rejected} rejected`}
         </h3>}
         <ul className="max-h-64 space-y-1 overflow-auto rounded-lg border border-background-200 p-2 text-xs">
           {lines.map(file => {
@@ -185,36 +200,71 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
         </ul>
       </section>}
 
-      {reviewRows.length > 0 && <section className="space-y-2">
-        <h3 className="text-sm font-semibold">Waiting for you ({reviewRows.length})</h3>
-        <p className="text-xs text-foreground-600">The AI could not place these with confidence. Pick the unit; the folder is the one the AI read, or Assessor Resources.</p>
-        <ul className="max-h-72 divide-y divide-background-200 overflow-auto rounded-lg border border-background-200">
+      {/* // rule-policy: technical lms-upload-outcome Notes for files left out because an identical copy is already there (where it is). */}
+      {Object.keys(notes).length > 0 && <ul className="space-y-1 rounded-lg bg-background-100 p-2 text-xs text-foreground-700" role="status">
+        {Object.entries(notes).map(([id, note]) => <li key={id}>{note}</li>)}
+      </ul>}
+      {reviewRows.length > 0 && <section className="space-y-2" data-testid="upload-review">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">Review before saving ({reviewRows.length})</h3>
+          <Button size="sm" disabled={busy || !reviewRows.some(file => unitsOf(file).length > 0)} onClick={() => void confirmAll(reviewRows)}
+            data-testid="upload-review-confirm">Confirm {reviewRows.filter(file => unitsOf(file).length > 0).length} file{reviewRows.filter(file => unitsOf(file).length > 0).length === 1 ? "" : "s"}</Button>
+        </div>
+        <p className="text-xs text-foreground-600">Nothing is saved until you confirm. Each file shows the folder the rules suggest; change it, untick units or courses,
+          and choose what students see. Assessments and Assessor Resources are never shown to students.</p>
+        <div className="max-h-[28rem] overflow-auto rounded-lg border border-background-200">
+        <table className="w-full min-w-[46rem] text-left text-xs">
+          <thead className="sticky top-0 bg-background-100 text-foreground-700"><tr>
+            {["File", "Folder", "Units", "Show to students", ""].map(label => <th scope="col" className="px-2 py-2" key={label}>{label}</th>)}
+          </tr></thead>
+          <tbody className="divide-y divide-background-200">
           {reviewRows.map(file => {
-            const unit = choice[file.id]?.unit ?? suggestedUnit(file);
-            const category = choice[file.id]?.category ?? file.result?.category ?? "learning";
-            const folders: Category[] = file.result && file.result.category !== "assessor" ? [file.result.category, "assessor"] : ["assessor"];
-            return <li key={file.id} className="space-y-1 p-2 text-xs">
-              <p className="break-all font-semibold">{file.result?.title || file.name} <span className="font-normal text-foreground-600">{file.source_path}</span></p>
-              {/* // rule-policy: technical lms-upload-outcome Shows what the AI read (folder, confidence, codes) for a file waiting for a person. */}
-              <p className="text-foreground-600">Read as {file.result ? `${categoryLabel(file.result.category, policy)}, ${Math.round(file.result.confidence)}%` : "—"}
-                {file.result?.unitCode ? ` · names unit ${file.result.unitCode}` : " · no unit code found"}{file.result?.courseCode ? ` · course ${file.result.courseCode}` : ""}</p>
-              <div className="flex flex-wrap items-center gap-2">
-                <SearchableSelect className={control + " min-w-56"} aria-label={`Unit for ${file.name}`} value={unit}
-                  onChange={e => setChoice(old => ({ ...old, [file.id]: { ...old[file.id], unit: e.target.value } }))}>
-                  <option value="">Choose unit</option>
-                  {units.map(u => <option key={u.id} value={u.id}>{u.code} · {u.name} ({courses.find(c => c.id === u.course_id)?.code})</option>)}
+            const folder = folderOf(file);
+            const options = unitOptions(file);
+            const chosen = unitsOf(file);
+            const already = identicalIn(file);
+            return <tr key={file.id} className="align-top" data-testid="upload-review-row">
+              <td className="max-w-72 px-2 py-2">
+                <p className="break-all font-semibold">{file.name}</p>
+                <p className="break-all text-foreground-500">{file.source_path}</p>
+                {/* // rule-policy: technical lms-upload-outcome Shows what the AI read (folder, confidence, codes) and why the folder is suggested. */}
+                <p className="mt-1 text-foreground-600">AI: {file.result ? `${categoryLabel(file.result.category, policy)}, ${Math.round(file.result.confidence)}%` : "—"}
+                  {file.result?.unitCode ? ` · names unit ${file.result.unitCode}` : " · no unit code found"}{file.result?.courseCode ? ` · course ${file.result.courseCode}` : ""}</p>
+                {file.suggestion && <p className="text-foreground-600" data-testid="upload-review-reason">{file.suggestion.reason}</p>}
+                {file.suggestion?.check && <span className="mt-1 inline-block rounded-md bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">Check category</span>}
+              </td>
+              <td className="px-2 py-2">
+                <SearchableSelect className={control} aria-label={`Folder for ${file.name}`} value={folder} data-testid="upload-review-folder"
+                  onChange={e => { const category = e.target.value as Category; setChoice(old => ({ ...old, [file.id]: { ...old[file.id], category, visible: undefined } })); }}>
+                  {categories.map(c => <option key={c} value={c}>{categoryLabel(c, policy)}</option>)}
                 </SearchableSelect>
-                <SearchableSelect className={control} aria-label={`Folder for ${file.name}`} value={category}
-                  onChange={e => setChoice(old => ({ ...old, [file.id]: { ...old[file.id], category: e.target.value as Category } }))}>
-                  {folders.map(c => <option key={c} value={c}>{categoryLabel(c, policy)}</option>)}
+              </td>
+              <td className="px-2 py-2">
+                {options.length > 0 ? <ul className="space-y-1">{options.map(u => <li key={u.id}>
+                  <label className="flex items-start gap-1.5"><input type="checkbox" checked={chosen.includes(u.id)} disabled={already.has(u.id)}
+                    aria-label={`${u.code} in ${courseCode(u)} for ${file.name}`}
+                    onChange={e => setChoice(old => ({ ...old, [file.id]: { ...old[file.id], units: e.target.checked ? [...chosen, u.id] : chosen.filter(id => id !== u.id) } }))} />
+                    <span>{u.code} · {courseCode(u)}{already.has(u.id) && <span className="block text-foreground-500">Already there: {file.identical?.find(p => p.unit_id === u.id)?.where}</span>}</span></label>
+                </li>)}</ul> : <span className="text-foreground-600">No unit named</span>}
+                <SearchableSelect className={control + " mt-1 max-w-56"} aria-label={`Add a unit for ${file.name}`} value=""
+                  onChange={e => { const id = e.target.value; if (id && !chosen.includes(id)) setChoice(old => ({ ...old, [file.id]: { ...old[file.id], units: [...chosen, id] } })); }}>
+                  <option value="">+ Another unit</option>
+                  {units.map(u => <option key={u.id} value={u.id}>{u.code} · {u.name} ({courseCode(u)})</option>)}
                 </SearchableSelect>
-                <Button size="sm" disabled={busy || !unit} onClick={() => void fileIt(file)}>File it</Button>
+              </td>
+              <td className="px-2 py-2">
+                <label className="flex items-center gap-1.5"><input type="checkbox" checked={visibleOf(file)} disabled={!canShow(file, folder)} data-testid="upload-review-visible"
+                  aria-label={`Show ${file.name} to students`} onChange={e => setChoice(old => ({ ...old, [file.id]: { ...old[file.id], visible: e.target.checked } }))} />
+                  {canShow(file, folder) ? "Students" : studentFolder(folder) ? "Hidden (assessor content)" : "Never"}</label>
+              </td>
+              <td className="px-2 py-2">
                 <button type="button" className="underline" disabled={busy} onClick={() => void act("exclude", file)}>Leave out</button>
-              </div>
-              {rowError[file.id] && <p className="text-red-800 dark:text-red-300">{rowError[file.id]}</p>}
-            </li>;
+                {rowError[file.id] && <p className="mt-1 text-red-800 dark:text-red-300">{rowError[file.id]}</p>}
+              </td>
+            </tr>;
           })}
-        </ul>
+          </tbody>
+        </table></div>
       </section>}
 
       {failedRows.length > 0 && <section className="space-y-2">

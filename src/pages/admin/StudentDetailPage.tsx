@@ -46,6 +46,13 @@ const STUDENT_TABS = [
 /** Students > {name} (STUDENTS-ONE-LIST): the student's Qualification / Enrolment (units, calendar, status, office use), profile, applications and the rest. */
 export default function StudentDetailPage() {
   const { id = "" } = useParams();
+  return <StudentRecord key={id} id={id} />;
+}
+
+/** STUDENT-PANEL (owner, 2026-12-04: "make it one page application so student don't move from one screen when click on student name menu should
+ *  be coming from right to left with all same sub thing"): the whole student record, on its own page or in the panel over the Students list
+ *  (`onClose` set: no breadcrumb, and deleting a test student closes the panel). */
+export function StudentRecord({ id, onClose }: { id: string; onClose?: () => void }) {
   const { push } = useToast();
   const navigate = useNavigate();
   const [student, setStudent] = useState<StudentDetail | null>(null);
@@ -115,7 +122,8 @@ export default function StudentDetailPage() {
         <PageHeader title="Student not found" />
         {state === "error" ? <Button variant="outline" onClick={() => { setState("loading"); setReload((value) => value + 1); }}>Retry</Button> : null}
         <p role="alert" className="text-sm text-red-700">{state === "error" ? error : "This student could not be found."}</p>
-        <Link to="/admin/students" className="mt-3 inline-block text-sm font-semibold text-primary-700 underline">Back to Students</Link>
+        {onClose ? <button type="button" onClick={onClose} className="mt-3 inline-block text-sm font-semibold text-primary-700 underline">Back to Students</button>
+          : <Link to="/admin/students" className="mt-3 inline-block text-sm font-semibold text-primary-700 underline">Back to Students</Link>}
       </div>
     );
   }
@@ -128,7 +136,7 @@ export default function StudentDetailPage() {
   return (
     <div>
       <nav aria-label="Breadcrumb" className="mb-3 flex flex-wrap gap-1.5 text-sm text-foreground-600">
-        <Link to="/admin/students" className="hover:text-foreground-900">Students</Link><span aria-hidden="true">/</span>
+        {onClose ? null : <><Link to="/admin/students" className="hover:text-foreground-900">Students</Link><span aria-hidden="true">/</span></>}
         <span className="text-foreground-900">{student.name || "Student"}</span>
         <span className="text-foreground-400">· <Link to={`/admin/businesses/${student.business.id}`} className="hover:text-foreground-900">{student.business.name}</Link></span>
       </nav>
@@ -212,7 +220,7 @@ export default function StudentDetailPage() {
             : <ListMessage icon="ri-file-list-3-line" title="No applications" text="This student has no applications yet." />}
         </Card></div>
       {/* Re-add to intake (20261123191517): after a course was deleted and created again, or to join another intake. */}
-      <div className="mt-4 flex flex-wrap items-center justify-end gap-2"><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /><DeleteForTesting kind="student" id={id} label={student.name} onDeleted={() => navigate("/admin/students")} /></div>
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2"><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /><DeleteForTesting kind="student" id={id} label={student.name} onDeleted={() => onClose ? onClose() : navigate("/admin/students")} /></div>
       <div className="mt-2"><StudentStudyPanel key={studyKey} studentId={id} /></div>
       <div className="mt-4 scroll-mt-20" id="student-avetmiss"><StudentAvetmissPanel studentId={id} /></div>
       <div className="mt-4"><StudentOffice365Panel studentId={id} personalEmail={student.email} /></div>

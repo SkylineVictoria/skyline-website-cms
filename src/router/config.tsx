@@ -79,7 +79,6 @@ import BusinessDetailPage from "@/pages/admin/BusinessDetailPage";
 import AdminAgentsPage from "@/pages/admin/AgentsPage";
 import AgentDetailPage from "@/pages/admin/AgentDetailPage";
 import StudentsPage from "@/pages/admin/StudentsPage";
-import StudentDetailPage from "@/pages/admin/StudentDetailPage";
 import QualificationsRedirect from "@/pages/admin/QualificationsPage";
 import TicketsPage, { TicketDetailPage } from "@/pages/admin/TicketsPage";
 import PortalTicketsPage, { PortalTicketDetailPage } from "@/pages/agency/tickets/page";
@@ -301,7 +300,7 @@ const routes: RouteObject[] = [
           { path: "agents", element: <RequireAdmin><AdminAgentsPage /></RequireAdmin> },
           { path: "agents/:id", element: <RequireAdmin><AgentDetailPage /></RequireAdmin> },
           { path: "students", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
-          { path: "students/:id", element: <RequireAdmin><StudentDetailPage /></RequireAdmin> },
+          { path: "students/:id", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
           { path: "qualifications", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
           { path: "qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
           { path: "bookings", element: <BookingsHub /> },

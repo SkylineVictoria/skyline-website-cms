@@ -60,7 +60,9 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   const row = page.getByTestId("students-row").filter({ hasText: `ZZQ${tag.slice(-4)}` });
   await expect(row).toContainText("Tentative");
   await row.click();
-  await expect(page).toHaveURL(new RegExp(`/admin/students/${student}\\?enrolment=${qid}$`));
+  // STUDENT-PANEL (owner, 2026-12-04): the student opens in the panel over the list.
+  await expect(page).toHaveURL(new RegExp(`/admin/students\\?status=tentative&student=${student}&enrolment=${qid}$`));
+  await expect(page.getByTestId("student-panel")).toBeVisible();
   await expect(page.getByTestId("qualification-status")).toHaveText("Tentative");
   await page.getByRole("tab", { name: /Documents/ }).click();
   await expect(page.getByText(`COE E${tag.slice(-7)}`)).toBeVisible();

@@ -1739,3 +1739,11 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - `rto_closed_days(from, to, course)` (staff, at most 400 days): the days that are not teaching days (rto_is_teaching_day) with the
   break or holiday name. Used by useClosedDays (src/pages/admin/lib/closedDays.ts) to grey them out in BreakDateField (catch-up / unit batch
   dates, CatchUpUnitEdit start date). Test: continuous_enrolment.sql closed-days.
+
+## Course register data stored once (COURSE-REGISTER-ONCE, 20261204010000)
+- `cms_courses.tga_snapshot` / `tga_snapshot_at`: Training.gov.au's whole answer (action details) for the course's qualification.
+  CRICOS uses the existing `cricos_snapshot` / `cricos_fetched_at` (the course's CRICOS fields are not changed).
+- `course_register_snapshot_save(course, kind 'tga' | 'cricos', data)` (staff): stores the answer; refused when it is for another
+  qualification / CRICOS code. Saved at onboarding (TrainingGovCourseImport create) and on the first open of an older course; the
+  course Overview (TrainingGovOverview, CricosOverview) reads the stored copy and calls the register only on "Refresh from ...".
+  Test: continuous_enrolment.sql register-once.

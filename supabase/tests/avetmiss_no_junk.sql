@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- AVETMISS-NO-JUNK (20261127050517): application answers are checked on every write (changed answers only, blanks pass, old answers
 -- kept), and every AVETMISS column has a guard. The installed trigger function is exercised on a scratch copy of the table, so no real
 -- application is touched. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(31);
+select plan(32);
 
 -- Every AVETMISS code column has a foreign key, a check or a validating trigger: a new column added without one fails here.
 select is((select count(*)::int from public.avetmiss_guard_gaps()), 0, 'no AVETMISS column without a guard');
@@ -90,6 +90,9 @@ select is((select count(*)::int from public.avetmiss_guard_gaps() where table_na
 -- LMS-RESTRUCTURE phase 2 (20261130040000): the home cohort on enrolments and the cohort fields are planning data, not AVETMISS fields,
 -- and leave no guard gap on the NAT source tables.
 select is((select count(*)::int from public.avetmiss_guard_gaps() where table_name in ('intake_enrolments', 'intake_batches', 'batch_students')), 0, 'the home cohort and cohort fields leave no AVETMISS guard gap');
+-- COURSE-REGISTER-ONCE (20261204010000): the stored Training.gov.au answer on cms_courses is a copy of the register, not an AVETMISS
+-- field, and leaves no guard gap on the NAT source table.
+select is((select count(*)::int from public.avetmiss_guard_gaps() where table_name = 'cms_courses'), 0, 'the stored Training.gov.au copy leaves no AVETMISS guard gap on courses');
 -- VIEW-AS-GUARD (owner 2026-12-01): every table of public and hr logs writes made in Switch view with the real admin (admin_view_attach)
 select is((select count(*)::int from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname in ('public', 'hr') and c.relkind in ('r', 'p') and not c.relispartition
     and c.relname not in ('admin_view_writes', 'admin_view_events')

@@ -11,6 +11,10 @@
 -- ALL hold (owner answer 1, 2026-12-04): no outcome yet; dates not set by hand (the row still has the week's old dates); the unit has not
 -- started (old start >= today, Melbourne); the row is not in a submitted or locked AVETMISS report (then it is left and flagged by the
 -- AVETMISS audit, AVM-DATES-001). Every change and every skip is logged in avetmiss_unit_date_changes (old -> new, cause "batch date change").
+-- A placement change (moved to another week, released and placed again) moves the unit row under the same conditions (cause "placement change").
+-- The unit-row exception in preserve_allocation opens only through a one-transaction grant in a private table that no client can write
+-- (lms_allocation_private.unit_date_follow_grants, written only by lms_allocation_private.unit_row_follow); there is no session setting.
+-- My Learning (portal_my_learning) reads the same active placement as the drawer and the assessments.
 -- aXcelerate-linked students keep aXcelerate as the source of their unit enrolments: no row is created or changed for them.
 -- Notifications (owner answer 2): a new assignment notifies as before; a date change on an existing assignment never sends another
 -- "New assessment"; a "Your dates changed" notice goes at most once per student per change (asm_notify_once) and goes through the testing
@@ -258,7 +262,7 @@ create table if not exists public.avetmiss_unit_date_changes (
   intake_id uuid,
   batch_unit_id uuid,
   old_start date, old_end date, new_start date, new_end date,
-  cause text not null check (cause in ('batch date change')),
+  cause text not null check (cause in ('batch date change', 'placement change')),
   applied boolean not null,
   skipped_reason text check (skipped_reason is null or skipped_reason in ('in_locked_report', 'refused')),
   message text check (char_length(message) <= 1000),
@@ -281,17 +285,30 @@ create policy avetmiss_unit_date_changes_staff_read on public.avetmiss_unit_date
 select public.admin_view_attach('public.avetmiss_report_locks'::regclass);
 select public.admin_view_attach('public.avetmiss_unit_date_changes'::regclass);
 
--- 7a. Unit enrolment dates are permanent (lms_allocation_private.preserve_allocation). One narrow exception, the owner's four conditions:
---     only public.batch_unit_dates_follow sets skyline.batch_date_follow (to the one row's student / unit), and only a row with no outcome,
---     not finished and not started (old start >= today, Melbourne) moves; the intake, unit, student, course and allocation time never change.
+-- 7a. Unit enrolment dates are permanent (lms_allocation_private.preserve_allocation). One narrow exception, the owner's four conditions.
+--     No session setting and no RPC argument opens it: the database itself records a one-row grant in a private table (no rights for anon /
+--     authenticated / service_role, written only by lms_allocation_private.unit_row_follow, which nobody but the owner can execute), for the
+--     current transaction and that one student / unit, and removes it straight after the update. A direct update by any user, Admin
+--     included, is still refused.
+create table if not exists lms_allocation_private.unit_date_follow_grants (
+  txid bigint not null,
+  student_id uuid not null,
+  unit_id text not null,
+  primary key (txid, student_id, unit_id)
+);
+revoke all on lms_allocation_private.unit_date_follow_grants from public, anon, authenticated, service_role;
+comment on table lms_allocation_private.unit_date_follow_grants is
+  -- rule-policy: technical asm-dates-placement 2026-12-04 owner (ASM-DATES-PLACEMENT): assessment and unit dates follow the student drawer (placement); fixed rules, no configurable value.
+  'ASM-DATES-PLACEMENT: one-transaction grant for lms_allocation_private.unit_row_follow to move one unit enrolment''s dates; never readable or writable by a client.';
+
 do $do$
 declare
   v_def text := pg_get_functiondef('lms_allocation_private.preserve_allocation()'::regprocedure);
   -- rule-policy: technical asm-dates-placement 2026-12-04 owner (ASM-DATES-PLACEMENT): assessment and unit dates follow the student drawer (placement); fixed rules, no configurable value.
   v_marker text := ' -- STUDENT-DELETE-EVERYTHING: the confirmed delete of this one student (admin_student_purge).';
-  v_block text := $ins$ -- ASM-DATES-PLACEMENT (owner 2026-12-04): a batch week's date change moves an unstarted unit enrolment with no outcome that still has the week's old dates (public.batch_unit_dates_follow only).
+  v_block text := $ins$ -- ASM-DATES-PLACEMENT (owner 2026-12-04): a batch week's date change or a placement change moves an unstarted unit enrolment with no outcome that still has its old week's dates (lms_allocation_private.unit_row_follow only).
  if tg_op = 'UPDATE' and tg_table_name = 'lms_unit_students' then
-  if coalesce(current_setting('skyline.batch_date_follow', true), '') <> '' and current_setting('skyline.batch_date_follow', true) = old.student_id::text || '/' || old.unit_id
+  if exists (select 1 from lms_allocation_private.unit_date_follow_grants g where g.txid = txid_current() and g.student_id = old.student_id and g.unit_id = old.unit_id)
      and new.intake_id is not distinct from old.intake_id and new.unit_id is not distinct from old.unit_id
      and new.student_id is not distinct from old.student_id and new.course_id is not distinct from old.course_id
      and new.allocated_at is not distinct from old.allocated_at and new.carried_from_intake_id is not distinct from old.carried_from_intake_id
@@ -301,50 +318,64 @@ declare
  end if;
 $ins$;
 begin
-  if position('skyline.batch_date_follow' in v_def) > 0 then return; end if;
+  if position('unit_date_follow_grants' in v_def) > 0 then return; end if;
   if (length(v_def) - length(replace(v_def, v_marker, ''))) / length(v_marker) <> 1 then raise exception 'preserve_allocation: anchor not found exactly once'; end if;
   execute replace(v_def, v_marker, v_block || v_marker);
 end
 $do$;
 
--- 7b. A batch week's dates changed: the unit rows that follow it, then the assessments of its unit for the students placed in it.
-create or replace function public.batch_unit_dates_follow()
-returns trigger language plpgsql security definer set search_path = public as $$
-declare v_today date := public.course_intake_today(); r record; v_locked boolean;
+-- 7b. One unit enrolment follows its week, under the four conditions, logged either way. Used by a week's date change and by a placement change.
+create or replace function lms_allocation_private.unit_row_follow(p_student uuid, p_course text, p_unit text, p_batch_unit uuid,
+  p_old_start date, p_old_end date, p_new_start date, p_new_end date, p_cause text)
+returns integer language plpgsql security definer set search_path = public as $$
+declare r record; n integer := 0; v_today date := public.course_intake_today();
 begin
+  if (p_old_start, p_old_end) is not distinct from (p_new_start, p_new_end) or p_old_start is null or p_new_start is null then return 0; end if;
+  -- aXcelerate-linked students keep aXcelerate as the source of their unit enrolments: nothing to move
+  -- rule-policy: technical asm-dates-placement 2026-12-04 owner (ASM-DATES-PLACEMENT): assessment and unit dates follow the student drawer (placement); fixed rules, no configurable value.
+  if not public.unit_enrolment_from_skyline_allowed(p_student) then return 0; end if;
   for r in
-    select distinct on (l.intake_id, l.unit_id, l.student_id) l.intake_id, l.unit_id, l.student_id, ch.bu, ch.old_s, ch.old_f, ch.new_s, ch.new_f
-      from (select o.id bu, o.start_date old_s, o.end_date old_f, n.start_date new_s, n.end_date new_f
-              from old_rows o join new_rows n on n.id = o.id
-             where o.start_date is distinct from n.start_date or o.end_date is distinct from n.end_date) ch
-      -- rule-policy: technical asm-dates-placement 2026-12-04 owner (ASM-DATES-PLACEMENT): assessment and unit dates follow the student drawer (placement); fixed rules, no configurable value.
-      join public.batch_allocations a on a.batch_id = ch.bu and a.allocation_status in ('active', 'suspended')
-      join public.intake_enrolments e on e.id = a.enrolment_id
-      join public.lms_unit_students l on l.student_id = e.student_id and l.course_id = e.course_id and l.unit_id = a.unit_id
-     -- rule-policy: technical asm-dates-placement ASM-DATES-PLACEMENT (owner 2026-12-04): the unit row follows only with no outcome, its dates still the week's, not started (Melbourne); no configurable value.
-     where l.outcome_code is null and l.assigned_start_date = ch.old_s and l.assigned_end_date = ch.old_f and ch.old_s >= v_today
-       and public.unit_enrolment_from_skyline_allowed(e.student_id)
-     order by l.intake_id, l.unit_id, l.student_id, ch.bu
+    select l.intake_id from public.lms_unit_students l
+     -- rule-policy: technical asm-dates-placement ASM-DATES-PLACEMENT (owner 2026-12-04): no outcome, dates still the old week's, not started (Melbourne); no configurable value.
+     where l.student_id = p_student and l.course_id = p_course and l.unit_id = p_unit and l.outcome_code is null and l.actual_end_date is null
+       and l.assigned_start_date = p_old_start and l.assigned_end_date = p_old_end and p_old_start >= v_today
   loop
-    v_locked := exists (select 1 from public.avetmiss_report_locks k where k.period_from <= greatest(r.old_f, r.new_f) and k.period_to >= least(r.old_s, r.new_s));
-    if v_locked then
+    -- TODO(AVM-LOCKS): avetmiss_report_locks is empty until a report-submission screen records a submitted / locked period; this check and
+    -- the audit (AVM-DATES-001) then apply with no change. Until then the "not started" condition keeps any reported unit from moving.
+    if exists (select 1 from public.avetmiss_report_locks k where k.period_from <= greatest(p_old_end, p_new_end) and k.period_to >= least(p_old_start, p_new_start)) then
       insert into public.avetmiss_unit_date_changes(student_id, unit_id, intake_id, batch_unit_id, old_start, old_end, new_start, new_end, cause, applied, skipped_reason, message)
-      values (r.student_id, r.unit_id, r.intake_id, r.bu, r.old_s, r.old_f, r.new_s, r.new_f, 'batch date change', false, 'in_locked_report', 'The unit enrolment is in a submitted or locked AVETMISS report; left as it was.');
+      values (p_student, p_unit, r.intake_id, p_batch_unit, p_old_start, p_old_end, p_new_start, p_new_end, p_cause, false, 'in_locked_report', 'The unit enrolment is in a submitted or locked AVETMISS report; left as it was.');
       continue;
     end if;
     begin
-      perform set_config('skyline.batch_date_follow', r.student_id::text || '/' || r.unit_id, true);
-      update public.lms_unit_students set assigned_start_date = r.new_s, assigned_end_date = r.new_f
-       where intake_id = r.intake_id and unit_id = r.unit_id and student_id = r.student_id;
-      perform set_config('skyline.batch_date_follow', '', true);
+      insert into lms_allocation_private.unit_date_follow_grants(txid, student_id, unit_id) values (txid_current(), p_student, p_unit) on conflict do nothing;
+      update public.lms_unit_students set assigned_start_date = p_new_start, assigned_end_date = p_new_end
+       where intake_id = r.intake_id and unit_id = p_unit and student_id = p_student;
+      delete from lms_allocation_private.unit_date_follow_grants where txid = txid_current() and student_id = p_student and unit_id = p_unit;
       insert into public.avetmiss_unit_date_changes(student_id, unit_id, intake_id, batch_unit_id, old_start, old_end, new_start, new_end, cause, applied)
-      values (r.student_id, r.unit_id, r.intake_id, r.bu, r.old_s, r.old_f, r.new_s, r.new_f, 'batch date change', true);
+      values (p_student, p_unit, r.intake_id, p_batch_unit, p_old_start, p_old_end, p_new_start, p_new_end, p_cause, true);
+      n := n + 1;
     exception when others then
-      perform set_config('skyline.batch_date_follow', '', true);
       insert into public.avetmiss_unit_date_changes(student_id, unit_id, intake_id, batch_unit_id, old_start, old_end, new_start, new_end, cause, applied, skipped_reason, message)
-      values (r.student_id, r.unit_id, r.intake_id, r.bu, r.old_s, r.old_f, r.new_s, r.new_f, 'batch date change', false, 'refused', left(sqlerrm, 1000));
+      values (p_student, p_unit, r.intake_id, p_batch_unit, p_old_start, p_old_end, p_new_start, p_new_end, p_cause, false, 'refused', left(sqlerrm, 1000));
     end;
   end loop;
+  return n;
+end $$;
+revoke all on function lms_allocation_private.unit_row_follow(uuid, text, text, uuid, date, date, date, date, text) from public, anon, authenticated, service_role;
+
+-- 7c. A batch week's dates changed: the unit rows that follow it, then the assessments of its unit for the students placed in it.
+create or replace function public.batch_unit_dates_follow()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform lms_allocation_private.unit_row_follow(x.student_id, x.course_id, x.unit_id, x.bu, x.old_s, x.old_f, x.new_s, x.new_f, 'batch date change')
+     from (select distinct e.student_id, e.course_id, a.unit_id, o.id bu, o.start_date old_s, o.end_date old_f, n.start_date new_s, n.end_date new_f
+             from old_rows o join new_rows n on n.id = o.id
+             -- rule-policy: technical asm-dates-placement 2026-12-04 owner (ASM-DATES-PLACEMENT): assessment and unit dates follow the student drawer (placement); fixed rules, no configurable value.
+             join public.batch_allocations a on a.batch_id = n.id and a.allocation_status in ('active', 'suspended')
+             join public.intake_enrolments e on e.id = a.enrolment_id
+            -- rule-policy: technical asm-dates-placement ASM-DATES-PLACEMENT (owner 2026-12-04): only the changed week's students; no configurable value.
+            where o.start_date is distinct from n.start_date or o.end_date is distinct from n.end_date) x;
   -- the assessments of the week's unit, for the students placed in that week only (each pair once)
   perform public.asm_qual_sync_safe(p.assessment_id, p.student_id)
      from (select distinct x.id assessment_id, e.student_id
@@ -363,17 +394,37 @@ drop trigger if exists zz_asm_dates_follow_batch on public.intake_batch_units;
 create trigger zz_asm_dates_follow_batch after update on public.intake_batch_units
   referencing old table as old_rows new table as new_rows for each statement execute function public.batch_unit_dates_follow();
 
--- 8. A placement made, moved, suspended or released: the assessments of that unit for that student only.
+-- 8. A placement made, moved (released + placed again, or its week changed), suspended or released: the unit row follows a move to another
+--    week under the same four conditions (cause "placement change"), then the assessments of that unit for that student only.
 create or replace function public.batch_allocation_asm_follow()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'INSERT' then
+    -- placed again after a release (batch_move_student, a re-placement): from the student's previous week of the unit to the new one
+    perform lms_allocation_private.unit_row_follow(e.student_id, e.course_id, n.unit_id, n.batch_id, pw.start_date, pw.end_date, nw.start_date, nw.end_date, 'placement change')
+       from new_rows n
+       join public.intake_enrolments e on e.id = n.enrolment_id
+       join public.intake_batch_units nw on nw.id = n.batch_id
+       -- rule-policy: technical asm-dates-placement ASM-DATES-PLACEMENT (owner 2026-12-04): the previous placement of the same unit is the old week; no configurable value.
+       cross join lateral (select ub.start_date, ub.end_date from public.batch_allocations p join public.intake_batch_units ub on ub.id = p.batch_id
+                            where p.enrolment_id = n.enrolment_id and p.unit_id = n.unit_id and p.id <> n.id and p.allocation_status in ('released', 'cancelled')
+                            order by coalesce(p.released_at, p.allocated_at) desc limit 1) pw
+      -- rule-policy: technical asm-dates-placement 2026-12-04 owner (ASM-DATES-PLACEMENT): assessment and unit dates follow the student drawer (placement); fixed rules, no configurable value.
+      where n.allocation_status = 'active';
     perform public.asm_qual_sync_safe(p.assessment_id, p.student_id)
        from (select distinct x.id assessment_id, e.student_id from new_rows n
                join public.intake_enrolments e on e.id = n.enrolment_id
                -- rule-policy: technical asm-dates-placement ASM-DATES-PLACEMENT (owner 2026-12-04): re-sync only the placed unit and student; no configurable value.
                join public.asm_assessments x on x.unit_id = n.unit_id and x.archived_at is null and x.current_version_id is not null) p;
   else
+    -- the placement's week changed in place
+    perform lms_allocation_private.unit_row_follow(e.student_id, e.course_id, n.unit_id, n.batch_id, ow.start_date, ow.end_date, nw.start_date, nw.end_date, 'placement change')
+       from old_rows o join new_rows n on n.id = o.id
+       join public.intake_enrolments e on e.id = n.enrolment_id
+       join public.intake_batch_units ow on ow.id = o.batch_id
+       join public.intake_batch_units nw on nw.id = n.batch_id
+      -- rule-policy: technical asm-dates-placement ASM-DATES-PLACEMENT (owner 2026-12-04): a placement moved to another week; no configurable value.
+      where o.batch_id is distinct from n.batch_id and n.allocation_status in ('active', 'suspended');
     perform public.asm_qual_sync_safe(p.assessment_id, p.student_id)
        from (select distinct x.id assessment_id, e.student_id from old_rows o join new_rows n on n.id = o.id
                join public.intake_enrolments e on e.id = n.enrolment_id
@@ -391,6 +442,23 @@ create trigger zz_asm_follow_allocation_ins after insert on public.batch_allocat
 drop trigger if exists zz_asm_follow_allocation_upd on public.batch_allocations;
 create trigger zz_asm_follow_allocation_upd after update on public.batch_allocations
   referencing old table as old_rows new table as new_rows for each statement execute function public.batch_allocation_asm_follow();
+
+-- 8b. My Learning (portal) reads the same placement as the drawer and the assessments: the active one (a suspended placement shows no week).
+do $do$
+declare
+  v_def text := pg_get_functiondef('public.portal_my_learning()'::regprocedure);
+  v_a1 text := 'left join lateral (select b.start_date, b.end_date, b.batch_type from public.batch_allocations a join public.intake_batch_units b on b.id = a.batch_id';
+  v_b1 text := 'left join lateral (select b.start_date, b.end_date, b.batch_type from public.student_unit_placement(en.id, cu.id) sp join public.intake_batch_units b on b.id = sp.batch_unit_id';
+  -- rule-policy: technical asm-dates-placement 2026-12-04 owner (ASM-DATES-PLACEMENT): assessment and unit dates follow the student drawer (placement); fixed rules, no configurable value.
+  v_a2 text := 'where a.enrolment_id = en.id and a.unit_id = cu.id and a.allocation_status in (''active'', ''suspended'') order by a.allocated_at desc limit 1) bb on true';
+  v_b2 text := ') bb on true';
+begin
+  if position('student_unit_placement' in v_def) > 0 then return; end if;
+  if (length(v_def) - length(replace(v_def, v_a1, ''))) / length(v_a1) <> 1 then raise exception 'portal_my_learning: placement anchor 1 not found exactly once'; end if;
+  if (length(v_def) - length(replace(v_def, v_a2, ''))) / length(v_a2) <> 1 then raise exception 'portal_my_learning: placement anchor 2 not found exactly once'; end if;
+  execute replace(replace(v_def, v_a1, v_b1), v_a2, v_b2);
+end
+$do$;
 
 -- 9. Clear override: the student goes back to the resolved dates (placement / unit / master). Admin or RTO Manager, reason required, logged;
 --    one "dates changed" notice at most (through the testing mode hold).
@@ -437,9 +505,11 @@ declare
   v_def text := pg_get_functiondef('public.avetmiss_full_audit(date, date)'::regprocedure);
   v_marker text := '  -- The NAT files of the period.';
   -- rule-policy: technical asm-dates-placement 2026-12-04 owner (ASM-DATES-PLACEMENT): assessment and unit dates follow the student drawer (placement); fixed rules, no configurable value.
-  v_block text := $ins$  -- AVM-DATES-001: a batch date change could not move a unit enrolment (in a submitted or locked report, or refused by a guard).
+  v_block text := $ins$  -- AVM-DATES-001: a batch date change or a placement change could not move a unit enrolment (in a submitted or locked report, or refused by a guard).
+  -- TODO(AVM-LOCKS): no screen records avetmiss_report_locks yet; once a report submission writes its period there, lms_allocation_private.unit_row_follow
+  -- skips the rows of that period and this check lists them, with no further change. Until then "not started" keeps any reported unit from moving.
   return query select 'consistency'::text, 'warning'::text, 'lms_unit_students'::text, c.student_id::text, 'assigned_start_date'::text, 'AVM-DATES-001'::text,
-    ('Unit ' || coalesce(cu.code, c.unit_id) || ': the batch week moved from ' || to_char(c.old_start, 'DD/MM/YYYY') || '-' || to_char(c.old_end, 'DD/MM/YYYY')
+    ('Unit ' || coalesce(cu.code, c.unit_id) || ': the week moved (' || c.cause || ') from ' || to_char(c.old_start, 'DD/MM/YYYY') || '-' || to_char(c.old_end, 'DD/MM/YYYY')
       || ' to ' || to_char(c.new_start, 'DD/MM/YYYY') || '-' || to_char(c.new_end, 'DD/MM/YYYY') || ' but the unit enrolment kept its dates ('
       || case c.skipped_reason when 'in_locked_report' then 'it is in a submitted or locked report' else 'refused: ' || coalesce(c.message, '') end || ').')::text
     from (select distinct on (d.student_id, d.unit_id, d.intake_id) d.* from avetmiss_unit_date_changes d order by d.student_id, d.unit_id, d.intake_id, d.changed_at desc) c

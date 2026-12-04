@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(847);
+select plan(863);
 select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
@@ -1808,20 +1808,22 @@ begin
   insert into public.enrollment_students(id, agency_id, full_name, email) values
    ('e5000000-0000-0000-0000-000000000022', 'c5000000-0000-0000-0000-000000000001', 'Pia Placed', 'asm.student22@example.test'),
    ('e5000000-0000-0000-0000-000000000023', 'c5000000-0000-0000-0000-000000000001', 'Hal Hand', 'asm.student23@example.test'),
-   ('e5000000-0000-0000-0000-000000000024', 'c5000000-0000-0000-0000-000000000001', 'Axel Linked', 'asm.student24@example.test');
+   ('e5000000-0000-0000-0000-000000000024', 'c5000000-0000-0000-0000-000000000001', 'Axel Linked', 'asm.student24@example.test'),
+   ('e5000000-0000-0000-0000-000000000025', 'c5000000-0000-0000-0000-000000000001', 'Mo Mover', 'asm.student25@example.test');
   insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('d5000000-0000-0000-0000-000000000022', 'c5000000-0000-0000-0000-000000000001', 'student', 'e5000000-0000-0000-0000-000000000022');
   update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
     school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
     details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', split_part(full_name, ' ', 1), 'last_name', split_part(full_name, ' ', 2))
       || '{"dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
-   where id in ('e5000000-0000-0000-0000-000000000022', 'e5000000-0000-0000-0000-000000000023', 'e5000000-0000-0000-0000-000000000024');
+   where id in ('e5000000-0000-0000-0000-000000000022', 'e5000000-0000-0000-0000-000000000023', 'e5000000-0000-0000-0000-000000000024', 'e5000000-0000-0000-0000-000000000025');
   insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn;
   insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'student', 'zz-asm-ax-24', 'public.enrollment_students', 'e5000000-0000-0000-0000-000000000024');
   perform set_config('rto.carry_over_planning', 'on', true);
   insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values
    ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000022', '01'),
    ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000023', '01'),
-   ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000024', '01');
+   ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000024', '01'),
+   ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000025', '01');
   perform set_config('rto.carry_over_planning', '', true);
   insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values ('unit-asm-1', 'regular', 'course-asm-test', current_date + 30, current_date + 36, null) returning id into v;
   perform pg_temp.put('w1', v::text);
@@ -1829,8 +1831,10 @@ begin
   perform pg_temp.put('w2', v::text);
   -- a new week is offered to the waiting students (scheduling): Pia (Skyline) and Axel (aXcelerate-linked) are placed in week 1;
   -- Hal (Skyline) is moved to week 2; Quinn (overridden) is placed in week 1 by hand
+  insert into public.avetmiss_report_locks(period_from, period_to, status, note) values (current_date, current_date + 60, 'locked', 'test lock while Hal moves');
   update public.batch_allocations a set batch_id = pg_temp.v('w2') from public.intake_enrolments e
    where e.id = a.enrolment_id and e.student_id = 'e5000000-0000-0000-0000-000000000023' and a.unit_id = 'unit-asm-1' and a.allocation_status in ('active', 'suspended');
+  delete from public.avetmiss_report_locks;
   insert into public.batch_allocations(enrolment_id, unit_id, batch_id)
   select e.id, 'unit-asm-1', pg_temp.v('w1') from public.intake_enrolments e
    where e.intake_id = 'f5000000-0000-0000-0000-000000000011'
@@ -1853,6 +1857,38 @@ select is((select to_char(assigned_start_date, 'YYYY-MM-DD') || '|' || to_char(a
 select is(pg_temp.win('e5000000-0000-0000-0000-000000000024'), pg_temp.day(30, '00:00') || '|' || pg_temp.day(36, '23:59'), 'PLACEMENT an aXcelerate-linked student gets their placement''s dates');
 select ok(not exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000024'), 'PLACEMENT no unit enrolment is created for an aXcelerate-linked student');
 select is(pg_temp.notes('e5000000-0000-0000-0000-000000000022', 'published'), 1::bigint, 'PLACEMENT a brand-new assignment notifies once ("New assessment")');
+-- MOVE: Mo leaves week 1 for week 2 (release, then a new placement): the unit row follows (same four conditions), logged as a placement change
+select is((select to_char(assigned_start_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000025' and unit_id = 'unit-asm-1'), to_char(current_date + 30, 'YYYY-MM-DD'), 'MOVE Mo starts on week 1''s dates');
+update public.batch_allocations a set allocation_status = 'released', released_at = now(), allocation_reason = 'Moved by hand: test'
+  from public.intake_enrolments e where e.id = a.enrolment_id and e.student_id = 'e5000000-0000-0000-0000-000000000025' and a.unit_id = 'unit-asm-1' and a.allocation_status = 'active';
+insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason)
+  select e.id, 'unit-asm-1', pg_temp.v('w2'), 'Moved by hand: test' from public.intake_enrolments e where e.student_id = 'e5000000-0000-0000-0000-000000000025' and e.intake_id = 'f5000000-0000-0000-0000-000000000011';
+select is((select to_char(assigned_start_date, 'YYYY-MM-DD') || '|' || to_char(assigned_end_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000025' and unit_id = 'unit-asm-1'),
+  to_char(current_date + 50, 'YYYY-MM-DD') || '|' || to_char(current_date + 56, 'YYYY-MM-DD'), 'MOVE a student moved to another week: the unit row takes the new week''s dates');
+select ok(exists (select 1 from public.avetmiss_unit_date_changes where student_id = 'e5000000-0000-0000-0000-000000000025' and cause = 'placement change' and applied and old_start = current_date + 30 and new_start = current_date + 50),
+  'MOVE ...in the AVETMISS register history as a placement change (old -> new)');
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000025'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(56, '23:59'), 'MOVE ...and the assessment follows the new week');
+select ok(exists (select 1 from public.avetmiss_unit_date_changes where student_id = 'e5000000-0000-0000-0000-000000000023' and cause = 'placement change' and not applied and skipped_reason = 'in_locked_report'),
+  'MOVE a move while the report is locked leaves the unit row and logs the skip');
+select ok(not exists (select 1 from public.avetmiss_unit_date_changes where student_id = 'e5000000-0000-0000-0000-000000000024'), 'MOVE nothing is logged or moved for an aXcelerate-linked student');
+-- GUARD: no session setting or client call opens the unit-row exception; a direct update is refused for every user
+select throws_ok($$update public.lms_unit_students set assigned_start_date = assigned_start_date - 1 where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'$$,
+  '23514', 'Student allocations are permanent. Their original intake and dates must be retained.', 'GUARD a direct update of a unit row''s dates is refused (database owner session)');
+select set_config('skyline.batch_date_follow', 'e5000000-0000-0000-0000-000000000022/unit-asm-1', true);
+select set_config('skyline.cycle_sync_batch', '', true);
+select throws_ok($$update public.lms_unit_students set assigned_start_date = assigned_start_date - 1 where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'$$,
+  '23514', 'Student allocations are permanent. Their original intake and dates must be retained.', 'GUARD ...also with any session setting set (there is no setting that opens it)');
+select set_config('skyline.batch_date_follow', '', true);
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select throws_ok($$update public.lms_unit_students set assigned_start_date = assigned_start_date - 1 where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'$$,
+  '42501', null, 'GUARD an Admin signed in cannot update a unit row''s dates');
+select throws_ok($$insert into lms_allocation_private.unit_date_follow_grants(txid, student_id, unit_id) values (txid_current(), 'e5000000-0000-0000-0000-000000000022', 'unit-asm-1')$$,
+  '42501', null, 'GUARD a signed-in user cannot write the one-transaction grant');
+select throws_ok($$select lms_allocation_private.unit_row_follow('e5000000-0000-0000-0000-000000000022', 'course-asm-test', 'unit-asm-1', null, current_date + 30, current_date + 36, current_date + 1, current_date + 2, 'batch date change')$$,
+  '42501', null, 'GUARD a signed-in user cannot call the unit-row follow');
+select throws_ok($$select * from public.student_unit_placement('00000000-0000-0000-0000-000000000000', 'unit-asm-1')$$, '42501', null, 'GUARD the placement lookup is not callable from a client');
+select pg_temp.as_postgres();
+select is((select count(*) from lms_allocation_private.unit_date_follow_grants), 0::bigint, 'GUARD no grant is left after a move');
 select is(pg_temp.win('e5000000-0000-0000-0000-000000000023'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(56, '23:59'), 'PLACEMENT a student in another week has that week''s dates');
 -- Hal was moved to week 2: his unit row keeps week 1's dates (unit rows are permanent), so they are not his week's
 select is(pg_temp.win('e5000000-0000-0000-0000-000000000023'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(56, '23:59'), 'PLACEMENT the placement comes before the unit row');
@@ -1909,6 +1945,18 @@ select lives_ok(format($$select public.asm_qual_override_clear('{"assessmentId":
 select pg_temp.as_postgres();
 select is(pg_temp.win('e5000000-0000-0000-0000-000000000020'), pg_temp.day(-2, '00:00') || '|' || pg_temp.day(6, '23:59'), 'OVERRIDE cleared: the student is back on the week''s dates');
 select ok(exists (select 1 from public.asm_audit_log where action = 'student_dates_override_cleared' and detail->>'reason' = 'Back to unit dates' and detail ? 'old' and detail ? 'new'), 'OVERRIDE clearing is logged with the old and new dates');
+-- MY-LEARNING: the portal's unit dates are the drawer's (the active placement); a suspended placement shows no week, as in the drawer
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000022');
+select is((select u->>'batchStart' from jsonb_array_elements(public.portal_my_learning()) en cross join jsonb_array_elements(en->'units') u where u->>'unitId' = 'unit-asm-1' limit 1),
+  to_char(current_date - 2, 'YYYY-MM-DD'), 'MY-LEARNING the student sees their active week (the drawer''s)');
+select pg_temp.as_postgres();
+update public.batch_allocations a set allocation_status = 'suspended' from public.intake_enrolments e
+ where e.id = a.enrolment_id and e.student_id = 'e5000000-0000-0000-0000-000000000022' and a.unit_id = 'unit-asm-1' and a.allocation_status = 'active';
+select ok(not exists (select 1 from public.intake_enrolments e cross join public.student_unit_placement(e.id, 'unit-asm-1') where e.student_id = 'e5000000-0000-0000-0000-000000000022'), 'MY-LEARNING a suspended placement is not the drawer''s week');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000022');
+select is((select u->>'batchStart' from jsonb_array_elements(public.portal_my_learning()) en cross join jsonb_array_elements(en->'units') u where u->>'unitId' = 'unit-asm-1' limit 1),
+  null::text, 'MY-LEARNING ...nor My Learning''s (before: the suspended week showed)');
+select pg_temp.as_postgres();
 select set_config('asm.qual_sync', 'off', true);
 select * from finish();
 rollback;

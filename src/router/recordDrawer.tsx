@@ -6,17 +6,27 @@
 // another record stays in the drawer, a link to the record's own list closes it, and a link to any other screen closes it and goes there.
 // Opening a record's address directly (a new tab, an email link) still shows it as a page.
 // rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
-import { useContext, useEffect, useRef, useState } from "react";
-import { createMemoryRouter, RouterProvider, UNSAFE_LocationContext, UNSAFE_RouteContext, useLocation, useNavigate } from "react-router-dom";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createMemoryRouter, RouterProvider, UNSAFE_LocationContext, UNSAFE_RouteContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
-import { areaRoutes, CLOSED_EVENT, depthOf, DRAWER_PARAM, DrawerContext, drawerKind, mounted, split, trim, type Ctx, type DrawerArea, type NavigateFn, withDrawer } from "./recordDrawerCore";
+import { areaRoutes, CLOSED_EVENT, depthOf, DRAWER_PARAM, DrawerContext, drawerKind, LiveLocationContext, mounted, split, trim, type Ctx, type DrawerArea, type NavigateFn, withDrawer } from "./recordDrawerCore";
 
 /** An address the drawer does not show: the record's list (or the screen behind) closes the drawer, any other screen is opened. */
 export function DrawerEscape() {
   const location = useLocation();
   const ctx = useContext(DrawerContext);
-  useEffect(() => { ctx?.leave(location.pathname + location.search + location.hash); }, [ctx, location]);
+  useEffect(() => { ctx?.leave(location.pathname + location.search + location.hash, location.state); }, [ctx, location]);
   return null;
+}
+
+/** A screen the drawer shows for one item (a course's setup, office use): it stays in the drawer while the address is that item, the same
+ *  screen (its own tabs and filters) or a redirect; moving to another screen leaves the drawer for it. */
+export function DrawerScreen({ area, children }: { area: DrawerArea; children: ReactNode }) {
+  const location = useLocation();
+  const type = useNavigationType();
+  const first = useRef(location.pathname);
+  if (drawerKind(area, location.pathname + location.search + location.hash) || type === "REPLACE" || location.pathname === first.current) return <>{children}</>;
+  return <DrawerEscape />;
 }
 
 /** The record drawer of an area; its layout renders it once, next to the screen's outlet. */
@@ -31,6 +41,8 @@ export function RecordDrawer({ area }: { area: DrawerArea }) {
   return <DrawerHost area={area} target={target} />;
 }
 
+const entry = (address: string, state: unknown) => { const u = new URL(address, "http://x"); return { pathname: u.pathname, search: u.search, hash: u.hash, state }; };
+
 function DrawerHost({ area, target }: { area: DrawerArea; target: string }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -40,7 +52,8 @@ function DrawerHost({ area, target }: { area: DrawerArea; target: string }) {
   const opened = useRef(target);
   const [router] = useState(() => createMemoryRouter(
     [...(areaRoutes.get(area) ?? []), { path: "*", element: <DrawerEscape /> }],
-    { initialEntries: [target] },
+    // a navigation that carried state (a message for the record) hands it to the record
+    { initialEntries: [entry(target, (location.state as { drawerEntryState?: unknown } | null)?.drawerEntryState ?? null)] },
   ));
 
   const withoutDrawer = () => {
@@ -50,16 +63,18 @@ function DrawerHost({ area, target }: { area: DrawerArea; target: string }) {
     return { pathname: live.current.location.pathname, search: s ? `?${s}` : "", hash: live.current.location.hash };
   };
   const ctx = useRef<Ctx>({
-    close: () => {
+    close: (state?: unknown) => {
       const depth = depthOf(live.current.location);
-      if (depth > 0) void live.current.navigate(-depth);
+      // a message for the screen (e.g. "application submitted") replaces the drawer's entry so the screen gets it
+      if (state) void live.current.navigate(withoutDrawer(), { replace: true, preventScrollReset: true, state });
+      else if (depth > 0) void live.current.navigate(-depth);
       else void live.current.navigate(withoutDrawer(), { replace: true, preventScrollReset: true });
     },
-    leave: (address: string) => {
+    leave: (address: string, state?: unknown) => {
       const { path } = split(address);
       const kind = drawerKind(area, opened.current);
-      if (path === trim(live.current.location.pathname) || (kind && path === kind.list)) ctx.current.close();
-      else void live.current.navigate(address);
+      if (path === trim(live.current.location.pathname) || (kind && path === kind.list)) ctx.current.close(state);
+      else void live.current.navigate(address, state ? { state } : undefined);
     },
   });
 
@@ -89,19 +104,20 @@ function DrawerHost({ area, target }: { area: DrawerArea; target: string }) {
   }, [router, target]);
 
   const kind = drawerKind(area, target);
+  const [liveLocation] = useState(() => () => router.state.location);
   return (
     <Drawer title={kind?.title(split(target).path) ?? "Record"} onClose={ctx.current.close} layer="z-[60]" testId="record-drawer"
       actions={<a href={`${__BASE_PATH__.replace(/\/$/, "")}${target}`} target="_blank" rel="noreferrer" title="Open on its own page in a new tab"
         className="grid h-9 w-9 place-items-center rounded-lg text-foreground-600 hover:bg-background-100" data-testid="record-drawer-page">
         <i className="ri-external-link-line" aria-hidden="true" /><span className="sr-only">Open on its own page</span></a>}>
-      <DrawerContext.Provider value={ctx.current}>
+      <DrawerContext.Provider value={ctx.current}><LiveLocationContext.Provider value={liveLocation}>
         {/* a router of its own inside the screen's router: the outer location and route matches are cleared for it */}
         <UNSAFE_LocationContext.Provider value={null as never}>
           <UNSAFE_RouteContext.Provider value={{ outlet: null, matches: [], isDataRoute: false }}>
             <RouterProvider router={router} />
           </UNSAFE_RouteContext.Provider>
         </UNSAFE_LocationContext.Provider>
-      </DrawerContext.Provider>
+      </LiveLocationContext.Provider></DrawerContext.Provider>
     </Drawer>
   );
 }

@@ -9,6 +9,7 @@ import ApplicationStatusesPage from "@/pages/admin/ApplicationStatusesPage";
 import { Navigate } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
 import { registerDrawerRoutes } from "@/router/recordDrawerCore";
+import { DrawerScreen } from "@/router/recordDrawer";
 import { AgencyAssessmentInDrawer, AssessmentInDrawer, StudentInDrawer } from "@/router/drawerRecords";
 import SiteLayout from "@/components/feature/SiteLayout";
 import Home from "@/pages/home/page";
@@ -402,6 +403,10 @@ registerDrawerRoutes("admin", [
   { path: "/admin/staff/candidates/:id", element: <RequireAdmin><CandidateDetailPage /></RequireAdmin> },
   { path: "/admin/forms/:id", element: <FormBuilderPage /> },
   { path: "/admin/courses/:slug", element: <CourseEditorPage /> },
+  { path: "/admin/courses/:id/:step", element: <OldCoursePage /> },
+  // a tool screen opened for one item (a course's setup or calendars, an enrolment, an old intake, office use)
+  { path: "/admin/lms/:area", element: <RequireAdmin><DrawerScreen area="admin"><LmsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/assessments", element: <RequireAdmin><DrawerScreen area="admin"><AssessmentsPage /></DrawerScreen></RequireAdmin> },
   markingRoute,
 ]);
 registerDrawerRoutes("agency", [

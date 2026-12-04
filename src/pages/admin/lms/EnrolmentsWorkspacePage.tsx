@@ -1,3 +1,4 @@
+import { useLiveLocation } from "@/router/recordDrawerCore";
 import LoadingState from "@/components/ui/LoadingState";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -938,7 +939,9 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const [stay, setStay] = useState<Record<string, boolean>>({});
   const [consolidating, setConsolidating] = useState<string[] | null>(null);
   // STUDENTS-LIST-BATCHES (owner, 2026-12-03): "+ Catch-up batch" on the Students list opens the student page with ?catchup=1: the catch-up popup opens.
-  const [newCatchUp, setNewCatchUp] = useState(() => new URLSearchParams(window.location.search).get("catchup") === "1");
+  // STAY-ON-SCREEN: the address this screen is shown at (the drawer's own when it is in a record drawer)
+  const liveLocation = useLiveLocation();
+  const [newCatchUp, setNewCatchUp] = useState(() => new URLSearchParams(liveLocation().search).get("catchup") === "1");
   const [ncPick, setNcPick] = useState<string[] | null>(null);
   const [ncSingle, setNcSingle] = useState(false);
   // BY-BATCH (owner, 2026-12-02: "show a batch-wise view: Regular and Catch-up as separate views with start and end dates").
@@ -1027,7 +1030,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <h3 className="text-sm font-semibold text-foreground-900">Progress</h3>
         <span className="text-sm text-foreground-800"><b className="text-green-800">{done} of {total}</b> units finished · <b className="text-primary-800">{total - done}</b> remaining
           {nyc ? <> ({nyc} to redo after NYC)</> : null}{count("missing") ? <> · <b className="text-red-700">{count("missing")}</b> without a class</> : null}</span>
-        {ro ? null : <a href="/admin/assessments?tab=office-use" className="text-xs font-semibold text-primary-700 hover:underline" data-testid="office-use-queue-link">Office use queue</a>}
+        {ro ? null : <Link to="/admin/assessments?tab=office-use" className="text-xs font-semibold text-primary-700 hover:underline" data-testid="office-use-queue-link">Office use queue</Link>}
         <span className="ml-auto text-xs text-foreground-600">{cal.calendar.toUpperCase()} calendar{next ? <> · next: <b>{next.code}</b> from {fmtD(next.start)}</> : null}</span>
       </div>
       <PhaseProgress units={cal.units} />
@@ -1226,7 +1229,7 @@ function OfficeUseLine({ row }: { row?: OfficeUseRow & { exception?: UnitExcepti
   </div>;
   // rule-policy: technical asm-office-use ASM-OFFICE-USE (owner 2026-12-01): the unit's office-use status; no value of its own.
   return row.status === "awaiting"
-    ? <a href={`/admin/assessments?tab=office-use&officeUse=${row.id}`} className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:underline" data-testid="unit-office-awaiting">{awaitingLabel(row)}</a>
+    ? <Link to={`/admin/assessments?tab=office-use&officeUse=${row.id}`} className="mt-1 inline-block whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:underline" data-testid="unit-office-awaiting">{awaitingLabel(row)}</Link>
     : <div className="mt-1 text-[11px] text-foreground-600" data-testid="unit-office-done">{doneLabel(row)}</div>;
 }
 

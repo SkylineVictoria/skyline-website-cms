@@ -1,3 +1,4 @@
+import { useLiveLocation } from "@/router/recordDrawerCore";
 import { ruleBool } from "@/lib/businessRules";
 import { inSwitchView } from "@/lib/viewAs";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
@@ -350,6 +351,8 @@ export default function ApplicationWorkspace({
   const keys = useMemo(() => sections.map((section, index) => sectionKey(section, index)), [sections]);
   const stageOf = useCallback((index: number) => Math.max(0, stages.findIndex((stage) => stage.sections.includes(index))), [stages]);
   const location = useLocation();
+  // STAY-ON-SCREEN: the address read at call time, the drawer's own when the application is in a record drawer
+  const liveLocation = useLiveLocation();
   const navigate = useNavigate();
   /** The stage the URL names (?stage=2, ?stage=review), or null. */
   const stageInUrl = (search: string): number | null => {
@@ -1259,7 +1262,7 @@ export default function ApplicationWorkspace({
     if (notice?.stage === target) setNotice(null);
     void flushSave().catch(() => undefined);
     if (!options.fromUrl) {
-      const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(liveLocation().search);
       params.set("stage", target === reviewStage ? "review" : String(target + 1));
       navigate({ search: `?${params.toString()}`, hash: "" });
     }
@@ -1320,7 +1323,7 @@ export default function ApplicationWorkspace({
     (wrapper ?? card).scrollIntoView({ behavior: "smooth", block: wrapper ? "center" : "start" });
     control?.focus({ preventScroll: true });
     // Read at call time: the router may not have rendered the stage change yet.
-    if (window.location.hash !== `#${keys[index]}`) navigate({ search: window.location.search, hash: keys[index] }, { replace: true });
+    if (liveLocation().hash !== `#${keys[index]}`) navigate({ search: liveLocation().search, hash: keys[index] }, { replace: true });
   };
 
   // A stage has opened (or the page is ready): the first incomplete step opens, the rest are one line, and the cursor goes to the first
@@ -1334,7 +1337,7 @@ export default function ApplicationWorkspace({
     if (stage >= reviewStage) return;
     const pending = pendingFocusRef.current;
     pendingFocusRef.current = null;
-    const fromHash = keys.indexOf(window.location.hash.replace(/^#/, ""));
+    const fromHash = keys.indexOf(liveLocation().hash.replace(/^#/, ""));
     const asked = pending ?? (fromHash >= 0 && stageOf(fromHash) === stage ? { section: fromHash } : null);
     const list = (stages[stage]?.sections ?? []).filter(sectionShown);
     const incomplete = list.filter((index) => sectionIssues(index).length > 0);

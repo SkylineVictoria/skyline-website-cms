@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
@@ -189,7 +190,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
           {usable.map((t) => { const locked = needsApplication(t) && !(subjectType === "student" && subjectId);
             return <option key={t.id} value={t.id} disabled={locked}>{t.name} ({SIGN_CATEGORIES[t.category]?.label ?? t.category}){locked ? " — Choose a student first" : ""}</option>; })}</Select></Field>
         {noTemplates ? <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="compose-no-templates">
-          No active templates for {subjectType ? SUBJECT_PLURAL[subjectType] : "signing"} — create one in <a href="/admin/signing/templates" className="font-semibold underline">Templates</a>.</p> : null}
+          No active templates for {subjectType ? SUBJECT_PLURAL[subjectType] : "signing"} — create one in <Link to="/admin/signing/templates" className="font-semibold underline">Templates</Link>.</p> : null}
         {fromApplication && <section className="space-y-2 rounded-md border border-background-300 p-3" data-testid="compose-application">
           <p className="text-sm text-foreground-700">{template!.name} is filled from one of {subject?.name ?? "the student"}&apos;s applications (course, intake, fees). It is prepared and sent as an offer letter, exactly as from Applications › Send offer letter.</p>
           {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}

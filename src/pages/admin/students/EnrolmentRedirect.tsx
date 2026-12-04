@@ -1,11 +1,12 @@
+import { useLiveLocation } from "@/router/recordDrawerCore";
 // STUDENTS-ONE-LIST (owner, 2026-12-02): the old Qualification / Enrolment addresses. /admin/lms/enrolments?enrolment=<id>(&tab=...) opens that
 // student's page on the Qualification tab; any other link opens Students with its filters (status, q, attention, task).
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 export default function EnrolmentRedirect() {
-  const params = new URLSearchParams(window.location.search);
+  const params = new URLSearchParams(useLocation().search);
   const enrolment = params.get("enrolment");
   const [to, setTo] = useState<string | null>(null);
   useEffect(() => {

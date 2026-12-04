@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useEffect, useMemo, useState } from "react";
 import ActionDrawer, { ConfirmDialog } from "./ActionDrawer";
 import SegmentedControl from "@/components/shared/application-form/SegmentedControl";
@@ -452,7 +453,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
               {template && registry && values && feeKeys.length ? (
                 <section className="rounded-lg border border-background-200 bg-background-100/60 p-3" data-testid="offer-fees" aria-label="Fees">
                   <p className="text-sm font-semibold text-foreground-950">Fees</p>
-                  <p className="mb-2 mt-0.5 text-xs text-foreground-600">From LMS ({values.values["fees.tuition"]?.source ?? "the course's Fees"}). Leave a fee as it is, or type the amount for this letter.{inCms && values.context.courseId ? <> <a className="font-medium underline underline-offset-2" href={`/admin/courses/${encodeURIComponent(values.context.courseId)}/fees`} target="_blank" rel="noreferrer" data-testid="offer-fees-link">Course Fees in LMS</a></> : null}</p>
+                  <p className="mb-2 mt-0.5 text-xs text-foreground-600">From LMS ({values.values["fees.tuition"]?.source ?? "the course's Fees"}). Leave a fee as it is, or type the amount for this letter.{inCms && values.context.courseId ? <> <Link className="font-medium underline underline-offset-2" to={`/admin/courses/${encodeURIComponent(values.context.courseId)}/fees`} data-testid="offer-fees-link">Course Fees in LMS</Link></> : null}</p>
                   <ul className="space-y-2">
                     {feeKeys.map((key) => {
                       const variable = registry.find((v) => v.key === key); if (!variable) return null;

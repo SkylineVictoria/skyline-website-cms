@@ -630,7 +630,7 @@ export default function ApplicationDetailPage() {
             <StudentProfilePanel studentId={application.studentId} mode="agent" /></section> : null}
           <section><h3 className="mb-2 font-heading text-sm font-semibold text-foreground-900">From the application</h3>
             <StudentProfilePanel studentId={application.studentId} mode={role === "student" ? "student" : isSlit ? "staff" : "agent"} part="application" /></section>
-          {isSlit && paths.area === "cms" ? <p className="text-xs text-foreground-500">Edit the student&rsquo;s own details on the <a className="font-semibold text-primary-700 underline" href={`/admin/students/${application.studentId}`}>student page</a>.</p> : null}
+          {isSlit && paths.area === "cms" ? <p className="text-xs text-foreground-500">Edit the student&rsquo;s own details on the <Link className="font-semibold text-primary-700 underline" to={`/admin/students/${application.studentId}`}>student page</Link>.</p> : null}
         </div> : tab === "student" ? <PortalEmpty icon="ri-user-3-line" title="No student yet" message="This application is not linked to a student yet." /> : null}
 
         {tab === "messages" ? <ApplicationMessages applicationId={id} /> : null}

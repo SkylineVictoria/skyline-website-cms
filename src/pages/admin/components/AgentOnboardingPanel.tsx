@@ -1,3 +1,4 @@
+import { useLiveLocation } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -28,10 +29,13 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
   /** "documents": only the signed and reference document lists (the business page's Documents tab); "full": the onboarding without them. */
   view?: "full" | "documents" }) {
   const { push } = useToast();
+  // STAY-ON-SCREEN: the address this screen is shown at (the drawer's own when it is in a record drawer)
+  const liveLocation = useLiveLocation();
   const [rows, setRows] = useState<OnboardingRow[] | null>(null);
   const [error, setError] = useState("");
   // Prepare application (2026-11-20) opens by itself after Add business (?prepare=1 on the business page).
-  const [dialog, setDialog] = useState<"agreement" | "approve" | "review" | "decline" | "presend" | null>(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("prepare") === "1" ? "presend" : null);
+  // rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
+  const [dialog, setDialog] = useState<"agreement" | "approve" | "review" | "decline" | "presend" | null>(() => new URLSearchParams(liveLocation().search).get("prepare") === "1" ? "presend" : null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [busy, setBusy] = useState("");
   // View in place (owner 2026-11-24: not in another tab), with Download inside the viewer.

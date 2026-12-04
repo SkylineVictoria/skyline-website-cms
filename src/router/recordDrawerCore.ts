@@ -11,7 +11,11 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import type { Location, RouteObject } from "react-router-dom";
 
 export type DrawerArea = "admin" | "agency" | "staff";
-type Kind = { areas: DrawerArea[]; pattern: RegExp; title: (path: string) => string; list: string; ownList?: string };
+type Kind = {
+  areas: DrawerArea[]; pattern: RegExp; title: (path: string) => string; list: string; ownList?: string;
+  /** A tool screen opened for one item: the query (and hash) that names the item; without it the address is the screen itself. */
+  item?: (query: URLSearchParams, hash: string) => boolean;
+};
 
 export const DRAWER_PARAM = "drawer";
 export const CLOSED_EVENT = "record-drawer-closed";
@@ -30,20 +34,29 @@ const KINDS: Kind[] = [
   { areas: ["admin"], pattern: /^\/admin\/forms\/[^/]+$/, title: () => "Form", list: "/admin/forms" },
   { areas: ["admin"], pattern: /^\/admin\/courses\/[^/]+$/, title: () => "Course", list: "/admin/courses" },
   { areas: ["admin", "staff"], pattern: /^\/staff\/assessments\/attempts\/[^/]+$/, title: () => "Marking", list: "/staff/assessments" },
+  // a course's setup or calendars, an enrolment, an old intake, an old course step, office use: the screen opens in the drawer on that item
+  { areas: ["admin"], pattern: /^\/admin\/lms\/courses$/, item: (q) => q.has("course"), title: () => "Course setup", list: "/admin/lms/courses" },
+  { areas: ["admin"], pattern: /^\/admin\/lms\/master-calendar$/, item: (q) => q.has("course"), title: () => "Master calendar", list: "/admin/lms/master-calendar" },
+  { areas: ["admin"], pattern: /^\/admin\/lms\/setup-slots$/, item: (q) => q.has("course"), title: () => "Class calendar", list: "/admin/lms/setup-slots" },
+  // rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
+  { areas: ["admin"], pattern: /^\/admin\/lms\/enrolments$/, item: (q) => q.has("enrolment"), title: () => "Student", list: "/admin/students" },
+  { areas: ["admin"], pattern: /^\/admin\/lms\/intakes$/, item: (_q, hash) => hash.length > 1, title: () => "Unit batches", list: "/admin/lms/unit-batches" },
+  { areas: ["admin"], pattern: /^\/admin\/courses\/[^/]+\/[^/]+$/, title: () => "Course setup", list: "/admin/lms/courses" },
+  { areas: ["admin"], pattern: /^\/admin\/assessments$/, item: (q) => q.get("tab") === "office-use", title: () => "Office use", list: "/admin/assessments" },
   { areas: ["agency"], pattern: /^\/agency\/applications\/[^/]+$/, title: (p) => (p.endsWith("/new") ? "New application" : "Application"), list: "/agency/applications" },
   { areas: ["agency"], pattern: /^\/agency\/tickets\/[^/]+$/, title: () => "Ticket", list: "/agency/tickets" },
   { areas: ["agency"], pattern: /^\/agency\/assessments\/[^/]+$/, title: () => "Assessment", list: "/agency/assessments", ownList: "/agency/assessments" },
 ];
 
 export const trim = (p: string) => p.replace(/\/+$/, "") || "/";
-export const split = (address: string) => { const u = new URL(address, "http://x"); return { path: trim(u.pathname), rest: u.search + u.hash }; };
+export const split = (address: string) => { const u = new URL(address, "http://x"); return { path: trim(u.pathname), rest: u.search + u.hash, query: u.searchParams, hash: u.hash }; };
 const areaOf = (pathname: string): DrawerArea | null => {
   const m = /^\/(admin|agency|staff)(\/|$)/.exec(pathname);
   return m ? (m[1] as DrawerArea) : null;
 };
 export function drawerKind(area: DrawerArea, address: string): Kind | null {
-  const { path } = split(address);
-  return KINDS.find((k) => k.areas.includes(area) && k.pattern.test(path)) ?? null;
+  const { path, query, hash } = split(address);
+  return KINDS.find((k) => k.areas.includes(area) && k.pattern.test(path) && (!k.item || k.item(query, hash))) ?? null;
 }
 
 /** The routes each area's drawer can show (registered by the route config, which imports the pages). */
@@ -95,7 +108,7 @@ export function installRecordDrawers(router: { navigate: unknown; state: { locat
     if (!target) return original(to, opts);
     const depth = depthOf(current);
     return original({ pathname: current.pathname, search: withDrawer(current.search, target), hash: current.hash },
-      { preventScrollReset: true, state: { ...((current.state as object | null) ?? {}), drawerDepth: depth + 1 } });
+      { preventScrollReset: true, state: { ...((current.state as object | null) ?? {}), drawerDepth: depth + 1, drawerEntryState: opts?.state ?? null } });
   }) as typeof router.navigate;
 }
 
@@ -110,8 +123,16 @@ export function useRecordDrawerClosed(refresh: () => void) {
   }, []);
 }
 
-export type Ctx = { close: () => void; leave: (address: string) => void };
+export type Ctx = { close: (state?: unknown) => void; leave: (address: string, state?: unknown) => void };
 export const DrawerContext = createContext<Ctx | null>(null);
 /** Inside a record drawer: closes it (null on a page). */
 export function useCloseRecordDrawer(): (() => void) | null { return useContext(DrawerContext)?.close ?? null; }
 
+
+/** The address as the router that renders the caller sees it, read at call time: the drawer's own inside a record drawer, else the page's. */
+export type LiveLocation = { pathname: string; search: string; hash: string };
+export const LiveLocationContext = createContext<(() => LiveLocation) | null>(null);
+export function useLiveLocation(): () => LiveLocation {
+  return useContext(LiveLocationContext) ?? pageLocation;
+}
+const pageLocation = (): LiveLocation => ({ pathname: window.location.pathname, search: window.location.search, hash: window.location.hash });

@@ -73,6 +73,7 @@ export default function UnitWeekPlan({ code, start, end, batch }: { code: string
             // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
             return <span key={day} className={`rounded-md border px-1.5 py-1 text-xs leading-tight ${look}`} title={cs.map((c) => [c.room ? `${c.room}${c.campus ? `, ${c.campus}` : ""}` : "", c.trainers].filter(Boolean).join(" · ")).filter(Boolean).join("\n") || undefined}>
               <b className="block font-semibold">{dayLabel(day)}{now ? " · today" : ""}</b>
+              {/* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value. */}
               {cs.map((c) => <span key={c.id} className={`block ${c.status === "cancelled" ? "line-through" : ""}`}>{hm(c.start)}–{hm(c.end)}{c.status === "cancelled" ? " · cancelled" : c.type !== "theory" ? ` · ${c.type === "practical" ? "Practical" : c.type === "assessment" ? "Assessment" : c.type}` : ""}</span>)}
               {cs[0].room ? <span className="block truncate text-2xs text-foreground-600">{cs[0].room}</span> : null}
             </span>;

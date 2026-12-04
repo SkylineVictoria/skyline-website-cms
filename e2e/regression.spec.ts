@@ -1747,7 +1747,8 @@ test("upload review: suggested folders, units per course, Show to students, live
     jsonb_build_object('title', '${name}', 'category', '${category}', 'confidentiality', '${confidentiality}', 'unitCode', '${code}', 'courseCode', null, 'confidence', 97))`;
   sql(`insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
     ${file(1, "ZZ Learner Workbook.pdf", "Student", "learning", "student_safe")}, ${file(2, "ZZ Student Assessment Pack.pdf", "Student", "assessment", "mixed")},
-    ${file(3, "ZZ Assessment Benchmarks.pdf", "Assessor", "assessor", "assessor_only")}, ${file(4, "ZZ Assessment Instructions.pdf", "Student", "assessment", "student_safe")}`);
+    ${file(3, "ZZ Assessment Benchmarks.pdf", "Assessor", "assessor", "assessor_only")}, ${file(4, "ZZ Assessment Instructions.pdf", "Student", "assessment", "student_safe")},
+    ${file(5, "ZZ Model Answers.pdf", "Student", "assessor", "assessor_only")}`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/lms/units");
@@ -1759,12 +1760,17 @@ test("upload review: suggested folders, units per course, Show to students, live
   await expect(selectOf(row("ZZ Student Assessment Pack").getByTestId("upload-review-folder"))).toHaveValue("assessment");
   await expect(selectOf(row("ZZ Assessment Benchmarks").getByTestId("upload-review-folder"))).toHaveValue("assessor");
   await expect(selectOf(row("ZZ Assessment Instructions").getByTestId("upload-review-folder"))).toHaveValue("learning");
-  await expect(row("ZZ Assessment Instructions")).toContainText("Check category");
+  // ZIP-FOLDER-RULES (owner 2026-12-04): the folder beats the AI's reading; the reason names the folder.
+  await expect(row("ZZ Assessment Instructions").getByTestId("upload-review-reason")).toHaveText("From folder Student/.");
+  await expect(row("ZZ Assessment Benchmarks").getByTestId("upload-review-reason")).toHaveText("From folder Assessor/.");
+  await expect(row("ZZ Assessment Instructions")).not.toContainText("Check category");
   await expect(row("ZZ Learner Workbook").getByTestId("upload-review-visible")).toBeChecked();
-  // UPLOAD-AUTO-PUBLISH: a Check category file stays hidden from students until a person ticks it.
-  await expect(row("ZZ Assessment Instructions").getByTestId("upload-review-visible")).not.toBeChecked();
-  await expect(row("ZZ Assessment Instructions")).toContainText("hidden until you tick it");
-  await row("ZZ Assessment Instructions").getByTestId("upload-review-visible").check();
+  await expect(row("ZZ Assessment Instructions").getByTestId("upload-review-visible")).toBeChecked();
+  // Safety net: model answers in Student/ keep the folder's category, marked Check category, never shown to students.
+  await expect(selectOf(row("ZZ Model Answers").getByTestId("upload-review-folder"))).toHaveValue("learning");
+  await expect(row("ZZ Model Answers")).toContainText("Check category");
+  await expect(row("ZZ Model Answers").getByTestId("upload-review-visible")).toBeDisabled();
+  await expect(row("ZZ Model Answers").getByTestId("upload-review-visible")).not.toBeChecked();
   await expect(row("ZZ Student Assessment Pack").getByTestId("upload-review-visible")).toBeDisabled();
   await expect(row("ZZ Student Assessment Pack").getByTestId("upload-review-visible")).not.toBeChecked();
   await expect(row("ZZ Assessment Benchmarks").getByTestId("upload-review-visible")).toBeDisabled();
@@ -1784,9 +1790,16 @@ test("upload review: suggested folders, units per course, Show to students, live
     `ZZ Assessment Benchmarks.pdf@ZZR1${tag}:assessor:assessor:true`, `ZZ Assessment Benchmarks.pdf@ZZR2${tag}:assessor:assessor:true`,
     `ZZ Assessment Instructions.pdf@ZZR1${tag}:learning:student_staff:true`, `ZZ Assessment Instructions.pdf@ZZR2${tag}:learning:student_staff:true`,
     `ZZ Learner Workbook.pdf@ZZR1${tag}:learning:student_staff:true`,
+    `ZZ Model Answers.pdf@ZZR1${tag}:learning:assessor:true`, `ZZ Model Answers.pdf@ZZR2${tag}:learning:assessor:true`,
     `ZZ Student Assessment Pack.pdf@ZZR1${tag}:assessment:staff:true`, `ZZ Student Assessment Pack.pdf@ZZR2${tag}:assessment:staff:true`,
   ].join(","));
 
+  // CONFIRM-CATEGORY fixture: a file held in Learning Materials by the earlier move rule (not read as assessor-only).
+  sql(`with f as (insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
+      ('${job}', 'ZZ Held observation.pdf', 'ZZ Held observation.pdf', '${job}/9', 100, 'pdf', 'imported', 'sha-zz-${low}-9',
+       jsonb_build_object('title', 'ZZ Held observation', 'category', 'assessment', 'confidentiality', 'mixed', 'unitCode', '${code}')) returning id, sha256)
+    insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at)
+    select u.tenant_id, u.id, f.id, 'ZZ Held observation', 'learning', 'assessor', true, f.sha256, now() from f, public.cms_course_units u where u.id = 'unit-zz-review1-${low}'`);
   // The unit's list: a visibility label per file, one-click Hide / Show and Move to, each logged with who did it.
   await page.goto(`/admin/lms/units?course=course-zz-review1-${low}&unit=unit-zz-review1-${low}`);
   const item = (name: string) => page.locator("tr").filter({ hasText: name });
@@ -1798,6 +1811,19 @@ test("upload review: suggested folders, units per course, Show to students, live
   await expect(item("ZZ Learner Workbook").getByTestId("unit-item-visibility")).toHaveText("Hidden from students");
   await item("ZZ Learner Workbook").getByTestId("unit-item-show").click();
   await expect(item("ZZ Learner Workbook").getByTestId("unit-item-visibility")).toHaveText("Visible to students");
+  await expect(item("ZZ Model Answers")).toContainText("Check category");
+  await expect(item("ZZ Model Answers").getByTestId("unit-item-visibility")).not.toHaveText("Visible to students");
+  // CONFIRM-CATEGORY (owner 2026-12-04): never offered for assessor-only content or Assessor Resources; one click on a held file clears
+  // the flag and shows it to students, logged.
+  await expect(item("ZZ Model Answers").getByTestId("unit-item-confirm")).toHaveCount(0);
+  await expect(item("ZZ Held observation")).toContainText("Check category");
+  await expect(item("ZZ Held observation").getByTestId("unit-item-show")).toHaveCount(0);
+  await item("ZZ Held observation").getByTestId("unit-item-confirm").click();
+  await expect(item("ZZ Held observation").getByTestId("unit-item-visibility")).toHaveText("Visible to students", { timeout: 30_000 });
+  await expect(item("ZZ Held observation")).not.toContainText("Check category");
+  await expect(item("ZZ Held observation").getByTestId("unit-item-confirm")).toHaveCount(0);
+  expect(sql(`select a.action || ':' || (a.detail->>'audienceTo') from public.lms_resource_audit a join public.lms_resource_import_files f on f.id = a.file_id
+    where f.name = 'ZZ Held observation.pdf' and f.import_id = '${job}' and a.actor = '${admin.id}'`)).toBe("confirm:student_staff");
   await shot(page, "unit-visibility-labels");
   await choose(item("ZZ Assessment Instructions").getByTestId("unit-item-move"), "self_assessment");
   await expect(item("ZZ Assessment Instructions")).toHaveCount(0);

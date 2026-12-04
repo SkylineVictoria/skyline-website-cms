@@ -135,6 +135,8 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
     setDirty(true);
   };
 
+  // ASM-FILE-WORKBOOK: a unit document's PDF handed over with autoSave is saved on the draft once read, when nothing waits for a person
+  const autoSave = useRef(false);
   const readFile = async (file: File) => {
     setError(null);
     try {
@@ -149,7 +151,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
       setUnitCheck(null); setWorkbookUnit(named); setOfficeScan((n) => n + 1);
       toast.push(`${found.questions.length} questions and ${found.fields.length} fields found${found0.ai.added ? ` (${found0.ai.added} set by AI: accept or reject them)` : ""}. Check them, then save.`, "success");
       if (found0.ai.stopped) setError(found0.ai.stopped);
-    } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+    } catch (e) { autoSave.current = false; setError((e as Error).message); } finally { setBusy(null); }
   };
   const detectAgain = async () => {
     if (!pdf || !template) return;
@@ -194,10 +196,20 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
   // UPLOAD-FIRST: the workbook chosen in the Add assessment dialog is read here once the empty draft has loaded
   useEffect(() => {
     if (!state || state.template || template || busy) return;
-    const file = takePendingWorkbook(assessmentId);
-    if (file) void readFile(file);
+    const item = takePendingWorkbook(assessmentId);
+    if (item) { autoSave.current = item.autoSave; void readFile(item.file); }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- readFile is recreated each render; the file is taken once
   }, [state, template, busy, assessmentId]);
+
+  // ASM-FILE-WORKBOOK: once the reading is on screen and the unit check is done, save it on the draft (never publish); a unit mismatch or
+  // a template problem leaves it for the person (the Save draft button and the messages above it)
+  useEffect(() => {
+    if (!autoSave.current || busy || !dirty || !current || workbookUnit) return;
+    autoSave.current = false;
+    if (unitCheck || problems.length) { toast.push("The workbook was read from the unit file. Check the messages, then Save draft.", "info"); return; }
+    void save();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- save is recreated each render; this runs once per handed-over file
+  }, [busy, dirty, current, workbookUnit, unitCheck, problems]);
 
   if (!state && !error) return <SkeletonLines lines={6} />;
   const pick = (file: File | undefined) => { if (!file) return; if (template) setConfirmReplace(file); else void readFile(file); };

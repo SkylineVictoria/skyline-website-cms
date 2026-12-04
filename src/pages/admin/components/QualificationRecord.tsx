@@ -104,6 +104,11 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   const missedHours = Number(missed?.hours ?? 0);
   const ready = Boolean(to) && (!reasons.length || (reason && (!reason.isOther || note.trim()))) && (!needsResume || resumeDate)
     && !checking && !problems.length && (!showsMissed || missedHours === 0 || ack);
+  // DEFERRAL-GUARDS (owner, 2026-12-04: "Deferred should not allow dates which are already deferred; the first break can't be changed"):
+  // dates before the last break started or ended are greyed out (the database refuses them too: qualification_status_date_problems).
+  // rule-policy: technical deferral-guards 2026-12-04 owner (DEFERRAL-GUARDS): no change dated inside an earlier break; no configurable value.
+  const breakFloor = q.history.filter((h) => ["deferred", "suspended"].includes(h.to) || ["deferred", "suspended"].includes(h.from ?? ""))
+    .map((h) => h.effectiveOn?.slice(0, 10)).filter(Boolean).sort().pop() || undefined;
   const nextDay = (d: string) => { if (!d) return undefined; const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toISOString().slice(0, 10); };
   const save = async () => {
     if (!ready || busy) return;
@@ -128,7 +133,7 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
             <option value="">Choose a reason</option>
             {reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select></div> : null}
-        <div><label className={LABEL} htmlFor="q-effective">Effective date</label><input id="q-effective" type="date" className={INPUT} value={effectiveOn} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
+        <div><label className={LABEL} htmlFor="q-effective">Effective date</label><input id="q-effective" type="date" className={INPUT} value={effectiveOn} min={breakFloor} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
         {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><input id="q-resume" type="date" min={nextDay(effectiveOn)} className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
         {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800" data-testid="qualification-date-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
         {showsMissed && !problems.length && missed ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="qualification-missed-hours">

@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(97);
+select plan(100);
 
 create function pg_temp.as_user(p uuid) returns void language plpgsql as $$
 begin perform set_config('role', 'authenticated', true); perform set_config('request.jwt.claim.sub', p::text, true); end $$;
@@ -117,9 +117,13 @@ select is((select status_reason || '/' || status_note from public.intake_enrolme
 select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.qid() and kind = 'prisms_report' and event = 'deferred' and due_on = public.course_intake_today() + 14), 1, 'a CoE deferral raises Report in PRISMS within 14 days');
 select ok(pg_temp.try($$select public.qualification_task_close((select id from public.qualification_tasks where enrolment_id = pg_temp.qid() and kind = 'prisms_report'), null)$$) like 'refused:%PRISMS reference%', 'the PRISMS task closes only with the reference');
 select is(pg_temp.try($$select public.qualification_task_close((select id from public.qualification_tasks where enrolment_id = pg_temp.qid() and kind = 'prisms_report'), 'PR-7788')$$), 'ok', 'closed with the PRISMS reference');
+-- DEFERRAL-GUARDS (20261204130000): the break can't be asked for again or changed; a new break can't overlap an earlier one
+select ok(public.qualification_status_date_problems(pg_temp.qid(), 'deferred', public.course_intake_today(), public.course_intake_today() + 40)::text like '%already deferred%', 'DEFERRAL-GUARDS a deferred student can''t be deferred again');
+select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'withdrawn', 'Visa refused or cancelled', null, public.course_intake_today() - 1)$$) like 'refused:%before the deferral started%', 'DEFERRAL-GUARDS a change during a deferral is not dated before it started');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'completed')$$) like 'refused:%cannot move from Deferred to Completed%', 'Deferred cannot be Completed');
 select is(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'active')$$), 'ok', 'Deferred -> In Progress');
 select is((select resume_date from public.intake_enrolments where id = pg_temp.qid()), null, 'the resume date is cleared when back in progress');
+select ok(public.qualification_status_date_problems(pg_temp.qid(), 'deferred', public.course_intake_today() - 1, public.course_intake_today() + 10)::text like '%overlap the earlier deferral%', 'DEFERRAL-GUARDS a new deferral can''t overlap the first one');
 select ok(pg_temp.try($$select public.qualification_set_status(pg_temp.qid(), 'completed')$$) like 'refused:%every unit has a result (2 without one)%', 'Completed needs a result for every unit');
 select pg_temp.as_postgres();
 -- the trainer's sign-off (inserted as the fixture, its own guards are tested in assessment_management)

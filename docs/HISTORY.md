@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### DEFERRAL-GUARDS (branch deferral-guards, NOT applied / NOT on main; owner: "Deferred should not allow dates which are already deferred; a second deferral request is not allowed over the first break, so no one can change it; the catch-up batch must take the same hours"; "go")
+- Migration 20261204130000_deferral_guards (local only; renumber after the highest hosted version before applying): qualification_status_date_problems: a deferred / suspended student can't be deferred / suspended again; any change during a break is dated on or after the break started (a withdrawal dated earlier used to shrink the first break to nothing); a new break can't overlap an ended one. catch_up_trim_to_hours: a catch-up unit made by catch_up_batch_unit_add / catch_up_assign (so the week popup and catch_up_place) teaches exactly the hours to make up (the last class is shortened; whole classes used to run over, e.g. 12 h for 10 h missed). Status dialog: the effective date can't be picked before the last break boundary.
+- Tests: supabase/tests/qualification.sql +3 (plan 100). NOT RUN: no Docker / psql on this machine, so no lab replay, suites or hosted probe. Not tested: catch_up_trim_to_hours (add a continuous_enrolment.sql case in the lab). A later deferral that does not overlap the first stays allowed (owner to confirm).
+- Checks: type-check, lint (QualificationRecord.tsx), business rules PASS.
+
 ### SESSION-POPUP (frontend; owner: "open popups, not a card, with easy modification based on selection, don't open all"; "I like Monday, Tuesday… against Morning, Afternoon and Evening and show + only where a combination is available")
 - Weekly session grid (WeekClassesEditor, every batch's session planner): tapping a session opens it in a popup over the grid (a bottom sheet on a phone) instead of the card under it; still one field at a time (chips, tap one to change it); Esc or a tap outside closes it. The grid and its + only where free are unchanged. Lint fix: resources/kit.tsx (RESOURCES-GROUP) gets a file-level react-refresh disable (8 warnings had made `npm run lint` fail on main).
 - Not done: catch-up batch with planned units at deferral (owner chose "Batch with planned units"): needs a migration; BLOCKED here (no Docker for the lab, no deno / psql).

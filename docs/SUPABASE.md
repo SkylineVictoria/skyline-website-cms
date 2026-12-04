@@ -1744,7 +1744,7 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - `admin_menu_layout` (one row, id 1; staff read): `{groups: [{id, label, items: [entry id]}], labels: {entry id: name}}`. `admin_menu_layout_save(layout)`
   (Admin only; null deletes the row = the standard menu) checks the shape, at most 40 groups, names at most 60 characters, each link placed once.
   AdminMenu.tsx applies it after the permission-filtered standard menu (`arranged`): it only moves and renames links the person can already see;
-  links it does not place stay in their standard group. Editor: MenuEditorDialog.tsx ("Edit menu" in the sidebar, Admins). Test: hr_staff_registration.sql MENU-EDITOR.
+  links it does not place stay in their standard group. `hidden` / `removed` (id lists, MENU-HIDE) leave links out of the sidebar; Editor: MenuEditorDialog.tsx ("Edit menu" in the sidebar, Admins). Test: hr_staff_registration.sql MENU-EDITOR.
 
 ## Master blocks (MASTER-BLOCKS, 20261204020000)
 - `course_coe_units.block` (null = a block of its own), `hours_week`, `gap_days`, `ext_days`. `course_master_layout_blocks(course, start, rows)` lays the CoE master out block by block; `course_master_layout` wraps it with its old columns. Rows sent to `rto_master_timetable`: `{unitId, weeks, block?, hoursWeek?, gapDays?, extDays?}`; `get` / `preview` / `save` return them. `course_master_block_problems(course, rows)` adds the block checks (block over `lms.coe_weekly_study_hours`, missing hours a week, split block, prerequisite in the same block).

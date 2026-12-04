@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### MENU-HIDE (owner: "I can see it now I can move menu item,allow me to hide from menu and delete option also")
+- Edit menu: per link Hide / Show (eye; stays in its place, greyed, "Hidden") and Delete (bin; moves to "Deleted links" with Restore); every group has Delete (its links go to Deleted links). Stored in the same layout as `hidden` / `removed` id lists (admin_menu_layout_save already accepts them; no migration). Only the menu link goes: the page still opens by its address and access is unchanged.
+- Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN), business rules, AVETMISS gate PASS. Browser check NOT RUN. On the work branch; not on main until the owner says go.
+
 ### MENU-EDITOR (owner: "move student as seprate menu under learning management system under cources and above master calenders can u allow me to move menu items drag and drop from one place to other including edit name also in case admin want to change"; "Go")
 - Students is its own LMS menu item between Courses and Master calendars (pending enrolments badge kept); no longer under Students & Admissions. The all-batches Cohorts sub-menu (mock-up) was not built (owner).
 - Migration 20261204030000_admin_menu_layout (applied hosted 2026-12-04 with its history row after a rolled-back probe: anonymous save refused, an Admin saves and reads back, a link placed twice refused, null resets, Switch view write log attached): admin_menu_layout (one row) + admin_menu_layout_save (Admin only).

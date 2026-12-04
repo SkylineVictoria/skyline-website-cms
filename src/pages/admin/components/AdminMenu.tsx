@@ -139,22 +139,28 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
 
 /** MENU-EDITOR: the Admin's saved arrangement applied to the menu a person can see. Only entries already in the menu move or get a new name;
  *  a link the layout does not place stays in its standard group, and a group the layout does not list keeps its standard place after them. */
-function arranged(menu: Entry[], layout: MenuLayout | null): Entry[] {
-  if (!layout?.groups?.length) return menu;
+function arranged(menu: Entry[], layout: MenuLayout | null, keepHidden = false): Entry[] {
+  if (!layout) return menu;
   const names = layout.labels ?? {};
+  // MENU-HIDE (owner, 2026-12-04: "allow me to hide from menu and delete option also"): hidden and deleted links are left out of the sidebar
+  // (the page itself still opens by its address); the editor keeps them so they can be shown or restored.
+  // rule-policy: technical menu-editor 2026-12-04 owner (MENU-HIDE): the admin's hidden / deleted sidebar links; no configurable value.
+  const gone = new Set(keepHidden ? [] : [...(Array.isArray(layout.hidden) ? layout.hidden : []), ...(Array.isArray(layout.removed) ? layout.removed : [])]);
+  const layoutGroups = Array.isArray(layout.groups) ? layout.groups : [];
   const rename = (entry: Entry): Entry => names[entry.id] ? { ...entry, label: names[entry.id] } : entry;
   const groups = menu.filter((entry) => entry.children?.length);
   const items = new Map(groups.flatMap((group) => group.children ?? []).map((entry) => [entry.id, entry]));
   const placed = new Set<string>();
-  const laid = layout.groups.map((g): Entry => {
+  const laid = layoutGroups.map((g): Entry => {
     const standard = groups.find((group) => group.id === g.id);
     const children = (g.items ?? []).flatMap((id) => { const entry = items.get(id); if (!entry || placed.has(id)) return []; placed.add(id); return [rename(entry)]; });
     return { ...(standard ?? { id: g.id, icon: "ri-folder-line" }), label: g.label?.trim() || standard?.label || "Menu", children };
   });
   const rest = (group: Entry) => (group.children ?? []).filter((entry) => !placed.has(entry.id)).map(rename);
+  const shown = (group: Entry): Entry => ({ ...group, children: (group.children ?? []).filter((entry) => !gone.has(entry.id)) });
   const merged = laid.map((group) => groups.some((g) => g.id === group.id) ? { ...group, children: [...(group.children ?? []), ...rest(groups.find((g) => g.id === group.id)!)] } : group);
-  const unlisted = groups.filter((group) => !layout.groups.some((g) => g.id === group.id)).map((group) => ({ ...group, children: rest(group) }));
-  return [...menu.filter((entry) => !entry.children?.length), ...[...merged, ...unlisted].filter((group) => group.children?.length)];
+  const unlisted = groups.filter((group) => !layoutGroups.some((g) => g.id === group.id)).map((group) => ({ ...group, children: rest(group) }));
+  return [...menu.filter((entry) => !entry.children?.length), ...[...merged, ...unlisted].map(shown).filter((group) => group.children?.length)];
 }
 
 function isCurrent(entry: Entry, pathname: string, search: string): boolean {
@@ -361,7 +367,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
           <i className="ri-drag-move-2-line admin-nav-icon" aria-hidden="true" /><span className="admin-nav-label">Edit menu</span>
         </button> : null}
       </div>
-      {editing ? <MenuEditorDialog menu={menu} standard={standardMenu} onClose={() => setEditing(false)}
+      {editing ? <MenuEditorDialog menu={arranged(standardMenu, layout, true)} standard={standardMenu} layout={layout} onClose={() => setEditing(false)}
         onSaved={(saved) => { setLayout(saved); setEditing(false); }} /> : null}
       {footer.length ? <ul className="admin-nav-footer">{footer.map((entry) => <MenuEntry entry={entry} key={entry.id} close={open} />)}</ul> : null}
     </>

@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### RETURN-REJOIN-FIRST (frontend; owner: "move Rejoin before the Catch-up plan; while scheduling the catch-up timetable make sure the student is not given more than 20 h in the same period: use days off or holidays, weeks with less than 20 h, or after all units are over"; approved push)
+- Return wizard steps: Return date, Gap check, Rejoin, Catch-up plan (Complete return on the last). For a CoE student the catch-up step shows the booked hours of every week from the return to after the planned end (coe_student_week_hours, the classes of My timetable as booked now), lays the catch-up week pattern over them until the missed hours are covered, and lists every week that would pass lms.coe_weekly_study_hours (20) h; Complete waits until none is left (the database still refuses any over-20 h week, COE-WEEK-CAP). Buttons: start the first week with enough free hours, or the day after the last unit; weekend days can be picked in the class table.
+- Checks: type-check, lint, build, business rules (LF checkout) PASS. Browser check NOT RUN.
+
 ### COHORT-STUDENT-SEARCH (frontend; owner: "inside Cohorts allow a search bar to search by student name, course, CoE / VoE, and all batches should open up"; approved push)
 - Cohorts has a student search (qualification_list: name, number, course): each match shows its course, CoE / VoE and status and every batch it is placed in (active batch_allocations: PreReq, Regular, Catch-up with dates); a click opens that batch (course, intake side, batch; All batches shown). Read only.
 - Auto catch-up on deferral: owner chose to keep it at return (Return wizard), no change.

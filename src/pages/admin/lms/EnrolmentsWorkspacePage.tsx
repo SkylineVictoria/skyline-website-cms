@@ -22,7 +22,8 @@ import { mergeEnrolmentRows, TASK_FILTERS, type Row } from "@/pages/admin/lms/en
 export type { Row } from "@/pages/admin/lms/enrolmentRows";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
-import { useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { toMin, useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { ruleNumber } from "@/lib/businessRules";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -419,7 +420,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}
-      {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} expectedReturn={extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}
+      {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database. */}
+      {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} studentId={q.studentId} coe={q.type === "CoE"} expectedReturn={extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}
         onClose={() => setReturning(false)} onDone={(msg) => { setReturning(false); void refresh(msg); }} /> : null}
       {closing ? <CloseTaskDialog task={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); void refresh("Task marked done."); }} /> : null}
       </div>
@@ -436,7 +438,7 @@ interface ReturnPlan {
   catchUpCohort: { groupId: string; batchId: string; name: string } | null; units: ReturnUnit[];
   nextUnit: { batchId: string; code: string; start: string } | null; rejoinOptions: { batchId: string; code: string; name: string; start: string; end: string }[]; expectedEnd: string | null;
 }
-function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDone }: { enrolmentId: string; studentName: string; expectedReturn: string | null; onClose: () => void; onDone: (msg: string) => void }) {
+function ReturnWizard({ enrolmentId, studentName, studentId, coe, expectedReturn, onClose, onDone }: { enrolmentId: string; studentName: string; studentId: string; coe: boolean; expectedReturn: string | null; onClose: () => void; onDone: (msg: string) => void }) {
   const today = new Date().toISOString().slice(0, 10);
   const [step, setStep] = useState(1);
   const [date, setDate] = useState(expectedReturn && expectedReturn > today ? expectedReturn : today);
@@ -474,8 +476,55 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
   const cuUntil = (() => { const d = new Date(`${cuStart}T00:00:00`); d.setDate(d.getDate() + Math.max(cuWeeks, 1) * 7 + 42); return d.toISOString().slice(0, 10); })();
   const cuAv = useWeekAvailability(cuWeek, cuStart, cuUntil);
   const cuProblems = weekProblems(cuWeek, cuAv);
+  // RETURN-REJOIN-FIRST (owner, 2026-12-04: "while scheduling the catch-up timetable make sure the student is not given more than 20 h in the same
+  // period; use days off or holidays, weeks with less than 20 h booked, or after all units are over"): the CoE student's booked hours per week
+  // (coe_student_week_hours, the classes they see on My timetable) from the return date to after the planned end, and the catch-up laid over them.
+  // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP).
+  const cap = ruleNumber("lms.coe_weekly_study_hours", 20);
+  const mondayOf = (d: string) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+  // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database.
+  const addDays = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  const [load, setLoad] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    if (!coe || step !== 4 || !plan || !toCatchUp.length) return;
+    let live = true;
+    const first = mondayOf(date);
+    // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP).
+    const lastDay = [plan.expectedEnd, addDays(cuStart, Math.max(cuWeeks, 1) * 7 + 28)].filter((x): x is string => Boolean(x)).sort().pop() ?? cuStart;
+    const weeks: string[] = [];
+    // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database.
+    for (let m = first; m <= lastDay && weeks.length < 80; m = addDays(m, 7)) weeks.push(m);
+    // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database.
+    void Promise.all(weeks.map((m) => supabase.rpc("coe_student_week_hours", { p_student: studentId, p_monday: m }).then(({ data }) => [m, Number(data ?? 0)] as const)))
+      .then((rows) => { if (live) setLoad(Object.fromEntries(rows)); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the step, dates or weeks needed change
+  }, [coe, step, plan, date, cuStart, cuWeeks, studentId]);
+  // the catch-up classes as the week pattern repeats from its start until the missed hours are covered (the database makes the real dates)
+  const cuByWeek = (() => {
+    const out: Record<string, number> = {};
+    const perDay = new Map<number, number>();
+    for (const w of cuWeek) { const h = (toMin(w.end) - toMin(w.start)) / 60; if (h > 0) perDay.set(w.weekday, (perDay.get(w.weekday) ?? 0) + h); }
+    // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database.
+    if (!perDay.size || catchUpHours <= 0) return out;
+    let left = catchUpHours;
+    // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database.
+    for (let d = cuStart, i = 0; left > 0.001 && i < 800; d = addDays(d, 1), i++) {
+      const wd = ((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+      const h = Math.min(perDay.get(wd) ?? 0, left);
+      if (h > 0) { const m = mondayOf(d); out[m] = (out[m] ?? 0) + h; left -= h; }
+    }
+    return out;
+  })();
+  // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP).
+  const overWeeks = coe && load ? Object.entries(cuByWeek).filter(([m, h]) => (load[m] ?? 0) + h > cap + 0.001).map(([m, h]) => ({ m, booked: load[m] ?? 0, h })) : [];
+  const firstRoom = load ? Object.keys(load).sort().find((m) => cap - (load[m] ?? 0) >= Math.min(cuPerWeek || cap, cap) - 0.001) : undefined;
+  // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database.
+  const afterUnits = plan?.expectedEnd ? addDays(plan.expectedEnd, 1) : null;
   const problems = !toCatchUp.length ? [] : !plan?.catchUpCohort ? ["The student has no intake to make the catch-up batch in: place the student in an intake first (every missed hour goes into a catch-up batch)."]
-    : !cuWeek.length ? ["Add the catch-up batch's classes for the week."] : cuProblems;
+    : !cuWeek.length ? ["Add the catch-up batch's classes for the week."]
+    // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP).
+    : [...cuProblems, ...overWeeks.map((x) => `Week of ${fmt(x.m)}: ${hrs(x.booked)} booked + ${hrs(x.h)} catch-up = ${hrs(x.booked + x.h)}, over ${cap} h. Use the student's free days, a later start, or start after the last unit.`)];
   const complete = async () => {
     setBusy(true); setError("");
     // every missed unit stays where it is at the return; the ones kept for catch-up then go together into one catch-up batch
@@ -497,7 +546,8 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
     }
     onDone(`${studentName} returns on ${fmt(date)}. ${missed.length - toCatchUp.length} unit(s) stay in Regular, ${r.rejoinPlaces} home cohort place${r.rejoinPlaces === 1 ? "" : "s"}${r.expectedEnd ? `; expected completion ${fmt(r.expectedEnd)}` : ""}.${extra}`);
   };
-  const STEPS = ["Return date", "Gap check", "Catch-up plan", "Rejoin"];
+  // RETURN-REJOIN-FIRST (owner, 2026-12-04): Rejoin comes before the catch-up plan, so the catch-up is planned around the student's own classes
+  const STEPS = ["Return date", "Gap check", "Rejoin", "Catch-up plan"];
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-3" onClick={onClose}>
       <section role="dialog" aria-modal="true" aria-label="Return wizard" className="flex max-h-full w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -520,7 +570,7 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
             </li>)}</ul> : <p className="rounded-lg bg-green-50 p-2 text-green-800">No classes were missed during the pause.</p>}
             <p>Next unit of the home cohort: {plan.nextUnit ? <b>{plan.nextUnit.code} from {fmt(plan.nextUnit.start)}</b> : "none planned after this date"}.</p>
           </> : null}
-          {step === 3 && plan ? <>
+          {step === 4 && plan ? <>
             {!missed.length ? <p className="rounded-lg bg-green-50 p-2 text-green-800">No hours were missed: nothing to catch up.</p> : <>
               <table className="w-full text-left text-sm"><thead className="text-[11px] uppercase text-foreground-500"><tr><th className="py-1 pr-2">Unit</th><th className="py-1 pr-2">Missed</th><th className="py-1">Missed classes</th></tr></thead>
                 <tbody>{missed.map((u) => <tr key={u.unitId} className="border-t border-background-100 align-top">
@@ -536,6 +586,25 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
                   {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours shown only; no configurable value. */}
                   <p className="text-xs text-foreground-700"><b>{hrs(catchUpHours)}</b> to make up · <b>{hrs(cuPerWeek)}</b> a week{cuWeeks ? <> · about <b>{cuWeeks}</b> week{cuWeeks === 1 ? "" : "s"}</> : null}</p>
                 </div>
+                {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP). */}
+                {coe ? <div className="rounded-md border border-background-200 bg-background-50 p-2" data-testid="return-week-load">
+                  {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP). */}
+                  <p className="text-xs font-semibold text-foreground-800">{studentName}&rsquo;s booked hours a week (CoE: at most {cap} h, catch-up included)</p>
+                  {!load ? <p className="mt-1 text-xs text-foreground-500">Loading the student&rsquo;s weeks…</p> : <>
+                    {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP). */}
+                    <div className="mt-1.5 flex max-h-28 flex-wrap gap-1 overflow-y-auto">{Object.keys(load).sort().map((m) => { const b = load[m] ?? 0; const c = cuByWeek[m] ?? 0; const over = b + c > cap + 0.001;
+                      // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP).
+                      return <span key={m} title={`Week of ${fmt(m)}: ${hrs(b)} booked${c ? ` + ${hrs(c)} catch-up` : ""}`} className={`rounded px-1.5 py-0.5 text-[11px] tabular-nums ${over ? "bg-red-100 font-semibold text-red-800" : c ? "bg-primary-100 font-semibold text-primary-900" : b >= cap - 0.001 ? "bg-background-200 text-foreground-600" : b > 0 ? "bg-amber-50 text-amber-900" : "bg-green-50 text-green-800"}`}>
+                        {fmt(m)} · {hrs(b)}{c ? ` +${hrs(c)}` : ""}</span>; })}</div>
+                    {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database. */}
+                    <p className="mt-1 text-[11px] text-foreground-500">Grey = full ({cap} h), amber = part booked, green = free, blue = with this catch-up, red = over {cap} h. Days the student has no class (weekends included) can hold catch-up classes.</p>
+                    {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): a CoE student's week is lms.coe_weekly_study_hours (20) h at most, catch-up included; checked again by the database (COE-WEEK-CAP). */}
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      {firstRoom ? <button type="button" className={btn} onClick={() => setCuStart(firstRoom < date ? date : firstRoom)} data-testid="return-first-free-week">Start the week of {fmt(firstRoom < date ? date : firstRoom)} ({hrs(cap - (load[firstRoom] ?? 0))} free)</button> : null}
+                      {afterUnits ? <button type="button" className={btn} onClick={() => setCuStart(afterUnits)} data-testid="return-after-units">Start after the last unit ({fmt(afterUnits)})</button> : null}
+                    </div>
+                  </>}
+                </div> : null}
                 {/* // rule-policy: technical session-planner 2026-12-03 owner (SESSION-PLANNER): a suggested week from free rooms and trainers; no configurable value. */}
                 <SessionPlanner av={cuAv} onWeek={setCuWeek} disabled={busy} />
                 <WeekClassesTable week={cuWeek} onChange={setCuWeek} av={cuAv} disabled={busy} fitKey={cuStart} />
@@ -543,7 +612,7 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
             </>}
             {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-2 pl-6 text-amber-900">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
           </> : null}
-          {step === 4 && plan ? <>
+          {step === 3 && plan ? <>
             <label className="block font-medium text-foreground-700">Rejoin the home cohort at<select className={`${input} mt-1`} value={rejoin} onChange={(e) => setRejoin(e.target.value)}>
               <option value="">Keep the current places</option>
               {plan.rejoinOptions.map((o) => <option key={o.batchId} value={o.batchId}>{o.code} · {fmt(o.start)} – {fmt(o.end)}{o.batchId === plan.nextUnit?.batchId ? " (next unit)" : ""}</option>)}</select></label>
@@ -554,7 +623,7 @@ function ReturnWizard({ enrolmentId, studentName, expectedReturn, onClose, onDon
         <footer className="flex justify-between gap-2 border-t border-background-200 p-4">
           <button type="button" className={btn} disabled={busy || step === 1} onClick={() => setStep((n) => n - 1)}>Back</button>
           {step === 1 ? <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !date} onClick={() => void check()}>{busy ? "Checking…" : "Check gaps"}</button>
-            : step < 4 ? <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={step === 3 && problems.length > 0} onClick={() => setStep((n) => n + 1)}>Next</button>
+            : step < 4 ? <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} onClick={() => setStep((n) => n + 1)}>Next</button>
             : <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || problems.length > 0} onClick={() => void complete()}>{busy ? "Saving…" : "Complete return"}</button>}
         </footer>
       </section>

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### IMPORTED-UNIT-STATUS 2 (owner: "I refreshed import ... not a single person has finished any unit ... we can't miss any status")
+- Cause: the import read only the first page (10 rows) of a student's aXcelerate unit enrolments, and the Qualification's own unit rows (its study plan, all 85 / Not yet started) were used before the real results.
+- Fix (engine only, no migration): every page of /contact/enrolments is read; withUnitResults puts each unit's real result (final, then 70) on the plan row. Main 9a6e072a; axcelerate-import 12 deployed (MCP, files = main). Checks: deno check, test-document-provider 35/35, business rules.
+- Next: re-import the six students (Abhijit, Hemprasad, Mihirkumar, Himanshu, Anmol, Hemil) and compare their unit outcomes with aXcelerate. Highest hosted / local migration still 20261205090000.
+
 ### IMPORTED-UNIT-STATUS (owner: "No student imported getting unit status at all" -> "Both"; "Changing prereq is not moving start date")
 - Cause: only HIMANI PATEL had unit enrolments. The other six imported students (aXcelerate-linked) had batch places but no lms_unit_students rows: the 30 Nov single-source limit kept Skyline from creating them, and their aXcelerate Qualification import had failed (AVETMISS school year), so staff enrolled them by hand and no results came in. The prereq move for ABHIJIT (deferred) was refused: only tentative / active enrolments could be placed.
 - Migration 20261205090000_imported_unit_status: (1) unit enrolments from batch places for every student + backfill (hosted probe: all seven students full, e.g. 34/34); (2) the import links an aXcelerate enrolment to the existing Skyline Qualification of the course; (3) results-only unit-results import for staff-enrolled Qualifications (outcome + actual dates, Skyline's automatic 85 / 70 give way, later places released; aXcelerate-application Qualifications run the previous function, renamed _full); (4) an Admin / RTO Manager can re-plan a deferred / suspended student from the resume date. AVETMISS.md AVM-ACT-04 DONE, SUPABASE.md.

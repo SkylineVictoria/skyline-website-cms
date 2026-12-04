@@ -1158,9 +1158,9 @@ do $cdays$ declare rb uuid; rub uuid; rub2 uuid; c text := 'zz-ce-days'; s0 date
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('catch-up-days', 'scenario ran', false, sqlerrm);
 end $cdays$;
--- DEFERRAL-RETURN-ALERTS (owner 2026-12-04, 20261205040000): a deferral past its expected return and an early return request reach the Admin;
+-- DEFERRAL-RETURN-ALERTS (owner 2026-12-04, 20261205040000; DEFERRAL-EXTEND-UNIT-START 20261205060000: extend / early return / more time only to a unit start): a deferral past its expected return and an early return request reach the Admin;
 -- the Admin extends the deferral or resumes (the request closes as resumed) or rejects with a reason; the student asks from the portal.
-do $dra$ declare c text := 'zz-ce-dra'; i uuid; st uuid; e uuid; pid uuid; v_pu uuid; r jsonb; v_e text; v_ag uuid; begin
+do $dra$ declare c text := 'zz-ce-dra'; i uuid; st uuid; e uuid; pid uuid; v_pu uuid; r jsonb; r2 jsonb; v_e text; v_ag uuid; u1 uuid := gen_random_uuid(); u2 uuid := gen_random_uuid(); u3 uuid := gen_random_uuid(); b uuid; begin
  set local session_replication_role = replica;
  insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZDRA1', 'ZZ CE return alerts', 'Draft');
  insert into public.course_intakes(course_id, start_date, study_load, status) values (c, current_date - 60, 'coe', 'open') returning id into i;
@@ -1169,6 +1169,14 @@ do $dra$ declare c text := 'zz-ce-dra'; i uuid; st uuid; e uuid; pid uuid; v_pu 
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, resume_date)
   values (st, i, c, 'deferred', 'CoE', '01', current_date - 60, current_date - 1) returning id into e;
  insert into public.enrolment_pauses(enrolment_id, kind, start_date, expected_return, reason) values (e, 'deferral', current_date - 20, current_date - 1, 'test') returning id into pid;
+ -- DEFERRAL-EXTEND-UNIT-START: the student's units start on today + 3, + 30 and + 60 (the only "Back on" days)
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (u1, c, 'ZZDR1', 'R one', 20, '080301', true), (u2, c, 'ZZDR2', 'R two', 20, '080301', true), (u3, c, 'ZZDR3', 'R three', 20, '080301', true);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (u1, 'regular', c, current_date + 3, current_date + 20, 5) returning id into b;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, u1, b);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (u2, 'regular', c, current_date + 30, current_date + 50, 5) returning id into b;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, u2, b);
+ insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (u3, 'regular', c, current_date + 60, current_date + 80, 5) returning id into b;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, u3, b);
  insert into public.portal_profiles(auth_user_id, status) values ('ce000000-0000-0000-0000-0000000000e1', 'Active') returning id into v_pu;
  insert into public.agency_memberships(user_id, agency_id, student_id, role, status) values (v_pu, v_ag, st, 'student', 'Active');
  set local session_replication_role = origin;
@@ -1177,6 +1185,8 @@ do $dra$ declare c text := 'zz-ce-dra'; i uuid; st uuid; e uuid; pid uuid; v_pu 
   exists (select 1 from jsonb_array_elements(public.deferral_alerts()) x where (x->>'enrolmentId')::uuid = e and (x->>'over')::boolean and x->'request' = 'null'::jsonb));
  begin r := public.deferral_extend(e, current_date - 1); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('deferral-return-alerts', 'an extension must end after today', v_e = 'Choose a new return date after today.', v_e);
+ begin r := public.deferral_extend(e, current_date + 31); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'an extension ends on a unit start only (same rule as a deferral''s Back on)', v_e like 'Choose a "Back on" date when one of the units starts%', v_e);
  r := public.deferral_extend(e, current_date + 30, 'medical certificate');
  perform pg_temp.chk('deferral-return-alerts', 'Extend moves the expected return and resume date; the alert clears',
   (select expected_return from public.enrolment_pauses where id = pid) = current_date + 30 and (select resume_date from public.intake_enrolments where id = e) = current_date + 30
@@ -1185,15 +1195,35 @@ do $dra$ declare c text := 'zz-ce-dra'; i uuid; st uuid; e uuid; pid uuid; v_pu 
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
  begin r := public.portal_return_request(e, current_date - 2, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('deferral-return-alerts', 'the student can''t ask to return on a past day', v_e = 'Choose the day you can come back, from today on.', v_e);
+ begin r := public.portal_return_request(e, current_date + 5, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'an early return is on a unit start only', v_e like 'Choose a day when one of your units starts%', v_e);
  r := public.portal_return_request(e, current_date + 3, 'Back from India early');
- begin perform public.portal_return_request(e, current_date + 4, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
- perform pg_temp.chk('deferral-return-alerts', 'the student asks once; a second request waits for the first', r->>'status' = 'pending' and v_e like 'You have already asked to come back%', v_e);
+ begin perform public.portal_return_request(e, current_date + 30, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'the student asks once; a second request waits for the first', r->>'status' = 'pending' and v_e like 'You have already sent a request%', v_e);
  perform pg_temp.chk('deferral-return-alerts', 'the student sees the request', jsonb_array_length(public.portal_return_info()) = 1);
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
  perform pg_temp.chk('deferral-return-alerts', 'the early return request is an alert for the Admin',
   exists (select 1 from jsonb_array_elements(public.deferral_alerts()) x where (x->>'enrolmentId')::uuid = e and (x->'request'->>'returnOn')::date = current_date + 3));
  begin perform public.return_request_reject((r->>'id')::uuid, ' '); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('deferral-return-alerts', 'a rejection needs a reason', v_e = 'Say why the early return is rejected.', v_e);
+ -- the student asks for more time instead: the Admin rejects the early return, the student asks to extend to a later unit start
+ r2 := public.return_request_reject((r->>'id')::uuid, 'Student wants more time');
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ begin perform public.portal_extend_request(e, current_date + 30, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'more time means a day after the current return date', v_e like 'Choose a day after your current return date%', v_e);
+ begin perform public.portal_extend_request(e, current_date + 45, null); v_e := 'saved'; exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('deferral-return-alerts', 'more time ends on a unit start only', v_e like 'Choose a day when one of your units starts%', v_e);
+ r2 := public.portal_extend_request(e, current_date + 60, 'Visa delayed');
+ perform pg_temp.chk('deferral-return-alerts', 'the extension request is pending, kind extend', r2->>'status' = 'pending' and r2->>'kind' = 'extend', r2::text);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ perform pg_temp.chk('deferral-return-alerts', 'the extension request is an alert for the Admin',
+  exists (select 1 from jsonb_array_elements(public.deferral_alerts()) x where (x->>'enrolmentId')::uuid = e and x->'request'->>'kind' = 'extend'));
+ perform public.deferral_extend(e, current_date + 60, 'approved');
+ perform pg_temp.chk('deferral-return-alerts', 'Extend answers the request: extended, new return date',
+  (select status from public.qualification_return_requests where id = (r2->>'id')::uuid) = 'extended' and (select expected_return from public.enrolment_pauses where id = pid) = current_date + 60);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ r := public.portal_return_request(e, current_date + 30, 'Visa came early');
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
  -- the Admin resumes: the pause ends as returned and the request closes as resumed
  update public.enrolment_pauses set actual_return = current_date, ended_as = 'returned' where id = pid;
  perform pg_temp.chk('deferral-return-alerts', 'resuming the student closes the request as resumed',

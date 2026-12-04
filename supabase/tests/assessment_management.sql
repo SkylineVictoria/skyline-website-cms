@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(863);
+select plan(872);
 select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
@@ -1956,6 +1956,40 @@ select ok(not exists (select 1 from public.intake_enrolments e cross join public
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000022');
 select is((select u->>'batchStart' from jsonb_array_elements(public.portal_my_learning()) en cross join jsonb_array_elements(en->'units') u where u->>'unitId' = 'unit-asm-1' limit 1),
   null::text, 'MY-LEARNING ...nor My Learning''s (before: the suspended week showed)');
+
+-- PRACTICE-QUESTION-BANK (owner 2026-12-04, 20261205070000): AI questions are kept per unit and reused for every student before the AI is asked
+select pg_temp.as_postgres();
+insert into public.unit_contents(unit_id, kind, title, body, visible_to_students) values ('unit-asm-1', 'text', 'ZZ bank guide', 'Report hazards to prevent incidents.', true);
+select pg_temp.put('bank_src', (select 'unit:' || id from public.unit_contents where title = 'ZZ bank guide'));
+select pg_temp.put('bank_ver', (select updated_at::text from public.unit_contents where title = 'ZZ bank guide'));
+insert into public.lms_practice_requests(id, student_id, unit_id, difficulty, source_key, source_version, finished_at)
+ values ('b9000000-0000-0000-0000-000000000001', 'e5000000-0000-0000-0000-000000000011', 'unit-asm-1', 'easy', pg_temp.s('bank_src'), pg_temp.s('bank_ver'), now());
+insert into public.lms_practice_questions(request_id, student_id, unit_id, prompt, prompt_key, choices, correct, explanation, topic, evidence)
+ select 'b9000000-0000-0000-0000-000000000001', 'e5000000-0000-0000-0000-000000000011', 'unit-asm-1', 'ZZ bank question ' || n, md5('zzbankquestion' || n),
+  '["A","B","C","D"]'::jsonb, 0, 'Because A.', 'Hazards', 'Report hazards.' from generate_series(1, 2) n;
+select is((select count(*)::int from public.lms_practice_bank where unit_id = 'unit-asm-1' and prompt like 'ZZ bank question%'), 2,
+ 'PRACTICE-QUESTION-BANK questions the AI wrote for a student are kept in the unit''s bank with their answers');
+select ok(not exists (select 1 from public.lms_practice_questions where request_id = 'b9000000-0000-0000-0000-000000000001' and bank_id is null),
+ 'PRACTICE-QUESTION-BANK the student''s copies point at their bank questions');
+select is(public.lms_practice_draw('e5000000-0000-0000-0000-000000000022', 'unit-asm-1', null, 'easy', null), 2,
+ 'PRACTICE-QUESTION-BANK another student gets the bank questions without an AI call');
+select ok((select bool_and(r.from_bank and r.finished_at is not null) from public.lms_practice_requests r where r.student_id = 'e5000000-0000-0000-0000-000000000022' and r.unit_id = 'unit-asm-1'),
+ 'PRACTICE-QUESTION-BANK a bank draw is a finished "from bank" request (not an AI request, not in the daily AI limit)');
+select is(public.lms_practice_draw('e5000000-0000-0000-0000-000000000022', 'unit-asm-1', null, 'easy', null), 0,
+ 'PRACTICE-QUESTION-BANK a student never gets the same bank question twice: when all are used the AI is asked');
+select is(public.lms_practice_draw('e5000000-0000-0000-0000-000000000011', 'unit-asm-1', null, 'easy', null), 0,
+ 'PRACTICE-QUESTION-BANK the student the AI wrote them for already has them');
+select is(public.lms_practice_draw('e5000000-0000-0000-0000-000000000014', 'unit-asm-1', null, 'advanced', null), 0,
+ 'PRACTICE-QUESTION-BANK only questions of the chosen difficulty');
+set local session_replication_role = replica; -- the material edited later (its updated_at trigger would keep this transaction's time)
+update public.unit_contents set updated_at = now() + interval '1 minute' where title = 'ZZ bank guide';
+set local session_replication_role = origin;
+select is(public.lms_practice_draw('e5000000-0000-0000-0000-000000000014', 'unit-asm-1', null, 'easy', null), 0,
+ 'PRACTICE-QUESTION-BANK changed learning material retires its old questions (new ones come from the AI)');
+select ok(not has_table_privilege('authenticated', 'public.lms_practice_bank', 'select')
+  and position('lms_practice_draw' in pg_get_functiondef('public.student_practice(text,jsonb)'::regprocedure)) > 0
+  and position('not r.from_bank' in pg_get_functiondef('public.student_practice(text,jsonb)'::regprocedure)) > 0,
+ 'PRACTICE-QUESTION-BANK students cannot read the bank (answers); student_practice draws from it first and the daily AI limit leaves bank draws out');
 select pg_temp.as_postgres();
 select set_config('asm.qual_sync', 'off', true);
 select * from finish();

@@ -1,0 +1,44 @@
+// STAY-ON-SCREEN (owner, 2026-12-04: "don't change screens anywhere in the system: let the user stay at the screen and open drawers"):
+// the shared drawer. A record or task opens over the screen the user is on, sliding in from the right; the screen stays behind it as it
+// was (scroll, filters). Esc, the close button or the dimmed screen closes it. The page keeps the open item in its address (e.g. ?open=<id>)
+// so a reload or a shared link reopens the drawer. The Students panel (STUDENT-PANEL) is the first of these.
+// rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+export default function Drawer({ title, onClose, children, actions, width = "wide", testId = "drawer" }: {
+  title: ReactNode; onClose: () => void; children: ReactNode;
+  /** Buttons on the right of the drawer's header. */
+  actions?: ReactNode;
+  /** wide: a whole record or workbook; narrow: a short form or a detail. */
+  width?: "wide" | "narrow"; testId?: string;
+}) {
+  const [shown, setShown] = useState(false);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const close = useRef(onClose); close.current = onClose;
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setShown(true));
+    closeButton.current?.focus({ preventScroll: true });
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const key = (e: KeyboardEvent) => {
+      // keys inside a field or a dialog opened from the drawer stay with them
+      if (e.defaultPrevented || (e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable=true], [role=dialog]:not([data-drawer])")) return;
+      if (e.key === "Escape") { e.preventDefault(); close.current(); }
+    };
+    window.addEventListener("keydown", key);
+    return () => { window.cancelAnimationFrame(frame); document.body.style.overflow = overflow; window.removeEventListener("keydown", key); };
+  }, []);
+  return <div className="fixed inset-0 z-40" data-testid={`${testId}-layer`}>
+    <div aria-hidden="true" onClick={onClose} className={`absolute inset-0 bg-foreground-900/30 transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`} />
+    <section role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} data-drawer data-testid={testId}
+      className={`absolute inset-y-0 right-0 flex w-full flex-col bg-background-50 shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none ${width === "wide" ? "max-w-[min(1180px,100vw)] sm:w-[92vw]" : "max-w-[min(560px,100vw)]"} ${shown ? "translate-x-0" : "translate-x-full"}`}>
+      <header className="flex flex-none items-center gap-2 border-b border-background-200 bg-white px-3 py-2 sm:px-4">
+        <button ref={closeButton} type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-foreground-700 hover:bg-background-100" aria-label="Close" title="Close (Esc)" data-testid={`${testId}-close`}>
+          <i className="ri-arrow-right-line text-lg" aria-hidden="true" /></button>
+        <div className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground-800">{title}</div>
+        {actions}
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6">{children}</div>
+    </section>
+  </div>;
+}

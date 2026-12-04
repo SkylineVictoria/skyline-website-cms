@@ -7,12 +7,16 @@ import { asmStudent } from "@/lib/assessment/api";
 import MyAttendance from "@/pages/agency/learning/MyAttendance";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
+import Drawer from "@/components/ui/Drawer";
+import StudentAssessmentPage from "@/pages/agency/assessments/detail/page";
 
 /** Student portal › My attendance: attendance first, then units finished and assessment results (the student's own). */
 export default function MyAttendancePage() {
   const [courses, setCourses] = useState<ProgressCourse[] | null>(null);
   const [results, setResults] = useState<Progress | null>(null);
   const [resultsFailed, setResultsFailed] = useState(false);
+  // STAY-ON-SCREEN (owner, 2026-12-04): an assessment result opens in a drawer over this page
+  const [openId, setOpenId] = useState<string | null>(null);
   useEffect(() => { void supabase.rpc("student_my_progress").then(({ data }) => setCourses((data ?? []) as ProgressCourse[])); }, []);
   useEffect(() => { void asmStudent<Progress>("progress").then(setResults).catch(() => setResultsFailed(true)); }, []);
   // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
@@ -25,7 +29,8 @@ export default function MyAttendancePage() {
       <section><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Units</h2>
         {courses === null ? <PortalLoading label="Loading your progress…" /> : courses.length ? <StudyProgress courses={courses} /> : <p className="text-sm text-foreground-600">No units yet.</p>}</section>
       <section><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Assessment results</h2>
-        {results ? <ProgressList progress={results} onOpenAssignment={(id) => { window.location.href = `/agency/assessments/${id}`; }} /> : resultsFailed ? <PortalError /> : <PortalLoading label="Loading your results…" />}</section>
+        {results ? <ProgressList progress={results} onOpenAssignment={setOpenId} /> : resultsFailed ? <PortalError /> : <PortalLoading label="Loading your results…" />}</section>
     </div>
+    {openId ? <Drawer title="Assessment" onClose={() => setOpenId(null)} testId="asm-drawer"><StudentAssessmentPage key={openId} id={openId} onClose={() => setOpenId(null)} onSwitch={setOpenId} /></Drawer> : null}
   </div>;
 }

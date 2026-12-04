@@ -11,14 +11,24 @@ import CourseHolidaysPanel from "./CourseHolidaysPanel";
 import { COE_HOURS, CyclesUnavailable, cyclesCall, fixedWeeks, planTill, type CyclePlan } from "@/pages/admin/lib/masterCycles";
 import { listHolidays } from "@/lib/hrmsApi";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
-import { addDays, weekHoursOf, defaultWeekFor, isVoe, weeklyTarget, layoutMaster, masterWeekCall, sameWeek, type MasterCalendar, type MasterWeek, type MasterWeekSet, type UnitLayout, type DaySession } from "@/pages/admin/lib/masterWeek";
+import { addDays, weekHoursOf, defaultWeekFor, isVoe, weeklyTarget, layoutMaster, blockGroups, masterWeekCall, sameWeek, type MasterCalendar, type MasterWeek, type MasterWeekSet, type UnitLayout, type DaySession } from "@/pages/admin/lib/masterWeek";
 import MasterWeekBar, { UnitClassesPanel } from "./MasterWeekBar";
 import MasterDayDialog from "./MasterDayDialog";
 
 interface Row {
   unitId: string; code: string; name: string; unitType: string; hours: number | null; weeks: number;
   startDate: string | null; endDate: string | null; prerequisites: string[]; inMaster: boolean;
+  /** MASTER-BLOCKS: the block (units with the same number start together), hours a week in it, gap and extra days. */
+  block?: number | null; hoursWeek?: number | null; gapDays?: number; extDays?: number;
 }
+/** One row of the order sent to the server (MASTER-BLOCKS: with its block keys). */
+type Item = { unitId: string; weeks: number; block?: number | null; hoursWeek?: number | null; gapDays?: number; extDays?: number };
+const itemOf = (row: Row, weeks = Number(row.weeks)): Item => ({ unitId: row.unitId, weeks, block: row.block ?? null, hoursWeek: row.hoursWeek == null ? null : Number(row.hoursWeek),
+  // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+  gapDays: Number(row.gapDays ?? 0), extDays: Number(row.extDays ?? 0) });
+/** The order as the server takes it: block keys only when set. */
+const toRows = (items: Item[]) => items.map(i => ({ unitId: i.unitId, weeks: i.weeks, ...(i.block != null ? { block: i.block } : {}), ...(i.hoursWeek != null ? { hoursWeek: i.hoursWeek } : {}),
+  ...(i.gapDays ? { gapDays: i.gapDays } : {}), ...(i.extDays ? { extDays: i.extDays } : {}) }));
 interface Break { id: string; label: string; startDate: string; endDate: string; courseId: string | null }
 interface Master {
   courseId: string; saved: boolean; startDate: string | null; endDate: string | null; rows: Row[]; problems: string[]; canEdit: boolean; breaks: Break[];
@@ -48,7 +58,7 @@ const isPrereq = (row: Row | undefined, all: Iterable<Row>) => !!row && [...all]
  * prerequisite of another unit comes first, as one block, then the rest of the course. Inside each block a unit still follows
  * the units it needs. Stable: units keep their order otherwise; a loop is left as it is.
  */
-function prerequisitesFirst(order: { unitId: string; weeks: number }[], rows: Map<string, Row>) {
+function prerequisitesFirst(order: Item[], rows: Map<string, Row>) {
   const sortBlock = (block: typeof order) => {
     const left = [...block];
     const out: typeof order = [];
@@ -69,7 +79,7 @@ const th = "px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide te
 export default function MasterTimetableTab({ courseId, courseCode, onSaved, calendar = "coe" }: { courseId: string; courseCode: string; onSaved?: () => void; calendar?: MasterCalendar }) {
   const [master, setMaster] = useState<Master | null>(null);
   const [start, setStart] = useState("");
-  const [order, setOrder] = useState<{ unitId: string; weeks: number }[]>([]);
+  const [order, setOrder] = useState<Item[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -84,13 +94,13 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
 
   const apply = (data: Master) => {
     setMaster(data);
-    setOrder(data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) })));
+    setOrder(data.rows.map(row => itemOf(row)));
   };
   /** Ask the server for the dates of the order on screen (nothing is saved). */
-  const preview = useCallback(async (nextStart: string, nextOrder: { unitId: string; weeks: number }[]) => {
+  const preview = useCallback(async (nextStart: string, nextOrder: Item[]) => {
     const mine = ++request.current;
     try {
-      const data = await call("preview", { courseId, startDate: nextStart, rows: nextOrder });
+      const data = await call("preview", { courseId, startDate: nextStart, rows: toRows(nextOrder) });
       if (mine === request.current) { setMaster(current => ({ ...data, saved: current?.saved ?? false })); setError(""); }
     } catch (e) { if (mine === request.current) setError(e instanceof Error ? e.message : "The dates could not be calculated."); }
   }, [courseId]);
@@ -102,10 +112,11 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
       const cyclePlan = await cyclesCall("get", { courseId }).catch(() => null);
       if (cyclePlan) { setPlan(cyclePlan); setCycles(cyclePlan.saved ? cyclePlan.cyclesPlanned : 10); }
       // A unit listed before one of its prerequisites is moved after it; staff save to keep the new order.
-      const current = data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) }));
+      const current = data.rows.map(row => itemOf(row));
       // The prerequisite units come first. Weeks start at your RTO hours ÷ 20 (CoE) for a unit without weeks yet; weeks staff set by
       // changing a unit's dates are kept (owner, 2026-11-30: start / end date pickers per unit).
-      const sorted = prerequisitesFirst(data.rows.map(row => ({ unitId: row.unitId, weeks: Number(row.weeks) > 0 ? Number(row.weeks) : fixedWeeks(row.hours, Number(row.weeks)) })), new Map(data.rows.map(row => [row.unitId, row])));
+      // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+      const sorted = prerequisitesFirst(data.rows.map(row => itemOf(row, Number(row.weeks) > 0 ? Number(row.weeks) : fixedWeeks(row.hours, Number(row.weeks)))), new Map(data.rows.map(row => [row.unitId, row])));
       const moved = sorted.some((item, i) => item.unitId !== current[i].unitId);
       const reweeked = sorted.some(item => item.weeks !== current.find(row => row.unitId === item.unitId)?.weeks);
       if (moved || reweeked) {
@@ -118,7 +129,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
   }, [courseId, preview]);
   useEffect(() => { void load(); }, [load]);
 
-  const change = (nextStart: string, nextOrder: { unitId: string; weeks: number }[]) => {
+  const change = (nextStart: string, nextOrder: Item[]) => {
     setStart(nextStart); setOrder(nextOrder); setDirty(true); setNotice("");
     if (nextOrder.every(row => row.weeks > 0)) void preview(nextStart, nextOrder);
   };
@@ -158,7 +169,7 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
     if (busy || !master?.canEdit) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const data = await call("save", { courseId, startDate: start, rows: order }); apply(data);
+      const data = await call("save", { courseId, startDate: start, rows: toRows(order) }); apply(data);
       // Saving keeps only the current cycle: the later ones are built again for the cycles chosen (and the term breaks now).
       let note = "Master calendar saved.";
       // the weekly timetable and the units' own ones (MASTER-WEEKLY-TIMETABLE)
@@ -233,8 +244,10 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
   const inBreak = useCallback((d: string) => breaks.some(b => d >= b.startDate && d <= b.endDate), [breaks]);
   const off = useCallback((d: string) => breaks.find(b => d >= b.startDate && d <= b.endDate)?.label ?? holidays.get(d) ?? null, [breaks, holidays]);
   const weekOf = useCallback((unitId: string) => own[unitId] ?? week, [own, week]);
-  const layout = useMemo(() => (!start || !weekSet || !master ? new Map<string, UnitLayout & { weeks: number }>()
-    : layoutMaster(start, order.map(o => ({ unitId: o.unitId, hours: byId.get(o.unitId)?.hours ?? null })), weekOf, inBreak, off, d => dayClasses[d])), [start, weekSet, master, order, byId, weekOf, inBreak, off, dayClasses]);
+  const layout = useMemo(() => (!start || !weekSet || !master ? new Map<string, UnitLayout & { weeks: number; blockStart: string; naturalStart: string; lastClass: string }>()
+    // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+    : layoutMaster(start, order.map(o => ({ unitId: o.unitId, hours: byId.get(o.unitId)?.hours ?? null, block: o.block, hoursWeek: o.block != null && order.filter(x => x.block === o.block).length > 1 ? o.hoursWeek : null,
+        gapDays: o.gapDays, extDays: o.extDays })), weekOf, inBreak, off, d => dayClasses[d])), [start, weekSet, master, order, byId, weekOf, inBreak, off, dayClasses]);
   // The master's weeks follow the hours: when they differ, the order takes the new weeks (and the server works out the same dates).
   useEffect(() => {
     if (!layout.size || busy || !master?.canEdit) return;
@@ -255,6 +268,44 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
     setOwn(cur => { const out = { ...cur }; if (next) out[unitId] = next; else delete out[unitId]; return out; });
     setDirty(true); setNotice("");
   };
+  // MASTER-BLOCKS (owner, 2026-12-04: "Coe max 20 hrs weekly ... so we can take more than one unit in it"; "for each block start and end date
+  // can be changed but based on change whole calendar can be shifted"): a block number puts units together (they start on the same day and
+  // share the week, each at its hours a week); a block's start and end can be moved later, and every later block moves with it.
+  // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): block, hours a week, block start and end; at most lms.coe_weekly_study_hours (20) h a block; no value of its own.
+  const membersOf = (list: Item[], block: number | null | undefined) => block == null ? [] : list.filter(x => x.block === block);
+  const setBlock = (index: number, value: number | null) => {
+    const next = order.map((x, i) => i === index ? { ...x, block: value, hoursWeek: value == null ? null : x.hoursWeek } : x);
+    const members = membersOf(next, value);
+    if (members.length > 1) {
+      const share = Math.round((weeklyTarget(calendar) / members.length) * 100) / 100;
+      // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+      for (let i = 0; i < next.length; i++) if (next[i].block === value && next[i].hoursWeek == null) next[i] = { ...next[i], hoursWeek: share };
+    }
+    change(start, next);
+  };
+  const setHoursWeek = (index: number, value: number | null) => change(start, order.map((x, i) => i === index ? { ...x, hoursWeek: value } : x));
+  /** The units of the block a line is in (the line itself when it has no block). */
+  const groupOf = (index: number) => blockGroups(order.map((x, i) => ({ ...x, index }))).find(g => g.some(x => x.index === index)) ?? [];
+  // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+  const setBlockDays = (index: number, key: "gapDays" | "extDays", days: number) => {
+    const ids = new Set(groupOf(index).map(x => x.unitId));
+    // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+    change(start, order.map(x => ids.has(x.unitId) ? { ...x, [key]: Math.max(0, days) } : x));
+  };
+  // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+  const daysBetween = (from: string, to: string) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000);
+  const setBlockStart = (index: number, date: string) => {
+    const lay = layout.get(order[index].unitId);
+    if (!lay || !date) return;
+    if (date < lay.naturalStart) { setError(`This block can't start before ${shortDate(lay.naturalStart)}: the block before it ends the day before.`); return; }
+    setError(""); setBlockDays(index, "gapDays", daysBetween(lay.naturalStart, date));
+  };
+  const setBlockEnd = (index: number, date: string) => {
+    const last = groupOf(index).map(x => layout.get(x.unitId)?.lastClass ?? "").sort().pop() ?? "";
+    if (!last || !date) return;
+    if (date < last) { setError(`This block can't end before ${shortDate(last)}: its last class is that day.`); return; }
+    setError(""); setBlockDays(index, "extDays", daysBetween(last, date));
+  };
   // Units in the order on screen, each followed by the term breaks that begin before the next unit starts.
   const lines = useMemo(() => {
     const rows = order.map(item => byId.get(item.unitId)).filter((row): row is Row => !!row);
@@ -274,8 +325,10 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
   const totalWeeks = order.reduce((sum, row) => sum + (row.weeks || 0), 0);
   const totalHours = master.rows.reduce((sum, row) => sum + (row.hours ?? 0), 0);
   const perWeek = (row: Row, index: number) => row.hours && order[index]?.weeks > 0 ? row.hours / order[index].weeks : null;
-  const orderedRows = order.map(item => byId.get(item.unitId));
-  const need = Math.max(0, ...orderedRows.map((row, index) => row ? perWeek(row, index) ?? 0 : 0));
+  // MASTER-BLOCKS: the units of a block add up (they share the week)
+  // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): a block's hours a week add up; no configurable value.
+  const need = Math.max(0, ...blockGroups(order.map((item, index) => ({ ...item, index }))).map(g => g.reduce((n, item) => {
+    const row = byId.get(item.unitId); return n + (row ? perWeek(row, item.index) ?? 0 : 0); }, 0)));
   /** The most class hours a week an intake can have (VoE hours a week). */
   const maxWeek = LOAD_HOURS.voe;
   // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
@@ -390,15 +443,39 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
               {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
               <td className="px-2 py-2.5"><span className="block whitespace-nowrap text-foreground-900">{daysLabel(w.weekdays)} · {fmtWeek(weekHoursOf(w))} h a week</span>
                 {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
-                <span className={"block text-xs font-semibold " + (mine ? "text-primary-700" : "text-foreground-500")}>{mine ? "Own timetable" : "Weekly timetable"}</span></td>
+                <span className={"block text-xs font-semibold " + (mine ? "text-primary-700" : "text-foreground-500")}>{mine ? "Own timetable" : "Weekly timetable"}</span>
+                {/* // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): block, hours a week, block start and end; at most lms.coe_weekly_study_hours (20) h a block; no value of its own. */}
+                {calendar === "coe" ? <span className="mt-1 flex flex-wrap items-center gap-1 text-xs text-foreground-600">
+                  <label className="inline-flex items-center gap-1" title="Units with the same block number start together and share the week">Block
+                    <input type="number" min={1} max={999} value={order[line.index]?.block ?? ""} disabled={!canEdit || busy} aria-label={`${line.row.code}: block`} placeholder="–"
+                      onChange={e => setBlock(line.index, e.target.value === "" ? null : Math.max(1, Math.min(999, Math.round(Number(e.target.value)))))}
+                      className="w-12 rounded border border-background-300 bg-white px-1 py-0.5 text-center" data-testid="master-block" /></label>
+                  {membersOf(order, order[line.index]?.block).length > 1 ? <label className="inline-flex items-center gap-1">
+                    {/* // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value. */}
+                    <input type="number" min={0.5} max={weeklyTarget(calendar)} step={0.5} value={order[line.index]?.hoursWeek ?? ""} disabled={!canEdit || busy} aria-label={`${line.row.code}: hours a week`}
+                      onChange={e => setHoursWeek(line.index, e.target.value === "" ? null : Number(e.target.value))}
+                      /* // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value. */
+                      className="w-14 rounded border border-background-300 bg-white px-1 py-0.5 text-center" data-testid="master-hours-week" />h a week</label> : null}
+                </span> : null}</td>
               <td className="px-2 py-2.5 text-right tabular-nums">{lay?.classes.length ?? "—"}</td>
               {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
               <td className={"whitespace-nowrap px-2 py-2.5 font-semibold " + (ok ? "text-green-700" : "text-red-700")}>{lay ? <>{ok ? <i className="ri-check-line mr-1" aria-hidden="true" /> : null}{fmtH(lay.planned)} / {line.row.hours ?? "—"} h</> : "—"}</td>
               <td className="whitespace-nowrap px-2 py-2.5 text-foreground-950">{line.index === 0 && canEdit ? <input type="date" aria-label="Course start date" className={input + " py-1"} value={start} disabled={busy} onChange={e => change(e.target.value, order)} />
+                // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): a block starts later by its gap days; every later block moves; no configurable value.
+                : canEdit && lay && calendar === "coe" && groupOf(line.index)[0]?.index === line.index ? <input type="date" aria-label={`${line.row.code}: block start`} className={input + " py-1"} value={lay.blockStart} min={lay.naturalStart}
+                    disabled={busy} onChange={e => setBlockStart(line.index, e.target.value)} data-testid="master-block-start" />
                 : (lay ? shortDate(lay.classes[0]?.date ?? lay.startDate) : line.row.startDate ? shortDate(line.row.startDate) : "—")}</td>
-              <td className="whitespace-nowrap px-2 py-2.5"><span className="block font-semibold text-foreground-950">{lay ? shortDate(lay.endDate) : line.row.endDate ? shortDate(line.row.endDate) : "—"}</span>
+              <td className="whitespace-nowrap px-2 py-2.5">{(() => {
+                // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): a block ends later by its extra days; every later block moves; no configurable value.
+                const g = groupOf(line.index); const lastOfBlock = g[g.length - 1]?.index === line.index;
+                const blockEnd = g.map(x => layout.get(x.unitId)?.endDate ?? "").sort().pop() ?? "";
+                const lastClass = g.map(x => layout.get(x.unitId)?.lastClass ?? "").sort().pop() ?? "";
+                return canEdit && lay && calendar === "coe" && lastOfBlock ? <input type="date" aria-label={`${line.row.code}: block end`} className={input + " py-1"} value={blockEnd} min={lastClass}
+                    disabled={busy} onChange={e => setBlockEnd(line.index, e.target.value)} data-testid="master-block-end" />
+                  : <span className="block font-semibold text-foreground-950">{lay ? shortDate(lay.endDate) : line.row.endDate ? shortDate(line.row.endDate) : "—"}</span>;
+              })()}
                 {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
-                <span className="block text-2xs text-foreground-500">from the hours</span></td>
+                <span className="block text-2xs text-foreground-500">{order[line.index]?.extDays ? `+${order[line.index]?.extDays} day${order[line.index]?.extDays === 1 ? "" : "s"} after the hours` : "from the hours"}</span></td>
             </>;
           })()}
           {canEdit ? <td className="whitespace-nowrap px-2 py-2 text-right">

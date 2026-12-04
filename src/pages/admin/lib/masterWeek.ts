@@ -222,20 +222,109 @@ export function weeksFor(from: string, to: string, inBreak: (date: string) => bo
 /**
  * Every unit one after another from the course start: unit i starts the day after unit i-1 ends (term-break days skipped as the master
  * does) and ends on its last class. Returns each unit's layout and its weeks, so the master's own dates land on the same days.
+ * MASTER-BLOCKS (owner, 2026-12-04): units of one block start together and share the block's week by their hours a week; the next block
+ * starts the day after the block's last unit ends, later by its gap days; extra days move a block's end (and every later block).
  */
-export function layoutMaster(start: string, units: { unitId: string; hours: number | null }[], weekOf: (unitId: string) => MasterWeek,
+export function layoutMaster(start: string, units: LayoutUnit[], weekOf: (unitId: string) => MasterWeek,
   inBreak: (date: string) => boolean, off: (date: string) => string | null, dayOf: (date: string) => DaySession[] | undefined = () => undefined) {
-  const out = new Map<string, UnitLayout & { weeks: number }>();
-  let from = start;
-  for (const u of units) {
+  const out = new Map<string, UnitLayout & { weeks: number; blockStart: string; naturalStart: string; lastClass: string }>();
+  let prevEnd: string | null = null;
+  // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+  for (const group of blockGroups(units)) {
+    const gap = Math.max(0, ...group.map((u) => u.gapDays ?? 0));
+    // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+    const ext = Math.max(0, ...group.map((u) => u.extDays ?? 0));
+    // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+    const natural = prevEnd ? addDays(prevEnd, 1) : start;
+    let from = addDays(natural, gap);
     // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
     while (inBreak(from)) from = addDays(from, 1);
-    // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
-    const lay = unitClasses(u.hours ?? 0, from, weekOf(u.unitId), off, dayOf);
-    const weeks = weeksFor(from, lay.endDate, inBreak);
-    out.set(u.unitId, { ...lay, startDate: from, weeks });
-    // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
-    from = addDays(lay.endDate, 1);
+    const shared = group.length > 1 || group[0].hoursWeek != null;
+    const lays = shared ? blockClasses(group, from, weekOf(group[0].unitId), off, dayOf)
+      // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+      : new Map([[group[0].unitId, unitClasses(group[0].hours ?? 0, from, weekOf(group[0].unitId), off, dayOf)]]);
+    let end = from;
+    for (const u of group) {
+      const lay = lays.get(u.unitId) ?? { startDate: from, endDate: from, classes: [], planned: 0, skipped: [] };
+      const weeks = weeksFor(from, lay.endDate, inBreak);
+      const unitEnd = addDays(lay.endDate, ext);
+      out.set(u.unitId, { ...lay, startDate: from, endDate: unitEnd, weeks, blockStart: from, naturalStart: natural, lastClass: lay.endDate });
+      if (unitEnd > end) end = unitEnd;
+    }
+    prevEnd = end;
+  }
+  return out;
+}
+
+/** MASTER-BLOCKS: one master row as laid out: its block (units with the same number start together), hours a week, gap and extra days. */
+export interface LayoutUnit { unitId: string; hours: number | null; block?: number | null; hoursWeek?: number | null; gapDays?: number; extDays?: number }
+/** Units next to each other with the same block number form one block; a unit without one is a block of its own (as the server lays them out). */
+export function blockGroups<T extends { block?: number | null }>(units: T[]): T[][] {
+  const out: T[][] = [];
+  units.forEach((u, i) => {
+    const prev = units[i - 1];
+    if (i > 0 && u.block != null && prev?.block === u.block) out[out.length - 1].push(u); else out.push([u]);
+  });
+  return out;
+}
+// rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+const mondayOf = (iso: string) => addDays(iso, 1 - isoDow(iso));
+/**
+ * MASTER-BLOCKS: the classes of a block's units from `from`, as a batch's classes are made (public.course_master_classes): each class of the
+ * week goes to the units in order; a unit takes classes until it has its hours a week (cut at that point), the next unit starting where it
+ * stopped; each unit until its own hours are reached.
+ */
+// rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block share the week by their hours a week; no configurable value.
+export function blockClasses(units: LayoutUnit[], from: string, w: MasterWeek, off: (date: string) => string | null,
+  dayOf: (date: string) => DaySession[] | undefined = () => undefined): Map<string, UnitLayout> {
+  const list = sessionsOf(w);
+  // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+  const left = new Map(units.map((u) => [u.unitId, Math.round((u.hours ?? 0) * 60)]));
+  const used = new Map<string, number>();
+  const classes = new Map<string, MasterClass[]>(units.map((u) => [u.unitId, []]));
+  const skipped: { date: string; why: string }[] = [];
+  let d = from;
+  // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+  for (let guard = 0; [...left.values()].some((m) => m > 0) && guard < 3700; guard++, d = addDays(d, 1)) {
+    const own = dayOf(d);
+    // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+    let slots: { start: string; end: string; kind: DaySession["kind"]; roomId: string; trainerId: string }[];
+    if (own) {
+      if (!own.length) { skipped.push({ date: d, why: "No class (changed)" }); continue; }
+      slots = own.map((x) => ({ start: x.start, end: x.end, kind: x.kind, roomId: x.roomId, trainerId: x.trainerId }));
+    } else {
+      // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+      const today = list.filter((x) => x.weekday === isoDow(d) && sessionMinutes(x) > 0);
+      if (!today.length) continue;
+      const why = off(d);
+      if (why) { skipped.push({ date: d, why }); continue; }
+      slots = today.map((x) => ({ start: x.start, end: x.end, kind: x.type, roomId: x.roomId, trainerId: x.trainerId }));
+    }
+    const wk = mondayOf(d);
+    for (const x of slots.sort((a, b) => a.start.localeCompare(b.start))) {
+      let at = toMin(x.start); const stop = toMin(x.end);
+      for (const u of units) {
+        if (at >= stop) break;
+        const rest = left.get(u.unitId) ?? 0;
+        if (rest <= 0) continue;
+        const key = `${u.unitId}|${wk}`;
+        // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+        const cap = u.hoursWeek != null ? Math.round(u.hoursWeek * 60) - (used.get(key) ?? 0) : Infinity;
+        const take = Math.min(stop - at, rest, cap);
+        if (!(take > 0)) continue;
+        left.set(u.unitId, rest - take); used.set(key, (used.get(key) ?? 0) + take);
+        // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+        classes.get(u.unitId)?.push({ date: d, start: hhmm(at), end: hhmm(at + take), hours: take / 60, last: rest - take === 0, kind: x.kind, roomId: x.roomId, trainerId: x.trainerId, edited: !!own });
+        at += take;
+      }
+    }
+  }
+  const out = new Map<string, UnitLayout>();
+  for (const u of units) {
+    const c = classes.get(u.unitId) ?? [];
+    const endDate = c.length ? c[c.length - 1].date : from;
+    // rule-policy: technical master-blocks 2026-12-04 owner (MASTER-BLOCKS): units of one block start together and share the week; no configurable value.
+    out.set(u.unitId, { startDate: c[0]?.date ?? from, endDate, classes: c, planned: c.reduce((n, k) => n + k.hours, 0), skipped: skipped.filter((x) => x.date <= endDate) });
   }
   return out;
 }

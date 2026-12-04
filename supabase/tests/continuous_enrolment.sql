@@ -225,11 +225,56 @@ begin
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s7, iA, cA, 'active', 'CoE', '01', base + 5) returning id into e7;
  select count(*) into n from public.batch_allocations where enrolment_id = e7 and allocation_status = 'active';
  select count(*) into n2 from public.lms_unit_students where student_id = s7;
- perform pg_temp.chk('UE', 'an aXcelerate-linked student is allocated but gets no unit enrolment from Skyline (only from the import)', n > 0 and n2 = 0, 'allocations=' || n || ' rows=' || n2);
- perform pg_temp.chk('UE', 'the one check (unit_enrolment_from_skyline_allowed) is the reason', (public.unit_enrolment_ensure(e7, (select unit_id from public.batch_allocations where enrolment_id = e7 limit 1))->>'reason') = 'axcelerate_linked');
+ perform pg_temp.chk('UE', 'an aXcelerate-linked student is allocated and gets the unit enrolment from Skyline too (IMPORTED-UNIT-STATUS)', n > 0 and n2 > 0, 'allocations=' || n || ' rows=' || n2);
+ perform pg_temp.chk('UE', 'the one check (unit_enrolment_from_skyline_allowed) now allows it: the row is reused', public.unit_enrolment_from_skyline_allowed(s7) and (public.unit_enrolment_ensure(e7, (select unit_id from public.batch_allocations where enrolment_id = e7 limit 1))->>'action') = 'reused');
  update public.cms_courses set delivery_mode_identifier = 'YNN', predominant_delivery_mode = 'I' where id = cA;
  insert into public.classrooms(name, location_id) values ('ZZ CE room', v_loc) returning id into v_room;
  update public.intake_batch_units set classroom_id = v_room where unit_id = a1;
+ -- IMPORTED-UNIT-STATUS (owner 2026-12-04): a deferred Qualification is re-planned by an Admin / RTO Manager, from the resume date only
+ perform set_config('qualification.system', 'on', true);
+ perform set_config('qualification.reason', 'ZZ deferral test', true);
+ perform set_config('qualification.effective_on', to_char(base + 6, 'YYYY-MM-DD'), true);
+ begin update public.intake_enrolments set status = 'deferred', resume_date = base + 170 where id = e7; t := 'deferred'; exception when others then t := sqlerrm; end;
+ perform set_config('qualification.system', '', true);
+ perform set_config('qualification.reason', '', true);
+ perform set_config('qualification.effective_on', '', true);
+ perform pg_temp.chk('DEFER', 'fixture: the linked student is deferred until base + 170', t = 'deferred', t);
+ begin
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 150, base + 155, 50) returning id into x1;
+  update public.intake_batch_units set classroom_id = v_room where id = x1;
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values (a1, 'catchup', cA, base + 200, base + 210, 50) returning id into x2;
+  update public.intake_batch_units set classroom_id = v_room where id = x2;
+  t := 'made';
+ exception when others then t := 'batches: ' || sqlerrm;
+ end;
+ perform pg_temp.chk('DEFER', 'fixture: two batches for the unit, before and after the resume date', t = 'made', t);
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id, allocation_reason) values (e7, a1, x2, 'not staff'); t := 'accepted'; exception when others then t := sqlstate || ' ' || sqlerrm; end;
+ perform pg_temp.chk('DEFER', 'without an Admin / RTO Manager a deferred student is not re-planned', t like '42501 Only an Admin or RTO Manager can re-plan%', t);
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000a2', 'zz.ce.replan@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-replan', 'ZZ CE Replan', 'zz.ce.replan@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000a2', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a2', 'role', 'authenticated')::text, true);
+ begin perform public.batch_move_student(e7, x1, 'ZZ before the resume date', false); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('DEFER', 'a batch that starts before the resume date is refused, with the date', t like 'The student is deferred until %choose a batch that starts on or after that date.', t);
+ begin r := public.batch_move_student(e7, x2, 'ZZ after the resume date', false); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('DEFER', 'a batch from the resume date on is accepted (the old place released)', t = 'accepted'
+   and exists (select 1 from public.batch_allocations where enrolment_id = e7 and batch_id = x2 and allocation_status = 'active'), t);
+ perform set_config('qualification.system', 'on', true);
+ begin update public.intake_enrolments set status = 'active', resume_date = null where id = e7; t := 'active'; exception when others then t := sqlerrm; end;
+ perform set_config('qualification.system', '', true);
+ perform pg_temp.chk('DEFER', 'fixture: the student is back in progress', t = 'active', t);
+ -- IMPORTED-UNIT-STATUS: a Qualification staff enrolled in Skyline gets aXcelerate results only: the outcome on its unit enrolment, a unit
+ -- done in aXcelerate on aXcelerate's actual dates, and its later place released; Skyline's cohort and batches stay
+ r := public.axcelerate_import_unit_results(v_conn, null, null, e7, jsonb_build_array(
+   jsonb_build_object('CODE', 'ZZA1', 'OUTCOMECODE', '20', 'COMMENCEDDATE', to_char(base + 10, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(base + 20, 'YYYY-MM-DD')),
+   jsonb_build_object('CODE', 'ZZA2'), jsonb_build_object('CODE', 'ZZNOPE', 'OUTCOMECODE', '20')));
+ perform pg_temp.chk('AXRES', 'results only: the done unit is updated, an open one stays open, an unknown code is an error',
+   r->'units'->0->>'action' = 'updated' and r->'units'->1->>'action' = 'open' and r->'units'->2->>'action' = 'error', r::text);
+ perform pg_temp.chk('AXRES', 'the unit enrolment has outcome 20 on aXcelerate''s actual dates (Skyline''s automatic status gives way)',
+   (select outcome_code || '|' || actual_start_date || '|' || actual_end_date from public.lms_unit_students where student_id = s7 and unit_id = a1) = '20|' || (base + 10) || '|' || (base + 20),
+   (select outcome_code || '|' || actual_start_date || '|' || actual_end_date from public.lms_unit_students where student_id = s7 and unit_id = a1));
+ perform pg_temp.chk('AXRES', 'its place after aXcelerate''s end is released', (select allocation_status from public.batch_allocations where enrolment_id = e7 and batch_id = x2) = 'released', r::text);
  s8 := pg_temp.mk_student(v_agency, 'ZZ CE Parked');
  insert into public.asm_unit_outcomes(student_id, unit_id, outcome, signed_by, signed_role, signed_name) values (s8, a1, 'C', '00000000-0000-0000-0000-000000000000', 'trainer', 'ZZ CE Trainer');
  -- ASM-OFFICE-USE (owner 2026-12-01): a final result waits for office use first; once done, it is parked until the unit enrolment exists

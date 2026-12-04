@@ -1002,9 +1002,6 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       const o = await optionAt(u.unitId, c.start, c.start);
       if (!o) throw new Error(`There is no prerequisite batch for ${u.code} on ${fmtD(c.start)} yet.`);
       // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
-      const { error: e } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: o.unitBatchId, p_reason: `Prerequisite moved to ${fmtD(c.start)} from the enrolment calendar`, p_override: false });
-      if (e) throw new Error(e.message);
-      // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
       for (const { u: x, run } of follow) {
         if (!run) { problems.push(`${x.code}: no run after ${fmtD(c.end)} in the master calendar`); continue; }
         try {
@@ -1015,7 +1012,11 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           if (ex) problems.push(`${x.code}: ${ex.message}`); else moved++;
         } catch (err) { problems.push(`${x.code}: ${err instanceof Error ? err.message : String(err)}`); }
       }
-    } catch (err) { setBusy(false); setError(err instanceof Error ? err.message : String(err)); return; }
+      // the prerequisite last: its run no longer clashes with the regular units that were in its weeks
+      // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
+      const { error: e } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: o.unitBatchId, p_reason: `Prerequisite moved to ${fmtD(c.start)} from the enrolment calendar`, p_override: false });
+      if (e) throw new Error(`${u.code} was not moved: ${e.message}${moved ? ` (${moved} regular unit${moved === 1 ? "" : "s"} already moved after ${fmtD(c.end)})` : ""}`);
+    } catch (err) { setBusy(false); setError(err instanceof Error ? err.message : String(err)); onChanged(""); return; }
     setBusy(false);
     if (problems.length) setError(`Not moved: ${problems.join("; ")}.`);
     onChanged(`${u.code} moved to ${fmtD(c.start)} – ${fmtD(c.end)}${follow.length ? `; ${moved} of ${follow.length} regular units moved after it` : ""}.`);

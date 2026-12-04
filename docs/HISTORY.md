@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### MENU-SUBLINKS (owner: "Can't control sub menu since I can't see them", phone screenshot of Edit menu)
+- Edit menu: a link with sub-links (Courses › Units / Master calendars, Cohorts › Batches › CoE batches) has "Sub-links (n)"; each sub-link is renamed, hidden / shown, deleted / restored (back under its link) and moved up or down within its link, at any depth. Stored in the same layout (`labels`, `hidden`, `removed` by id, new `subOrder` per parent link; no migration). Rows are tighter on a phone (name, hide, delete on one line; arrows and Move to below).
+- Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN), business rules, AVETMISS gate PASS. Browser check PASS (Playwright, 400 px, dialog with a stubbed save: open sub-links three levels, rename, reorder, hide, delete, restore, show; saved layout as expected, no console errors). Live CMS click-through NOT RUN.
+
 ### MENU-HIDE (owner: "I can see it now I can move menu item,allow me to hide from menu and delete option also")
 - Edit menu: per link Hide / Show (eye; stays in its place, greyed, "Hidden") and Delete (bin; moves to "Deleted links" with Restore); every group has Delete (its links go to Deleted links). Stored in the same layout as `hidden` / `removed` id lists (admin_menu_layout_save already accepts them; no migration). Only the menu link goes: the page still opens by its address and access is unchanged.
 - Checks: type-check, lint, build, offline test:* (test:e2e NOT RUN), business rules, AVETMISS gate PASS. Browser check NOT RUN. On the work branch; not on main until the owner says go.

@@ -147,7 +147,16 @@ function arranged(menu: Entry[], layout: MenuLayout | null, keepHidden = false):
   // rule-policy: technical menu-editor 2026-12-04 owner (MENU-HIDE): the admin's hidden / deleted sidebar links; no configurable value.
   const gone = new Set(keepHidden ? [] : [...(Array.isArray(layout.hidden) ? layout.hidden : []), ...(Array.isArray(layout.removed) ? layout.removed : [])]);
   const layoutGroups = Array.isArray(layout.groups) ? layout.groups : [];
-  const rename = (entry: Entry): Entry => names[entry.id] ? { ...entry, label: names[entry.id] } : entry;
+  // MENU-SUBLINKS (owner, 2026-12-04: "Can't control sub menu since I can't see them"): sub-links (Courses › Units, Cohorts › Batches) are
+  // renamed, hidden / deleted and reordered the same way; `subOrder` holds a parent's sub-link order (links it does not name keep their place after).
+  // rule-policy: technical menu-editor 2026-12-04 owner (MENU-SUBLINKS): the admin's sub-link names, order and hidden state; no configurable value.
+  const subOrder = layout.subOrder && typeof layout.subOrder === "object" ? layout.subOrder : {};
+  const rename = (entry: Entry): Entry => {
+    const order = Array.isArray(subOrder[entry.id]) ? subOrder[entry.id] : [];
+    const related = entry.related?.filter((link) => !gone.has(link.id)).map(rename)
+      .sort((x, y) => (order.indexOf(x.id) + 1 || order.length + 1) - (order.indexOf(y.id) + 1 || order.length + 1));
+    return { ...entry, label: names[entry.id] || entry.label, related };
+  };
   const groups = menu.filter((entry) => entry.children?.length);
   const items = new Map(groups.flatMap((group) => group.children ?? []).map((entry) => [entry.id, entry]));
   const placed = new Set<string>();

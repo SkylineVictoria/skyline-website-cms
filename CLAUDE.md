@@ -15,7 +15,7 @@ React 19 / Vite / TypeScript app on Supabase (Postgres, Auth, Storage, Deno Edge
 - One session at a time on `main` and on hosted: if another session is changing main or hosted, stop and ask. Re-read `live/main` and hosted's migration history right before every push, apply or deploy.
 - Probe before applying: a migration runs first in the lab (replay + suites) and then as a rolled-back probe on hosted (`begin; ... rollback;`, checking the behaviour it adds); it is applied only after both pass.
 - Never push with failing checks (the pre-push list under "Test, build, deploy").
-- Stay on screen (owner, 2026-12-04: "don't change screens anywhere in system, let user stay at screen and open drawers"): a record, task or detail opens in a drawer over the current screen (`src/components/ui/Drawer.tsx`, the open item in the address, e.g. ?open=<id>), never as a new page; new screens follow it and old page jumps are converted as they are touched.
+- Stay on screen (owner, 2026-12-04: "don't change screens anywhere in system, let user stay at screen and open drawers"): a record, task or detail opens in a drawer over the current screen (`src/components/ui/Drawer.tsx`, the open item in the address, e.g. ?open=<id>), never as a new page. Every link / navigate() to a record address opens it in the record drawer over the current screen (`src/router/recordDrawerCore.ts` KINDS + `registerDrawerRoutes` in `src/router/config.tsx`; address `?drawer=<record path>`); a new record page is added to both.
 - Never delete real student, application or assessment data (records, documents, files, history). Test data (ZZ names, `@blackhole.postmarkapp.com` accounts) is deleted only with the owner's go.
 
 ## Test, build, deploy

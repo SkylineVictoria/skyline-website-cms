@@ -1,3 +1,4 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
@@ -20,6 +21,9 @@ export default function PortalApplicationsPage() {
   // The table loads the rows itself; the "apply at SLIT?" prompt shows only when a student has none.
   const [total, setTotal] = useState<number | null>(null);
 
+
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => void load());
   const load = useCallback(async () => {
     setLoading(true);
     setError("");

@@ -2,6 +2,7 @@ import { createElement, useEffect } from "react";
 import { createBrowserRouter, Outlet, useNavigate, type NavigateFunction } from "react-router-dom";
 import routes from "./config";
 import RouteErrorFallback from "@/components/base/RouteErrorFallback";
+import { installRecordDrawers } from "./recordDrawerCore";
 
 let navigateResolver: (navigate: ReturnType<typeof useNavigate>) => void;
 
@@ -30,3 +31,6 @@ function RouterShell() {
  * changes on the browser Back/Forward buttons and on programmatic navigation, not just on link clicks.
  */
 export const appRouter = createBrowserRouter([{ element: createElement(RouterShell), errorElement: createElement(RouteErrorFallback), children: routes }], { basename: __BASE_PATH__ });
+
+// STAY-ON-SCREEN: links and navigate() to a record open it in a drawer over the screen (src/router/recordDrawer.tsx)
+installRecordDrawers(appRouter);

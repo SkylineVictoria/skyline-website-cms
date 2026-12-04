@@ -1,3 +1,4 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
@@ -29,6 +30,8 @@ export default function TicketList({ linkTo, handler = false, reloadKey = 0 }: {
     }
   }, [status, query, scope, handler]);
   useEffect(() => { void load(); }, [load, reloadKey]);
+  // STAY-ON-SCREEN: a ticket answered in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => void load());
 
   return (
     <section className="rounded-lg border border-background-200 bg-background-50">

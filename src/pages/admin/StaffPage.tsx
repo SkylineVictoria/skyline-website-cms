@@ -1,3 +1,4 @@
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
@@ -33,6 +34,8 @@ export default function StaffPage() {
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
+  // STAY-ON-SCREEN: a record edited in the drawer over this list shows here once the drawer closes
+  useRecordDrawerClosed(() => setReload((n) => n + 1));
   const [editing, setEditing] = useState<StaffListRow | null>(null);
   const [deleting, setDeleting] = useState<Pick<StaffListRow, "id" | "name" | "email"> | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);

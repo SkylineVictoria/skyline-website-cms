@@ -1028,6 +1028,70 @@ do $mb$ declare c text := 'zz-ce-blk'; s0 date; r jsonb; rows jsonb; v_e text; i
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('master-blocks', 'scenario ran', false, sqlerrm);
 end $mb$;
+-- COE-WEEK-CAP (owner 2026-12-04, 20261204230000): a CoE week is 20 h at most anywhere; a CoE student never gets more than 20 h a week across
+-- their classes (the classes My timetable shows: unit batches they are placed in, catch-up included); a change that moves no class still saves.
+do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid; ur uuid; ub uuid; st uuid; e uuid; v_e text; begin
+ s0 := date_trunc('week', current_date)::date + 14;
+ set local session_replication_role = replica;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZCAP1', 'ZZ CE cap', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-cap-u', c, 'ZZCAPU', 'Cap unit', 40, '080301', true), ('zz-cap-v', c, 'ZZCAPV', 'Cap unit 2', 40, '080301', true);
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0, 'coe', 'open') returning id into i;
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0, 'voe', 'open') returning id into iv;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date) values (i, 'ZZCAP', 'ZZ cap regular', c, 'regular', 'coe', 'planned', s0) returning id into b;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date) values (i, 'ZZCAPC', 'ZZ cap catch-up', c, 'catch_up', 'coe', 'planned', s0) returning id into b2;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (b, c, 'zz-cap-v', 'regular', s0, s0 + 27) returning id into ur;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (b2, c, 'zz-cap-u', 'catchup', s0, s0 + 27) returning id into ub;
+ insert into public.enrollment_students(agency_id, full_name, email, details)
+  values ((select agency_id from public.enrollment_students where agency_id is not null limit 1), 'ZZ Cap Student', 'zz.ce.cap@example.test', '{}'::jsonb) returning id into st;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (st, i, c, 'active', 'CoE', '01', s0) returning id into e;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-cap-v', ur);
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id)
+  select i, b, ur, s0 + d, '09:00', '13:00', 'theory', 'zz-cap-v' from generate_series(0, 3) d;   -- 16 h in the week of s0
+ insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type)
+  select i, b, d, 'am', '09:00', '13:00', 'theory' from generate_series(1, 5) d;                 -- a 20 h CoE week
+ set local session_replication_role = origin;
+ -- 1. the CoE week
+ begin insert into public.intake_class_times(intake_id, batch_id, weekday, slot, start_time, end_time, session_type) values (i, b, 6, 'am', '09:00', '13:00', 'theory'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a CoE week over 20 h is refused (24 h)', v_e = 'A CoE week is 20 h at most: these classes give 24 h.', v_e);
+ begin update public.intake_class_times set end_time = '14:00' where intake_id = i and weekday = 1; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'lengthening a class past 20 h is refused', v_e like 'A CoE week is 20 h at most%', v_e);
+ begin insert into public.intake_class_times(intake_id, weekday, slot, start_time, end_time, session_type) select iv, d, 'am', '09:00', '17:00', 'theory' from generate_series(1, 5) d; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a VoE week is not held to the CoE cap', v_e = 'saved', v_e);
+ -- 2. the student's week: 16 h regular + 4 h catch-up = 20 fits; another 4 h does not
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-cap-u', ub);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 4, '09:00', '13:00', 'theory', 'zz-cap-u'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a catch-up class that brings the CoE student to 20 h saves', v_e = 'saved', v_e);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 5, '09:00', '13:00', 'theory', 'zz-cap-u'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a catch-up class past 20 h in the week is refused, naming the student', v_e like 'ZZ Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most%', v_e);
+ begin update public.class_sessions set end_time = '14:00' where unit_batch_id = ur and session_date = s0; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'lengthening a regular class past 20 h is refused', v_e like 'ZZ Cap Student would have 21 h%', v_e);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 12, '09:00', '13:00', 'theory', 'zz-cap-u'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a catch-up class in a week with room saves', v_e = 'saved', v_e);
+ -- 3. a week already over 20 h stays editable for notes; placing the student again is refused; releasing a place saves
+ set local session_replication_role = replica;
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b, ur, s0 + 6, '09:00', '13:00', 'theory', 'zz-cap-v');
+ update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e and batch_id = ub;
+ set local session_replication_role = origin;
+ begin update public.class_sessions set reschedule_note = 'zz note' where unit_batch_id = ur and session_date = s0 + 6; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a note on a class in a week already over 20 h still saves', v_e = 'saved', v_e);
+ perform pg_temp.chk('coe-week-cap', 'the student''s week counts only active places', public.coe_student_week_hours(st, s0) = 20, public.coe_student_week_hours(st, s0)::text);
+ begin update public.batch_allocations set allocation_status = 'active', released_at = null where enrolment_id = e and batch_id = ub; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'a place giving more than 20 h a week is refused', v_e like 'ZZ Cap Student would have 24 h%', v_e);
+ begin update public.batch_allocations set allocation_status = 'released', released_at = now() where enrolment_id = e and batch_id = ur; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('coe-week-cap', 'releasing a place (fewer hours) always saves', v_e = 'saved', v_e);
+exception when others then perform pg_temp.chk('coe-week-cap', 'scenario ran', false, sqlerrm);
+end $cw$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

@@ -132,7 +132,7 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
     <Modal open title={title} onClose={onClose} footer={requests ? footer : undefined}>
       {!requests ? (loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : <p className="text-sm text-foreground-600">Loading…</p>) : pending ? <div className="space-y-3 text-sm">
         <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-testid="deferral-pending">
-          <dt className="text-xs font-semibold">Requested</dt><dd>{formatQualificationDate(pending.requestedAt.slice(0, 10))}{pending.requestedBy ? ` by ${pending.requestedBy}` : ""}</dd>
+          <dt className="text-xs font-semibold">Requested</dt><dd>{formatQualificationDate(pending.requestedAt.slice(0, 10))}{pending.requestedVia === "student" ? " by the student (portal)" : pending.requestedBy ? ` by ${pending.requestedBy}` : ""}</dd>
           <dt className="text-xs font-semibold">Deferred from</dt><dd>{formatQualificationDate(pending.effectiveOn)}</dd>
           <dt className="text-xs font-semibold">Back on</dt><dd>{formatQualificationDate(pending.resumeDate)}</dd>
           <dt className="text-xs font-semibold">Reason</dt><dd>{pending.reason}</dd>

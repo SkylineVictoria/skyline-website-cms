@@ -162,7 +162,7 @@ export const getQualification = (id: string) => rpc<QualificationDetail>("qualif
 // DEFERRAL-REQUESTS (owner, 2026-12-04): a deferral is requested by staff for the student; an Admin / RTO Manager approves or rejects it.
 export interface DeferralRequest {
   id: string; enrolmentId: string; effectiveOn: string; resumeDate: string; reason: string; note: string | null; evidenceId: string | null;
-  status: "pending" | "approved" | "rejected"; requestedAt: string; requestedBy: string | null; decidedAt: string | null; decidedBy: string | null; decisionNote: string | null;
+  status: "pending" | "approved" | "rejected"; requestedAt: string; requestedBy: string | null; decidedAt: string | null; decidedBy: string | null; decisionNote: string | null; requestedVia?: "staff" | "student";
 }
 /** The pending requests (no id) or every request of one Qualification, newest first. */
 export const listDeferralRequests = (enrolmentId?: string) => rpc<DeferralRequest[]>("qualification_deferral_requests_list", { p_enrolment: enrolmentId ?? null });

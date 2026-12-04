@@ -6,6 +6,7 @@
 --    change (qualification_status_date_problems_core: enrolment, earlier breaks, completion) and the reason must come from the list.
 --  * qualification_deferral_decide: an Admin / RTO Manager approves (the Qualification becomes Deferred through qualification_set_status with
 --    the requested reason and dates: PRISMS task, pause, history as before) or rejects (a reason is required; the status does not change).
+--  * portal_deferral_request / portal_deferral_info: the student requests from My qualification and sees the answer.
 --  * qualification_deferral_requests_list: the pending requests (Students list) or every request of one Qualification.
 --  * qualification_status_date_problems_core: the date rules without the Admin check (the request is made by staff); the public function
 --    keeps the Admin check and calls it.
@@ -20,6 +21,7 @@ create table if not exists public.qualification_deferral_requests (
   note text,
   evidence_document_id uuid references public.intake_enrolment_documents(id) on delete set null,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  requested_via text not null default 'staff' check (requested_via in ('staff', 'student')),
   requested_by uuid default auth.uid(),
   requested_at timestamptz not null default now(),
   decided_by uuid,
@@ -65,18 +67,18 @@ create or replace function public.qualification_deferral_request_json(r public.q
 language sql stable security definer set search_path = public as $$
  select jsonb_build_object('id', r.id, 'enrolmentId', r.enrolment_id, 'effectiveOn', r.effective_on, 'resumeDate', r.resume_date, 'reason', r.reason,
    'note', r.note, 'evidenceId', r.evidence_document_id, 'status', r.status, 'requestedAt', r.requested_at, 'decidedAt', r.decided_at,
-   'decisionNote', r.decision_note,
+   'decisionNote', r.decision_note, 'requestedVia', r.requested_via,
    'requestedBy', (select u.name from public.cms_users u where u.auth_user_id = r.requested_by limit 1),
    'decidedBy', (select u.name from public.cms_users u where u.auth_user_id = r.decided_by limit 1));
 $$;
 revoke all on function public.qualification_deferral_request_json(public.qualification_deferral_requests) from public, anon, authenticated;
 
-create or replace function public.qualification_deferral_request(p_enrolment uuid, p_effective date, p_resume date, p_reason text,
-  p_note text default null, p_evidence uuid default null) returns jsonb
+-- the request itself (staff or the student): the same checks either way
+create or replace function public.qualification_deferral_request_core(p_enrolment uuid, p_effective date, p_resume date, p_reason text,
+  p_note text, p_evidence uuid, p_via text) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare e public.intake_enrolments; rr public.qualification_status_reasons; v_problems jsonb; r public.qualification_deferral_requests;
 begin
- if not public.cms_is_staff() then raise exception 'Staff only' using errcode = '42501'; end if;
  select * into e from public.intake_enrolments where id = p_enrolment for update;
  if e.id is null then raise exception 'Qualification not found' using errcode = 'P0002'; end if;
  -- rule-policy: technical deferral-requests 2026-12-04 owner (DEFERRAL-REQUESTS): a deferral is requested, then an Admin approves or rejects it; no configurable value.
@@ -97,13 +99,58 @@ begin
  if jsonb_array_length(v_problems) > 0 then
   raise exception '%', (select string_agg(x, ' ') from jsonb_array_elements_text(v_problems) x) using errcode = '22023';
  end if;
- insert into public.qualification_deferral_requests(enrolment_id, effective_on, resume_date, reason, note, evidence_document_id)
- values (e.id, p_effective, p_resume, rr.label, nullif(left(btrim(coalesce(p_note, '')), 2000), ''), p_evidence) returning * into r;
- perform public.lms_audit('deferral_requested', 'enrolment', e.id::text, rr.label, null, public.qualification_deferral_request_json(r));
+ insert into public.qualification_deferral_requests(enrolment_id, effective_on, resume_date, reason, note, evidence_document_id, requested_via)
+ values (e.id, p_effective, p_resume, rr.label, nullif(left(btrim(coalesce(p_note, '')), 2000), ''), p_evidence, p_via) returning * into r;
+ -- the staff audit log takes staff only (lms_audit); a student's request is kept in its own row (requested_by, requested_via)
+ if coalesce(public.cms_is_staff(), false) then
+  perform public.lms_audit('deferral_requested', 'enrolment', e.id::text, rr.label, null, public.qualification_deferral_request_json(r));
+ end if;
  return public.qualification_deferral_request_json(r);
+end $$;
+revoke all on function public.qualification_deferral_request_core(uuid, date, date, text, text, uuid, text) from public, anon, authenticated;
+
+create or replace function public.qualification_deferral_request(p_enrolment uuid, p_effective date, p_resume date, p_reason text,
+  p_note text default null, p_evidence uuid default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+ if not public.cms_is_staff() then raise exception 'Staff only' using errcode = '42501'; end if;
+ return public.qualification_deferral_request_core(p_enrolment, p_effective, p_resume, p_reason, p_note, p_evidence, 'staff');
 end $$;
 revoke all on function public.qualification_deferral_request(uuid, date, date, text, text, uuid) from public, anon;
 grant execute on function public.qualification_deferral_request(uuid, date, date, text, text, uuid) to authenticated;
+
+-- DEFERRAL-REQUESTS-PORTAL (owner, 2026-12-04: "not able to see where the student can request a deferral"): the signed-in student requests
+-- a deferral of their own Qualification from My qualification; an Admin approves or rejects it as above. The student sees their requests
+-- and the answer (with the reason of a rejection); no internal note of the decision beyond that reason.
+-- rule-policy: technical deferral-requests-portal 2026-12-04 owner (DEFERRAL-REQUESTS-PORTAL): the student's own request; no configurable value.
+create or replace function public.portal_deferral_request(p_enrolment uuid, p_effective date, p_resume date, p_reason text, p_note text default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare v_student uuid := public.portal_student_id();
+begin
+ if v_student is null or not exists (select 1 from public.intake_enrolments e where e.id = p_enrolment and e.student_id = v_student and e.archived_at is null) then
+  raise exception 'Qualification not found' using errcode = 'P0002';
+ end if;
+ return public.qualification_deferral_request_core(p_enrolment, p_effective, p_resume, p_reason, p_note, null, 'student');
+end $$;
+revoke all on function public.portal_deferral_request(uuid, date, date, text, text) from public, anon;
+grant execute on function public.portal_deferral_request(uuid, date, date, text, text) to authenticated;
+
+create or replace function public.portal_deferral_info() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare v_student uuid := public.portal_student_id();
+begin
+ if v_student is null then return jsonb_build_object('reasons', '[]'::jsonb, 'requests', '[]'::jsonb); end if;
+ return jsonb_build_object(
+  'reasons', (select coalesce(jsonb_agg(jsonb_build_object('label', r.label, 'isOther', r.is_other) order by r.sort), '[]'::jsonb)
+              from public.qualification_status_reasons r where r.status = 'deferred' and r.is_active),
+  'requests', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'enrolmentId', x.enrolment_id, 'effectiveOn', x.effective_on, 'resumeDate', x.resume_date,
+                 'reason', x.reason, 'status', x.status, 'requestedAt', x.requested_at, 'decidedAt', x.decided_at,
+                 'rejectReason', case when x.status = 'rejected' then x.decision_note end) order by x.requested_at desc), '[]'::jsonb)
+               from public.qualification_deferral_requests x join public.intake_enrolments e on e.id = x.enrolment_id
+               where e.student_id = v_student and e.archived_at is null));
+end $$;
+revoke all on function public.portal_deferral_info() from public, anon;
+grant execute on function public.portal_deferral_info() to authenticated;
 
 create or replace function public.qualification_deferral_decide(p_request uuid, p_approve boolean, p_note text default null) returns jsonb
 language plpgsql security definer set search_path = public as $$

@@ -73,6 +73,7 @@ const ACTION_LABEL: Record<string, string> = { active: "Confirm / resume", defer
 // STUDENT-STATUS-LABELS (owner, 2026-12-02: aXcelerate's list Tentative, In Progress, Deferred, Suspended, Cancelled, Completed): the stored
 // "withdrawn" status is shown as Cancelled everywhere (as qualification_label and src/lib/qualification.ts already do).
 const fmt = formatQualificationDate;
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 const hrs = (n: number | string | null | undefined) => `${Math.round(Number(n ?? 0) * 10) / 10} h`;
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("");
 const input = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
@@ -1209,7 +1210,10 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
             <AttemptPdfButton attemptId={t.id} state={t.state} compact fileStem={u.code} /></div>)}</td>
         <td className="px-3 py-2 text-xs">{u.state === "finished" ? <>{u.resultDate ? <>Result {fmtD(u.resultDate)}</> : "—"}
             {ro ? null : <button type="button" className="ml-1 font-semibold text-primary-700 hover:underline" onClick={() => { setError(""); setFixing(fixing?.unitId === u.unitId ? null : { unitId: u.unitId, code: u.code, start: "", end: (u.resultDate ?? "").slice(0, 10), reason: "" }); }}>Edit dates</button>}</>
-          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div></> : "—"}
+          : u.state === "placed" ? <>{fmtD(u.start)} – {fmtD(u.end)}<div className="text-foreground-500">{u.batch}</div>
+            {/* UNIT-CYCLE-LABEL (owner, 2026-12-04: "show 1st and 2nd cycle"): which run of the master calendar (or PreReq calendar) this placement is */}
+            {/* // rule-policy: technical unit-cycle-label 2026-12-04 owner (UNIT-CYCLE-LABEL): the master calendar cycle a placement belongs to, shown only; no configurable value. */}
+            {(() => { const cy = master[u.unitId]?.find((r) => r.start === u.start)?.cycle; return cy ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${cy === 1 ? "bg-primary-100 text-primary-800" : "bg-violet-100 text-violet-900"}`} data-testid="unit-cycle">{ordinal(cy)} cycle</span> : null; })()}</> : "—"}
           <ExtensionLine rows={extensionRows} unitId={u.unitId} unitEnd={u.end ?? u.nextEnd} /></td>
         {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
         <td className="px-3 py-2 text-xs" data-testid="unit-next-cycle">{u.state === "finished" ? "—" : !ro && preUnits.has(u.unitId) ? (() => {

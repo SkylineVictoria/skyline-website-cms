@@ -108,7 +108,7 @@ function MyQualification() {
             <div key={q.id} className="space-y-3">
             {/* PORTAL-MY-QUALIFICATION (owner, 2026-12-04): the admin's enrolment view, read-only (header, Units / Details / Fees). */}
             <EnrolmentDetail id={q.id} student compact onChanged={async () => undefined} />
-            {q.id === rows.find((r) => ["active", "tentative", "deferred", "suspended"].includes(r.status))?.id ? <MyWeekGrid /> : null}
+            {q.id === rows.find((r) => ["active", "tentative", "deferred", "suspended"].includes(r.status))?.id ? <MyWeekGrid enrolmentId={q.id} /> : null}
             <section className="rounded-card border border-background-200 bg-background-50 p-4 sm:p-5">
               <h2 className="font-heading text-sm font-semibold text-foreground-900">Deferral and course documents</h2>
               {latest?.status === "pending" ? <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="my-deferral-pending">

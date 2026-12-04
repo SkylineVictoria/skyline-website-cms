@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### MY-CLASSES-FROM-BATCHES + MY-WEEK-MASTER (owner: the weekly grid showed no classes; "mix it with the master calendar so the student sees his weekly calendar on one page"; "apply and push")
+- Migration 20261204220000_my_class_schedule_batches APPLIED hosted with history row (md5 = file): my_class_schedule found a student's classes only through rto_enrolment_units, empty under continuous enrolment; a student now also sees every class of a unit batch they have an active place in (batch_allocations); old rule kept; trainer side unchanged. Fixes My timetable too. Rolled-back hosted probe PASS: ABHIJIT 0 -> 85 classes (= his batch classes), 4 other students each exactly their own batch classes (54, 85, 0, 0).
+- Portal My record › Qualification weekly grid: a master-calendar strip above it (CoE / VoE, the units running that week with batch and dates; "planned" when from the master calendar's next run).
+- Checks: type-check, lint, build, offline test:* PASS (test:e2e NOT RUN); business rules, AVETMISS gate PASS; lab NOT RUN (no Docker). Browser check NOT RUN.
+
 ### MY-WEEK-GRID (frontend; owner: "I can't see units and master table with weekly"; chose "My batch's weekly class grid")
 - Portal My record › Qualification: under the enrolment view, the student's classes of one week in the admin's weekly layout (days across, Morning / Afternoon / Evening down; time, unit, room, trainer, coloured by kind), read-only, This week / previous / next over four months, from my_class_schedule (own units only). No migration.
 - Checks: type-check, lint, build, offline test:* PASS (test:e2e NOT RUN); business rules, AVETMISS gate PASS. Browser check NOT RUN.

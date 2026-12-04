@@ -5,6 +5,8 @@ import { PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 // MY-WEEK-GRID (owner, 2026-12-04: "I can't see units and master table with weekly"; chose "My batch's weekly class grid"): the student's
 // classes of one week in the admin's weekly layout (days across, Morning / Afternoon / Evening down), read-only, from my_class_schedule
 // (the student's own units). Earlier and later weeks with the arrows.
+// MY-WEEK-MASTER (owner, 2026-12-04: "mix it with the master calendar so the student sees his weekly calendar on one page"): above the
+// grid, the units the student's CoE / VoE master calendar runs that week, with their batch and dates (portal_my_enrolment).
 // rule-policy: technical my-week-grid 2026-12-04 owner (MY-WEEK-GRID): Morning before 12:00, Afternoon to 17:00, Evening from 17:00 place a box (as SESSION-WEEK-GRID); display only, no configurable value.
 type Session = { id: string; date: string; start: string; end: string; type: string | null; status: string; batchName: string | null; unitCode: string | null; unitName: string | null; room: string | null; campus: string | null; trainers: string };
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -18,9 +20,20 @@ const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h
 const clock = (t: string) => { const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 const period = (t: string) => (toMin(t) >= PERIODS[2].from ? 2 : toMin(t) >= PERIODS[1].from ? 1 : 0);
 const dayLabel = (d: Date) => d.toLocaleDateString("en-AU", { day: "numeric", month: "short" });
+type CalUnit = { unitId: string; code: string; name: string; state: string; label: string; batchType: string | null; batch: string | null; start: string | null; end: string | null; nextStart: string | null; nextEnd: string | null };
+const BATCH_TONE: Record<string, string> = { prerequisite: "border-violet-300 bg-violet-50 text-violet-900", regular: "border-primary-300 bg-primary-50 text-primary-900", catch_up: "border-sky-300 bg-sky-50 text-sky-900" };
 
-export default function MyWeekGrid() {
+export default function MyWeekGrid({ enrolmentId }: { enrolmentId: string }) {
   const [sessions, setSessions] = useState<Session[] | null>(null);
+  const [master, setMaster] = useState<{ calendar: string; units: CalUnit[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("portal_my_enrolment", { p_enrolment: enrolmentId }).then(({ data }) => {
+      const cal = (data as { cal?: { calendar: string; units: CalUnit[] } } | null)?.cal;
+      if (live && cal) setMaster({ calendar: cal.calendar, units: cal.units ?? [] });
+    });
+    return () => { live = false; };
+  }, [enrolmentId]);
   const [error, setError] = useState("");
   const [week, setWeek] = useState(() => monday(new Date()));
   useEffect(() => {
@@ -40,6 +53,9 @@ export default function MyWeekGrid() {
   const days = useMemo(() => DAYS.map((_, k) => addDays(week, k)), [week]);
   const inWeek = useMemo(() => (sessions ?? []).filter((s) => s.date >= iso(days[0]) && s.date <= iso(days[6])), [sessions, days]);
   const first = monday(new Date());
+  // the units the master calendar runs this week: the student's own dates (placed), else the master calendar's next run
+  const weekUnits = useMemo(() => (master?.units ?? []).filter((u) => u.state !== "finished").map((u) => ({ u, from: u.start ?? u.nextStart, to: u.end ?? u.nextEnd, placed: Boolean(u.start) }))
+    .filter((x) => x.from && x.to && x.from <= iso(days[6]) && (x.to as string) >= iso(days[0])).sort((a, b) => (a.from as string).localeCompare(b.from as string)), [master, days]);
   const last = addDays(first, 119);
   const at = (d: Date, p: number) => inWeek.filter((s) => s.date === iso(d) && period(s.start) === p).sort((a, b) => a.start.localeCompare(b.start));
   const box = (s: Session) => <div key={s.id} data-testid="my-week-session" title={[s.unitCode && `${s.unitCode} ${s.unitName ?? ""}`, s.batchName, s.room, s.trainers].filter(Boolean).join("\n")}
@@ -61,6 +77,13 @@ export default function MyWeekGrid() {
           <button type="button" aria-label="Next week" disabled={addDays(week, 7) > last} onClick={() => setWeek((w) => addDays(w, 7))} className="rounded-md border border-background-300 px-2 py-1 text-sm disabled:opacity-40"><i className="ri-arrow-right-s-line" aria-hidden="true" /></button>
         </div>
       </div>
+      {master ? <div className="mb-3 rounded-lg border border-background-200 bg-white p-2.5" data-testid="my-week-master">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{master.calendar.toUpperCase()} master calendar · units this week</p>
+        {weekUnits.length ? <div className="flex flex-wrap gap-1.5">{weekUnits.map(({ u, from, to, placed }) => <span key={u.unitId} title={u.name}
+          className={`rounded-md border px-2 py-1 text-xs ${BATCH_TONE[u.batchType ?? ""] ?? "border-background-300 bg-background-50 text-foreground-800"}`}>
+          <b>{u.code}</b> {u.name} <span className="opacity-75">· {u.batch ?? u.label} · {dayLabel(new Date(`${from}T00:00:00`))} – {dayLabel(new Date(`${to}T00:00:00`))}{placed ? "" : " (planned)"}</span></span>)}</div>
+          : <p className="text-xs text-foreground-500">No unit in the master calendar this week (a break, or the course has not started).</p>}
+      </div> : null}
       {error ? <PortalError message={error} /> : sessions === null ? <PortalLoading label="Loading your classes…" /> : <>
         {/* Phone: days down, the three parts of the day across. */}
         <div className="overflow-hidden rounded-lg border border-background-200 sm:hidden">

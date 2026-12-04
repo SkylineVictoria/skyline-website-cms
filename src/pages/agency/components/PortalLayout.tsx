@@ -16,10 +16,15 @@ const AGENCY_NAV: NavEntry[] = [
 ];
 
 // A student sees their own applications and documents only.
+// PORTAL-MENU-SPLIT (owner, 2026-12-04): My record is My Qualification; its Profile, Fees and Progress & attendance tabs are menu entries
+// (My Profile, My fees, My attendance); My study plan is no longer on the menu (its address opens My Qualification).
 const STUDENT_NAV: NavEntry[] = [
   { to: "/agency/applications", label: "My applications", icon: "ri-file-list-3-line", end: true },
-  { to: "/agency/study-plan", label: "My study plan", icon: "ri-route-line" },
-  { to: "/agency/qualification", label: "My record", icon: "ri-profile-line" },
+  { to: "/agency/qualification", label: "My Qualification", icon: "ri-graduation-cap-line" },
+  { to: "/agency/profile", label: "My Profile", icon: "ri-user-line" },
+  { to: "/agency/fees", label: "My fees", icon: "ri-bill-line" },
+  // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
+  { to: "/agency/attendance", label: "My attendance", icon: "ri-user-follow-line" },
   { to: "/agency/learning", label: "My learning", icon: "ri-book-open-line" },
   { to: "/agency/timetable", label: "My timetable", icon: "ri-calendar-2-line" },
   { to: "/agency/assessments", label: "My assessments", icon: "ri-edit-box-line" },
@@ -48,7 +53,10 @@ const CRUMB_LABELS: Record<string, string> = {
   documents: "Documents",
   assessments: "Assessments",
   learning: "My learning",
-  qualification: "My record",
+  qualification: "My Qualification",
+  fees: "My fees",
+  // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
+  attendance: "My attendance",
   timetable: "My timetable",
   messages: "Messages",
   notifications: "Notifications",

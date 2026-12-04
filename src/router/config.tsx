@@ -28,7 +28,8 @@ import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import AcceptInvitePage from "@/pages/agency/accept-invite/page";
 import ApplicationInvitePage from "@/pages/agency/application-invite/page";
 import PortalStudentsPage from "@/pages/agency/students/page";
-import MyStudyPlanPage from "@/pages/agency/study-plan/page";
+import MyFeesPage from "@/pages/agency/fees/page";
+import MyAttendancePage from "@/pages/agency/attendance/page";
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
 
 import PortalProviders from "@/pages/agency/components/PortalProviders";
@@ -227,7 +228,12 @@ const routes: RouteObject[] = [
           { path: "assessments/:id", element: <StudentAssessmentPage /> },
           { path: "learning", element: <StudentLearningPage /> },
           { path: "qualification", element: <MyQualificationPage /> },
-          { path: "study-plan", element: <MyStudyPlanPage /> },
+          // PORTAL-MENU-SPLIT (owner, 2026-12-04): My fees and My attendance are their own pages; My study plan is off the menu and its
+          // address opens My Qualification.
+          { path: "fees", element: <MyFeesPage /> },
+          // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
+          { path: "attendance", element: <MyAttendancePage /> },
+          { path: "study-plan", element: <Navigate to="/agency/qualification" replace /> },
           // Practice is a tab of My learning now; old links keep working.
           { path: "practice", element: <PracticeRedirect /> },
           { path: "timetable", element: <StudentTimetablePage /> },

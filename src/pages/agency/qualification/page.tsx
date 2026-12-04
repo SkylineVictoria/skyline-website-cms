@@ -1,12 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { SectionTabs } from "@/pages/admin/components/ui";
-import StudentProfilePanel from "@/components/students/StudentProfilePanel";
-import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
-import ProgressList, { type Progress } from "@/components/assessment/ProgressList";
-import StudyProgress, { type ProgressCourse } from "@/pages/admin/components/StudyProgress";
-import { asmStudent } from "@/lib/assessment/api";
-import MyAttendance from "@/pages/agency/learning/MyAttendance";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, PortalModal } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -23,48 +16,23 @@ const INPUT = "w-full rounded-md border border-background-300 bg-background-50 p
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
 const today = () => new Date().toISOString().slice(0, 10);
 
-// PORTAL-MY-RECORD (owner, 2026-12-04: "share the same view the admin sees for the student, with separate tabs"): the admin's student record
-// tabs, read-only and only the student's own data. aXcelerate is a staff tab and is not shown.
-// RECORD-TABS-TRIM (owner, 2026-12-04: "remove Documents and Signing"): the student has My documents and the dashboard for those.
-// rule-policy: technical portal-my-record 2026-12-04 owner (PORTAL-MY-RECORD): the student's record tabs; fixed layout, no configurable value.
-const RECORD_TABS = [
-  { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "profile", label: "Profile & applications", icon: "ri-user-line" },
-  { id: "fees", label: "Fees", icon: "ri-bill-line" }, { id: "progress", label: "Progress & attendance", icon: "ri-line-chart-line" },
-];
+// PORTAL-MY-RECORD (owner, 2026-12-04): the admin's enrolment view of the student's own Qualification, read-only.
+// PORTAL-MENU-SPLIT (owner, 2026-12-04: "change the name of My record to My Qualification; Profile, Fees and Attendance on the menu"):
+// the page is the Qualification only; the old tabs are menu entries (My Profile, My fees, My attendance) and their old links go there.
+// rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): old tab links lead to the new pages; fixed layout, no configurable value.
+const OLD_TABS: Record<string, string> = { profile: "/agency/profile", fees: "/agency/fees", progress: "/agency/attendance" };
 
-/** Student portal › My record: the student's own record in the admin's tabs. */
+/** Student portal › My Qualification: the student's own Qualification (units, details, fees of the course, status requests). */
 export default function MyRecordPage() {
-  const [params, setParams] = useSearchParams();
-  const tab = RECORD_TABS.some((t) => t.id === params.get("tab")) ? (params.get("tab") as string) : "qualification";
+  const [params] = useSearchParams();
+  const moved = OLD_TABS[params.get("tab") ?? ""];
+  if (moved) return <Navigate to={moved} replace />;
   return (
     <div data-testid="my-record">
-      <PageHeading eyebrow="Study" title="My record" description="Your course, profile, fees and progress: the record the college keeps for you." />
-      <div className="mt-5"><SectionTabs tabs={RECORD_TABS} active={tab} onChange={(id) => setParams(id === "qualification" ? {} : { tab: id }, { replace: true })} /></div>
-      {tab === "qualification" ? <MyQualification />
-        : tab === "profile" ? <div className="space-y-4">
-            <StudentProfilePanel mode="student" />
-            <p className="text-sm text-foreground-600">Your applications are in <Link to="/agency/applications" className="font-semibold text-primary-700 hover:underline">My applications</Link>.</p>
-          </div>
-        : tab === "fees" ? <StudentFeesPanel mine />
-        : <MyProgress />}
+      <PageHeading eyebrow="Study" title="My Qualification" description="Your course, its units and dates, and where you are in it." />
+      <div className="mt-5"><MyQualification /></div>
     </div>
   );
-}
-
-/** Progress & attendance: units finished, attendance, and assessment results (as on the admin's tab, the student's own). */
-function MyProgress() {
-  const [courses, setCourses] = useState<ProgressCourse[] | null>(null);
-  const [results, setResults] = useState<Progress | null>(null);
-  const [resultsFailed, setResultsFailed] = useState(false);
-  useEffect(() => { void supabase.rpc("student_my_progress").then(({ data }) => setCourses((data ?? []) as ProgressCourse[])); }, []);
-  useEffect(() => { void asmStudent<Progress>("progress").then(setResults).catch(() => setResultsFailed(true)); }, []);
-  return <div className="space-y-6">
-    <section><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Units</h2>
-      {courses === null ? <PortalLoading label="Loading your progress…" /> : courses.length ? <StudyProgress courses={courses} /> : <p className="text-sm text-foreground-600">No units yet.</p>}</section>
-    <section><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><MyAttendance /></section>
-    <section><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Assessment results</h2>
-      {results ? <ProgressList progress={results} onOpenAssignment={(id) => { window.location.href = `/agency/assessments/${id}`; }} /> : resultsFailed ? <PortalError /> : <PortalLoading label="Loading your results…" />}</section>
-  </div>;
 }
 
 /** Qualification tab: each course the student is enrolled in (status, intake, dates), the documents they may see, and their deferral requests. */

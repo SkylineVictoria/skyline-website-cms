@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### DEFERRAL-GUARDS (migration; owner: "apply migration and push"; a later deferral that does not overlap the first is allowed, owner confirmed)
+- Migration 20261204130000_deferral_guards APPLIED hosted with history row (md5 = file; owner told no lab here, chose to apply: lab replay and suites NOT RUN, no Docker). Rolled-back hosted probe PASS first on real records: already deferred refused; withdrawal / return dated before the deferral started refused; overlap with an ended break refused; a later non-overlapping deferral and a withdrawal today pass; catch_up_trim_to_hours 20 h -> 18 h exact, a regular batch untouched; both catch-up functions carry the trim. The probe also found that classes are never cancelled (class_sessions_no_drop): the trim only shortens the last class.
+- Tests: supabase/tests/qualification.sql +3 (plan 100), NOT RUN in a lab. check-migration-sync with a hosted file: committed repo = hosted (843); the working folder's untracked 20261127235937_application_delete_guards.sql (not this session's) is the only local-only file.
+- Highest hosted and local migration 20261204130000. Checks: type-check, lint, build, offline test:* PASS; business rules, AVETMISS gate PASS; deno NOT RUN (not installed; no function changed).
+
 ### DEFERRAL-GUARDS dialog (frontend; owner: "Deferred should not allow dates which are already deferred"; confirmed: a later deferral that does not overlap the first is allowed)
 - Change Qualification status: the effective date can't be picked before the last break started or ended (the database already refuses those dates: qualification_status_date_problems, "previous pause ended" / "pause started"). The database part (no re-dating a break by another change, no overlap, catch-up exactly the hours missed) is migration 20261204130000 on branch deferral-guards: NOT applied, NOT on main (needs the lab: no Docker on this machine).
 - Checks: type-check, lint, build, offline test:* PASS (test:e2e NOT RUN: needs local Supabase), business rules, AVETMISS gate PASS; deno NOT RUN (not installed; no function changed). Browser check NOT RUN.

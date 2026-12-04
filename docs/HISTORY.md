@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### STUDENTS-REJOIN + REJOIN-NEXT-UNITS (frontend; owner: "give a Rejoin button or Add to batch when the student needs to join a batch, on the main screen"; "we can not allow anyone to join a unit in the middle: only the next unit, show only 3 unit start dates; in Rejoin the admin can not select a date before the deferral started"; approved push)
+- Students list, Batch column: Rejoin for a deferred / suspended student (the Return wizard, exported from EnrolmentsWorkspacePage) and Add to batch for a student with no batch (Enrol in batch); the Assign batch chip by the name is removed.
+- Return wizard: the return date can not be before the pause started (min date, Check gaps blocked; the database refuses it too, DEFERRAL-GUARDS); Rejoin lists only the next three unit starts on or after the return date (no Keep the current places).
+- Checks: type-check, lint, build, business rules (LF checkout) PASS. Browser check NOT RUN.
+
 ### RETURN-REJOIN-FIRST (frontend; owner: "move Rejoin before the Catch-up plan; while scheduling the catch-up timetable make sure the student is not given more than 20 h in the same period: use days off or holidays, weeks with less than 20 h, or after all units are over"; approved push)
 - Return wizard steps: Return date, Gap check, Rejoin, Catch-up plan (Complete return on the last). For a CoE student the catch-up step shows the booked hours of every week from the return to after the planned end (coe_student_week_hours, the classes of My timetable as booked now), lays the catch-up week pattern over them until the missed hours are covered, and lists every week that would pass lms.coe_weekly_study_hours (20) h; Complete waits until none is left (the database still refuses any over-20 h week, COE-WEEK-CAP). Buttons: start the first week with enough free hours, or the day after the last unit; weekend days can be picked in the class table.
 - Checks: type-check, lint, build, business rules (LF checkout) PASS. Browser check NOT RUN.

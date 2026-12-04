@@ -421,7 +421,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}
       {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database. */}
-      {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} studentId={q.studentId} coe={q.type === "CoE"} expectedReturn={extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}
+      {returning && q ? <ReturnWizard enrolmentId={id} studentName={studentName} studentId={q.studentId} coe={q.type === "CoE"} pauseStart={extra?.pauses?.find((x) => !x.actualReturn)?.start ?? null} expectedReturn={extra?.pauses?.find((x) => !x.actualReturn)?.expectedReturn ?? null}
         onClose={() => setReturning(false)} onDone={(msg) => { setReturning(false); void refresh(msg); }} /> : null}
       {closing ? <CloseTaskDialog task={closing} onClose={() => setClosing(null)} onDone={() => { setClosing(null); void refresh("Task marked done."); }} /> : null}
       </div>
@@ -438,7 +438,8 @@ interface ReturnPlan {
   catchUpCohort: { groupId: string; batchId: string; name: string } | null; units: ReturnUnit[];
   nextUnit: { batchId: string; code: string; start: string } | null; rejoinOptions: { batchId: string; code: string; name: string; start: string; end: string }[]; expectedEnd: string | null;
 }
-function ReturnWizard({ enrolmentId, studentName, studentId, coe, expectedReturn, onClose, onDone }: { enrolmentId: string; studentName: string; studentId: string; coe: boolean; expectedReturn: string | null; onClose: () => void; onDone: (msg: string) => void }) {
+export function ReturnWizard({ enrolmentId, studentName, studentId, coe, expectedReturn, pauseStart, onClose, onDone }: { enrolmentId: string; studentName: string; studentId: string; coe: boolean; expectedReturn: string | null;
+  /** REJOIN-NEXT-UNITS: the day the deferral / suspension began; the return date can't be before it. */ pauseStart?: string | null; onClose: () => void; onDone: (msg: string) => void }) {
   const today = new Date().toISOString().slice(0, 10);
   const [step, setStep] = useState(1);
   const [date, setDate] = useState(expectedReturn && expectedReturn > today ? expectedReturn : today);
@@ -454,9 +455,14 @@ function ReturnWizard({ enrolmentId, studentName, studentId, coe, expectedReturn
     const { data, error: e } = await supabase.rpc("enrolment_return_plan", { p_enrolment: enrolmentId, p_return: date });
     setBusy(false);
     if (e) { setError(e.message); return; }
-    const p = data as ReturnPlan; setPlan(p);
+    const p = data as ReturnPlan;
+    // REJOIN-NEXT-UNITS (owner, 2026-12-04: "we can't allow anyone to join a unit in the middle, so only pick the next unit and show only 3 unit
+    // start dates to join"): only units that start on or after the return date, the next three by start date.
+    // rule-policy: technical rejoin-next-units 2026-12-04 owner (REJOIN-NEXT-UNITS): rejoin only at a unit start on or after the return date, the next three shown; the return date not before the pause started; no configurable value.
+    const next3 = p.rejoinOptions.filter((o) => o.start >= date).sort((a, b) => a.start.localeCompare(b.start)).slice(0, 3);
+    setPlan({ ...p, rejoinOptions: next3 });
     setCuStart(date);
-    setRejoin(p.nextUnit?.batchId ?? "");
+    setRejoin(next3.some((o) => o.batchId === p.nextUnit?.batchId) ? p.nextUnit!.batchId : next3[0]?.batchId ?? "");
     setStep(2);
   };
   // a change of start, hours or class time moves the end date so the catch-up covers the hours (the end can still be changed by hand)
@@ -559,7 +565,9 @@ function ReturnWizard({ enrolmentId, studentName, studentId, coe, expectedReturn
         <div className="space-y-3 overflow-y-auto p-4 text-sm">
           {error ? <p role="alert" className="rounded-md bg-red-50 p-2 text-red-700">{error}</p> : null}
           {step === 1 ? <>
-            <label className="block font-medium text-foreground-700">Actual return date<input type="date" className={`${input} mt-1 max-w-xs`} value={date} onChange={(e) => setDate(e.target.value)} /></label>
+            {/* // rule-policy: technical rejoin-next-units 2026-12-04 owner (REJOIN-NEXT-UNITS): rejoin only at a unit start on or after the return date, the next three shown; the return date not before the pause started; no configurable value. */}
+            <label className="block font-medium text-foreground-700">Actual return date<input type="date" className={`${input} mt-1 max-w-xs`} value={date} min={pauseStart ?? undefined} onChange={(e) => setDate(e.target.value)} /></label>
+            {pauseStart && date && date < pauseStart ? <p role="alert" className="rounded-md bg-red-50 p-2 text-xs text-red-700">The return date can&rsquo;t be before the {fmt(pauseStart)} the pause started.</p> : null}
             <p className="text-xs text-foreground-600">From this date the student is back In progress and appears on registers again.</p>
           </> : null}
           {step === 2 && plan ? <>
@@ -614,15 +622,17 @@ function ReturnWizard({ enrolmentId, studentName, studentId, coe, expectedReturn
           </> : null}
           {step === 3 && plan ? <>
             <label className="block font-medium text-foreground-700">Rejoin the home cohort at<select className={`${input} mt-1`} value={rejoin} onChange={(e) => setRejoin(e.target.value)}>
-              <option value="">Keep the current places</option>
+              {/* // rule-policy: technical rejoin-next-units 2026-12-04 owner (REJOIN-NEXT-UNITS): rejoin only at a unit start on or after the return date, the next three shown; the return date not before the pause started; no configurable value. */}
+              {plan.rejoinOptions.length ? null : <option value="">No unit starts on or after the return date</option>}
               {plan.rejoinOptions.map((o) => <option key={o.batchId} value={o.batchId}>{o.code} · {fmt(o.start)} – {fmt(o.end)}{o.batchId === plan.nextUnit?.batchId ? " (next unit)" : ""}</option>)}</select></label>
+            <p className="text-xs text-foreground-600">Only a unit&rsquo;s start can be joined (never the middle of a unit): the next {plan.rejoinOptions.length || 3} unit start{plan.rejoinOptions.length === 1 ? "" : "s"} on or after {fmt(date)}.</p>
             <label className="block font-medium text-foreground-700">Note (optional)<input className={`${input} mt-1`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Returned after…" /></label>
             <p className="text-xs text-foreground-600">The student is tagged On catch-up until every planned unit is competent; expected completion moves later if a catch-up place ends after it (now {fmt(plan.expectedEnd)}).</p>
           </> : null}
         </div>
         <footer className="flex justify-between gap-2 border-t border-background-200 p-4">
           <button type="button" className={btn} disabled={busy || step === 1} onClick={() => setStep((n) => n - 1)}>Back</button>
-          {step === 1 ? <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !date} onClick={() => void check()}>{busy ? "Checking…" : "Check gaps"}</button>
+          {step === 1 ? <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || !date || Boolean(pauseStart && date < pauseStart)} onClick={() => void check()}>{busy ? "Checking…" : "Check gaps"}</button>
             : step < 4 ? <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} onClick={() => setStep((n) => n + 1)}>Next</button>
             : <button type="button" className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} disabled={busy || problems.length > 0} onClick={() => void complete()}>{busy ? "Saving…" : "Complete return"}</button>}
         </footer>

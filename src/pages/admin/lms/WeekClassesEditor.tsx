@@ -8,6 +8,7 @@
 // Time, Location, Trainer, in the ROW-CASCADE order); an empty slot adds a session there. On a phone the grid turns round (days down).
 // One date's sessions (hideDay) stay a list.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { toMin, WEEK_DAYS, type WeekAvailability, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -66,6 +67,12 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
   // rule-policy: technical one-field-at-a-time 2026-12-03 owner (ONE-FIELD-AT-A-TIME): one drop-down at a time, each with only what is free; no configurable value.
   const [step, setStep] = useState<keyof WeekRow | null>(null);
   useEffect(() => { setStep(null); }, [open]);
+  useEffect(() => {
+    if (open === null) return;
+    const esc = (ev: KeyboardEvent) => { if (ev.key === "Escape") setOpen(null); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
   const fitted = useRef("");
   useEffect(() => {
     if (!autoFit || disabled || !av.loaded || !week.length) return;
@@ -163,7 +170,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
       <p className="text-sm font-semibold text-foreground-900">Session {i + 1} · {WEEK_DAYS[w.weekday - 1]} {PERIODS[periodOf(w)].label.toLowerCase()}{lab?.unit ? ` · ${lab.unit}` : ""}</p>
       <button type="button" onClick={() => setOpen(null)} aria-label="Close this session" className="ml-auto rounded px-2 text-foreground-500 hover:bg-background-200">✕</button>
     </div>;
-    if (!editable) return <div className="space-y-2 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="week-session-editor">
+    if (!editable) return <div className="space-y-2 p-4" data-testid="week-session-editor">
       {head}
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-4">
         <div><dt className="text-[11px] uppercase text-foreground-500">Type</dt><dd>{KIND[w.type] ?? w.type}</dd></div>
@@ -194,7 +201,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     ];
     const current = step ?? steps.find((x) => !x.shown)?.key ?? null;
     const at = current ? steps.findIndex((x) => x.key === current) : steps.length;
-    return <div className="space-y-3 rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="week-session-editor">
+    return <div className="space-y-3 p-4" data-testid="week-session-editor">
       {head}
       <div className="flex flex-wrap gap-1.5" data-testid="week-session-chips">{steps.slice(0, at).map((x) => <button key={x.key} type="button" onClick={() => setStep(x.key)}
         className="inline-flex items-center gap-1 rounded-full border border-background-300 bg-white px-2.5 py-1 text-xs text-foreground-800 hover:border-primary-400">
@@ -227,7 +234,11 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
           {WEEK_DAYS.map((d, k) => <td key={d} className="px-1 py-1">{slot(k + 1, pi)}</td>)}
         </tr>)}</tbody></table>
     </div>
-    {editor()}
+    {/* SESSION-POPUP (owner, 2026-12-04: "open popups, not a card, with easy modification based on selection, don't open all"): the
+        session opens in a popup over the grid, one field at a time (ONE-FIELD-AT-A-TIME); Esc or a tap outside closes it. */}
+    {open !== null && open < week.length ? createPortal(<div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={() => setOpen(null)}>
+      <div role="dialog" aria-modal="true" aria-label={`Session ${open + 1}`} className="max-h-[90vh] w-full overflow-auto rounded-t-2xl bg-background-50 shadow-xl sm:max-w-lg sm:rounded-2xl" onClick={(ev) => ev.stopPropagation()}>{editor()}</div>
+    </div>, document.body) : null}
     {editable && !week.length ? <p className="text-xs text-foreground-500">Tap + in a day&rsquo;s morning, afternoon or evening to add a session.</p> : null}
   </div>;
 }

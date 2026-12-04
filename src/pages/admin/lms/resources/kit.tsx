@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- shared kit: components plus their small helpers in one file (RESOURCES-GROUP) */
 // RESOURCES-GROUP (owner, 2026-12-04: "one group called Resources under Learning Management: Resource calendar, Rooms, Trainers, Batches,
 // Holidays, a separate screen for each, no clutter, the admin does everything on one screen with popups"). The shared look of the four list
 // screens: a short header, one toolbar (search, chips, week), cards, and side popups for everything else.

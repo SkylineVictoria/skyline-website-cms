@@ -1058,7 +1058,7 @@ test("ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an ext
 
   // the student's list: the new due date
   await signInStaff(page, s.email, "/agency/assessments");
-  await expect(page.getByText(`Due ${sql(`select to_char(date '${today}' + 44, 'FMDD Mon YYYY')`)}`).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(`End ${sql(`select to_char(date '${today}' + 44, 'FMDD Mon YYYY')`)}`).first()).toBeVisible({ timeout: 30_000 });
 });
 
 test("PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts a-p, Appendix B optional, nothing of the trainer's", async ({ page }) => {

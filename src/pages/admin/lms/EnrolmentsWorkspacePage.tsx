@@ -14,8 +14,9 @@ import { extensionLabel, unitExtension, type ExtensionSource } from "@/lib/asses
 import AttemptPdfButton from "@/pages/admin/assessments/panels/AttemptPdfButton";
 import AssessmentPanel from "@/pages/admin/assessments/AssessmentPanel";
 import { AssessmentWindowCell } from "@/pages/admin/lms/AssessmentWindow";
-import { useAssessmentWindows, type AssessmentWindowItem } from "@/pages/admin/lms/assessmentWindows";
-import { asmStudent } from "@/lib/assessment/api";
+import { useAssessmentWindows } from "@/pages/admin/lms/assessmentWindows";
+import UnitAssessments from "@/pages/agency/qualification/UnitAssessments";
+import { useMyUnitAssessments } from "@/pages/agency/qualification/useMyUnitAssessments";
 import type { AssessmentRow } from "@/pages/admin/lib/assessments";
 import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
@@ -847,25 +848,9 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // OFFICIAL-PDF-DOWNLOAD (owner 2026-12-02): each unit's latest marked attempt per assessment, for its PDF download
   // ASM-EXTENSION-SHOW (owner 2026-12-03): the student's assessment due dates, to show an extension next to the unit's dates
   const [extensionRows, setExtensionRows] = useState<ExtensionSource[]>([]);
-  // ASM-WINDOW for the student (owner, 2026-12-04: "it must be open for student for given period set by admin, default it follows the unit
-  // start and end date"): the student's own Units table shows each assessment's open period, read-only, from their own assessments list.
-  // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value.
-  const [myWindows, setMyWindows] = useState<Record<string, AssessmentWindowItem[]>>({});
-  useEffect(() => {
-    if (!student) return;
-    let live = true;
-    const byCode = new Map(cal.units.map((u) => [u.code, u.unitId]));
-    // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value.
-    void asmStudent<{ assessmentId: string; title: string; unitCode: string | null; availableFrom: string; dueAt: string; lateUntil: string | null }[]>("my_assessments").then((rows) => {
-      if (!live) return;
-      const next: Record<string, AssessmentWindowItem[]> = {};
-      for (const r of rows) { const unitId = r.unitCode ? byCode.get(r.unitCode) : undefined; if (!unitId) continue;
-      // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value.
-        (next[unitId] ??= []).push({ assessmentId: r.assessmentId, title: r.title, unitId, opensAt: r.availableFrom, dueAt: r.dueAt, lateUntil: r.lateUntil, override: false, overrideReason: null }); }
-      setMyWindows(next);
-    }).catch(() => undefined);
-    return () => { live = false; };
-  }, [cal, student]);
+  // ASM-WINDOW for the student (owner, 2026-12-04: "Allow student to start assessment from this also"): the student's own Units table shows each
+  // assessment's Start / End and opens it in a drawer (UnitAssessments).
+  const myAsm = useMyUnitAssessments(Boolean(student));
   const [unitAttempts, setUnitAttempts] = useState<Record<string, { id: string; attemptNo: number; state: string; title: string; attempts: number }[]>>({});
   // QUAL-ATTEMPTS (owner 2026-12-02): the Attempts column counts the unit's submitted assessment attempts (all rounds, not drafts or voids)
   const attemptsOf = (unitId: string): number | null => { const list = unitAttempts[unitId]; return list && list.length ? list.reduce((n, x) => n + (x.attempts ?? 0), 0) : null; };
@@ -1140,7 +1125,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           {!ro && studentId ? <AssessmentWindowCell items={asmWindows[u.unitId] ?? []} studentId={studentId} studentName={qualification?.studentName ?? "Student"}
             unitStart={u.start} unitEnd={u.end} canChange onChanged={() => { void reloadAsmWindows(); onChanged("Assessment dates saved."); }} />
             /* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */
-            : ro ? <AssessmentWindowCell items={myWindows[u.unitId] ?? []} studentId="" studentName="" unitStart={u.start} unitEnd={u.end} canChange={false} onChanged={() => undefined} /> : null}</td>
+            : ro ? <UnitAssessments items={myAsm.byCode[u.code] ?? []} onOpen={myAsm.open} /> : null}</td>
         {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
         <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums" data-testid="unit-days-delivered">{unitStatus[u.unitId] ? <>{unitStatus[u.unitId].deliveredDays} day{unitStatus[u.unitId].deliveredDays === 1 ? "" : "s"}
           <div className="text-foreground-500">{hrs(unitStatus[u.unitId].deliveredHours)}{unitStatus[u.unitId].neededHours ? ` of ${hrs(unitStatus[u.unitId].neededHours)}` : ""}</div></> : "—"}</td>
@@ -1160,6 +1145,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         </div></td></tr> : null}
 </Fragment>)}</tbody>
     </table></div>
+    {myAsm.drawer}
     {openAssessment ? <AssessmentPanel id={openAssessment.id} name={openAssessment.title} tab="assignments" onClose={() => setOpenAssessment(null)} /> : null}
     {away ? <div className={`border-t border-background-200 px-3 py-2 text-sm ${ended ? "bg-background-100 text-foreground-800" : "bg-red-50 text-red-900"}`} role="status" data-testid="enrolment-status-banner">
       <b className="capitalize">{status}</b>{openPause ? <> since {fmtD(openPause.start)} · {openPause.expectedReturn ? `expected back ${fmtD(openPause.expectedReturn)}` : "no return date yet"}{openPause.reason ? ` · ${openPause.reason}` : ""}</> : null}

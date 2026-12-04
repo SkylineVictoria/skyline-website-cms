@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### ASM-WINDOW 3 (owner: "Show assessment dates on My assessments page too"; "Allow student to start assessment from this also")
+- Commit (frontend only): My assessments shows every assessment's Start / End (late until when it differs); e2e assessments.spec.ts reads "End <date>". The student's Units table on My Qualification: each assessment's Start / End, Open / Not open yet / Closed, and Start (greyed until it opens) / Continue / Resubmit / View opening it in a drawer over the table (?asm=<assignment>; src/pages/agency/qualification/UnitAssessments.tsx, useMyUnitAssessments.tsx).
+- Checks: type-check, lint, build, 11 offline test:*, business rules, AVETMISS PASS. NOT RUN: browser click-through (student login). No migration; highest hosted and local migration 20261205080000.
+
 ### ASM-WINDOW 2 (owner: "Add assessment start date and end date admin can extend and it must be open for student for given period set by admin default it follows same time as unit start and end date")
 - Already live (checked on hosted): asm_qual_sync gives each student's assessment their unit's start and end (end of day); asm_student refuses opening before the start and submitting after the end (+ grace); admin "Change dates..." (asm_qual_override, logged).
 - Commit (frontend only): the student's own Units table shows each assessment's Start / End with Open / Not open yet / Closed (from my_assessments); the staff cell reads "Start ... · End ..." with the same tag; the admin dialog says Start date / End date and has "Back to the unit dates" (asm_qual_override_clear, reason logged) for a changed period.

@@ -4,7 +4,14 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(6);
+select plan(8);
+-- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager) values
+ ('p2-storage-admin', 'Storage Admin', 'storage.admin@example.test', 'Admin', 'Active', '35000000-0000-0000-0000-000000000009', false, true);
+insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('course-p2-storage', 'p2-storage-course', 'P2S101', 'Storage Course', 'Draft', 'Face to Face', '0403', '331212', 'Certificate III');
+insert into public.cms_course_units(id, course_id, code, name) values ('unit-p2-storage', 'course-p2-storage', 'P2SU1', 'Storage unit');
 insert into public.agencies(id,name,code) values('15000000-0000-0000-0000-000000000001','Storage fixture','P2-STORAGE');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -35,5 +42,13 @@ with changed as (delete from storage.objects where name='45000000-0000-0000-0000
 select is((select count(*)::int from changed),0,'registered object deletion requires coordinated handler');
 with changed as (delete from storage.objects where name='45000000-0000-0000-0000-000000000001/orphan.pdf' returning id)
 select is((select count(*)::int from changed),1,'failed registration orphan cleanup remains allowed');
+-- UPLOAD-PATHS (owner 2026-12-04, "no unchecked path left"): not even an Admin writes to unit-content from the browser; the
+-- unit-content-upload function (service role) stores every unit file and outcome evidence after its checks.
+set local request.jwt.claim.sub='35000000-0000-0000-0000-000000000009';
+select throws_ok($$insert into storage.objects(bucket_id,name) values('unit-content','unit-p2-storage/direct.pdf')$$,'42501',null,'an Admin cannot upload to unit-content directly');
+reset role;
+set local role service_role;
+select lives_ok($$insert into storage.objects(bucket_id,name) values('unit-content','unit-p2-storage/checked.pdf')$$,'the upload function (service role) still stores unit files');
+reset role;
 select * from finish();
 rollback;

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
+import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
 import { PASSWORD, PDF, createAdmin, createAuthUser, createStudentLogin, domSnapshot, hrMails, latestLink, linkToken, markStudentDocumentRead, offerPdf, pdfFor, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, signedInClient, sql, choose, selectOf } from "./support";
 import { courses } from "../src/data/courses";
@@ -1657,4 +1658,68 @@ test("offer signing: a resend replaces the link (the old one shows the friendly 
   await stranger.goto(`/sign#t=${unknown}`);
   await expect(stranger.getByTestId("signing-link-problem")).toBeVisible();
   expect((await signing({ action: "link_request", token: unknown })).body).toEqual({ requested: true });
+});
+
+// UNIT-UPLOADS / UPLOAD-PATHS (owner 2026-12-04): the unit uploader takes a ZIP and several files (junk skipped, a fake refused), the
+// server refuses unsafe ZIPs, LMS > Results evidence is checked the same way, and nobody writes to the unit-content bucket directly.
+test("unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refused, checked Results evidence, no direct bucket upload", async ({ page }) => {
+  test.setTimeout(180_000);
+  const tag = Date.now().toString(36).toUpperCase();
+  const courseId = `course-zz-uploads-${tag.toLowerCase()}`, unitId = `unit-zz-uploads-${tag.toLowerCase()}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
+    values ('${courseId}', '${courseId}', 'ZZU${tag}', 'ZZ Upload Course ${tag}', 'Draft', 'Face to Face', '0403', '331212', 'Certificate III');
+    insert into public.cms_course_units(id, course_id, code, name) values ('${unitId}', '${courseId}', 'ZZUP${tag}', 'ZZ upload unit');`);
+  const admin = await createAdmin("uploads");
+  const fake = Buffer.from("<html><script>alert(1)</script></html>");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}`);
+  await page.getByTestId("unit-upload-zip").click();
+  const uploader = page.getByTestId("unit-file-uploader");
+  await uploader.getByTestId("uploader-zip").setInputFiles({ name: "ZZ pack.zip", mimeType: "application/zip",
+    buffer: Buffer.from(zipSync({ "ZZ Week 2.pdf": PDF, "ZZ Week 1.pdf": PDF, "slides/ZZ Week 3.pdf": PDF, ".DS_Store": new Uint8Array([0, 0, 0, 1]), "__MACOSX/._ZZ Week 1.pdf": new Uint8Array([1]) })) });
+  await uploader.getByTestId("uploader-files").setInputFiles([
+    { name: "ZZ Week 4.pdf", mimeType: "application/pdf", buffer: PDF },
+    { name: "ZZ Week 5.pdf", mimeType: "application/pdf", buffer: PDF },
+    { name: "ZZ Fake.pdf", mimeType: "application/pdf", buffer: fake },
+  ]);
+  await expect(uploader.getByTestId("uploader-row")).toHaveCount(6);
+  await expect(uploader.getByTestId("uploader-skipped")).toContainText("Hidden or system file");
+  await uploader.getByTestId("uploader-save").click();
+  await expect(uploader.getByTestId("uploader-summary")).toContainText("5 added", { timeout: 60_000 });
+  await expect(uploader.getByTestId("uploader-row").filter({ hasText: "not a real .pdf" })).toHaveCount(1);
+  await shot(page, "unit-uploads-results");
+  expect(sql(`select string_agg(title, ',' order by sort) from public.unit_contents where unit_id = '${unitId}' and title like 'ZZ Week%'`)).toBe("ZZ Week 1,ZZ Week 2,ZZ Week 3,ZZ Week 4,ZZ Week 5");
+
+  const client = await signedInClient(admin.email);
+  const token = (await client.auth.getSession()).data.session?.access_token ?? "";
+  const send = async (meta: Record<string, unknown>, name: string, bytes: Uint8Array) => {
+    const body = new FormData();
+    body.set("meta", JSON.stringify(meta));
+    body.set("file", new Blob([bytes]), name);
+    const reply = await fetch(`${E2E_API_URL}/functions/v1/unit-content-upload`, { method: "POST", headers: { Authorization: `Bearer ${token}`, apikey: E2E_ANON_KEY }, body });
+    return { status: reply.status, body: await reply.json() as { message?: string; path?: string; results?: { ok: boolean; error?: string }[] } };
+  };
+  const zipMeta = (entry: string) => ({ unitId, category: "learning", mode: "zip", items: [{ entry, title: "ZZ refused", description: "", visible: true, sort: 99 }] });
+  const slip = await send(zipMeta("../ZZ evil.pdf"), "slip.zip", zipSync({ "../ZZ evil.pdf": PDF }));
+  expect(slip.status).toBe(422);
+  expect(slip.body.message).toContain("unsafe path");
+  const bomb = await send(zipMeta("ZZ bomb.pdf"), "bomb.zip", zipSync({ "ZZ bomb.pdf": new Uint8Array(20_000_000) }));
+  expect(bomb.status).toBe(422);
+  expect(bomb.body.message).toContain("ZIP bomb");
+
+  // Outcome evidence (LMS > Results): stored after the same checks, under the unit's outcome-evidence folder; a fake is refused.
+  const studentId = "5a000000-0000-4000-8000-000000000001";
+  const evidence = await send({ unitId, studentId, mode: "evidence" }, "ZZ RPL evidence.pdf", PDF);
+  expect(evidence.status).toBe(200);
+  expect(evidence.body.path).toMatch(new RegExp(`^${unitId}/outcome-evidence/${studentId}/[0-9a-f-]{36}-ZZ-RPL-evidence\\.pdf$`));
+  const fakeEvidence = await send({ unitId, studentId, mode: "evidence" }, "ZZ fake evidence.pdf", fake);
+  expect(fakeEvidence.status).toBe(422);
+  expect(fakeEvidence.body.message).toContain("not a real .pdf");
+
+  // The bucket takes no browser upload, not even from an Admin: every file passes the function's checks.
+  const direct = await client.storage.from("unit-content").upload(`${unitId}/ZZ-direct.pdf`, new Blob([PDF], { type: "application/pdf" }));
+  expect(direct.error, "a direct upload to unit-content is refused").not.toBeNull();
+  expect(sql(`select count(*) from public.unit_contents where unit_id = '${unitId}' and title like 'ZZ refused%'`)).toBe("0");
+  expect(sql(`select count(*) from storage.objects where bucket_id = 'unit-content' and name like '${unitId}/%ZZ-%' and name not like '%outcome-evidence%'`)).toBe("5");
 });

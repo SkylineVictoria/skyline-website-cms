@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### ASM-WINDOW 2 (owner: "Add assessment start date and end date admin can extend and it must be open for student for given period set by admin default it follows same time as unit start and end date")
+- Already live (checked on hosted): asm_qual_sync gives each student's assessment their unit's start and end (end of day); asm_student refuses opening before the start and submitting after the end (+ grace); admin "Change dates..." (asm_qual_override, logged).
+- Commit (frontend only): the student's own Units table shows each assessment's Start / End with Open / Not open yet / Closed (from my_assessments); the staff cell reads "Start ... · End ..." with the same tag; the admin dialog says Start date / End date and has "Back to the unit dates" (asm_qual_override_clear, reason logged) for a changed period.
+- Checks: type-check, lint, build, 11 offline test:*, business rules, AVETMISS PASS. NOT RUN: browser check of the dialog and the student table. No migration; highest hosted and local migration 20261205080000.
+
 ### MY-UNITS-WITH-CLASSES 2 and DEFERRAL-IM-BACK (owner: "No u made mess in units needed same view but needed to expanding units and day wise schedule ... 7 day plan"; "check student unit plan in admin find and copy same"; "Student should be able to add I am back or returned")
 - Commit (frontend only): the student's Units tab is the original Units table again (the single-list view of the entry below is gone); each unit row opens (arrow button) to its classes laid out as the admin master calendar shows a unit (UnitClassesPanel): one row per week, Mon to Sun cells (time, kind, room), the week's hours; this week / today marked, cancelled struck; the current unit open, the rest closed (src/pages/agency/qualification/UnitWeekPlan.tsx, from my_class_schedule; StudentUnits.tsx deleted).
 - "I'm back" on My Qualification for a deferred / suspended student (card and status menu): a return request for the first unit start from today (pre-picked, can be changed), noted "I'm back."; staff alert reads "Says they're back". Uses portal_return_request; no migration.

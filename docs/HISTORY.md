@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### ASM-WINDOW + DEFERRAL-ADMIN-DIRECT (frontend; owner: "show assessment start and end date and allow admin to extend dates in case student request"; "admin can't request deferral, admin can only defer or reject"; approved push)
+- ASM-WINDOW (commit 5924b533, built by the session that ran out of usage, wired here): the student's Units table (Assessment column) lists each assessment's open and due dates for that student (late until, Changed badge with the reason on hover); "Change dates…" opens a calendar (defaults: the current period, else the unit's dates), a reason, saved with asm_qual_override (logged; the database decides who may change them).
+- DEFERRAL-ADMIN-DIRECT: with no request waiting, an Admin / RTO Manager sees "Deferred" (Students list drop-down, Change status): the popup "Defer the student" records the request and approves it in one step (same date checks, same history); a waiting request shows Deferral approved / rejected; other staff still see "Deferral requested".
+- Checks: type-check, lint, build, offline test:* (11), AVETMISS gate, business rules (LF checkout) PASS. Browser check NOT RUN.
+
 ### PRACTICE-UNITS-FROM-QUALIFICATION + DEFERRAL-ON-TOP (owner: "one student has practice material, I can not see that MCQ view"; "it should be on top"; approved test, apply and push)
 - Migration 20261204260000_enrolled_units_from_qualification APPLIED hosted with history row (md5 = file without its final newline), commit 73e5d097: student_enrolled_unit_ids = the intake units (as before) plus the units of the student's live Qualifications (student_units, withdrawn units left out). Under continuous enrolment intakes list no units, so Practice (MCQ), Learn with AI and My learning found none: ABHIJIT, HEMPRASAD and MIHIRKUMAR had 0, now 34. Rolled-back hosted probe PASS first: 5 students gain units, none lose any; authenticated still cannot call the function directly. Lab replay and suites NOT RUN (no Docker here).
 - Frontend: My Qualification shows "Deferral and course documents" (the deferral answer) above the units.

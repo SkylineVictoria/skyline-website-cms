@@ -86,6 +86,10 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
     return () => { live = false; };
   }, [q.id]);
   const pending = requests?.find((r) => r.status === "pending") ?? null;
+  // DEFERRAL-ADMIN-DIRECT (owner, 2026-12-04: "admin can't request deferral; admin can only defer or reject"): with no request waiting, an
+  // Admin / RTO Manager defers the student here (the request is recorded and approved in one step, so the dates are checked the same way).
+  // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value.
+  const direct = !pending && q.canChange;
   // DEFERRAL-RETURN-AT-UNIT-START (owner, 2026-12-04): "Back on" is a day one of the student's units starts (the database refuses others)
   const [returns, setReturns] = useState<ReturnOption[] | null>(null);
   useEffect(() => {
@@ -117,7 +121,9 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
     setBusy(true); setError("");
     try {
       const evidenceId = evidence ? await addQualificationDocument({ id: q.id, kind: "evidence", title: "Evidence: Deferral request", file: evidence, studentVisible: false }) : undefined;
-      await requestDeferral({ id: q.id, effectiveOn, resumeDate, reason: reason.label, note: note.trim(), evidenceId });
+      const made = await requestDeferral({ id: q.id, effectiveOn, resumeDate, reason: reason.label, note: note.trim(), evidenceId });
+      // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value.
+      if (direct) { await decideDeferral(made.id, true, note.trim()); onDone(`Deferred from ${formatQualificationDate(effectiveOn)}, back on ${formatQualificationDate(resumeDate)}.`); return; }
       onDone("Deferral requested: waiting for an Admin to approve or reject it.");
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
@@ -129,13 +135,14 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
       onDone(approve ? "Deferral approved: the Qualification is now Deferred." : "Deferral rejected: the status did not change.");
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
-  const title = pending ? (q.canChange ? "Approve or reject the deferral" : "Deferral requested") : "Request a deferral";
+  // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value.
+  const title = pending ? (q.canChange ? "Approve or reject the deferral" : "Deferral requested") : direct ? "Defer the student" : "Request a deferral";
   const footer = pending
     ? (q.canChange ? <><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
         <Button onClick={() => void decide()} disabled={!canDecide || busy} data-testid="deferral-decide">{busy ? "Saving…" : approve === false ? "Reject deferral" : "Approve deferral"}</Button></>
       : <Button variant="outline" onClick={onClose}>Close</Button>)
     : <><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
-        <Button onClick={() => void send()} disabled={!canSend || busy} data-testid="deferral-request-send">{busy ? "Sending…" : "Send request"}</Button></>;
+        <Button onClick={() => void send()} disabled={!canSend || busy} data-testid="deferral-request-send">{busy ? "Saving…" : direct ? "Defer" : "Send request"}</Button></>;
   return (
     <Modal open title={title} onClose={onClose} footer={requests ? footer : undefined}>
       {!requests ? (loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : <p className="text-sm text-foreground-600">Loading…</p>) : pending ? <div className="space-y-3 text-sm">
@@ -158,7 +165,8 @@ export function DeferralDialog({ q, onClose, onDone, decision }: { q: Qualificat
         </> : <p className="text-xs text-foreground-600">Waiting for an Admin or RTO Manager to approve or reject it.</p>}
         {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p> : null}
       </div> : <div className="space-y-3">
-        <p className="text-xs text-foreground-600">The request goes to an Admin, who approves or rejects it. The student stays {q.label} until then.</p>
+        {/* // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value. */}
+        <p className="text-xs text-foreground-600">{direct ? "The student is Deferred with these dates as soon as you save." : <>The request goes to an Admin, who approves or rejects it. The student stays {q.label} until then.</>}</p>
         <div><label className={LABEL} htmlFor="deferral-reason">Reason</label>
           <select id="deferral-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)}>
             <option value="">Choose a reason</option>{reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div>
@@ -247,7 +255,8 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
       <div className="space-y-3">
         <div><label className={LABEL} htmlFor="q-to">New status</label>
           <select id="q-to" className={INPUT} value={to} onChange={(e) => { setTo(e.target.value); setReasonId(""); }} data-testid="qualification-change-to">
-            {q.moves.map((m) => <option key={m.status} value={m.status}>{m.status === "deferred" ? "Deferral requested" : m.label}</option>)}
+            {/* // rule-policy: technical deferral-admin-direct 2026-12-04 owner (DEFERRAL-ADMIN-DIRECT): an Admin defers or rejects, never requests; other staff request; no configurable value. */}
+            {q.moves.map((m) => <option key={m.status} value={m.status}>{m.status === "deferred" ? (q.canChange ? "Deferred" : "Deferral requested") : m.label}</option>)}
           </select></div>
         {reasons.length ? <div><label className={LABEL} htmlFor="q-reason">Reason</label>
           <select id="q-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)} data-testid="qualification-change-reason">

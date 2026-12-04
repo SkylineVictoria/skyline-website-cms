@@ -8,6 +8,7 @@ import { accessLabels, bulkAdmin, categories, categoryLabel, categoryTitle, down
 
 import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import AiReadingProgress from "./AiReadingProgress";
 
 /** A document saved straight to the unit (Add from documents, no AI reader): a unit_contents file whose title carries its category. */
 type UnitDoc = { id: string; title: string; file_name: string | null; size_bytes: number | null; storage_path: string | null; visible_to_students: boolean };
@@ -211,12 +212,12 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           onChange={event => { void upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
       </div>
       {/* // rule-policy: technical lms-upload-outcome The upload list shows while files are sent or read. */}
-      {(sending || uploadLines.length > 0 || refused.length > 0) && <div className="w-full space-y-2 border-t border-background-200 pt-3" role="status" aria-live="polite">
-        <p className="text-sm font-semibold">
-          {sending ? `Uploading ${sending.sent} of ${sending.total}…` : reading ? "The AI is reading the files…" : `Done: ${filedCount} filed`}
-          {!sending && rejected > 0 && ` · ${rejected} rejected`}
-          {!sending && toReview > 0 && ` · ${toReview} to check`}
-        </p>
+      {(sending || uploadLines.length > 0 || refused.length > 0) && <div className="w-full space-y-2 border-t border-background-200 pt-3">
+        <AiReadingProgress key={job || "new"} rows={uploads} sending={sending} leaveHint="leave this page" />
+        {/* // rule-policy: technical lms-upload-outcome The Done line shows once every file is uploaded and read. */}
+        {!sending && !reading && <p className="text-sm font-semibold" role="status">
+          Done: {filedCount} filed{rejected > 0 && ` · ${rejected} rejected`}{toReview > 0 && ` · ${toReview} to check`}
+        </p>}
         <ul className="max-h-56 space-y-1 overflow-auto text-xs">
           {uploadLines.map(file => {
             const outcome = uploadOutcome(file, policy);

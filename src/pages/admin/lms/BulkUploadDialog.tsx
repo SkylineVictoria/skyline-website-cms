@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import AiReadingProgress from "./AiReadingProgress";
 import { bulkAdmin, categoryLabel, filedPlaces, fitsPolicy, inProgress, relativePath, sendImportFiles,
   type BulkPolicy, type Category, type CourseOption, type ImportFile, type ImportJob, type UnitOption } from "@/pages/admin/lib/bulkResources";
 
@@ -169,11 +170,12 @@ export default function BulkUploadDialog({ courses, units, initialJob, onClose, 
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p>}
 
       {/* // rule-policy: technical lms-upload-outcome The upload list shows while ZIPs are sent or read. */}
-      {(sending || lines.length > 0 || refused.length > 0) && <section className="space-y-2" role="status" aria-live="polite">
-        <h3 className="text-sm font-semibold">
-          {sending ? `Uploading ${sending.sent} of ${sending.total}…` : reading ? "The AI is reading the files…" : `Done: ${filedCount} filed`}
-          {!sending && rejected > 0 && ` · ${rejected} rejected`}
-        </h3>
+      {(sending || lines.length > 0 || refused.length > 0) && <section className="space-y-2">
+        <AiReadingProgress key={job || "new"} rows={rows} sending={sending} leaveHint="close this window" />
+        {/* // rule-policy: technical lms-upload-outcome The Done line shows once every file is uploaded and read. */}
+        {!sending && !reading && <h3 className="text-sm font-semibold" role="status">
+          Done: {filedCount} filed{rejected > 0 && ` · ${rejected} rejected`}
+        </h3>}
         <ul className="max-h-64 space-y-1 overflow-auto rounded-lg border border-background-200 p-2 text-xs">
           {lines.map(file => {
             const line = outcome(file);

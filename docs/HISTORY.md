@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-04
 
+### AI-READING-STATUS (frontend; owner: "give a proper loader that the AI is reading files; if it takes more time give a proper message"; approved push)
+- AiReadingProgress in the AI Bulk Upload popup and on the unit's upload: spinner, Uploading / Unpacking / "The AI has read n of m files", progress bar, elapsed time; under a minute "usually 1 to 3 minutes", then "you can close this window / leave this page, the AI keeps going", after 4 minutes without progress an amber "taking longer than usual" message. The Done line shows once every file is read.
+- Checks: type-check, lint, build, business rules PASS. Browser check NOT RUN.
+
 ### AI-BULK-ALL-COURSES (owner: "AI has to pick it up": a CPCCWHS2001 package for course CPC30620, which SLIT does not offer, waited for review because the unit is in three courses; approved release)
 - Migration 20261204310000_lms_bulk_file_all_courses APPLIED hosted with history row (after a rolled-back hosted probe on the 8 waiting files): lms_bulk_autofile files a confident reading into the unit of the course the AI read, else (course not offered or not read) into the unit with that code in every course that has it; one file may sit on several units (unique (file_id, unit_id) instead of file_id); lms_bulk_finish calls it; run once for the files waiting: the 8 CPCCWHS2001 files are filed in CPC30220, CPC30326 and MSF30422 (24 resources).
 - Frontend: the popup shows every course a file was filed in.

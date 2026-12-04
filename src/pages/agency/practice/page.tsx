@@ -77,7 +77,8 @@ export default function StudentPracticePage({ embedded = false, keep: keepParams
   const enabled = validScope && unit?.enabled === true;
   const scope = { unitId, assignmentId: assignment?.id };
   const scopeAssignment = assignment?.id;
-  const progressView = params.get("view") === "progress";
+  // inside My learning the tabs on top (Practice, Assessments, Progress) are the navigation: no second row of the same links
+  const progressView = !embedded && params.get("view") === "progress";
   const refreshProgress = useCallback(() => practice<Progress>("progress", { unitId, assignmentId: scopeAssignment }), [unitId, scopeAssignment]);
   useEffect(() => {
     let current = true;
@@ -156,14 +157,14 @@ export default function StudentPracticePage({ embedded = false, keep: keepParams
         <button type="button" className="text-xs font-semibold text-primary-700 underline" disabled={!!busy} onClick={() => setShowSettings(true)}>Change</button>
       </div> : null}
       {embedded ? null : <h1 className="font-heading text-2xl font-bold text-primary-900 dark:text-primary-300">Practice</h1>}
-      <nav aria-label="Learning navigation" className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-        {embedded ? null : <Link className={secondary} to={unitId ? `/agency/learning?unit=${encodeURIComponent(unitId)}` : "/agency/learning"}>Learn</Link>}
+      {embedded ? null : <nav aria-label="Learning navigation" className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+        <Link className={secondary} to={unitId ? `/agency/learning?unit=${encodeURIComponent(unitId)}` : "/agency/learning"}>Learn</Link>
         <button type="button" className={progressView ? secondary : primary} disabled={!!busy} aria-current={!progressView ? "page" : undefined}
           onClick={() => { const target = new URLSearchParams(params); target.delete("view"); setParams(target); }}>Practice</button>
         {keepParams ? null : <Link className={secondary} to="/agency/assessments">Assessments</Link>}
         <button type="button" className={progressView ? primary : secondary} disabled={!!busy} aria-current={progressView ? "page" : undefined}
           onClick={() => { const target = new URLSearchParams(params); target.set("view", "progress"); setParams(target); }}>Progress</button>
-      </nav>
+      </nav>}
     </header>
 
     {catalogueError && <PortalError message={catalogueError} onRetry={() => void load()} />}

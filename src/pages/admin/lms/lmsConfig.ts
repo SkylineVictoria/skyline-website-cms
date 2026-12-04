@@ -89,17 +89,9 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/course-fees", label: "Course fees", configured: true, hidden: true },
   ] },
   // MASTER-CALENDARS-TOP (owner, 2026-12-02: "Master calendars on its own, under Courses and above Cohort / Intake").
-  { id: "calendars", label: "Master calendars", icon: "ri-calendar-2-line", route: "/admin/lms/master-calendar", links: [
-    { route: "/admin/lms/master-calendar?load=coe", label: "Master CoE calendar" },
-    { route: "/admin/lms/master-calendar?load=voe", label: "Master VoE calendar" },
-    { route: "/admin/lms/master-calendar?load=coe-prereq", label: "Master CoE PreReq calendar" },
-    { route: "/admin/lms/master-calendar?load=voe-prereq", label: "Master VoE PreReq calendar" },
-    // WEEKLY-CALENDARS (owner, 2026-12-03): each master calendar's week of sessions (weekly hours only, no hours a day).
-    { route: "/admin/lms/weekly-calendar?load=coe", label: "Weekly CoE calendar" },
-    { route: "/admin/lms/weekly-calendar?load=voe", label: "Weekly VoE calendar" },
-    { route: "/admin/lms/weekly-calendar?load=coe-prereq", label: "Weekly CoE PreReq calendar" },
-    { route: "/admin/lms/weekly-calendar?load=voe-prereq", label: "Weekly VoE PreReq calendar" },
-  ] },
+  // MASTER-CALENDARS-ONE-PAGE (owner, 2026-12-04): one menu item in place of the 8 Master / Weekly calendar links; the page lists the
+  // CoE, VoE, CoE PreReq and VoE PreReq calendars in its first column, each with its week and its master.
+  { id: "calendars", label: "Master calendars", icon: "ri-calendar-2-line", route: "/admin/lms/master-calendar" },
   { id: "cohorts", label: "Cohorts", icon: "ri-group-line", route: "/admin/lms/cohorts", links: [
     // BATCHES-FLAT (owner, 2026-12-01: "remove batches screen"): the batch pages sit straight under Cohort / Intake.
     // BATCH-CALENDARS (owner, 2026-12-01: "move calendars under batches so users know these batches inherit the calendar; Holidays separate;

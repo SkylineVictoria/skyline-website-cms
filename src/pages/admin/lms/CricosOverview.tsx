@@ -1,39 +1,64 @@
-// Course Overview › CRICOS (owner, 2026-11-30: "grab data from CRICOS also and display"; no warnings: load until the data is there,
-// and if the register does not answer, a Sync again button): the course's entry on the CRICOS register, read live by its CRICOS course
-// code through the cricos-lookup function (nothing is saved). A course without a CRICOS code shows no CRICOS section.
+// Course Overview › CRICOS (owner, 2026-11-30: "grab data from CRICOS also and display"; COURSE-REGISTER-ONCE, owner 2026-12-04: "grab
+// the data once; we can't call training.gov all the time"): the course's entry on the CRICOS register is stored on the course
+// (cms_courses.cricos_snapshot) the first time it is read and shown from the database after that. The register is called again only by
+// "Refresh from CRICOS"; if it does not answer, the stored copy stays. A course without a CRICOS code shows no CRICOS section.
+// rule-policy: technical course-register-once 2026-12-04 owner (COURSE-REGISTER-ONCE): register data read once and stored on the course; no configurable value.
 import { useEffect, useState } from "react";
-import { CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, display, lookupCricos, type CricosFields, type CricosLocation } from "@/pages/admin/lib/cricos";
+import { CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, display, lookupCricos, type CricosFields, type CricosLocation, type CricosSnapshot } from "@/pages/admin/lib/cricos";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { saveRegisterSnapshot } from "@/pages/admin/lib/tga";
 
 type Entry = { fields: CricosFields; locations: CricosLocation[] };
-/** Read once per CRICOS code while the page is open. */
-const live = new Map<string, Promise<Entry>>();
+const savedOn = (at: string) => new Date(at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
-export default function CricosOverview({ cricosCode }: { courseId?: string; cricosCode: string }) {
+export default function CricosOverview({ courseId, cricosCode }: { courseId: string; cricosCode: string }) {
   const code = cricosCode.trim().toUpperCase();
   const valid = CODE_PATTERN.test(code);
-  const [state, setState] = useState<{ code: string; entry?: Entry; failed?: boolean } | null>(null);
+  const [state, setState] = useState<{ code: string; entry?: Entry; savedAt?: string | null; failed?: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [refresh, setRefresh] = useState<{ busy: boolean; note: string }>({ busy: false, note: "" });
+  const fetchLive = async () => {
+    const found = await lookupCricos(code);
+    const savedAt = await saveRegisterSnapshot(courseId, "cricos", found.snapshot);
+    return { entry: { fields: found.fields, locations: found.locations }, savedAt };
+  };
   useEffect(() => {
     if (!valid) return;
     let on = true;
     setState(null);
-    let pending = live.get(code);
-    if (!pending) { pending = lookupCricos(code).then(found => ({ fields: found.fields, locations: found.locations })); live.set(code, pending); }
-    pending.then(entry => { if (on) setState({ code, entry }); })
-      .catch(() => { live.delete(code); if (on) setState({ code, failed: true }); });
+    void (async () => {
+      const { data } = await supabase.from("cms_courses").select("cricos_snapshot, cricos_fetched_at").eq("id", courseId).maybeSingle<{ cricos_snapshot: CricosSnapshot | null; cricos_fetched_at: string | null }>();
+      const snap = data?.cricos_snapshot;
+      if (snap?.fields && String(snap.fields.cricos_course_code ?? "").toUpperCase() === code) {
+        if (on) setState({ code, entry: { fields: snap.fields, locations: snap.locations ?? [] }, savedAt: data?.cricos_fetched_at ?? snap.fetched_at });
+        return;
+      }
+      try { const got = await fetchLive(); if (on) setState({ code, ...got }); }
+      catch { if (on) setState({ code, failed: true }); }
+    })();
     return () => { on = false; };
-  }, [code, valid, attempt]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchLive reads code / courseId, already listed
+  }, [code, courseId, valid, attempt]);
+  const refreshNow = async () => {
+    setRefresh({ busy: true, note: "" });
+    try { const got = await fetchLive(); setState({ code, ...got }); setRefresh({ busy: false, note: "Updated from the CRICOS register." }); }
+    catch { setRefresh({ busy: false, note: "The CRICOS register did not answer; the saved copy is shown." }); }
+  };
 
   if (!valid) return null;
   const card = "rounded-xl border border-background-200 bg-background-50";
   const head = <h3 className="flex items-center gap-2 border-b border-background-200 px-4 py-3 font-heading text-sm font-semibold text-foreground-900">
-    <i className="ri-earth-line text-primary-600" aria-hidden="true" />CRICOS<span className="font-normal text-foreground-500">· {code}</span></h3>;
+    <i className="ri-earth-line text-primary-600" aria-hidden="true" />CRICOS<span className="font-normal text-foreground-500">· {code}</span>
+    {state?.entry ? <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 text-xs font-normal">
+      {state.savedAt ? <span className="text-foreground-500" data-testid="cricos-saved-on">Saved {savedOn(state.savedAt)}</span> : null}
+      <button type="button" disabled={refresh.busy} onClick={() => void refreshNow()} data-testid="cricos-refresh"
+        className="font-medium text-primary-700 underline disabled:opacity-50">{refresh.busy ? "Refreshing…" : "Refresh from CRICOS"}</button></span> : null}</h3>;
   if (!state || state.code !== code) return <section className={card}>{head}<div role="status" className="flex flex-col items-center gap-3 px-4 py-10 text-center">
     <span className="h-8 w-8 animate-spin rounded-full border-2 border-primary-200 border-t-primary-600" aria-hidden="true" />
     <span className="text-sm text-foreground-600">Loading {code} from the CRICOS register…</span></div></section>;
   if (!state.entry) return <section className={card}>{head}<div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
     <span className="text-sm text-foreground-700">The CRICOS register did not answer in time.</span>
-    <button type="button" onClick={() => { live.delete(code); setState(null); setAttempt(n => n + 1); }}
+    <button type="button" onClick={() => { setState(null); setAttempt(n => n + 1); }}
       className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-refresh-line" aria-hidden="true" />Sync again</button>
   </div></section>;
 
@@ -42,6 +67,7 @@ export default function CricosOverview({ cricosCode }: { courseId?: string; cric
     .filter(section => section.rows.length);
   return <section className={card}>
     {head}
+    {refresh.note ? <p role="status" className="border-b border-background-200 px-4 py-2 text-xs text-foreground-600">{refresh.note}</p> : null}
     <div className="space-y-4 p-4 text-sm">
       {!sections.length && !locations.length ? <p className="text-foreground-500">The CRICOS register has no details for {code}.</p> : null}
       {sections.map(section => <div key={section.title}>

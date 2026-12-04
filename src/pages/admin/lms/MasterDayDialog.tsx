@@ -28,7 +28,11 @@ export default function MasterDayDialog({ date, unitCode, unitHours, classes, we
     // WEEKLY-HOURS: that weekday's sessions of the weekly timetable.
     : sessionsOf(week).filter((x) => x.weekday === wd).map((x) => ({ ...x, weekday: wd })));
   const [scope, setScope] = useState<Scope>("one");
-  const dates = useMemo(() => [...new Set(scope === "one" ? [date] : scope === "unit" ? [date, ...unitDates] : [date, ...calendarDates])].sort(), [scope, date, unitDates, calendarDates]);
+  // MASTER-RESCHEDULE-ONLY (owner, 2026-12-04: "U can only reschedule class can't cancel plz also reschedule should ask u one time or all
+  // future"): a day is rescheduled (new times, room, trainer) for this day only or for this and every later same weekday; no "no class".
+  // rule-policy: technical master-reschedule-only 2026-12-04 owner (MASTER-RESCHEDULE-ONLY): one time or this and every later same weekday; no cancel; no configurable value.
+  const later = (list: string[]) => list.filter((d) => d >= date);
+  const dates = useMemo(() => [...new Set(scope === "one" ? [date] : scope === "unit" ? [date, ...later(unitDates)] : [date, ...later(calendarDates)])].sort(), [scope, date, unitDates, calendarDates]); // eslint-disable-line react-hooks/exhaustive-deps
   // Free for every date it is used on: Bookings and classes from the first to the last of them.
   const av = useWeekAvailability(rows, dates[0], dates[dates.length - 1]);
   const problems = av.loaded ? weekProblems(rows, av) : [];
@@ -38,9 +42,9 @@ export default function MasterDayDialog({ date, unitCode, unitHours, classes, we
   const apply = (sessions: DaySession[] | null) => { onApply(dates, sessions); onClose(); };
   const radio = "flex items-center gap-2.5 text-sm";
 
-  return <Modal open title={`${long(date)} · class`} width="max-w-3xl" onClose={onClose} footer={<div className="flex w-full flex-wrap items-center gap-2">
+  // rule-policy: technical master-reschedule-only 2026-12-04 owner (MASTER-RESCHEDULE-ONLY): one time or this and every later same weekday; no cancel; no configurable value.
+  return <Modal open title={`Reschedule · ${long(date)}`} width="max-w-3xl" onClose={onClose} footer={<div className="flex w-full flex-wrap items-center gap-2">
     {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
-    <button type="button" onClick={() => apply([])} className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">No class {dates.length > 1 ? `on these ${dates.length} days` : "this day"}</button>
     {edited ? <button type="button" onClick={() => apply(null)} className="rounded-lg px-3 py-2 text-sm font-semibold text-primary-700 hover:bg-primary-50">Back to the weekly timetable</button> : null}
     <span className="ml-auto" />
     <button type="button" onClick={onClose} className="rounded-lg border border-background-300 bg-white px-3 py-2 text-sm font-semibold text-foreground-700 hover:bg-background-100">Cancel</button>
@@ -58,12 +62,12 @@ export default function MasterDayDialog({ date, unitCode, unitHours, classes, we
           : `${fmt(hours)} h a day (the weekly timetable gives ${fmt(usual)} h): the classes after it move so ${unitCode} still adds up to exactly ${unitHours ?? "its"} h.`}</p>
       {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-7 pr-3 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       <fieldset className="space-y-2 rounded-lg border border-background-200 px-3 py-2.5">
-        <legend className="px-1 text-xs font-bold text-foreground-700">Use this for</legend>
-        <label className={radio}><input type="radio" name="scope" checked={scope === "one"} onChange={() => setScope("one")} className="h-4 w-4 accent-primary-600" />Only {long(date)}</label>
+        <legend className="px-1 text-xs font-bold text-foreground-700">One time or from here on</legend>
+        <label className={radio}><input type="radio" name="scope" checked={scope === "one"} onChange={() => setScope("one")} className="h-4 w-4 accent-primary-600" />One time: only {long(date)}</label>
         <label className={radio}><input type="radio" name="scope" checked={scope === "unit"} onChange={() => setScope("unit")} className="h-4 w-4 accent-primary-600" />
-          Every {name} of {unitCode} <span className="text-foreground-500">({new Set([date, ...unitDates]).size} {name}s)</span></label>
+          This and every later {name} of {unitCode} <span className="text-foreground-500">({new Set([date, ...later(unitDates)]).size} {name}s)</span></label>
         <label className={radio}><input type="radio" name="scope" checked={scope === "all"} onChange={() => setScope("all")} className="h-4 w-4 accent-primary-600" />
-          Every {name} of the calendar <span className="text-foreground-500">({new Set([date, ...calendarDates]).size} {name}s, all units)</span></label>
+          This and every later {name} of the calendar <span className="text-foreground-500">({new Set([date, ...later(calendarDates)]).size} {name}s, all units)</span></label>
       </fieldset>
     </div>
   </Modal>;

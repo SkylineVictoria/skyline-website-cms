@@ -9,7 +9,7 @@
 --    - a new break (effective date to resume date) can't overlap any earlier break of the Qualification (start to
 --      its actual return); the open break is covered by the first rule.
 --  * catch-up hours exact: a catch-up unit made for a student (catch_up_batch_unit_add, catch_up_assign; so catch_up_week_create and
---    catch_up_place too) gets exactly the hours to make up: catch_up_trim_to_hours shortens the last class(es) that run over (a whole class
+--    catch_up_place too) gets exactly the hours to make up: catch_up_trim_to_hours shortens the last class that runs over (a whole class
 --    used to be counted, e.g. 10 hours missed with 4-hour classes gave 12 hours).
 
 create or replace function public.qualification_status_date_problems(p_enrolment uuid, p_status text, p_effective date, p_resume date) returns jsonb
@@ -91,7 +91,7 @@ begin
  select coalesce(sum(public.session_hours(c.start_time, c.end_time)), 0) into v_total from public.class_sessions c where c.unit_batch_id = p_unit_batch and c.status <> 'cancelled';
  v_over := v_total - p_hours;
  for s in select c.id, c.start_time, c.end_time from public.class_sessions c
-   where c.unit_batch_id = p_unit_batch and c.status <> 'cancelled' and c.session_date > current_date
+   where c.unit_batch_id = p_unit_batch and c.status = 'scheduled' and c.session_date > current_date
    order by c.session_date desc, c.start_time desc loop
   exit when v_over <= 0;
   v_len := public.session_hours(s.start_time, s.end_time);
@@ -100,8 +100,9 @@ begin
    update public.class_sessions set end_time = s.end_time - make_interval(mins => v_cut) where id = s.id;
    v_over := 0;
   else
-   update public.class_sessions set status = 'cancelled' where id = s.id;
-   v_over := v_over - v_len;
+   -- classes are never cancelled (class_sessions_no_drop): when a session is made the hours are reached inside its last class, so the
+   -- time over is always shorter than that class; anything else is left as it is.
+   exit;
   end if;
  end loop;
  return (select coalesce(sum(public.session_hours(c.start_time, c.end_time)), 0) from public.class_sessions c where c.unit_batch_id = p_unit_batch and c.status <> 'cancelled');

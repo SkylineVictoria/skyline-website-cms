@@ -106,7 +106,6 @@ import StudentAssessmentPage from "@/pages/agency/assessments/detail/page";
 import StudentLearningPage from "@/pages/agency/learning/page";
 import MyQualificationPage from "@/pages/agency/qualification/page";
 import { PracticeRedirect } from "@/pages/agency/practice/page";
-import StudentTimetablePage from "@/pages/agency/timetable/page";
 import StudentMessagesPage from "@/pages/agency/messages/page";
 import StaffTimetablePage from "@/pages/staff/TimetablePage";
 import CertificatePage from "@/pages/CertificatePage";
@@ -239,7 +238,8 @@ const routes: RouteObject[] = [
           { path: "study-plan", element: <Navigate to="/agency/qualification" replace /> },
           // Practice is a tab of My learning now; old links keep working.
           { path: "practice", element: <PracticeRedirect /> },
-          { path: "timetable", element: <StudentTimetablePage /> },
+          // MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "timetable is not needed"): the class days are under each unit on My Qualification
+          { path: "timetable", element: <Navigate to="/agency/qualification" replace /> },
           { path: "messages", element: <StudentMessagesPage /> },
           { path: "notifications", element: <PortalNotificationsPage /> },
           { path: "bookings", element: <BookingsHub /> },

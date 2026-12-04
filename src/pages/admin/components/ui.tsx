@@ -343,13 +343,15 @@ export function SectionTabs({
   onChange: (id: string) => void;
 }) {
   return (
-    <div className="mb-5 flex flex-wrap gap-2">
+    // one row that scrolls sideways on a phone instead of wrapping onto several rows (owner, 2026-12-04: "my application seems clutter fix ui")
+    <div className="-mx-1 mb-5 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
       {tabs.map((t) => (
         <button
           key={t.id}
           type="button"
           onClick={() => onChange(t.id)}
-          className={`inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-label font-medium transition-colors ${
+          /* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): tabs on one row on a phone; fixed layout, no configurable value. */
+          className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-label font-medium transition-colors ${
             active === t.id
               ? "border-primary-500 bg-primary-500 text-background-50"
               : "border-background-300 bg-background-50 text-foreground-700 hover:bg-background-100"

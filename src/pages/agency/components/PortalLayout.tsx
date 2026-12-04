@@ -27,13 +27,16 @@ const STUDENT_NAV: NavEntry[] = [
   // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
   { to: "/agency/attendance", label: "My attendance", icon: "ri-user-follow-line" },
   { to: "/agency/learning", label: "My learning", icon: "ri-book-open-line" },
-  { to: "/agency/timetable", label: "My timetable", icon: "ri-calendar-2-line" },
   { to: "/agency/assessments", label: "My assessments", icon: "ri-edit-box-line" },
   { to: "/agency/documents", label: "My documents", icon: "ri-folder-3-line" },
   { to: "/agency/messages", label: "Messages", icon: "ri-chat-3-line" },
   { to: "/agency/bookings", label: "Bookings", icon: "ri-calendar-check-line" },
   { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" },
 ];
+
+// MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "my application seems clutter fix ui"): the header names the page the student is on.
+const studentPageName = (pathname: string) =>
+  STUDENT_NAV.filter((n) => pathname === n.to || pathname.startsWith(`${n.to}/`)).sort((a, b) => b.to.length - a.to.length)[0]?.label ?? "Student Portal";
 
 const SLIT_NAV: NavEntry[] = [
   { to: "/agency/dashboard", label: "Dashboard", icon: "ri-dashboard-3-line" },
@@ -101,7 +104,8 @@ export default function PortalLayout() {
   ] : [entry]);
   const nav = isSlit ? SLIT_NAV : isStudent ? STUDENT_NAV : role === "agency_admin" ? [...agencyNav, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution agents" : "Agents", icon: "ri-group-line" }] : agencyNav;
   const crumbs = buildCrumbs(location.pathname).map((crumb, index) => (index === 0 && isStudent ? { ...crumb, label: "Student Portal" } : crumb));
-  const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? "My applications" : agency?.name || "Agency";
+  // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
+  const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";
 
   // assessment answers still waiting to be saved (kept in this browser): the student is asked before signing out (owner 2026-11-26)
   const [unsavedAsk, setUnsavedAsk] = useState(false);

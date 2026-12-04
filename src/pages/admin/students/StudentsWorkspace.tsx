@@ -18,8 +18,8 @@ import { canInvite, draftsOnly, mainApplication, studentDisabled, useStudentActi
 import StudentPanel from "@/pages/admin/students/StudentPanel";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
-import { ChangeStatusDialog } from "@/pages/admin/components/QualificationRecord";
-import { getQualification, type QualificationDetail } from "@/lib/qualification";
+import { ChangeStatusDialog, DeferralDialog } from "@/pages/admin/components/QualificationRecord";
+import { getQualification, listDeferralRequests, type DeferralRequest, type QualificationDetail } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
 
@@ -108,6 +108,14 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const [noIntake, setNoIntake] = useState<Map<string, { reason: string; course: string | null }>>(new Map());
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  // DEFERRAL-REQUESTS (owner, 2026-12-04): the deferral requests waiting for an Admin, by Qualification.
+  const [deferrals, setDeferrals] = useState<Map<string, DeferralRequest>>(new Map());
+  const [deferring, setDeferring] = useState<{ q: QualificationDetail; decision?: "approve" | "reject" } | null>(null);
+  useEffect(() => {
+    let live = true;
+    listDeferralRequests().then((list) => { if (live) setDeferrals(new Map(list.map((r) => [r.enrolmentId, r]))); }, () => undefined);
+    return () => { live = false; };
+  }, [reload]);
   const request = useRef(0);
   const actions = useStudentActions(() => setReload((n) => n + 1));
 
@@ -363,8 +371,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     className={`max-w-[17rem] truncate rounded border px-1.5 py-px text-[10px] font-semibold ${BATCH_TONE[b.type] ?? "border-background-300 bg-background-100"}`}>{BATCH_KIND[b.type] ?? b.type} · {b.name}</span>)}</div>
                     : <div className="text-foreground-500">{e ? "no batch" : app ? "from the application" : "no application"}</div>}
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
-                  {e && ["active", "tentative"].includes(e.status) && place?.batches.length ? <button type="button" onClick={(ev) => { ev.stopPropagation(); if (i.studentId) openStudent(i.studentId, { enrolment: e.id, catchup: "1" }); }}
-                    className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-sky-700 hover:underline"><i className="ri-add-line" aria-hidden="true" />Catch-up batch</button> : null}</td>
+                  {/* DEFERRAL-REQUESTS (owner, 2026-12-04): no catch-up batch made by hand from the list. */}</td>
                 <td className="relative px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   {e ? <button type="button" aria-haspopup="listbox" aria-expanded={moveMenu?.key === i.key} data-testid="students-status-menu"
@@ -377,14 +384,21 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value.
                     : s && off ? <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ACCESS_TONE.disabled}`}>Switched off</span>
                     : <span className="text-xs text-foreground-400">Not enrolled</span>}
+                  {/* // rule-policy: technical deferral-requests 2026-12-04 owner (DEFERRAL-REQUESTS): a waiting request is shown under the status; no configurable value. */}
+                  {e && deferrals.has(e.id) ? <button type="button" data-testid="students-deferral-requested" onClick={() => { void getQualification(e.id).then((q) => setDeferring({ q }), (err) => push(err instanceof Error ? err.message : String(err), "error")); }}
+                    title={`Deferral requested: ${formatQualificationDate(deferrals.get(e.id)?.effectiveOn ?? "")} to ${formatQualificationDate(deferrals.get(e.id)?.resumeDate ?? "")}, waiting for an Admin`}
+                    className="mt-1 flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-time-line" aria-hidden="true" />Deferral requested</button> : null}
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   {moveMenu?.key === i.key ? <div role="listbox" className="absolute left-3 top-[calc(100%-4px)] z-30 w-44 overflow-hidden rounded-md border border-background-300 bg-white py-1 text-left shadow-lg">
                     {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                     <p className="px-3 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-wide text-foreground-500">Change to</p>
-                    {!moveMenu.q ? <p className="px-3 py-1.5 text-xs"><LoadingState variant="inline" label="Loading" /></p> : moveMenu.q.moves.length ? moveMenu.q.moves.map((m) => <button key={m.status} type="button" role="option" aria-selected={false}
+                    {!moveMenu.q ? <p className="px-3 py-1.5 text-xs"><LoadingState variant="inline" label="Loading" /></p> : moveMenu.q.moves.length ? moveMenu.q.moves.flatMap((m) => m.status !== "deferred" ? [m] : e && deferrals.has(e.id)
+                      // rule-policy: technical deferral-requests 2026-12-04 owner (DEFERRAL-REQUESTS): Deferred is requested, then approved or rejected by an Admin; no configurable value.
+                      ? (moveMenu.q?.canChange ? [{ status: "deferral-approve", label: "Deferral approved" }, { status: "deferral-reject", label: "Deferral rejected" }] : [{ status: "deferral-view", label: "Deferral requested (waiting)" }])
+                      : [{ status: "deferral-request", label: "Deferral requested" }]).map((m) => <button key={m.status} type="button" role="option" aria-selected={false}
                       /* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */
-                      onClick={() => { const q = moveMenu.q as QualificationDetail; setMoveMenu(null); setChanging({ q, to: m.status }); }}
-                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-foreground-800 hover:bg-primary-50"><span className={`h-2.5 w-2.5 rounded-full border ${qualificationTone(m.status)}`} />{m.label}</button>)
+                      onClick={() => { const q = moveMenu.q as QualificationDetail; setMoveMenu(null); if (m.status.startsWith("deferral-")) setDeferring({ q, decision: m.status === "deferral-approve" ? "approve" : m.status === "deferral-reject" ? "reject" : undefined }); else setChanging({ q, to: m.status }); }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-foreground-800 hover:bg-primary-50"><span className={`h-2.5 w-2.5 rounded-full border ${m.status === "deferral-reject" ? "border-red-400 bg-red-100" : m.status === "deferral-approve" ? "border-emerald-400 bg-emerald-100" : qualificationTone(m.status.startsWith("deferral-") ? "deferred" : m.status)}`} />{m.label}</button>)
                       // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value.
                       : <p className="px-3 py-1.5 text-xs text-foreground-500">No change from here.</p>}
                   </div> : null}
@@ -468,6 +482,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
       {panelId ? <StudentPanel id={panelId} name={panelAt >= 0 ? panelOrder[panelAt].name : undefined}
         prev={panelAt > 0 ? panelOrder[panelAt - 1] : null} next={panelAt >= 0 && panelAt < panelOrder.length - 1 ? panelOrder[panelAt + 1] : null}
         onPick={(sid) => openStudent(sid)} onClose={closeStudent} /> : null}
+      {deferring ? <DeferralDialog q={deferring.q} decision={deferring.decision} onClose={() => setDeferring(null)} onDone={(msg) => { setDeferring(null); push(msg); setReload((n) => n + 1); }} /> : null}
       {changing ? <ChangeStatusDialog q={changing.q} initial={changing.to} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); push(msg); setReload((n) => n + 1); }} /> : null}
     </div>
   );

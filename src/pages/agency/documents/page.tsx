@@ -9,7 +9,8 @@ import { getDocumentSignedUrl, listApplicationDocuments, listApplications, needs
 const PdfPages = lazy(() => import("@/components/signing/PdfPages"));
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-export default function PortalDocumentsPage() {
+/** PORTAL-MY-RECORD: `embedded` = shown inside My record › Documents (no page heading). */
+export default function PortalDocumentsPage({ embedded = false }: { embedded?: boolean }) {
   const [apps, setApps] = useState<ApplicationListRow[]>([]);
   const [docs, setDocs] = useState<Array<DocumentRow & { application: ApplicationListRow }>>([]);
   const [loading, setLoading] = useState(true);
@@ -62,7 +63,8 @@ export default function PortalDocumentsPage() {
   const button = "rounded-lg border border-background-300 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
   return (
     <div>
-      <PageHeading eyebrow="Documents" title="Documents" description="The documents uploaded with your applications. Preview or download any of them." />
+      {embedded ? <p className="text-sm text-foreground-600">The documents uploaded with your applications. Your course documents are on the Qualification tab.</p>
+        : <PageHeading eyebrow="Documents" title="Documents" description="The documents uploaded with your applications. Preview or download any of them." />}
       <div className="mt-6 space-y-3">
         {loading ? <PortalLoading label="Loading your documents" variant="table" /> : null}
         {error ? <PortalError message={error} /> : null}

@@ -19,7 +19,7 @@ const AGENCY_NAV: NavEntry[] = [
 const STUDENT_NAV: NavEntry[] = [
   { to: "/agency/applications", label: "My applications", icon: "ri-file-list-3-line", end: true },
   { to: "/agency/study-plan", label: "My study plan", icon: "ri-route-line" },
-  { to: "/agency/qualification", label: "My qualification", icon: "ri-graduation-cap-line" },
+  { to: "/agency/qualification", label: "My record", icon: "ri-profile-line" },
   { to: "/agency/learning", label: "My learning", icon: "ri-book-open-line" },
   { to: "/agency/timetable", label: "My timetable", icon: "ri-calendar-2-line" },
   { to: "/agency/assessments", label: "My assessments", icon: "ri-edit-box-line" },
@@ -48,7 +48,7 @@ const CRUMB_LABELS: Record<string, string> = {
   documents: "Documents",
   assessments: "Assessments",
   learning: "My learning",
-  qualification: "My qualification",
+  qualification: "My record",
   timetable: "My timetable",
   messages: "Messages",
   notifications: "Notifications",

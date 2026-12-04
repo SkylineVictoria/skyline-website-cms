@@ -4,7 +4,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
   addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
-  setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification, type QualificationDetail, type QualificationTask,
+  decideDeferral, listDeferralRequests, requestDeferral, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
+  type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
@@ -59,6 +60,113 @@ export function QualificationHistory({ q, open }: { q: QualificationDetail; open
         </li>))}
       </ol>
     </Card>
+  );
+}
+
+/** DEFERRAL-REQUESTS (owner, 2026-12-04: "a student going to Deferred needs an Admin's approval: Deferral requested, then Deferral approved
+ * or Deferral rejected, all in popups"). With no request waiting it records the student's request (reason from the list, dates checked
+ * by the database, note, evidence); with one waiting, an Admin / RTO Manager approves it (the Qualification becomes Deferred with those
+ * dates) or rejects it with a reason; other staff see that it is waiting. */
+// rule-policy: technical deferral-requests 2026-12-04 owner (DEFERRAL-REQUESTS): request, then approve or reject; no configurable value.
+export function DeferralDialog({ q, onClose, onDone, decision }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void; decision?: "approve" | "reject" }) {
+  const [requests, setRequests] = useState<DeferralRequest[] | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [reasonId, setReasonId] = useState("");
+  const [note, setNote] = useState("");
+  const [effectiveOn, setEffectiveOn] = useState(today());
+  const [resumeDate, setResumeDate] = useState("");
+  const [evidence, setEvidence] = useState<File | null>(null);
+  const [approve, setApprove] = useState<boolean | null>(decision ? decision === "approve" : null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    listDeferralRequests(q.id).then((r) => { if (live) setRequests(r); }, (e) => { if (live) setLoadError(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, [q.id]);
+  const pending = requests?.find((r) => r.status === "pending") ?? null;
+  const reasons = q.reasons.filter((r) => r.status === "deferred");
+  const reason = reasons.find((r) => r.id === reasonId);
+  // the dates are checked as they are picked (Admins; for other staff the database checks them when the request is sent)
+  useEffect(() => {
+    if (pending || !q.canChange || !effectiveOn || !resumeDate) { setProblems([]); return; }
+    let live = true;
+    const t = window.setTimeout(async () => {
+      const { data, error: e } = await supabase.rpc("qualification_status_date_problems", { p_enrolment: q.id, p_status: "deferred", p_effective: effectiveOn, p_resume: resumeDate });
+      if (live) setProblems(e ? [e.message] : ((data ?? []) as string[]));
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); };
+  }, [pending, q.id, q.canChange, effectiveOn, resumeDate]);
+  const breakFloor = q.history.filter((h) => ["deferred", "suspended"].includes(h.to) || ["deferred", "suspended"].includes(h.from ?? ""))
+    .map((h) => h.effectiveOn?.slice(0, 10)).filter(Boolean).sort().pop() || undefined;
+  const nextDay = (d: string) => { if (!d) return undefined; const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toISOString().slice(0, 10); };
+  const canSend = Boolean(!pending && reason && (!reason.isOther || note.trim()) && effectiveOn && resumeDate && !problems.length);
+  const canDecide = Boolean(pending && q.canChange && approve !== null && (approve || note.trim()));
+  const lastRejected = requests?.find((r) => r.status === "rejected");
+  const send = async () => {
+    if (!canSend || busy || !reason) return;
+    setBusy(true); setError("");
+    try {
+      const evidenceId = evidence ? await addQualificationDocument({ id: q.id, kind: "evidence", title: "Evidence: Deferral request", file: evidence, studentVisible: false }) : undefined;
+      await requestDeferral({ id: q.id, effectiveOn, resumeDate, reason: reason.label, note: note.trim(), evidenceId });
+      onDone("Deferral requested: waiting for an Admin to approve or reject it.");
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  const decide = async () => {
+    if (!canDecide || busy || !pending || approve === null) return;
+    setBusy(true); setError("");
+    try {
+      await decideDeferral(pending.id, approve, note.trim());
+      onDone(approve ? "Deferral approved: the Qualification is now Deferred." : "Deferral rejected: the status did not change.");
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  const title = pending ? (q.canChange ? "Approve or reject the deferral" : "Deferral requested") : "Request a deferral";
+  const footer = pending
+    ? (q.canChange ? <><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void decide()} disabled={!canDecide || busy} data-testid="deferral-decide">{busy ? "Saving…" : approve === false ? "Reject deferral" : "Approve deferral"}</Button></>
+      : <Button variant="outline" onClick={onClose}>Close</Button>)
+    : <><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void send()} disabled={!canSend || busy} data-testid="deferral-request-send">{busy ? "Sending…" : "Send request"}</Button></>;
+  return (
+    <Modal open title={title} onClose={onClose} footer={requests ? footer : undefined}>
+      {!requests ? (loadError ? <p role="alert" className="text-sm text-red-700">{loadError}</p> : <p className="text-sm text-foreground-600">Loading…</p>) : pending ? <div className="space-y-3 text-sm">
+        <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950" data-testid="deferral-pending">
+          <dt className="text-xs font-semibold">Requested</dt><dd>{formatQualificationDate(pending.requestedAt.slice(0, 10))}{pending.requestedVia === "student" ? " by the student (portal)" : pending.requestedBy ? ` by ${pending.requestedBy}` : ""}</dd>
+          <dt className="text-xs font-semibold">Deferred from</dt><dd>{formatQualificationDate(pending.effectiveOn)}</dd>
+          <dt className="text-xs font-semibold">Back on</dt><dd>{formatQualificationDate(pending.resumeDate)}</dd>
+          <dt className="text-xs font-semibold">Reason</dt><dd>{pending.reason}</dd>
+          {pending.note ? <><dt className="text-xs font-semibold">Note</dt><dd className="whitespace-pre-wrap">{pending.note}</dd></> : null}
+        </dl>
+        {q.canChange ? <>
+          <div className="flex gap-2" role="radiogroup" aria-label="Decision">
+            {([[true, "Deferral approved", "border-emerald-400 bg-emerald-50 text-emerald-900"], [false, "Deferral rejected", "border-red-400 bg-red-50 text-red-900"]] as const).map(([v, label, tone]) =>
+              <button key={label} type="button" role="radio" aria-checked={approve === v} onClick={() => setApprove(v)}
+                className={`flex-1 rounded-md border px-3 py-2 text-sm font-semibold ${approve === v ? tone : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>{label}</button>)}
+          </div>
+          <div><label className={LABEL} htmlFor="deferral-note">{approve === false ? "Why is it rejected?" : "Note (optional)"}</label>
+            <textarea id="deferral-note" className={INPUT} rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+          {approve ? <p className="text-xs text-foreground-600">Approving makes the Qualification Deferred from {formatQualificationDate(pending.effectiveOn)} to {formatQualificationDate(pending.resumeDate)} (PRISMS task and classes missed as for any deferral).</p> : null}
+        </> : <p className="text-xs text-foreground-600">Waiting for an Admin or RTO Manager to approve or reject it.</p>}
+        {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p> : null}
+      </div> : <div className="space-y-3">
+        <p className="text-xs text-foreground-600">The request goes to an Admin, who approves or rejects it. The student stays {q.label} until then.</p>
+        <div><label className={LABEL} htmlFor="deferral-reason">Reason</label>
+          <select id="deferral-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)}>
+            <option value="">Choose a reason</option>{reasons.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div><label className={LABEL} htmlFor="deferral-from">Deferred from</label><input id="deferral-from" type="date" className={INPUT} min={breakFloor} value={effectiveOn} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
+          <div><label className={LABEL} htmlFor="deferral-back">Back on (resume date)</label><input id="deferral-back" type="date" className={INPUT} min={nextDay(effectiveOn)} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} /></div>
+        </div>
+        {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
+        <div><label className={LABEL} htmlFor="deferral-request-note">{reason?.isOther ? "What is the reason?" : "Note (optional)"}</label>
+          <textarea id="deferral-request-note" className={INPUT} rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        <div><label className={LABEL} htmlFor="deferral-evidence">Evidence (optional, staff only)</label>
+          <input id="deferral-evidence" type="file" className="text-sm" onChange={(e) => setEvidence(e.target.files?.[0] ?? null)} /></div>
+        {lastRejected ? <p className="text-xs text-foreground-500">Last request rejected {formatQualificationDate(lastRejected.decidedAt?.slice(0, 10) ?? "")}{lastRejected.decisionNote ? `: ${lastRejected.decisionNote}` : ""}</p> : null}
+        {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">{error}</p> : null}
+      </div>}
+    </Modal>
   );
 }
 
@@ -120,13 +228,15 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
       onDone(`Qualification is now ${row.label}.`);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
+  // DEFERRAL-REQUESTS: Deferred goes through a request an Admin approves or rejects.
+  if (to === "deferred") return <DeferralDialog q={q} onClose={onClose} onDone={onDone} />;
   return (
     <Modal open title="Change Qualification status" onClose={onClose}
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={!ready || busy} data-testid="qualification-change-save">{busy ? "Saving…" : "Save"}</Button></>}>
       <div className="space-y-3">
         <div><label className={LABEL} htmlFor="q-to">New status</label>
           <select id="q-to" className={INPUT} value={to} onChange={(e) => { setTo(e.target.value); setReasonId(""); }} data-testid="qualification-change-to">
-            {q.moves.map((m) => <option key={m.status} value={m.status}>{m.label}</option>)}
+            {q.moves.map((m) => <option key={m.status} value={m.status}>{m.status === "deferred" ? "Deferral requested" : m.label}</option>)}
           </select></div>
         {reasons.length ? <div><label className={LABEL} htmlFor="q-reason">Reason</label>
           <select id="q-reason" className={INPUT} value={reasonId} onChange={(e) => setReasonId(e.target.value)} data-testid="qualification-change-reason">

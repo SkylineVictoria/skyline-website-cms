@@ -1,9 +1,10 @@
 import LoadingState from "@/components/ui/LoadingState";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { asmAdmin, type AssessmentDetail, type AssessmentRow } from "@/pages/admin/lib/assessments";
 import AssessmentPanel from "@/pages/admin/assessments/AssessmentPanel";
 import NewAssessmentDialog from "@/pages/admin/assessments/NewAssessmentDialog";
-import { accessLabels, bulkAdmin, categories, categoryLabel, categoryTitle, downloadResource, listResources, splitCategoryTitle, type BulkPolicy, type Category, type Resource } from "@/pages/admin/lib/bulkResources";
+import { accessLabels, bulkAdmin, categories, categoryLabel, categoryTitle, downloadResource, fitsPolicy, inProgress, listResources, relativePath,
+  sendImportFiles, splitCategoryTitle, type BulkPolicy, type Category, type ImportFile, type Resource } from "@/pages/admin/lib/bulkResources";
 
 import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -25,8 +26,26 @@ function formatBytes(bytes: number) {
 
 const button = "rounded-lg border border-background-300 px-3 py-1.5 text-sm font-semibold disabled:opacity-50";
 
-export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdit = false, onBulk, onAddContent }: {
-  courseId: string; unitId: string; canManage: boolean; canEdit?: boolean; onBulk: (files?: File[]) => void; onAddContent?: () => void;
+/** What happened to one uploaded file, in a line. */
+function uploadOutcome(file: ImportFile, policy: BulkPolicy | null): { text: string; tone: string } {
+  // rule-policy: technical lms-upload-outcome Describes the AI reading of a file for the upload list.
+  const read = file.result ? `${categoryLabel(file.result.category, policy)}, ${Math.round(file.result.confidence)}%` : "";
+  // rule-policy: technical lms-upload-outcome Maps an import file state to its line in the upload list.
+  if (file.state === "imported") return { text: `Filed in ${file.result ? categoryLabel(file.result.category, policy) : "its folder"}`, tone: "text-green-800 dark:text-green-300" };
+  if (file.state === "rejected") return { text: file.failure ?? "Not a unit resource", tone: "text-red-800 dark:text-red-300" };
+  if (file.state === "excluded") return { text: file.failure ?? "Excluded", tone: "text-foreground-600" };
+  if (file.state === "failed") return { text: file.failure ?? "Could not be read", tone: "text-red-800 dark:text-red-300" };
+  if (file.state === "review") return { text: file.result?.unitCode ? `Needs your check: it names unit ${file.result.unitCode} (${read})` : `Needs your check (${read || "not sure"})`, tone: "text-amber-800 dark:text-amber-300" };
+  if (file.state === "extracted") return { text: "Unpacked", tone: "text-foreground-600" };
+  return { text: file.state === "uploading" ? "Uploading…" : "AI is reading it…", tone: "text-foreground-600" };
+}
+
+/** A unit's resources in four folders. Upload ZIP package / Add files upload here, on this unit (owner 2026-12-04): the AI
+ *  reads each file and files it in its folder; files that are not unit material are rejected; unsure ones wait for review
+ *  in AI Bulk Upload (onReview). */
+// rule-policy: technical lms-unit-resources-props Editing stays off unless the page grants it.
+export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdit = false, onReview, onAddContent }: {
+  courseId: string; unitId: string; canManage: boolean; canEdit?: boolean; onReview: (job: string) => void; onAddContent?: () => void;
 }) {
   const [docs, setDocs] = useState<UnitDoc[] | null>(null);
   const [editing, setEditing] = useState<{ id: string; title: string; category: Category; visible: boolean } | null>(null);
@@ -89,6 +108,57 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     setResources(await listResources(unitId));
   }, [unitId]);
   useEffect(() => { void load().catch(handleError); }, [load]);
+
+  // The upload on this unit: its import, its files (polled until the AI has read every one) and the files refused before upload.
+  const [job, setJob] = useState("");
+  const [uploads, setUploads] = useState<ImportFile[]>([]);
+  const [refused, setRefused] = useState<string[]>([]);
+  const [sending, setSending] = useState<{ sent: number; total: number } | null>(null);
+  const zipInput = useRef<HTMLInputElement>(null);
+  const filesInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { setJob(""); setUploads([]); setRefused([]); setSending(null); }, [unitId]);
+  const reading = uploads.some(inProgress);
+  const filedCount = uploads.filter(file => file.state === "imported").length;
+  useEffect(() => {
+    if (!job || sending) return;
+    let active = true;
+    const tick = async () => {
+      try {
+        const rows = await bulkAdmin<ImportFile[]>("detail", { job });
+        if (active) setUploads(rows);
+      } catch (e) { if (active) handleError(e); }
+    };
+    void tick();
+    if (!reading) return () => { active = false; };
+    const timer = window.setInterval(() => void tick(), 4000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [job, sending, reading]);
+  useEffect(() => { if (filedCount) void load().catch(handleError); }, [filedCount, load]);
+  const upload = async (picked: File[]) => {
+    if (!picked.length) return;
+    // rule-policy: business lms.bulk_formats Uploads wait until the upload settings are published.
+    if (!policy) { setError("The upload settings are not published yet (Business Rules & Policies › LMS Content & Uploads)."); return; }
+    const valid = picked.filter(file => fitsPolicy(file, policy));
+    // rule-policy: business lms.bulk_max_mib Files outside the published formats or size are refused before upload.
+    setRefused(picked.filter(file => !valid.includes(file)).map(file => `${file.name}: only ${policy.formats.map(f => f.toUpperCase()).join(", ")} up to ${policy.max_mib} MiB`));
+    if (!valid.length) return;
+    setError(""); setUploads([]); setJob("");
+    try {
+      const started = await bulkAdmin<{ id: string; files: ImportFile[] }>("begin", {
+        unit: unitId, files: valid.map(file => ({ name: file.name, path: relativePath(file), bytes: file.size })),
+      });
+      setSending({ sent: 0, total: started.files.length });
+      setUploads(started.files);
+      setJob(started.id);
+      await sendImportFiles(started.id, started.files.map((row, index) => ({ row, file: valid[index] })), false,
+        () => setSending(old => old && { ...old, sent: old.sent + 1 }), message => setRefused(old => [...old, message]));
+    } catch (e) { handleError(e); }
+    finally { setSending(null); }
+  };
+  // A ZIP is shown through what it held; the ZIP row itself only while it is being unpacked or when it failed.
+  const uploadLines = uploads.filter(file => file.extension !== "zip" || file.state !== "extracted");
+  const toReview = uploads.filter(file => file.state === "review").length;
+  const rejected = uploads.filter(file => file.state === "rejected").length;
   useEffect(() => {
     if (!canManage) return;
     void bulkAdmin<BulkPolicy>("policy").then(setPolicy).catch(() => setPolicy(null));
@@ -121,20 +191,41 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const countIn = (category: Category) => (resources?.filter(resource => resource.category === category).length ?? 0) + docsIn(category).length + (category === "assessment" ? assessments.length : 0);
   return <section className="space-y-3" aria-label="Unit resources">
     {canManage && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
-      onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const files = Array.from(event.dataTransfer.files); if (files.length) onBulk(files); }}>
+      onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!sending) void upload(Array.from(event.dataTransfer.files)); }}>
       <div className="flex items-center gap-3">
         <i className="ri-upload-cloud-2-line text-3xl text-primary-700 dark:text-primary-300" aria-hidden="true" />
         <div><h3 className="font-heading font-bold">Upload unit resources</h3>
-          <p className="text-sm text-foreground-600">Drop a ZIP package or individual files here.</p>
+          <p className="text-sm text-foreground-600">Drop a ZIP package or files here. The AI puts each file in its folder below and rejects files that are not unit material.</p>
           {policy && <p className="mt-1 text-xs text-foreground-600">{policy.formats.map(format => format.toUpperCase()).join(", ")} · Up to {policy.max_mib} MiB per file</p>}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700" onClick={() => onBulk()}>Upload ZIP package</button>
-        <label className={button + " cursor-pointer border-background-300 bg-background-50 text-foreground-800 hover:bg-background-100 focus-within:ring-2 focus-within:ring-primary-500 dark:text-primary-300"}>
-          + Add files<input className="sr-only" type="file" multiple onChange={event => { const files = Array.from(event.currentTarget.files ?? []); if (files.length) onBulk(files); }} />
-        </label>
+        <button type="button" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
+          disabled={!!sending} onClick={() => zipInput.current?.click()}>Upload ZIP package</button>
+        <button type="button" className={button + " border-background-300 bg-background-50 text-foreground-800 hover:bg-background-100 dark:text-primary-300"}
+          disabled={!!sending} onClick={() => filesInput.current?.click()}>+ Add files</button>
+        <input ref={zipInput} className="hidden" type="file" accept=".zip,application/zip" multiple
+          onChange={event => { void upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
+        {/* // rule-policy: business lms.bulk_formats The file picker offers the published formats. */}
+        <input ref={filesInput} className="hidden" type="file" multiple accept={policy ? policy.formats.map(f => "." + f).join(",") : undefined}
+          onChange={event => { void upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
       </div>
+      {/* // rule-policy: technical lms-upload-outcome The upload list shows while files are sent or read. */}
+      {(sending || uploadLines.length > 0 || refused.length > 0) && <div className="w-full space-y-2 border-t border-background-200 pt-3" role="status" aria-live="polite">
+        <p className="text-sm font-semibold">
+          {sending ? `Uploading ${sending.sent} of ${sending.total}…` : reading ? "The AI is reading the files…" : `Done: ${filedCount} filed`}
+          {!sending && rejected > 0 && ` · ${rejected} rejected`}
+          {!sending && toReview > 0 && ` · ${toReview} to check`}
+        </p>
+        <ul className="max-h-56 space-y-1 overflow-auto text-xs">
+          {uploadLines.map(file => {
+            const outcome = uploadOutcome(file, policy);
+            return <li key={file.id} className="flex flex-wrap gap-x-2"><span className="break-all font-semibold">{file.source_path}</span><span className={outcome.tone}>{outcome.text}</span></li>;
+          })}
+          {refused.map((line, index) => <li key={"refused" + index} className="text-red-800 dark:text-red-300">{line}</li>)}
+        </ul>
+        {toReview > 0 && !sending && <button type="button" className={button} onClick={() => onReview(job)}>Check {toReview} in AI Bulk Upload</button>}
+      </div>}
     </section>}
     <div className="grid grid-cols-2 gap-2 xl:grid-cols-4" aria-label="Resource categories">
       {categories.map(category => {

@@ -17,11 +17,13 @@ export type UnitOption = { id: string; course_id: string; code: string; name: st
 export type CourseOption = { id: string; code: string; name: string };
 export type ImportFile = {
   id: string; name: string; source_path: string; object_path: string; bytes: number; extension: string;
-  state: "uploading" | "queued" | "processing" | "extracted" | "review" | "failed" | "excluded" | "imported";
+  state: "uploading" | "queued" | "processing" | "extracted" | "review" | "failed" | "excluded" | "imported" | "rejected";
   result: null | {
     title: string; category: Category; confidence: number; courseCode: string | null; unitCode: string | null;
     confidentiality: "student_safe" | "assessor_only" | "mixed" | "unknown"; explanation: string; documentType: string;
     qualification: string | null; intendedAudience: string; assessmentPurpose: string | null; evidence: string;
+    /** False: not a unit resource (invoice, form, photo, unreadable…); the file is rejected and never filed. */
+    isUnitResource?: boolean; rejectionReason?: string | null;
   };
   matches?: UnitOption[];
   related?: { id: string; unit_id: string; title: string; identical: boolean }[];
@@ -30,6 +32,53 @@ export type ImportFile = {
 };
 export type Resource = { id: string; unit_id: string; title: string; category: Category; audience: Audience; published_at: string | null;
   path: string; name: string; bytes: number; previous_id: string | null; assessment_id: string | null; security_hold: boolean };
+
+/** Still with the AI reader (uploading, waiting, being read or a ZIP being unpacked). */
+export const inProgress = (file: ImportFile) => ["uploading", "queued", "processing"].includes(file.state);
+export const relativePath = (file: File) => file.webkitRelativePath || file.name;
+/** Within the published upload policy (lms.bulk_formats, lms.bulk_max_mib). */
+export const fitsPolicy = (file: File, policy: BulkPolicy) => {
+  const extension = file.name.split(".").at(-1)?.toLowerCase() ?? "";
+  // rule-policy: business lms.bulk_max_mib Allowed formats and the per-file size come from the published upload settings.
+  return policy.formats.includes(extension) && file.size > 0 && file.size <= policy.max_mib * 1048576;
+};
+
+/** Sends an import's files to storage, three at a time, and marks each uploaded so the AI reader takes it. */
+export async function sendImportFiles(job: string, assignments: { row: ImportFile; file: File }[], resume: boolean,
+  onSent: () => void, onError: (message: string) => void) {
+  const queue = [...assignments];
+  const send = async () => {
+    while (queue.length) {
+      const next = queue.shift();
+      if (!next) break;
+      const { row, file } = next;
+      try {
+        if (resume) {
+          const existing = await bulkAdmin("uploaded", { job, id: row.id }).catch(() => null);
+          if (existing) continue;
+        }
+        const result = await supabase.storage.from(bulkBucket).upload(row.object_path, file, {
+          upsert: false, contentType: "application/octet-stream",
+        });
+        if (result.error) throw result.error;
+        await bulkAdmin("uploaded", { job, id: row.id });
+      } catch (e) {
+        onError(`${row.name} · ${e instanceof Error ? e.message : "The file could not be uploaded."}`);
+      } finally {
+        onSent();
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 3 }, send));
+}
+
+/** Where the AI (or a reviewer) filed each imported file: its unit and folder. */
+export async function filedPlaces(fileIds: string[]): Promise<Record<string, { unit_id: string; category: Category }>> {
+  if (!fileIds.length) return {};
+  const result = await supabase.from("lms_unit_resources").select("file_id,unit_id,category").in("file_id", fileIds);
+  if (result.error) throw new Error(result.error.message);
+  return Object.fromEntries((result.data ?? []).map(row => [row.file_id as string, { unit_id: row.unit_id as string, category: row.category as Category }]));
+}
 
 export function categoryLabel(key: Category, policy?: BulkPolicy | null) {
   return policy?.[`${key}_label`] || categoryLabels[key];

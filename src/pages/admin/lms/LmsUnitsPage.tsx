@@ -1,7 +1,7 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import BulkResourceWorkspace from "./BulkResourceWorkspace";
+import BulkUploadDialog from "./BulkUploadDialog";
 import UnitResourcesPanel from "./UnitResourcesPanel";
 import UnitContentPanel from "./UnitContentPanel";
 import UnitAssessmentsPanel from "./UnitAssessmentsPanel";
@@ -28,7 +28,7 @@ type UnitDocs = { learning: { id: string; title: string; kind: string }[]; resou
 async function pendingBulkFiles(): Promise<ImportFile[]> {
   const jobs = await bulkAdmin<ImportJob[]>("list");
   const lists = await Promise.all(jobs.slice(0, 20).map(job => bulkAdmin<ImportFile[]>("detail", { job: job.id }).catch(() => [] as ImportFile[])));
-  return lists.flat().filter(file => !["imported", "excluded"].includes(file.state));
+  return lists.flat().filter(file => !["imported", "excluded", "rejected"].includes(file.state));
 }
 /** Filled from Training.gov.au or calculated: shown greyed out, not typed in. */
 const readOnlyClass = "w-full cursor-not-allowed rounded-lg border border-background-200 bg-background-100 px-3 py-2 text-sm text-foreground-600";
@@ -65,7 +65,9 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
   const [selected, setSelected] = useState<Entry | null>(null);
   const [draft, setDraft] = useState<RtoUnit | null>(null);
   const [startContent, setStartContent] = useState(false);
-  const [bulk, setBulk] = useState<{ hint?: string; files?: File[] } | null>(null);
+  const [bulk, setBulk] = useState<{ job?: string } | null>(null);
+  /** Counts files the AI Bulk Upload popup filed, so the Documents column recounts. */
+  const [bulkFiled, setBulkFiled] = useState(0);
   const [canManageResources, setCanManageResources] = useState(false);
   useEffect(() => {
     void supabase.rpc("asm_is_admin").then(({ data }) => setCanManageResources(data === true));
@@ -163,7 +165,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
     });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reloaded when the course or its units change
-  }, [courseId, docsKey, drawerTab, selected, canManageResources, bulk]);
+  }, [courseId, docsKey, drawerTab, selected, canManageResources, bulk, bulkFiled]);
   /** Open a unit on one of its document tabs. */
   const unitPage = (entry: Entry, tab?: string) => navigate(`/admin/lms/units?course=${encodeURIComponent(entry.course.id)}${entry.unit.id ? `&unit=${encodeURIComponent(entry.unit.id)}` : ""}${tab ? `&tab=${tab}` : ""}`);
   const openOn = (entry: Entry, tab: "learning" | "resources" | "assessments") => { if (embeddedCourseId) { unitPage(entry, tab); return; } open(entry); setDrawerTab(tab === "assessments" ? "resources" : tab); };
@@ -320,7 +322,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
       ["assessments", "Assessments set", d.assessments.length, d.assessments.map(x => x.title)] as const,
     ];
     const waiting = d.pending.length ? <div>
-      <button type="button" onClick={e => { e.stopPropagation(); setBulk({ hint: entry.unit.id }); }}
+      <button type="button" onClick={e => { e.stopPropagation(); setBulk({}); }}
         title={d.pending.map(x => `${x.name} (${x.state === "review" ? "waiting for your review" : x.state === "failed" ? "failed: open AI Bulk Upload to retry" : "being read"})`).join("\n")}
         className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 font-semibold text-amber-900 hover:bg-amber-100">Not approved yet {d.pending.length}</button>
       {showDocs ? <ul className="mt-1 space-y-0.5 pl-2 text-foreground-600">{d.pending.map((x, i) => <li key={i} className="break-words">{x.name} · {x.state === "review" ? "review" : x.state}</li>)}</ul> : null}
@@ -355,7 +357,7 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
           {drawerTab==="content" && draft.id ? <UnitDetail key={draft.id} unitId={draft.id} /> : null}
           {drawerTab==="learning" && draft.id ? <UnitContentPanel key={draft.id} unitId={draft.id} canEdit={canEditContent} initiallyAdding={startContent} /> : null}
           {drawerTab==="resources" && draft.id && selectedCourse ? <UnitResourcesPanel key={draft.id} courseId={selectedCourse.id} unitId={draft.id}
-            canManage={canManageResources} canEdit={canEditContent} onBulk={files => setBulk({ hint: draft.id, files })} onAddContent={canEditContent ? () => { setStartContent(true); setDrawerTab("learning"); } : undefined} /> : null}
+            canManage={canManageResources} canEdit={canEditContent} onReview={job => setBulk({ job })} onAddContent={canEditContent ? () => { setStartContent(true); setDrawerTab("learning"); } : undefined} /> : null}
           {drawerTab==="assessments" && embeddedCourseId && draft.id && selectedCourse ? <UnitAssessmentsPanel key={draft.id} courseId={selectedCourse.id} unitId={draft.id} canEdit={canEdit} /> : null}
           {(drawerTab==="details" || editingSettings) ? <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-[160px_minmax(0,1fr)]">
@@ -411,10 +413,9 @@ export default function LmsUnitsPage({ embeddedCourseId }: { embeddedCourseId?: 
             {busy ? "Saving…" : adding ? "Add unit" : hoursDraft && draft.id && !hours[draft.id]?.confirmedAt ? "Accept hours and save" : "Save unit"}</button>
         </div> : null}
   </> : null;
-  if (bulk) return <BulkResourceWorkspace courses={courses}
-    units={rows.flatMap(({ course, unit }) => unit.id ? [{ id: unit.id, code: unit.code, name: unit.name, course_id: course.id }] : [])}
-    unitHint={bulk.hint} initialFiles={bulk.files} onClose={() => setBulk(null)} />;
   const dialogs = <>
+    {bulk && <BulkUploadDialog courses={courses} initialJob={bulk.job} onClose={() => setBulk(null)} onFiled={() => setBulkFiled(n => n + 1)}
+      units={rows.flatMap(({ course, unit }) => unit.id ? [{ id: unit.id, code: unit.code, name: unit.name, course_id: course.id }] : [])} />}
     {editingHours && selectedCourse && <UnitHoursEditor course={selectedCourse} onClose={() => setEditingHours(false)}
       onSaved={() => { void refreshHours(selectedCourse.id); void reloadCourse(selectedCourse.id); }} />}
     {picking && selectedCourse && <AddUnitsFromTga course={selectedCourse} units={details.find(d => d.course.id === selectedCourse.id)?.units ?? []}

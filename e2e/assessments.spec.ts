@@ -1648,14 +1648,39 @@ test("ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the stu
   await page.getByTestId("assessment-panel-close").click();
   await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
 
+  // ASM-LINKED-FILES: three uploaded files in Assessments: one linked to the draft A, one to the archived B, one not linked.
+  const job = sql(`insert into public.lms_resource_imports(tenant_id, created_by) select tenant_id, (select id from auth.users where email = '${admin.email}') from public.cms_course_units where id = '${unitId}' returning id`).split("\n")[0];
+  sql(`with f as (insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
+      ('${job}', 'ZZ Pack A ${RUN}.pdf', 'ZZ Pack A ${RUN}.pdf', '${job}/a', 100, 'pdf', 'imported', 'sha-zz-pack-a-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}'),
+      ('${job}', 'ZZ Pack B ${RUN}.pdf', 'ZZ Pack B ${RUN}.pdf', '${job}/b', 100, 'pdf', 'imported', 'sha-zz-pack-b-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}'),
+      ('${job}', 'ZZ Loose Pack ${RUN}.pdf', 'ZZ Loose Pack ${RUN}.pdf', '${job}/c', 100, 'pdf', 'imported', 'sha-zz-pack-c-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}')
+      returning id, name, sha256)
+    insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at, assessment_id)
+    select u.tenant_id, u.id, f.id, replace(f.name, '.pdf', ''), 'assessment', 'staff', false, f.sha256, now(),
+      case when f.name like 'ZZ Pack A%' then '${a}'::uuid when f.name like 'ZZ Pack B%' then '${b}'::uuid end
+    from f, public.cms_course_units u where u.id = '${unitId}'`);
+
   // LMS › Units › the unit › Resources: the unit's assessments (draft or published), open in the drawer; + Create assessment
   await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}`);
-  await page.getByRole("button", { name: /^Assessments [0-9]+ files?$/ }).click({ timeout: 30_000 });
+  await page.getByRole("button", { name: /^Assessments [0-9]+ assessments? · 2 files$/ }).click({ timeout: 30_000 });
   await expect(page.getByTestId("unit-assessments")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("unit-assessment-create")).toBeVisible();
   const row = page.getByTestId("unit-assessment-row").filter({ hasText: `ZZ Panel A ${RUN}` });
   await expect(row).toContainText("Draft");
   await expect(page.getByTestId("unit-assessment-row").filter({ hasText: `ZZ Panel B ${RUN}` })).toHaveCount(0); // archived: not listed
+  // a file linked to a listed assessment shows only on its row; linked to the archived B or not linked, it stays in the file table
+  const fileRow = (name: string) => page.locator("tr").filter({ hasText: name });
+  await expect(row.getByTestId("unit-assessment-file")).toContainText(`ZZ Pack A ${RUN}.pdf`);
+  await expect(row).toContainText("Workbook not set up yet");
+  await expect(fileRow(`ZZ Pack A ${RUN}`)).toHaveCount(0);
+  await expect(fileRow(`ZZ Pack B ${RUN}`)).toHaveCount(1);
+  await expect(fileRow(`ZZ Loose Pack ${RUN}`).getByRole("button", { name: "Create assessment from this file" })).toBeVisible();
+  await row.scrollIntoViewIfNeeded();
+  await shot(page, "unit-assessments-linked-file");
+  // Keep as file only: the file is back in the file table and the count follows
+  await row.getByTestId("unit-assessment-unlink").click();
+  await expect(fileRow(`ZZ Pack A ${RUN}`)).toHaveCount(1, { timeout: 30_000 });
+  await expect(page.getByRole("button", { name: /^Assessments [0-9]+ assessments? · 3 files$/ })).toBeVisible();
   await row.getByRole("button", { name: `ZZ Panel A ${RUN}` }).click();
   await expect(page.getByTestId("assessment-panel")).toBeVisible();
   await expect(page.getByTestId("assessment-panel")).toContainText(`ZZ Panel A ${RUN}`);

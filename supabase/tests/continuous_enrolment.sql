@@ -1092,7 +1092,7 @@ do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid
  perform pg_temp.chk('coe-week-cap', 'releasing a place (fewer hours) always saves', v_e = 'saved', v_e);
 exception when others then perform pg_temp.chk('coe-week-cap', 'scenario ran', false, sqlerrm);
 end $cw$;
--- CATCH-UP-DAYS (owner 2026-12-04, 20261204340000): the Return wizard books each missed class on a day the Admin clicks; catch_up_days_create
+-- CATCH-UP-DAYS (owner 2026-12-04, 20261204350000): the Return wizard books each missed class on a day the Admin clicks; catch_up_days_create
 -- makes the catch-up batch from exactly those days (each with its room and trainer), refuses missing hours, past days, clashes and a CoE week over 20 h.
 do $cd$ declare c text := 'zz-ce-days'; s0 date; i uuid; g uuid; st uuid; e uuid; v_loc uuid; r1 uuid; r2 uuid; t1 uuid := gen_random_uuid(); r jsonb; v_e text; v_days jsonb; begin
  s0 := date_trunc('week', current_date)::date + 21;

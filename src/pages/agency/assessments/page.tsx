@@ -187,9 +187,11 @@ function AssessmentRow({ a, unitName, now, onOpen, onPractise }: { a: MyAssessme
           <Badge tone={s.tone}>{s.label}</Badge>
         </div>
         <p className="mt-1 text-xs text-foreground-600">
-          {notOpen ? <><i className="ri-lock-line mr-1" aria-hidden="true" />Opens <b>{fmtDateTime(a.availableFrom)}</b> · </> : null}
-          {/* // rule-policy: technical student-assessments-by-unit 2026-12-04 owner (STUDENT-ASSESSMENTS-BY-UNIT): portal layout only; opening time from the database; no configurable value. */}
-          <i className="ri-calendar-event-line mr-1" aria-hidden="true" />Due {fmtDate(a.dueAt)}
+          {/* ASM-WINDOW (owner, 2026-12-04: "Show assessment dates on My assessments page too"): the period it is open to this student */}
+          {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
+          <i className={`${notOpen ? "ri-lock-line" : "ri-calendar-event-line"} mr-1`} aria-hidden="true" />Start <b>{fmtDate(a.availableFrom)}</b> · End <b>{fmtDate(a.dueAt)}</b>
+          {/* // rule-policy: technical asm-window 2026-12-04 owner (ASM-WINDOW): the student's assessment period and its change; dates from the database, no configurable value. */}
+          {a.lateUntil && fmtDate(a.lateUntil) !== fmtDate(a.dueAt) ? ` · late until ${fmtDate(a.lateUntil)}` : ""}
           {used ? ` · ${used} of ${a.maxAttempts} attempts used` : ` · ${a.maxAttempts} attempts`}
         </p>
         {a.events.length ? <ul className="mt-1 text-xs text-foreground-600">{a.events.map((e, i) => <li key={i}><i className="ri-map-pin-line mr-1" aria-hidden="true" />{e.title}: {fmtDateTime(e.startsAt)}{e.room ? ` · ${e.room}` : ""}</li>)}</ul> : null}

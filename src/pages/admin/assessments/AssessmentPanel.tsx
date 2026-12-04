@@ -43,7 +43,7 @@ export default function AssessmentPanel({ id, name, prev, next, tab, onTab, onPi
     {/* // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value. */}
     <div aria-hidden="true" onClick={onClose} className={`absolute inset-0 bg-foreground-900/30 transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`} />
     {/* // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value. */}
-    <section role="dialog" aria-modal="true" aria-label={name ? `Assessment: ${name}` : "Assessment"} data-assessment-panel data-testid="assessment-panel"
+    <section role="dialog" aria-modal="true" aria-label={name ? `Assessment: ${name}` : "Assessment"} data-assessment-panel data-assessment-id={id} data-testid="assessment-panel"
       className={`absolute inset-y-0 right-0 flex w-full max-w-[min(1180px,100vw)] flex-col bg-background-50 shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none sm:w-[92vw] ${shown ? "translate-x-0" : "translate-x-full"}`}>
       <header className="flex flex-none items-center gap-2 border-b border-background-200 bg-white px-3 py-2 sm:px-4">
         <button ref={closeButton} type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-foreground-700 hover:bg-background-100" aria-label="Close and go back" title="Close (Esc)" data-testid="assessment-panel-close">

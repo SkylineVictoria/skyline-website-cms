@@ -215,9 +215,11 @@ async function createFromUnit(page: Page, course: string, unit: string): Promise
  * (/admin/assessments/<id>, which opens the same drawer). not: wait for another one than this (a copy).
  */
 async function openedAssessment(page: Page, not = ""): Promise<string> {
+  // the drawer over a unit's resources keeps the unit's address: its id is on the drawer itself
   const idOf = (u: URL) => u.searchParams.get("assessment") ?? /\/admin\/assessments\/([0-9a-f-]{36})/.exec(u.pathname)?.[1] ?? "";
-  await page.waitForURL((u) => { const id = idOf(u); return Boolean(id) && id !== not; }, { timeout: 30_000 });
-  return idOf(new URL(page.url()));
+  const current = async () => idOf(new URL(page.url())) || (await page.getByTestId("assessment-panel").first().getAttribute("data-assessment-id", { timeout: 1_000 }).catch(() => null)) || "";
+  await expect.poll(async () => { const id = await current(); return Boolean(id) && id !== not; }, { timeout: 30_000 }).toBe(true);
+  return current();
 }
 
 /** ASM-QUAL-ASSIGN: a student's own assignment of an assessment (one per student, from their Qualification). */
@@ -396,10 +398,11 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   await dialog.getByRole("button", { name: "Cancel" }).click();
   sql(`update public.cms_course_units set is_active = true where id = '${cpcUnit}'`);
 
-  // opened from a unit (LMS > Units > E2EU1 > Assessments; LMS > Assessments lists only courses whose setup is finished, the
-  // e2e course is not): still upload-first; the workbook names CPCCPD2012, so Switch or Keep
-  await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}&tab=assessments`);
-  await page.getByRole("button", { name: "+ New assessment" }).click({ timeout: 30_000 });
+  // opened from a unit (LMS > Units > E2EU1 > Resources > Assessments > + Create assessment, since UNIT-TABS has no Assessment setup tab;
+  // LMS > Assessments lists only courses whose setup is finished, the e2e course is not): still upload-first; the workbook names CPCCPD2012, so Switch or Keep
+  await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}`);
+  await page.getByRole("button", { name: /^Assessments [0-9]+ files?$/ }).click({ timeout: 30_000 });
+  await page.getByTestId("unit-assessment-create").click({ timeout: 30_000 });
   await expect(dialog.getByTestId("new-assessment-upload")).toBeVisible();
   await dialog.getByTestId("new-assessment-file").setInputFiles(CPC_PDF!);
   await expect(dialog.getByTestId("new-assessment-note")).toContainText("This workbook names CPCCPD2012, not the selected E2EU1.", { timeout: 30_000 });
@@ -830,13 +833,13 @@ test("ASM-THREE-ATTEMPTS CPCCPD2012 on a unit batch: trainer-role staff marks; t
   await signInAsAdmin(page, admin.email);
   const { url, id: assessmentId } = await publishCpc(page, cpcCourse, cpcUnit);
   await expect.poll(() => sql(`select count(*) from public.asm_assignments where assessment_id = '${assessmentId}' and from_qualification and status <> 'cancelled'`), { timeout: 15_000 }).toBe("3");
-  // opens on the unit's first day, due on its last day at 23:59, late until = due (0 grace days by default; not the old batch rule's + 7 days)
-  expect(sql(`select string_agg(distinct dates_source || ':' || (available_from = (date '${today}' - 1)::timestamp at time zone public.institution_tz())::text || ':' || (due_at = (date '${today}' + 31)::timestamp at time zone public.institution_tz() - interval '1 minute')::text || ':' || (late_until = due_at)::text || ':' || (unit_batch_id is null)::text, ',') from public.asm_assignments where assessment_id = '${assessmentId}'`)).toBe("unit:true:true:true:true");
+  // opens on the unit's first day, due on its last day at 23:59, late until = due (0 grace days by default; not the old batch rule's + 7 days) (ASM-DATES-PLACEMENT: placed on the unit batch, so the source is the placement; same dates)
+  expect(sql(`select string_agg(distinct dates_source || ':' || (available_from = (date '${today}' - 1)::timestamp at time zone public.institution_tz())::text || ':' || (due_at = (date '${today}' + 31)::timestamp at time zone public.institution_tz() - interval '1 minute')::text || ':' || (late_until = due_at)::text || ':' || (unit_batch_id is null)::text, ',') from public.asm_assignments where assessment_id = '${assessmentId}'`)).toBe("placement:true:true:true:true");
   // the Assignments tab: one row per student, their own unit dates, Gourav as the assessor (the trainer of their class for the unit)
   await page.goto(`${url}?tab=assignments`);
   for (const s of students) {
     const r = page.locator(`[data-testid=qual-row][data-student="${s.student}"]`);
-    await expect(r.getByTestId("qual-source")).toContainText("Unit dates", { timeout: 15_000 });
+    await expect(r.getByTestId("qual-source")).toContainText("Batch week (placement)", { timeout: 15_000 });
     await expect(r).toContainText("Gourav Gupta");
   }
   const assignmentOf = (studentId: string) => assignmentFor(assessmentId, studentId);
@@ -1025,7 +1028,7 @@ test("ASM-EXTENSION-DISPLAY an override past the unit's end date shows as an ext
   await expect.poll(() => assignmentFor(id, s.student), { timeout: 15_000 }).toMatch(/^[0-9a-f-]{36}$/);
   await page.goto(`${url}?tab=assignments`);
   const row = page.locator(`[data-testid=qual-row][data-student="${s.student}"]`);
-  await expect(row.getByTestId("qual-source")).toContainText("Unit dates", { timeout: 15_000 });
+  await expect(row.getByTestId("qual-source")).toContainText("Batch week (placement)", { timeout: 15_000 });
   await expect(row.getByTestId("qual-extended")).toHaveCount(0); // on the unit's dates: no extension
 
   // two weeks past the unit's end date, with a reason

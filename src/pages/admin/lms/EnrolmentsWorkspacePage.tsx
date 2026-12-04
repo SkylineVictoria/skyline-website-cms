@@ -836,6 +836,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   const [unitAssessment, setUnitAssessment] = useState<Record<string, { id: string; title: string }>>({});
   const [openAssessment, setOpenAssessment] = useState<{ id: string; title: string } | null>(null);
   useEffect(() => {
+    // the student's own read-only view (PORTAL-MY-QUALIFICATION) has no assessment drawer: staff only
+    if (student) return;
     let live = true;
     const ids = new Set(cal.units.map((u) => u.unitId));
     void asmAdmin<AssessmentRow[]>("assessment_list", { includeArchived: false }).then((rows) => {
@@ -845,7 +847,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       setUnitAssessment(out);
     }).catch(() => undefined);
     return () => { live = false; };
-  }, [cal]);
+  }, [cal, student]);
   const { codes } = useAvetmissCodes();
   const [statusBusy, setStatusBusy] = useState("");
   const saveStatus = async (unitId: string, code: string) => {

@@ -215,10 +215,25 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     finally { setBusy(false); }
   };
 
-  const shown = resources?.filter(r => r.category === selected);
+  // ASM-LINKED-FILES (owner, 2026-12-04: "a file that's linked to an assessment (draft or published) is not listed in the file table. It shows
+  // only as that assessment's row"): an Assessments file linked to a listed (not archived) assessment is shown on that assessment's row only;
+  // unlinked, or linked to an archived assessment, it is back in the file table. Display only: nothing is deleted.
+  // rule-policy: technical asm-linked-files 2026-12-04 owner (ASM-LINKED-FILES): which list a linked file shows in; no configurable value.
+  const listedAssessments = new Set(assessments.map(a => a.id));
+  const onAssessmentRow = (resource: Resource) => resource.category === "assessment" && !!resource.assessment_id && listedAssessments.has(resource.assessment_id);
+  const filesOf = (assessmentId: string) => (resources ?? []).filter(resource => onAssessmentRow(resource) && resource.assessment_id === assessmentId);
+  const filesIn = (category: Category) => resources?.filter(resource => resource.category === category && !onAssessmentRow(resource)) ?? [];
+  const shown = resources ? filesIn(selected) : undefined;
   const docsIn = (category: Category) => (docs ?? []).filter(doc => splitCategoryTitle(doc.title, policy).category === category);
   const shownDocs = docsIn(selected);
-  const countIn = (category: Category) => (resources?.filter(resource => resource.category === category).length ?? 0) + docsIn(category).length + (category === "assessment" ? assessments.length : 0);
+  const countIn = (category: Category) => filesIn(category).length + docsIn(category).length + (category === "assessment" ? assessments.length : 0);
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  /** The card's count, as listed: Assessments counts its assessments and the files left in the file table separately. */
+  const countLabel = (category: Category) => {
+    const files = filesIn(category).length + docsIn(category).length;
+    if (category !== "assessment" || assessments.length === 0) return plural(countIn(category), "file");
+    return files ? `${plural(assessments.length, "assessment")} · ${plural(files, "file")}` : plural(assessments.length, "assessment");
+  };
   return <section className="space-y-3" aria-label="Unit resources">
     {canManage && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
       onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const files = Array.from(event.dataTransfer.files); if (files.length) setPlain({ files }); }}>
@@ -270,7 +285,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           <span className="flex w-full items-center justify-between"><i className={icon + " text-xl"} aria-hidden="true" />
             {category === "assessor" && <i className="ri-lock-line" aria-label="Restricted access" />}</span>
           <span className="text-sm font-bold">{categoryLabel(category, policy)}</span>
-          <span className="text-xs text-foreground-500">{count !== undefined ? `${count} ${count === 1 ? "file" : "files"}` : <LoadingState variant="inline" label="Loading files" />}</span>
+          <span className="text-xs text-foreground-500">{count !== undefined ? countLabel(category) : <LoadingState variant="inline" label="Loading files" />}</span>
         </button>;
       })}
     </div>
@@ -288,14 +303,22 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       {assessments.length === 0 ? <p className="rounded-lg border border-dashed border-background-300 p-3 text-sm text-foreground-600">No assessment for this unit yet.</p>
         : <ul className="divide-y divide-background-200 rounded-lg border border-background-200">{assessments.map(a => {
           const w = workbooks[a.id];
+          const linked = filesOf(a.id);
           // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value.
           const status = a.currentVersionStatus === "published" ? `Published v${a.currentVersionNo}${a.hasDraft ? " · draft in progress" : ""}` : "Draft";
           return <li key={a.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm" data-testid="unit-assessment-row">
             {/* // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value. */}
             <button type="button" className="min-w-0 flex-1 text-left font-semibold text-primary-800 hover:underline dark:text-primary-300" onClick={() => setOpenAssessment(a.id)}>{a.title}</button>
             <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${a.currentVersionStatus === "published" ? "bg-green-100 text-green-900" : "bg-primary-50 text-primary-800"}`}>{status}</span>
-            <span className="text-xs text-foreground-600">{w === undefined ? "…" : w?.hasTemplate ? <><i className="ri-file-pdf-2-line" aria-hidden="true" /> Workbook PDF · {w.questions} question{w.questions === 1 ? "" : "s"}</> : "No workbook PDF yet"}</span>
+            <span className="text-xs text-foreground-600">{w === undefined ? "…" : w?.hasTemplate ? <><i className="ri-file-pdf-2-line" aria-hidden="true" /> Workbook PDF · {w.questions} question{w.questions === 1 ? "" : "s"}</>
+              : linked.length ? "Workbook not set up yet" : "No workbook PDF yet"}</span>
             <button type="button" className={button} onClick={() => setOpenAssessment(a.id)}>Open</button>
+            {linked.map(file => <span key={file.id} className="flex basis-full flex-wrap items-center gap-2 text-xs" data-testid="unit-assessment-file">
+              <button type="button" className="text-primary-800 underline dark:text-primary-300" title="Download the linked file"
+                onClick={() => void downloadResource(file.path, file.name).catch(handleError)}><i className="ri-file-pdf-2-line" aria-hidden="true" /> {file.name}</button>
+              {canManage && <button type="button" className={button} disabled={busy} data-testid="unit-assessment-unlink"
+                onClick={() => void act("link", { id: file.id, assessmentId: "" })}>Keep as file only</button>}
+            </span>)}
           </li>;
         })}</ul>}
     </div>}
@@ -306,7 +329,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     {creatingAssessment && <NewAssessmentDialog courseId={courseId} unitId={unitId} onClose={() => setCreatingAssessment(false)}
       onSaved={id => { setCreatingAssessment(false); void loadAssessments().catch(handleError); setOpenAssessment(id); }} />}
     {!shown && !docs ? <LoadingState variant="list" rows={4} label="Loading resources" /> : !shown?.length && !shownDocs.length ?
-      <p className="rounded-lg border border-dashed border-background-300 p-4 text-sm text-foreground-600">No resources in this category.</p> :
+      <p className="rounded-lg border border-dashed border-background-300 p-4 text-sm text-foreground-600">{selected === "assessment" && assessments.length ? "No other files in Assessments: each file linked to an assessment is shown on its row above." : "No resources in this category."}</p> :
       <div className="overflow-x-auto rounded-lg border border-background-200">
       <table className="w-full min-w-[34rem] text-left text-sm">
       <thead className="bg-background-100 text-xs text-foreground-700"><tr>
@@ -394,7 +417,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
                 </SearchableSelect>
                 {resource.assessment_id
                   ? <button type="button" className="text-primary-800 dark:text-primary-300 underline" onClick={() => setOpenAssessment(resource.assessment_id!)}>Open assessment</button>
-                  : <button type="button" className={button} disabled={busy} onClick={() => void createAssessment(resource)}>Create assessment draft</button>}
+                  : <button type="button" className={button} disabled={busy} onClick={() => void createAssessment(resource)}>Create assessment from this file</button>}
               </>}
             </div>}
             </td>

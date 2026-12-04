@@ -1067,7 +1067,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <td className="px-3 py-2">{ro ? <button type="button" onClick={() => togglePlan(u.unitId)} aria-expanded={planOpen.has(u.unitId)} data-testid="unit-plan-toggle"
             className="flex items-start gap-1.5 text-left hover:text-primary-700">
             {/* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value. */}
-            <i className={`mt-0.5 text-base text-primary-700 ${planOpen.has(u.unitId) ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line"}`} aria-hidden="true" />
+            <span className="mt-0.5 rounded-md border border-background-200 p-1 leading-none text-foreground-700"><i className={planOpen.has(u.unitId) ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-hidden="true" /></span>
             <span><b>{u.code}</b><span className="block text-xs text-foreground-500">{u.name}</span><span className="block text-[11px] font-semibold text-primary-700">{planOpen.has(u.unitId) ? "Hide class days" : "Show class days"}</span></span></button>
           : <><b>{u.code}</b><div className="text-xs text-foreground-500">{u.name}</div></>}</td>
         <td className="px-3 py-2">{u.state === "finished"
@@ -1124,8 +1124,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           <div className="text-foreground-500">{hrs(unitStatus[u.unitId].deliveredHours)}{unitStatus[u.unitId].neededHours ? ` of ${hrs(unitStatus[u.unitId].neededHours)}` : ""}</div></> : "—"}</td>
       </tr>
       {/* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value. */}
-      {ro && planOpen.has(u.unitId) ? <tr className="bg-background-50"><td colSpan={10} className="p-0">
-        <div className="sticky left-0 w-[min(100%,calc(100vw-2rem))] px-2 py-2 sm:w-auto sm:max-w-[calc(100vw-4rem)] sm:px-3">
+      {ro && planOpen.has(u.unitId) ? <tr className="border-b border-background-200 bg-primary-50/30"><td colSpan={10} className="p-0">
+        <div className="sticky left-0 w-[min(100%,calc(100vw-2rem))] px-3 py-3 sm:w-auto sm:max-w-[calc(100vw-4rem)]">
           <UnitWeekPlan code={u.code} start={u.start ?? null} end={u.end ?? null} batch={u.batch} /></div></td></tr> : null}
       {fixing?.unitId === u.unitId ? <tr className="bg-amber-50"><td colSpan={10} className="px-3 py-3 text-sm">
         <div className="flex flex-wrap items-end gap-3">

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import OfficeUsePanel from "@/pages/admin/assessments/panels/OfficeUsePanel";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import AssessmentPanel from "./AssessmentPanel";
 import { Badge, Button, Field, Modal, PageHeader, SectionTabs, Select, StatCard, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { Empty, SkeletonLines } from "@/pages/admin/components/rto/overlay";
@@ -24,7 +25,38 @@ const fail = (e: unknown) => (e instanceof Error ? e.message : "Something went w
 /** Master Data › Assessments: the library, the submissions overview, outcomes, the calendar, reports, settings and the audit log. */
 export default function AssessmentsPage() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") ?? "library";
+  const { id: routeId = "" } = useParams();
+  const navigate = useNavigate();
+  // an old address /admin/assessments/<id>?tab=mapping opens the list with that assessment's drawer on that tab
+  const tab = routeId ? "library" : params.get("tab") ?? "library";
+  // ASSESSMENT-PANEL (owner 2026-12-04): an assessment opens in a drawer over the list (?assessment=<id>, its tab in ?atab=); a direct link
+  // /admin/assessments/<id> opens the list with the drawer on top. Opening adds a history entry, so the browser's Back closes the drawer.
+  // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the list; fixed layout, no configurable value.
+  const panelId = params.get("assessment") || routeId;
+  const [order, setOrder] = useState<{ id: string; name: string }[]>([]);
+  const [reload, setReload] = useState(0);
+  const openedHere = useRef(false);
+  const withPanel = useCallback((id: string | null, extra: Record<string, string | null> = {}, push = false) => {
+    const next = new URLSearchParams(window.location.search);
+    if (id) next.set("assessment", id); else { next.delete("assessment"); next.delete("atab"); }
+    for (const [k, v] of Object.entries(extra)) { if (v) next.set(k, v); else next.delete(k); }
+    const search = next.toString() ? `?${next}` : "";
+    navigate({ pathname: "/admin/assessments", search }, { replace: !push });
+  }, [navigate]);
+  useEffect(() => {
+    if (!routeId) return;
+    const next = new URLSearchParams(window.location.search);
+    const old = next.get("tab");
+    next.delete("tab"); next.set("assessment", routeId);
+    if (old && !next.get("atab")) next.set("atab", old);
+    navigate({ pathname: "/admin/assessments", search: `?${next}` }, { replace: true });
+  }, [routeId, navigate]);
+  const openAssessment = (id: string) => { openedHere.current = true; withPanel(id, { atab: null }, true); };
+  const closeAssessment = useCallback(() => {
+    if (openedHere.current) { openedHere.current = false; navigate(-1); } else withPanel(null);
+    setReload((n) => n + 1);
+  }, [navigate, withPanel]);
+  const at = order.findIndex((o) => o.id === panelId);
   const [me, setMe] = useState<{ assessmentAdmin: boolean } | null>(null);
   useEffect(() => { void asmAdmin<{ assessmentAdmin: boolean }>("me").then(setMe).catch(() => setMe({ assessmentAdmin: false })); }, []);
   return (
@@ -32,7 +64,7 @@ export default function AssessmentsPage() {
       <PageHeader breadcrumb="Master Data" title="Assessments" description="Each assessment is its unit's workbook PDF: students answer on it, trainers mark on it, and the stamped workbook is the record." />
       {me && !me.assessmentAdmin ? <ErrorNote text="Only an Admin or an RTO Manager can manage assessments." /> : null}
       <SectionTabs tabs={TABS} active={tab} onChange={(t) => setParams({ tab: t })} />
-      {tab === "library" ? <Library /> : null}
+      {tab === "library" ? <Library reload={reload} onOpen={openAssessment} onRows={setOrder} /> : null}
       {tab === "submissions" ? <Submissions /> : null}
       {tab === "outcomes" ? <Outcomes /> : null}
       {tab === "calendar" ? <AdminCalendar /> : null}
@@ -40,20 +72,25 @@ export default function AssessmentsPage() {
       {tab === "office-use" ? <OfficeUsePanel initialId={params.get("officeUse")} /> : null}
       {tab === "settings" ? <SettingsTab /> : null}
       {tab === "audit" ? <Audit /> : null}
+      {panelId ? <AssessmentPanel id={panelId} name={at >= 0 ? order[at].name : undefined}
+        prev={at > 0 ? order[at - 1] : null} next={at >= 0 && at < order.length - 1 ? order[at + 1] : null}
+        tab={params.get("atab") ?? (routeId ? params.get("tab") : null) ?? "pdf"} onTab={(t) => withPanel(panelId, { atab: t })}
+        onPick={(id) => withPanel(id, { atab: params.get("atab") })} onClose={closeAssessment} /> : null}
     </div>
   );
 }
 
-function Library() {
-  const navigate = useNavigate();
+function Library({ reload, onOpen, onRows }: { reload: number; onOpen: (id: string) => void; onRows: (rows: { id: string; name: string }[]) => void }) {
   const [rows, setRows] = useState<AssessmentRow[] | null>(null);
   const [q, setQ] = useState(""); const [courseId, setCourseId] = useState(""); const [archived, setArchived] = useState(false);
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const load = useCallback(() => asmAdmin<AssessmentRow[]>("assessment_list", { q: q || undefined, courseId: courseId || undefined, includeArchived: archived }).then(setRows).catch((e) => setError(fail(e))), [q, courseId, archived]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, reload]);
   useEffect(() => { void rto<RtoCourse[]>("course_list").then(setCourses).catch(() => setCourses([])); }, []);
+  // Previous / Next in the drawer walk the list as shown, archived assessments left out
+  useEffect(() => { onRows((rows ?? []).filter((r) => !r.archivedAt).map((r) => ({ id: r.id, name: r.title }))); }, [rows, onRows]);
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -66,7 +103,7 @@ function Library() {
       {rows === null ? <SkeletonLines lines={6} /> : rows.length === 0 ? <Empty icon="ri-file-list-3-line" title="No assessments yet" text="Create the first one: choose the course and unit, then build the tasks and questions." action={<Button icon="ri-add-line" onClick={() => setCreating(true)}>New assessment</Button>} /> : (
         <ul className="divide-y divide-background-100 rounded-md border border-background-200">{rows.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
-            <Link to={`/admin/assessments/${r.id}`} className="min-w-0 flex-1"><span className="block truncate font-medium text-foreground-900 hover:text-primary-700">{r.title}{r.code ? <span className="ml-2 text-xs text-foreground-500">{r.code}</span> : null}</span><span className="block truncate text-xs text-foreground-600">{r.courseName}{r.unitCode ? ` · ${r.unitCode} ${r.unitName}` : " · no unit"} · updated {fmtDateTime(r.updatedAt)}</span></Link>
+            <button type="button" onClick={() => onOpen(r.id)} className="min-w-0 flex-1 text-left" data-testid="library-open"><span className="block truncate font-medium text-foreground-900 hover:text-primary-700">{r.title}{r.code ? <span className="ml-2 text-xs text-foreground-500">{r.code}</span> : null}</span><span className="block truncate text-xs text-foreground-600">{r.courseName}{r.unitCode ? ` · ${r.unitCode} ${r.unitName}` : " · no unit"} · updated {fmtDateTime(r.updatedAt)}</span></button>
             {r.isTemplate ? <Badge tone="accent">Template</Badge> : null}
             <Badge tone={r.currentVersionStatus === "published" ? "success" : "muted"}>{r.currentVersionNo ? `v${r.currentVersionNo} ${r.currentVersionStatus}` : "unpublished"}</Badge>
             {r.hasDraft && r.currentVersionNo ? <Badge tone="warn">draft in progress</Badge> : null}
@@ -74,7 +111,7 @@ function Library() {
             {r.archivedAt ? <Badge tone="muted">archived</Badge> : null}
           </li>))}</ul>
       )}
-      {creating ? <NewAssessmentDialog courses={courses} onClose={() => setCreating(false)} onSaved={(id) => { setCreating(false); navigate(`/admin/assessments/${id}?tab=pdf`); }} /> : null}
+      {creating ? <NewAssessmentDialog courses={courses} onClose={() => setCreating(false)} onSaved={(id) => { setCreating(false); void load(); onOpen(id); }} /> : null}
     </div>
   );
 }

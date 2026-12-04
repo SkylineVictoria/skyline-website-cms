@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Button, ConfirmDialog, Field, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { Empty, MoreMenu, SkeletonLines } from "@/pages/admin/components/rto/overlay";
@@ -27,10 +27,9 @@ const TABS = [
  * One assessment (ASM-PDF-TEMPLATE phase 4, 2026-11-26): its workbook PDF with the fields found on it (PDF template, the default tab),
  * the unit mapping keyed by the workbook's printed question numbers, assignments to intakes, versions, settings. Publishing needs the
  * workbook PDF template; a published version is frozen and the next change starts the next draft (template and mapping carried over).
+ * ASSESSMENT-PANEL (owner 2026-12-04): shown in the assessment drawer (AssessmentPanel) over the screen that opened it; the drawer keeps the tab.
  */
-export default function AssessmentDetailPage() {
-  const { id = "" } = useParams();
-  const [params, setParams] = useSearchParams();
+export function AssessmentRecord({ id, tab: tabProp, onTab, onOpenOther }: { id: string; tab?: string; onTab: (tab: string) => void; onOpenOther?: (id: string) => void }) {
   const navigate = useNavigate();
   const { push } = useToast();
   const [detail, setDetail] = useState<AssessmentDetail | null>(null);
@@ -98,7 +97,7 @@ export default function AssessmentDetailPage() {
         const { error: e } = await supabase.storage.from("assessment-templates").copy(out.copyPdf.from, out.copyPdf.to);
         if (e && !/exist|duplicate/i.test(e.message)) throw new Error(`The copy was made but its workbook PDF was not copied: ${e.message}. Upload the PDF again on its PDF template tab.`);
       }
-      push("Copied."); navigate(`/admin/assessments/${out.id}`);
+      push("Copied."); if (onOpenOther) onOpenOther(out.id); else navigate(`/admin/assessments/${out.id}`);
     } catch (e) { setError(e instanceof Error ? e.message : "Not copied."); } finally { setCopying(false); }
   };
 
@@ -109,7 +108,7 @@ export default function AssessmentDetailPage() {
   const unit = allUnits.find((u) => u.id === detail.unitId) ?? null;
   const editingDraft = detail.editing?.status === "draft";
   const ready = Boolean(detail.editing?.hasTemplate && detail.editing.questions > 0);
-  const tab = params.get("tab") ?? "pdf";
+  const tab = tabProp ?? "pdf";
   const n = detail.editing?.versionNo ?? 1;
   const status = detail.archivedAt ? { text: "Archived", cls: "bg-background-200 text-foreground-700" } : editingDraft ? { text: "Draft", cls: "bg-primary-50 text-primary-800" } : { text: "Published", cls: "bg-green-100 text-green-900" };
   const publishTitle = !editingDraft ? "Nothing to publish: change the workbook or the mapping to start the next version" : !ready ? "Upload the workbook PDF and save its fields first" : undefined;
@@ -137,7 +136,7 @@ export default function AssessmentDetailPage() {
         </div>
       </header>
       {error ? <div className="mb-3"><ErrorNote text={error} /></div> : null}
-      <SectionTabs tabs={TABS} active={tab} onChange={(t) => setParams({ tab: t })} />
+      <SectionTabs tabs={TABS} active={tab} onChange={onTab} />
       {tab === "pdf" ? <PdfTemplatePanel assessmentId={detail.id} editable={editable} unit={unit} units={units} onChanged={() => void load()} /> : null}
       {tab === "mapping" ? (questions.length
         ? <MappingPanel assessmentId={detail.id} questions={questions} unitId={detail.unitId} unitCode={unit?.code ?? null} elements={detail.elements} mappings={mappings} onChange={onMappingsChange} onElementsChanged={() => void load()} readOnly={!editable} />

@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Assessment Management (ASM-01): tenant isolation, student ownership, trainer scope, publication permission, evidence policy,
 -- assessor-key leakage, locked attempts, history preservation, sign-off authority, audit, concurrency, tampered ids, versioning,
 -- validation, auto-check suggestions, calendar and batch reassignment. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(813);
+select plan(847);
 select set_config('asm.qual_sync', 'off', true); -- ASM-QUAL-ASSIGN: the batch-era fixtures below; the Qualification section at the end turns it on
 
 -- ---------------------------------------------------------------- fixtures
@@ -1795,6 +1795,120 @@ select is(public.asm_outcome_apply(pg_temp.v('qo'), true), 'waiting_hours', 'QUA
 select ok(not exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000020' and unit_id = (select unit_id from public.asm_assessments where id = pg_temp.v('assessment')) and outcome_code in ('20', '30'))
   and exists (select 1 from public.unit_delivery_waits where outcome_id = pg_temp.v('qo') and released_at is null), 'QUAL+DELIVERY no AVETMISS final outcome until the hours are delivered (and so no "Already competent" elsewhere)');
 update public.unit_delivery_settings set active_from = 'infinity';
+-- ASM-DATES-PLACEMENT (owner, 2026-12-04): assessment dates follow the student drawer (placement -> unit row -> master calendar -> waiting);
+-- a batch week's date change moves the assessment (and, under the AVETMISS conditions, the unit row), only for that week's students.
+select pg_temp.as_postgres();
+select set_config('asm.qual_sync', 'on', true);
+do $f$
+declare v_conn uuid; v uuid;
+begin
+  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+   ('a5000000-0000-0000-0000-000000000022', 'asm.student22@example.test', now(), '{}', 'authenticated', 'authenticated');
+  insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('d5000000-0000-0000-0000-000000000022', 'a5000000-0000-0000-0000-000000000022', 'Pia Placed', 'asm.student22@example.test');
+  insert into public.enrollment_students(id, agency_id, full_name, email) values
+   ('e5000000-0000-0000-0000-000000000022', 'c5000000-0000-0000-0000-000000000001', 'Pia Placed', 'asm.student22@example.test'),
+   ('e5000000-0000-0000-0000-000000000023', 'c5000000-0000-0000-0000-000000000001', 'Hal Hand', 'asm.student23@example.test'),
+   ('e5000000-0000-0000-0000-000000000024', 'c5000000-0000-0000-0000-000000000001', 'Axel Linked', 'asm.student24@example.test');
+  insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('d5000000-0000-0000-0000-000000000022', 'c5000000-0000-0000-0000-000000000001', 'student', 'e5000000-0000-0000-0000-000000000022');
+  update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
+    school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+    details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', split_part(full_name, ' ', 1), 'last_name', split_part(full_name, ' ', 2))
+      || '{"dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+   where id in ('e5000000-0000-0000-0000-000000000022', 'e5000000-0000-0000-0000-000000000023', 'e5000000-0000-0000-0000-000000000024');
+  insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn;
+  insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'student', 'zz-asm-ax-24', 'public.enrollment_students', 'e5000000-0000-0000-0000-000000000024');
+  perform set_config('rto.carry_over_planning', 'on', true);
+  insert into public.intake_enrolments(intake_id, student_id, study_reason_code) values
+   ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000022', '01'),
+   ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000023', '01'),
+   ('f5000000-0000-0000-0000-000000000011', 'e5000000-0000-0000-0000-000000000024', '01');
+  perform set_config('rto.carry_over_planning', '', true);
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values ('unit-asm-1', 'regular', 'course-asm-test', current_date + 30, current_date + 36, null) returning id into v;
+  perform pg_temp.put('w1', v::text);
+  insert into public.intake_batch_units(unit_id, batch_type, course_id, start_date, end_date, capacity) values ('unit-asm-1', 'regular', 'course-asm-test', current_date + 50, current_date + 56, null) returning id into v;
+  perform pg_temp.put('w2', v::text);
+  -- a new week is offered to the waiting students (scheduling): Pia (Skyline) and Axel (aXcelerate-linked) are placed in week 1;
+  -- Hal (Skyline) is moved to week 2; Quinn (overridden) is placed in week 1 by hand
+  update public.batch_allocations a set batch_id = pg_temp.v('w2') from public.intake_enrolments e
+   where e.id = a.enrolment_id and e.student_id = 'e5000000-0000-0000-0000-000000000023' and a.unit_id = 'unit-asm-1' and a.allocation_status in ('active', 'suspended');
+  insert into public.batch_allocations(enrolment_id, unit_id, batch_id)
+  select e.id, 'unit-asm-1', pg_temp.v('w1') from public.intake_enrolments e
+   where e.intake_id = 'f5000000-0000-0000-0000-000000000011'
+     and e.student_id in ('e5000000-0000-0000-0000-000000000022', 'e5000000-0000-0000-0000-000000000024', 'e5000000-0000-0000-0000-000000000020')
+     and not exists (select 1 from public.batch_allocations x where x.enrolment_id = e.id and x.unit_id = 'unit-asm-1' and x.allocation_status in ('active', 'suspended'));
+end $f$;
+create function pg_temp.asg(p_student text) returns uuid language sql stable as $$
+  select id from public.asm_assignments where assessment_id = pg_temp.v('assessment') and only_student_id = p_student::uuid and from_qualification and status <> 'cancelled' $$;
+create function pg_temp.win(p_student text) returns text language sql stable as $$
+  select to_char(public.asm_available_for(pg_temp.asg(p_student), p_student::uuid) at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI') || '|'
+      || to_char(public.asm_due_for(pg_temp.asg(p_student), p_student::uuid) at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI') $$;
+create function pg_temp.day(p integer, p_time text) returns text language sql stable as $$ select to_char(current_date + p, 'YYYY-MM-DD') || ' ' || p_time $$;
+create function pg_temp.notes(p_student text, p_event text) returns bigint language sql stable as $$
+  select (select count(*) from public.asm_notifications n where n.recipient_auth_user = 'a5000000-0000-0000-0000-000000000022' and n.event = p_event and n.assignment_id = pg_temp.asg(p_student))
+       + (select count(*) from public.asm_held_notifications n where n.recipient_auth_user = 'a5000000-0000-0000-0000-000000000022' and n.event = p_event and n.assignment_id = pg_temp.asg(p_student)) $$;
+select is((select dates_source from public.asm_assignments where id = pg_temp.asg('e5000000-0000-0000-0000-000000000022')) || '|' || pg_temp.win('e5000000-0000-0000-0000-000000000022'),
+  'placement|' || pg_temp.day(30, '00:00') || '|' || pg_temp.day(36, '23:59'), 'PLACEMENT a placed student''s assessment opens and is due on their batch week (the drawer''s dates), not the master calendar');
+select is((select to_char(assigned_start_date, 'YYYY-MM-DD') || '|' || to_char(assigned_end_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'),
+  to_char(current_date + 30, 'YYYY-MM-DD') || '|' || to_char(current_date + 36, 'YYYY-MM-DD'), 'PLACEMENT the Skyline student''s unit row has the week''s dates');
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000024'), pg_temp.day(30, '00:00') || '|' || pg_temp.day(36, '23:59'), 'PLACEMENT an aXcelerate-linked student gets their placement''s dates');
+select ok(not exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000024'), 'PLACEMENT no unit enrolment is created for an aXcelerate-linked student');
+select is(pg_temp.notes('e5000000-0000-0000-0000-000000000022', 'published'), 1::bigint, 'PLACEMENT a brand-new assignment notifies once ("New assessment")');
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000023'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(56, '23:59'), 'PLACEMENT a student in another week has that week''s dates');
+-- Hal was moved to week 2: his unit row keeps week 1's dates (unit rows are permanent), so they are not his week's
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000023'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(56, '23:59'), 'PLACEMENT the placement comes before the unit row');
+select pg_temp.put('hal_asg_updated', (select a.xmin::text from public.asm_assignments a where a.id = pg_temp.asg('e5000000-0000-0000-0000-000000000023')));
+-- week 1 starts 3 days earlier
+select pg_temp.put('ext0', pg_temp.notes('e5000000-0000-0000-0000-000000000022', 'extended')::text);
+update public.intake_batch_units set start_date = current_date + 27 where id = pg_temp.v('w1');
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000022'), pg_temp.day(27, '00:00') || '|' || pg_temp.day(36, '23:59'), 'BATCH-DATE a batch week''s date change moves the assessment');
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000024'), pg_temp.day(27, '00:00') || '|' || pg_temp.day(36, '23:59'), 'BATCH-DATE ...for an aXcelerate-linked student too');
+select ok(not exists (select 1 from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000024'), 'BATCH-DATE still no unit enrolment for the aXcelerate-linked student');
+select is((select to_char(assigned_start_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'),
+  to_char(current_date + 27, 'YYYY-MM-DD'), 'BATCH-DATE the unit row follows (no outcome, dates the week''s, not started, not in a locked report)');
+select ok(exists (select 1 from public.avetmiss_unit_date_changes where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1' and applied and cause = 'batch date change'
+  and old_start = current_date + 30 and new_start = current_date + 27 and old_end = current_date + 36 and new_end = current_date + 36), 'BATCH-DATE the change is in the AVETMISS register history (old -> new, cause)');
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000023'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(56, '23:59'), 'BATCH-DATE a student in another week is untouched');
+select is((select a.xmin::text from public.asm_assignments a where a.id = pg_temp.asg('e5000000-0000-0000-0000-000000000023')), pg_temp.s('hal_asg_updated'), 'BATCH-DATE ...not even re-written');
+select is(pg_temp.notes('e5000000-0000-0000-0000-000000000022', 'published'), 1::bigint, 'BATCH-DATE no second "New assessment" on a date change');
+select is(pg_temp.notes('e5000000-0000-0000-0000-000000000022', 'extended'), pg_temp.s('ext0')::bigint + 1, 'BATCH-DATE one "Your dates changed" notice for the change');
+select pg_temp.put('hist', (select count(*)::text from public.avetmiss_unit_date_changes));
+update public.intake_batch_units set start_date = current_date + 27 where id = pg_temp.v('w1');
+select is(public.asm_qual_sync(pg_temp.v('assessment'), null), 0, 'BATCH-DATE idempotent: a second sync changes nothing');
+select is((select count(*)::text from public.avetmiss_unit_date_changes), pg_temp.s('hist'), 'BATCH-DATE idempotent: the same date again logs nothing');
+select is(pg_temp.notes('e5000000-0000-0000-0000-000000000022', 'extended'), pg_temp.s('ext0')::bigint + 1, 'BATCH-DATE idempotent: no second notice');
+-- Hal's week moves: his unit row (not the week's dates) stays, his assessment follows the week
+update public.intake_batch_units set end_date = current_date + 57 where id = pg_temp.v('w2');
+select is((select to_char(assigned_start_date, 'YYYY-MM-DD') || '|' || to_char(assigned_end_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000023' and unit_id = 'unit-asm-1'),
+  to_char(current_date + 30, 'YYYY-MM-DD') || '|' || to_char(current_date + 36, 'YYYY-MM-DD'), 'BATCH-DATE a unit row whose dates are not the week''s (set otherwise) is not moved');
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000023'), pg_temp.day(50, '00:00') || '|' || pg_temp.day(57, '23:59'), 'BATCH-DATE ...the assessment still follows the week');
+-- a submitted / locked report: the unit row is left and flagged
+insert into public.avetmiss_report_locks(period_from, period_to, status, note) values (current_date, current_date + 60, 'locked', 'test lock');
+update public.intake_batch_units set start_date = current_date + 28 where id = pg_temp.v('w1');
+select is((select to_char(assigned_start_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'),
+  to_char(current_date + 27, 'YYYY-MM-DD'), 'BATCH-DATE a unit row in a locked AVETMISS report is not moved');
+select ok(exists (select 1 from public.avetmiss_unit_date_changes where student_id = 'e5000000-0000-0000-0000-000000000022' and not applied and skipped_reason = 'in_locked_report'), 'BATCH-DATE ...the skip is in the register history');
+select ok(exists (select 1 from public.avetmiss_full_audit(current_date, current_date + 60) f where f.rule = 'AVM-DATES-001' and f.record_id = 'e5000000-0000-0000-0000-000000000022'), 'BATCH-DATE ...and flagged by the AVETMISS audit (AVM-DATES-001)');
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000022'), pg_temp.day(28, '00:00') || '|' || pg_temp.day(36, '23:59'), 'BATCH-DATE ...the assessment still follows the week');
+delete from public.avetmiss_report_locks;
+-- back to the unit row's dates, then the week starts now: the unit row follows (it had not started); then a started unit is not moved
+update public.intake_batch_units set start_date = current_date + 27 where id = pg_temp.v('w1');
+update public.intake_batch_units set start_date = current_date - 2, end_date = current_date + 4 where id = pg_temp.v('w1');
+select is((select to_char(assigned_start_date, 'YYYY-MM-DD') || '|' || to_char(assigned_end_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'),
+  to_char(current_date - 2, 'YYYY-MM-DD') || '|' || to_char(current_date + 4, 'YYYY-MM-DD'), 'BATCH-DATE an unstarted unit row follows its week even when the week now starts in the past');
+update public.intake_batch_units set end_date = current_date + 6 where id = pg_temp.v('w1');
+select is((select to_char(assigned_end_date, 'YYYY-MM-DD') from public.lms_unit_students where student_id = 'e5000000-0000-0000-0000-000000000022' and unit_id = 'unit-asm-1'),
+  to_char(current_date + 4, 'YYYY-MM-DD'), 'BATCH-DATE a unit that has started (Melbourne) keeps its unit row dates');
+-- the override wins, and is cleared back to the week
+select is(to_char(public.asm_due_for(pg_temp.asg('e5000000-0000-0000-0000-000000000020'), 'e5000000-0000-0000-0000-000000000020') at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI'), '2026-06-30 23:59', 'OVERRIDE the override still wins over the placement');
+select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
+select is((select r->>'source' || '|' || (r->>'override') || '|' || (r->>'unitStart') from jsonb_array_elements(public.asm_qual_list(pg_temp.v('assessment'))) r where r->>'studentId' = 'e5000000-0000-0000-0000-000000000020'),
+  'placement|true|' || to_char(current_date - 2, 'YYYY-MM-DD'), 'OVERRIDE the Assignments tab shows the unit dates under the override');
+select throws_ok(format($$select public.asm_qual_override_clear('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020"}')$$, pg_temp.v('assessment')), '23514', null, 'OVERRIDE clearing needs a reason');
+select throws_ok(format($$select public.asm_qual_override_clear('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000022", "reason": "Back to unit dates"}')$$, pg_temp.v('assessment')), '22023', null, 'OVERRIDE nothing to clear without an override');
+select lives_ok(format($$select public.asm_qual_override_clear('{"assessmentId": "%s", "studentId": "e5000000-0000-0000-0000-000000000020", "reason": "Back to unit dates"}')$$, pg_temp.v('assessment')), 'OVERRIDE an admin clears the override with a reason');
+select pg_temp.as_postgres();
+select is(pg_temp.win('e5000000-0000-0000-0000-000000000020'), pg_temp.day(-2, '00:00') || '|' || pg_temp.day(6, '23:59'), 'OVERRIDE cleared: the student is back on the week''s dates');
+select ok(exists (select 1 from public.asm_audit_log where action = 'student_dates_override_cleared' and detail->>'reason' = 'Back to unit dates' and detail ? 'old' and detail ? 'new'), 'OVERRIDE clearing is logged with the old and new dates');
 select set_config('asm.qual_sync', 'off', true);
 select * from finish();
 rollback;

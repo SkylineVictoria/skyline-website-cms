@@ -10,6 +10,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { asmAdmin, studentExtensionSources } from "@/pages/admin/lib/assessments";
 import { extensionLabel, unitExtension, type ExtensionSource } from "@/lib/assessment/extension";
 import AttemptPdfButton from "@/pages/admin/assessments/panels/AttemptPdfButton";
+import AssessmentPanel from "@/pages/admin/assessments/AssessmentPanel";
+import type { AssessmentRow } from "@/pages/admin/lib/assessments";
 import { Modal } from "@/pages/admin/components/ui";
 import PhaseProgress from "@/pages/admin/lms/PhaseProgress";
 import EnrolmentsEmptyState from "@/pages/admin/lms/EnrolmentsEmptyState";
@@ -802,6 +804,22 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   }, [enrolmentId, cal]);
   // ENROLMENT-UNIT-STATUS-EDIT (owner, 2026-12-02: "a status drop-down with every possible status, editable by an admin"): saved through
   // avetmiss_unit_results_save (Admin / RTO Manager); the database checks the code, dates and evidence and its message is shown as it is.
+  // ASSESSMENT-PANEL (owner 2026-12-04: "link to the drawer from the student drawer's Assessment column"): each unit's assessment
+  // (draft or published) opens in the assessment drawer on top, on its Assignments tab.
+  // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen; fixed layout, no configurable value.
+  const [unitAssessment, setUnitAssessment] = useState<Record<string, { id: string; title: string }>>({});
+  const [openAssessment, setOpenAssessment] = useState<{ id: string; title: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const ids = new Set(cal.units.map((u) => u.unitId));
+    void asmAdmin<AssessmentRow[]>("assessment_list", { includeArchived: false }).then((rows) => {
+      if (!live) return;
+      const out: Record<string, { id: string; title: string }> = {};
+      for (const r of rows) if (r.unitId && ids.has(r.unitId) && !out[r.unitId]) out[r.unitId] = { id: r.id, title: r.title };
+      setUnitAssessment(out);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [cal]);
   const { codes } = useAvetmissCodes();
   const [statusBusy, setStatusBusy] = useState("");
   const saveStatus = async (unitId: string, code: string) => {
@@ -1023,7 +1041,10 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
           : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>Change…</button>}</td>
         {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
         {/* ENROLMENT-UNIT-STATUS (owner, 2026-12-02): the unit's assessment status, the days SLIT delivered to the student, and its AVETMISS status */}
-        <td className="px-3 py-2 text-xs" data-testid="unit-assessment-status">{unitStatus[u.unitId]?.assessment ?? "—"}</td>
+        <td className="px-3 py-2 text-xs" data-testid="unit-assessment-status">{unitAssessment[u.unitId]
+          // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value.
+          ? <button type="button" className="text-left font-semibold text-primary-700 hover:underline" title={`Open ${unitAssessment[u.unitId].title}`} onClick={() => setOpenAssessment(unitAssessment[u.unitId])} data-testid="unit-assessment-open">{unitStatus[u.unitId]?.assessment ?? "Open"}</button>
+          : unitStatus[u.unitId]?.assessment ?? "—"}</td>
         {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
         <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums" data-testid="unit-days-delivered">{unitStatus[u.unitId] ? <>{unitStatus[u.unitId].deliveredDays} day{unitStatus[u.unitId].deliveredDays === 1 ? "" : "s"}
           <div className="text-foreground-500">{hrs(unitStatus[u.unitId].deliveredHours)}{unitStatus[u.unitId].neededHours ? ` of ${hrs(unitStatus[u.unitId].neededHours)}` : ""}</div></> : "—"}</td>
@@ -1039,6 +1060,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         </div></td></tr> : null}
 </Fragment>)}</tbody>
     </table></div>
+    {openAssessment ? <AssessmentPanel id={openAssessment.id} name={openAssessment.title} tab="assignments" onClose={() => setOpenAssessment(null)} /> : null}
     {away ? <div className={`border-t border-background-200 px-3 py-2 text-sm ${ended ? "bg-background-100 text-foreground-800" : "bg-red-50 text-red-900"}`} role="status" data-testid="enrolment-status-banner">
       <b className="capitalize">{status}</b>{openPause ? <> since {fmtD(openPause.start)} · {openPause.expectedReturn ? `expected back ${fmtD(openPause.expectedReturn)}` : "no return date yet"}{openPause.reason ? ` · ${openPause.reason}` : ""}</> : null}
       {ended ? ". The remaining units are not attended." : ". Classes in this time are missed: each unit below shows what was missed; use Move to batch… or Catch up missed hours… to place it again."}

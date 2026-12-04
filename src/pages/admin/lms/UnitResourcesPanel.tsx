@@ -1,7 +1,8 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { asmAdmin, type AssessmentRow } from "@/pages/admin/lib/assessments";
+import { asmAdmin, type AssessmentDetail, type AssessmentRow } from "@/pages/admin/lib/assessments";
+import AssessmentPanel from "@/pages/admin/assessments/AssessmentPanel";
+import NewAssessmentDialog from "@/pages/admin/assessments/NewAssessmentDialog";
 import { accessLabels, bulkAdmin, categories, categoryLabel, categoryTitle, downloadResource, listResources, splitCategoryTitle, type BulkPolicy, type Category, type Resource } from "@/pages/admin/lib/bulkResources";
 
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -66,6 +67,18 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const [selected, setSelected] = useState<Category>("learning");
   const [resources, setResources] = useState<Resource[] | null>(null);
   const [assessments, setAssessments] = useState<AssessmentRow[]>([]);
+  // UNIT-ASSESSMENTS (owner 2026-12-04: "it shows 0 files even when the unit has an assessment with an uploaded PDF workbook"): the unit's
+  // assessments (draft or published) are listed under Assessments with their status, workbook PDF and question count, and open in the drawer.
+  // rule-policy: technical unit-assessments 2026-12-04 owner (UNIT-ASSESSMENTS): the unit's assessments listed with its resources; no configurable value.
+  const [workbooks, setWorkbooks] = useState<Record<string, { hasTemplate: boolean; questions: number } | null>>({});
+  const [openAssessment, setOpenAssessment] = useState<string | null>(null);
+  const [creatingAssessment, setCreatingAssessment] = useState(false);
+  const loadAssessments = useCallback(async () => {
+    const rows = (await asmAdmin<AssessmentRow[]>("assessment_list", { courseId, includeArchived: false })).filter(row => row.unitId === unitId);
+    setAssessments(rows);
+    const details = await Promise.all(rows.map(row => asmAdmin<AssessmentDetail>("assessment_get", { id: row.id }).then(d => [row.id, d.editing ? { hasTemplate: d.editing.hasTemplate, questions: d.editing.questions } : null] as const).catch(() => [row.id, null] as const)));
+    setWorkbooks(Object.fromEntries(details));
+  }, [courseId, unitId]);
   const [policy, setPolicy] = useState<BulkPolicy | null>(null);
   const [publishing, setPublishing] = useState<Resource | null>(null);
   const [checked, setChecked] = useState(false);
@@ -79,9 +92,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   useEffect(() => {
     if (!canManage) return;
     void bulkAdmin<BulkPolicy>("policy").then(setPolicy).catch(() => setPolicy(null));
-    void asmAdmin<AssessmentRow[]>("assessment_list", { courseId, includeArchived: false })
-      .then(rows => setAssessments(rows.filter(row => row.unitId === unitId))).catch(handleError);
-  }, [canManage, courseId, unitId]);
+  }, [canManage]);
+  useEffect(() => { void loadAssessments().catch(handleError); }, [loadAssessments]);
 
   const act = async (action: string, data: Record<string, unknown>) => {
     setBusy(true); setError("");
@@ -97,8 +109,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       if (!result.id) throw new Error("No assessment was created.");
       created = result.id;
       await bulkAdmin("link", { id: resource.id, assessmentId: created });
-      const list = await asmAdmin<AssessmentRow[]>("assessment_list", { courseId, includeArchived: false });
-      setAssessments(list.filter(row => row.unitId === unitId));
+      await loadAssessments();
       await load();
     } catch (e) { handleError(created ? new Error(`Draft assessment ${created} was created. Link it through the assessment picker.`) : e); }
     finally { setBusy(false); }
@@ -107,7 +118,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const shown = resources?.filter(r => r.category === selected);
   const docsIn = (category: Category) => (docs ?? []).filter(doc => splitCategoryTitle(doc.title, policy).category === category);
   const shownDocs = docsIn(selected);
-  const countIn = (category: Category) => (resources?.filter(resource => resource.category === category).length ?? 0) + docsIn(category).length;
+  const countIn = (category: Category) => (resources?.filter(resource => resource.category === category).length ?? 0) + docsIn(category).length + (category === "assessment" ? assessments.length : 0);
   return <section className="space-y-3" aria-label="Unit resources">
     {canManage && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
       onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const files = Array.from(event.dataTransfer.files); if (files.length) onBulk(files); }}>
@@ -144,6 +155,31 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       {onAddContent && selected === "learning" && <button type="button" className={button} onClick={onAddContent}>+ Add learning content</button>}
     </header>
     {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p>}
+    {selected === "assessment" && <div className="space-y-2" data-testid="unit-assessments">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold text-foreground-800">Assessments of this unit</h4>
+        {canManage && <button type="button" className={button} onClick={() => setCreatingAssessment(true)} data-testid="unit-assessment-create">+ Create assessment</button>}
+      </div>
+      {assessments.length === 0 ? <p className="rounded-lg border border-dashed border-background-300 p-3 text-sm text-foreground-600">No assessment for this unit yet.</p>
+        : <ul className="divide-y divide-background-200 rounded-lg border border-background-200">{assessments.map(a => {
+          const w = workbooks[a.id];
+          // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value.
+          const status = a.currentVersionStatus === "published" ? `Published v${a.currentVersionNo}${a.hasDraft ? " · draft in progress" : ""}` : "Draft";
+          return <li key={a.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm" data-testid="unit-assessment-row">
+            {/* // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value. */}
+            <button type="button" className="min-w-0 flex-1 text-left font-semibold text-primary-800 hover:underline dark:text-primary-300" onClick={() => setOpenAssessment(a.id)}>{a.title}</button>
+            <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${a.currentVersionStatus === "published" ? "bg-green-100 text-green-900" : "bg-primary-50 text-primary-800"}`}>{status}</span>
+            <span className="text-xs text-foreground-600">{w === undefined ? "…" : w?.hasTemplate ? <><i className="ri-file-pdf-2-line" aria-hidden="true" /> Workbook PDF · {w.questions} question{w.questions === 1 ? "" : "s"}</> : "No workbook PDF yet"}</span>
+            <button type="button" className={button} onClick={() => setOpenAssessment(a.id)}>Open</button>
+          </li>;
+        })}</ul>}
+    </div>}
+    {openAssessment && <AssessmentPanel id={openAssessment} name={assessments.find(a => a.id === openAssessment)?.title}
+      prev={(() => { const i = assessments.findIndex(a => a.id === openAssessment); return i > 0 ? { id: assessments[i - 1].id, name: assessments[i - 1].title } : null; })()}
+      next={(() => { const i = assessments.findIndex(a => a.id === openAssessment); return i >= 0 && i < assessments.length - 1 ? { id: assessments[i + 1].id, name: assessments[i + 1].title } : null; })()}
+      onPick={setOpenAssessment} onClose={() => { setOpenAssessment(null); void loadAssessments().catch(handleError); }} />}
+    {creatingAssessment && <NewAssessmentDialog courseId={courseId} unitId={unitId} onClose={() => setCreatingAssessment(false)}
+      onSaved={id => { setCreatingAssessment(false); void loadAssessments().catch(handleError); setOpenAssessment(id); }} />}
     {!shown && !docs ? <LoadingState variant="list" rows={4} label="Loading resources" /> : !shown?.length && !shownDocs.length ?
       <p className="rounded-lg border border-dashed border-background-300 p-4 text-sm text-foreground-600">No resources in this category.</p> :
       <div className="overflow-x-auto rounded-lg border border-background-200">
@@ -209,7 +245,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
                   {assessments.map(a => <option value={a.id} key={a.id}>{a.title}</option>)}
                 </SearchableSelect>
                 {resource.assessment_id
-                  ? <Link className="text-primary-800 dark:text-primary-300 underline" to={`/admin/assessments/${resource.assessment_id}`}>Open assessment</Link>
+                  ? <button type="button" className="text-primary-800 dark:text-primary-300 underline" onClick={() => setOpenAssessment(resource.assessment_id!)}>Open assessment</button>
                   : <button type="button" className={button} disabled={busy} onClick={() => void createAssessment(resource)}>Create assessment draft</button>}
               </>}
             </div>}

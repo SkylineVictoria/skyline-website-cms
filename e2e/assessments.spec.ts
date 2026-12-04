@@ -206,9 +206,18 @@ async function createFromUnit(page: Page, course: string, unit: string): Promise
   await dialog.getByTestId("new-assessment-next").click();
   await expect(dialog.getByTestId("new-assessment-dates")).toBeVisible();
   await dialog.getByTestId("create-assessment").click();
-  await page.waitForURL(/\/admin\/assessments\/[0-9a-f-]{36}/);
-  const url = page.url().replace(/[?#].*$/, "");
-  return { url, id: url.split("/").pop()! };
+  const id = await openedAssessment(page);
+  return { url: `/admin/assessments/${id}`, id };
+}
+
+/**
+ * ASSESSMENT-PANEL (2026-12-04): the assessment that just opened, in the drawer over the list (?assessment=<id>) or at its own address
+ * (/admin/assessments/<id>, which opens the same drawer). not: wait for another one than this (a copy).
+ */
+async function openedAssessment(page: Page, not = ""): Promise<string> {
+  const idOf = (u: URL) => u.searchParams.get("assessment") ?? /\/admin\/assessments\/([0-9a-f-]{36})/.exec(u.pathname)?.[1] ?? "";
+  await page.waitForURL((u) => { const id = idOf(u); return Boolean(id) && id !== not; }, { timeout: 30_000 });
+  return idOf(new URL(page.url()));
 }
 
 /** ASM-QUAL-ASSIGN: a student's own assignment of an assessment (one per student, from their Qualification). */
@@ -367,8 +376,7 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   await dialog.getByTestId("new-assessment-next").click(); // ASM-QUAL-ASSIGN: who gets it and on which dates, for review
   await expect(dialog.getByTestId("new-assessment-dates")).toBeVisible();
   await dialog.getByTestId("create-assessment").click();
-  await page.waitForURL(/\/admin\/assessments\/[0-9a-f-]{36}\?tab=pdf/);
-  const first = page.url().replace(/[?#].*$/, "").split("/").pop()!;
+  const first = await openedAssessment(page);
   // the workbook is already attached: read on the PDF template tab without choosing it again, no unit question
   await expect(page.getByTestId("pdf-template-summary")).toContainText("14 questions", { timeout: 90_000 });
   await expect(page.getByTestId("pdf-template-save")).toBeEnabled({ timeout: 30_000 });
@@ -398,8 +406,7 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   await expect(selectOf(dialog.getByRole("combobox", { name: "Unit" }))).toHaveValue(unitId); // the unit it was opened from
   await dialog.getByTestId("new-assessment-next").click();
   await dialog.getByTestId("create-assessment").click();
-  await page.waitForURL(/\/admin\/assessments\/[0-9a-f-]{36}/);
-  const second = page.url().replace(/[?#].*$/, "").split("/").pop()!;
+  const second = await openedAssessment(page);
   await expect(page.getByTestId("unit-mismatch")).toContainText("but you selected E2EU1", { timeout: 90_000 });
   await expect(page.getByTestId("pdf-template-save")).toBeDisabled();
   await page.getByTestId("unit-keep-reason").fill("E2E: upload-first from a unit, kept on purpose");
@@ -1233,8 +1240,7 @@ test("PDF-WORKBOOK copy assessment: the copy has its own workbook file, the fiel
   await expect(page.getByTestId("status-badge")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: "Copy assessment" }).click();
-  await page.waitForURL((u) => /\/admin\/assessments\/[0-9a-f-]{36}/.test(u.pathname) && !u.pathname.includes(assessment), { timeout: 30_000 });
-  const copy = page.url().replace(/[?#].*$/, "").split("/").pop()!;
+  const copy = await openedAssessment(page, assessment);
   await expect(page.getByTestId("pdf-template-summary")).toContainText("54 pages · 14 questions", { timeout: 60_000 }); // drawn from the copied file
   expect(sql(`select title from public.asm_assessments where id = '${copy}'`)).toMatch(/^Copy of /);
   expect(sql(`select (v.template->'pdf'->>'path' like '${copy}/%')::text || ':' || jsonb_array_length(v.template->'fields') || ':' || (select count(*) from public.asm_unit_mappings m where m.version_id = v.id)
@@ -1594,4 +1600,76 @@ test("PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click a
   await expect(page.getByTestId("pdf-template-ai")).toContainText("by this layout's saved profile; no AI needed", { timeout: 120_000 });
   expect(sql(`select count(*) from public.asm_ai_usage where assessment_id = '${id}'`)).toBe("7");
   sql(`delete from public.asm_assessments where id = '${id}'`);
+});
+
+// ASSESSMENT-PANEL (owner 2026-12-04): an assessment opens in a drawer like the student drawer, from the Assessments list, from
+// LMS › Units › the unit › Resources and from the student drawer's units; Back closes it; Previous / Next skip archived assessments;
+// the old address /admin/assessments/<id>?tab=... opens the same drawer on that tab. Drafts open too.
+test("ASSESSMENT-PANEL the assessment drawer from Assessments, Units and the student drawer; Back closes it; Previous / Next skip archived", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signInAsAdmin(page, admin.email);
+  const made = [await createFromUnit(page, courseId, unitId), await createFromUnit(page, courseId, unitId), await createFromUnit(page, courseId, unitId)];
+  const [a, b, c] = made.map((m) => m.id);
+  // the list is newest first: C, B (archived), A, so B sits between the other two
+  made.forEach((m, i) => sql(`update public.asm_assessments set title = 'ZZ Panel ${"ABC"[i]} ${RUN}'${i === 1 ? ", archived_at = now()" : ""} where id = '${m.id}'`));
+  const idOf = () => new URL(page.url()).searchParams.get("assessment");
+
+  // the list (archived shown): Next from the one before the archived B goes past B
+  await page.goto("/admin/assessments");
+  await page.getByPlaceholder("Search title or code").fill(`ZZ Panel`);
+  await page.getByText("Show archived").click();
+  const titles = page.getByTestId("library-open");
+  await expect(titles.filter({ hasText: `ZZ Panel B ${RUN}` })).toHaveCount(1);
+  const order = (await titles.allInnerTexts()).map((t) => new RegExp(`ZZ Panel ([ABC]) ${RUN}`).exec(t)?.[1]).filter((x): x is string => Boolean(x));
+  const ids: Record<string, string> = { A: a, B: b, C: c };
+  const before = order[order.indexOf("B") - 1] ?? order[order.indexOf("B") + 1];
+  const after = order[order.indexOf("B") + 1] ?? order[order.indexOf("B") - 1];
+  await titles.filter({ hasText: `ZZ Panel ${before} ${RUN}` }).click();
+  await expect(page.getByTestId("assessment-panel")).toBeVisible();
+  expect(idOf()).toBe(ids[before]);
+  await expect(page.getByTestId("status-badge")).toHaveText("Draft", { timeout: 30_000 }); // drafts open too
+  await page.getByTestId(order.indexOf("B") > order.indexOf(before) ? "assessment-panel-next" : "assessment-panel-prev").click();
+  await expect.poll(idOf).toBe(ids[after]); // the archived B is skipped
+  await expect(page.getByTestId("assessment-panel")).toContainText(`ZZ Panel ${after} ${RUN}`);
+  await shot(page, "assessment-drawer-from-assessments");
+  await page.goBack(); // the browser's Back closes the drawer
+  await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
+  expect(idOf()).toBeNull();
+  await expect(page).toHaveURL(/\/admin\/assessments(\?|$)/);
+
+  // the old address opens the list with the drawer on that tab; the close arrow closes it
+  await page.goto(`/admin/assessments/${a}?tab=settings`);
+  await expect(page.getByTestId("assessment-panel")).toBeVisible();
+  await expect.poll(() => new URL(page.url()).search).toContain(`assessment=${a}`);
+  expect(new URL(page.url()).searchParams.get("atab")).toBe("settings");
+  await page.getByTestId("assessment-panel-close").click();
+  await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
+
+  // LMS › Units › the unit › Resources: the unit's assessments (draft or published), open in the drawer; + Create assessment
+  await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}`);
+  await page.getByRole("button", { name: /^Assessments [0-9]+ files?$/ }).click({ timeout: 30_000 });
+  await expect(page.getByTestId("unit-assessments")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("unit-assessment-create")).toBeVisible();
+  const row = page.getByTestId("unit-assessment-row").filter({ hasText: `ZZ Panel A ${RUN}` });
+  await expect(row).toContainText("Draft");
+  await expect(page.getByTestId("unit-assessment-row").filter({ hasText: `ZZ Panel B ${RUN}` })).toHaveCount(0); // archived: not listed
+  await row.getByRole("button", { name: `ZZ Panel A ${RUN}` }).click();
+  await expect(page.getByTestId("assessment-panel")).toBeVisible();
+  await expect(page.getByTestId("assessment-panel")).toContainText(`ZZ Panel A ${RUN}`);
+  await shot(page, "assessment-drawer-from-units");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
+
+  // the student drawer's units: the Assessment column opens the drawer (Assignments tab)
+  const enrolment = sql(`select id from public.intake_enrolments where student_id = '${student.student}' and course_id = '${courseId}' order by enrolled_on desc nulls last limit 1`);
+  await page.goto(`/admin/students/${student.student}?enrolment=${enrolment}&tab=units`);
+  const open = page.getByTestId("unit-assessment-open").first();
+  await expect(open).toBeVisible({ timeout: 30_000 });
+  await open.click();
+  await expect(page.getByTestId("assessment-panel")).toBeVisible();
+  await expect(page.getByTestId("qual-assignments").or(page.getByText("No students yet"))).toBeVisible({ timeout: 30_000 });
+  await shot(page, "assessment-drawer-from-student");
+  await page.getByTestId("assessment-panel-close").click();
+  await expect(page.getByTestId("assessment-panel")).toHaveCount(0);
+  for (const id of [a, b, c]) sql(`delete from public.asm_assessments where id = '${id}'`);
 });

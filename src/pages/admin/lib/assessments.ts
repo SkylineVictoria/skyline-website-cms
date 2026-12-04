@@ -94,7 +94,7 @@ export function attemptsRange(): { minimum: number; maximum: number } {
 /** A student whose Qualification includes the assessment's unit, with their dates and where the dates come from. */
 export interface QualRow {
   studentId: string; name: string; email: string | null; intake: string | null; studyLoad: "coe" | "voe" | string | null;
-  unitStart: string | null; unitEnd: string | null; source: "unit" | "master" | "none"; inQualification: boolean;
+  unitStart: string | null; unitEnd: string | null; source: "placement" | "unit" | "master" | "none"; inQualification: boolean;
   competentElsewhere: { qualificationId: string | null; intakeId: string | null; intake: string | null; outcome: string; endDate: string | null; attemptId: string | null } | null;
   assignmentId: string | null; opensAt: string | null; dueAt: string | null; lateUntil: string | null;
   override: boolean; overrideReason: string | null; excluded: boolean; excludedReason: string | null;
@@ -132,6 +132,8 @@ export const qualList = (assessmentId: string) => rpc<QualRow[]>("asm_qual_list"
 // rule-policy: technical asm-qual-assign ASM-QUAL-ASSIGN (owner 2026-12-02): assessments assigned per student from the Qualification; fixed, no configurable value.
 export const qualOverride = (d: { assessmentId: string; studentId: string; availableFrom: string; dueAt: string; reason: string }) => rpc<unknown>("asm_qual_override", { p_data: d });
 export const qualExclude = (d: { assessmentId: string; studentId: string; excluded: boolean; reason?: string }) => rpc<unknown>("asm_qual_exclude", { p_data: d });
+// rule-policy: technical asm-dates-placement ASM-DATES-PLACEMENT (owner 2026-12-04): clearing an override needs a reason and is logged; no configurable value.
+export const qualOverrideClear = (d: { assessmentId: string; studentId: string; reason: string }) => rpc<{ ok: boolean; source: string; availableFrom: string; dueAt: string }>("asm_qual_override_clear", { p_data: d });
 export const qualPreview = (unitId: string) => rpc<QualPreviewRow[]>("asm_qual_preview", { p_unit: unitId });
 export const qualAssessors = (assessmentId: string) => rpc<{ staffId: string; name: string }[]>("asm_qual_assessors", { p_assessment: assessmentId });
 export const qualAssessorsSet = (assessmentId: string, staffIds: string[]) => rpc<{ assessors: { staffId: string; name: string }[] }>("asm_qual_assessors_set", { p_assessment: assessmentId, p_staff: staffIds });

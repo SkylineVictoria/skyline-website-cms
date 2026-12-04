@@ -97,7 +97,6 @@ import StaffPortalLayout, { StaffBookingsPage, StaffCohortsPage, StaffDashboardP
 import StaffAssessmentsPage from "@/pages/staff/AssessmentsPage";
 import MarkingPage from "@/pages/staff/MarkingPage";
 import AssessmentsPage from "@/pages/admin/assessments/AssessmentsPage";
-import AssessmentDetailPage from "@/pages/admin/assessments/AssessmentDetailPage";
 import StudentAssessmentsPage from "@/pages/agency/assessments/page";
 import StudentAssessmentPage from "@/pages/agency/assessments/detail/page";
 import StudentLearningPage from "@/pages/agency/learning/page";
@@ -328,7 +327,8 @@ const routes: RouteObject[] = [
           { path: "batches/:id", element: <OldBatchRedirect /> },
           // Assessment Management (ASM-01): library, builder, mapping, assignments, submissions, outcomes, reports, settings, audit.
           { path: "assessments", element: <RequireAdmin><AssessmentsPage /></RequireAdmin> },
-          { path: "assessments/:id", element: <RequireAdmin><AssessmentDetailPage /></RequireAdmin> },
+          // ASSESSMENT-PANEL (owner 2026-12-04): a direct link opens the list with the assessment drawer on top
+          { path: "assessments/:id", element: <RequireAdmin><AssessmentsPage /></RequireAdmin> },
           // HRMS (time & attendance, leave, pay schedules, public holidays, Xero export).
           { path: "staff/timesheets", element: <RequireAdmin><TimesheetsPage /></RequireAdmin> },
           { path: "staff/leave", element: <RequireAdmin><LeaveAdminPage /></RequireAdmin> },

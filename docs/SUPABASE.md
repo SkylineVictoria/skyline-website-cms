@@ -1696,6 +1696,12 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - Admin: `asm_qual_list`, `asm_qual_override`, `asm_qual_exclude`, `asm_qual_assessors` / `_set`, `asm_qual_preview(unit)`; students: `asm_student_assignment_for` (old link -> own row). `asm_qual_convert(apply)`: dry run (Admin) / apply (release role only; moves attempts with `asm.converting`).
 - The result-notice catch-up and the conversion are audited as system (actor-less audit rows are system actions only).
 
+## Assessment dates follow the placement (ASM-DATES-PLACEMENT, 20261204220000, lab only, not released)
+- `student_unit_placement(enrolment, unit)`: the active placement's batch week (the student drawer's dates). `enrolment_full_calendar` reads it (anchor patch); so do `asm_qual_students_for_unit` (source order placement -> unit row -> intake / course CoE-VoE master calendar -> none, source `placement` allowed on `asm_assignments.dates_source`) and the unit-row sync.
+- Statement triggers: `zz_asm_dates_follow_batch` on `intake_batch_units` (`batch_unit_dates_follow`) and `zz_asm_follow_allocation_ins` / `_upd` on `batch_allocations` (`batch_allocation_asm_follow`) re-sync only the changed week's unit and its students.
+- Unit row (NAT00120) follows a week's date change only with no outcome, dates still the week's old dates, old start >= today (Melbourne), not in `avetmiss_report_locks`; `preserve_allocation` allows exactly that move through `skyline.batch_date_follow`. History: `avetmiss_unit_date_changes`; audit AVM-DATES-001. aXcelerate-linked students: no row created or changed.
+- `asm_qual_sync`: GUC `asm.qual_notify = off` makes it quiet (the migration's one-off catch-up); a date change sends no "New assessment", only `asm_qual_dates_notice` (once per student per change via `asm_notify_once`, through the testing-mode hold). `asm_qual_override_clear(p_data)` (Admin / RTO Manager, reason, logged `student_dates_override_cleared`). `asm_qual_preview` counts placement students as own dates.
+
 ## Hosted e2e fixes (20261203170000-20261203173000, released 2026-12-03)
 - 20261203170000_regular_guard_unit_batch_fix: regular_master_guard reads unit_batch_id through to_jsonb (the trigger also runs on intake_batch_units, which has no such column).
 - 20261203171000_asm_override_late_grace: public.asm_late_grace_days(assessment) (the assessment's grace days, 0-90, default 0); asm_student_dates_override uses it for from_qualification assignments.

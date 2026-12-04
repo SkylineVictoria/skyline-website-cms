@@ -73,7 +73,8 @@ export function PageHeading({
           <p className="font-label text-xs font-semibold uppercase tracking-wide text-primary-600">{eyebrow}</p>
         ) : null}
         <h1 className="mt-1 font-heading text-2xl font-bold text-foreground-950 md:text-3xl">{title}</h1>
-        {description ? <p className="mt-2 max-w-2xl text-sm leading-relaxed text-foreground-600">{description}</p> : null}
+        {/* on a phone the title is enough: the description shows from tablet width up */}
+        {description ? <p className="mt-2 hidden max-w-2xl text-sm leading-relaxed text-foreground-600 sm:block">{description}</p> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </header>

@@ -77,8 +77,10 @@ function MyQualification() {
             <div key={q.id} className="space-y-3">
             {/* // rule-policy: technical deferral-on-top 2026-12-04 owner (DEFERRAL-ON-TOP): layout order only; no configurable value. */}
             {/* DEFERRAL-ON-TOP (owner, 2026-12-04: "it should be on top"): the deferral answer and course documents above the enrolment view. */}
-            <section className="rounded-card border border-background-200 bg-background-50 p-4 sm:p-5">
-              <h2 className="font-heading text-sm font-semibold text-foreground-900">Deferral and course documents</h2>
+            {/* MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "my application seems clutter fix ui"): this card only when it has something to say */}
+            {/* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value. */}
+            {q.documents.length || paused || latest?.status === "pending" || latest?.status === "rejected" || (latest?.status === "approved" && q.status === "deferred") ? <section className="rounded-card border border-background-200 bg-background-50 p-4 sm:p-5">
+              <h2 className="font-heading text-sm font-semibold text-foreground-900">{q.documents.length ? "Your documents and requests" : "Your requests"}</h2>
               {latest?.status === "pending" ? <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="my-deferral-pending">
                 <i className="ri-time-line mr-1" aria-hidden="true" />Deferral requested on {formatQualificationDate(latest.requestedAt.slice(0, 10))}: {formatQualificationDate(latest.effectiveOn)} to {formatQualificationDate(latest.resumeDate)}. Waiting for approval.</p>
                 : latest?.status === "rejected" ? <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
@@ -114,8 +116,8 @@ function MyQualification() {
                     </li>
                   ))}
                 </ul>
-              ) : <p className="mt-3 text-xs text-foreground-500">No documents yet.</p>}
-            </section>
+              ) : null}
+            </section> : null}
             {/* // rule-policy: technical deferral-on-top 2026-12-04 owner (DEFERRAL-ON-TOP): layout order only; no configurable value. */}
             {/* PORTAL-MY-QUALIFICATION (owner, 2026-12-04): the admin's enrolment view, read-only (header, Units / Details / Fees). */}
             {/* // rule-policy: technical deferral-on-top 2026-12-04 owner (DEFERRAL-ON-TOP): layout order only; no configurable value. */}

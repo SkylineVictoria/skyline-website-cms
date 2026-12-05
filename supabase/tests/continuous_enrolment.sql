@@ -1518,6 +1518,79 @@ begin
    and not has_function_privilege('authenticated', 'public.axcelerate_course_week_sessions(text, text, boolean)', 'execute'));
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axweeks', 'scenario ran', false, sqlerrm);
 end $axweeks$;
+-- IMPORT-CALENDARS-BEFORE-SETUP + IMPORT-CALENDARS-2Y (20261205180000): a requested course gets its master calendars from the class before
+-- the setup check (the class still waits for the setup); only 2 years ahead are built, and the daily extend adds the next cycle.
+do $axcal2$
+declare c text := 'zz-ce-axcal2'; c3 text := 'zz-ce-axcal3'; v_conn uuid; v_run uuid; r jsonb; units jsonb := '[]'; rec jsonb; i integer;
+  v_first date := current_date - 100; v_ahead date := (public.course_intake_today() + interval '24 months')::date; n integer; m record; v_stamp timestamptz;
+  a1 uuid := 'ce000000-0000-0000-0000-0000000000a1';
+begin
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn, 'page', array['classes'], 'done') returning id into v_run;
+ insert into public.cms_permissions(user_id, permission) values (a1, 'axcelerate.import') on conflict do nothing;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXCAL2', 'ZZ CE calendars before setup', 'Draft'), (c3, c3, 'ZZAXCAL3', 'ZZ CE not requested', 'Draft');
+ -- six units of 8 weeks each, the class started 100 days ago (aXcelerate's dates)
+ for i in 1..6 loop
+  insert into public.cms_course_units(id, course_id, code, name, is_active) values (c || '-u' || i, c, 'ZZAX2U' || i, 'ZZ unit ' || i, true),
+   (c3 || '-u' || i, c3, 'ZZAX3U' || i, 'ZZ unit ' || i, true);
+  units := units || jsonb_build_object('unitId', c || '-u' || i, 'start', to_char(v_first + (i - 1) * 56, 'YYYY-MM-DD') || ' 00:00',
+                                       'end', to_char(v_first + i * 56 - 1, 'YYYY-MM-DD') || ' 00:00', 'order', i);
+ end loop;
+ rec := jsonb_build_object('INSTANCEID', '990779', 'NAME', 'ZZ CAL2 class_CoE', 'STARTDATE', to_char(v_first, 'YYYY-MM-DD') || ' 00:00',
+                           'FINISHDATE', to_char(v_first + 6 * 56 - 1, 'YYYY-MM-DD') || ' 00:00');
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', '990779', 'public.cms_courses', c),
+  (v_conn, 'course', '990780', 'public.cms_courses', c3);
+ perform set_config('request.jwt.claims', json_build_object('sub', a1, 'role', 'authenticated')::text, true);
+ -- a course nobody asked for: the class waits for the setup and nothing is built (unchanged rule)
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec || jsonb_build_object('INSTANCEID', '990780'), c3,
+   (select jsonb_agg(x || jsonb_build_object('unitId', replace(x->>'unitId', c, c3))) from jsonb_array_elements(units) x), null, null);
+ perform pg_temp.chk('axcal2', 'a course nobody asked for: the class is skipped and no calendar is built',
+  r->>'action' = 'skipped' and not exists (select 1 from public.course_coe_units where course_id = c3) and not exists (select 1 from public.course_voe_units where course_id = c3), r::text);
+ -- the admin asks for the master calendars: the class import builds both before the setup check
+ perform public.axcelerate_calendar_request(c);
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec, c, units, null, null);
+ perform pg_temp.chk('axcal2', 'requested: the class is still skipped (the setup is not finished) and says what is missing',
+  r->>'action' = 'skipped' and r->>'reason' like 'The course setup is not finished: Save the CoE batch week%Its students wait%' and (r->'calendars'->>'coe')::boolean and (r->'calendars'->>'voe')::boolean, r::text);
+ select count(*) filter (where k = 'coe') as coe, count(*) filter (where k = 'voe') as voe, max(cy) filter (where k = 'coe') as cyc, max(e) filter (where k = 'coe') as e
+   into m from (select 'coe' k, cycle cy, end_date e from public.course_coe_units where course_id = c union all select 'voe', cycle, end_date from public.course_voe_units where course_id = c) z;
+ -- 2 cycles before aXcelerate's class (to 24 months back), its class, and 2 more to reach 2 years ahead: 5 cycles of 6 units
+ perform pg_temp.chk('axcal2', 'the CoE master and the VoE calendar are built: 5 cycles of 6 units each, 2 years ahead and no more',
+  m.coe = 30 and m.voe = 30 and m.cyc = 5 and m.e >= v_ahead and m.e < v_ahead + 336
+  and (select cycles_planned from public.course_coe_timetables where course_id = c) = 5 and (select cycles_planned from public.course_voe_calendars where course_id = c) = 5,
+  m::text);
+ perform pg_temp.chk('axcal2', 'aXcelerate''s class keeps its own unit dates (cycle 3)',
+  (select min(start_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first
+  and (select max(end_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first + 6 * 56 - 1);
+ -- the VoE class of the same course: the calendars exist, nothing is overwritten
+ select updated_at into v_stamp from public.course_coe_timetables where course_id = c;
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec || jsonb_build_object('INSTANCEID', '990781', 'NAME', 'ZZ CAL2 class_VoE'), c, units, null, null);
+ perform pg_temp.chk('axcal2', 'a second class leaves the built calendars as they are',
+  r->>'action' = 'skipped' and (select updated_at from public.course_coe_timetables where course_id = c) = v_stamp
+  and (select count(*) from public.course_coe_units where course_id = c) = 30, r::text);
+ perform set_config('request.jwt.claims', '', true);
+ -- the daily extend: time passes (the last cycle is gone, so less than 2 years are covered): the next cycle follows the last one
+ delete from public.course_coe_units where course_id = c and cycle = 5; delete from public.course_voe_units where course_id = c and cycle = 5;
+ update public.course_voe_units set rates = array[15]::numeric[] where course_id = c and cycle = 4;
+ n := public.axcelerate_calendars_extend(c);
+ perform pg_temp.chk('axcal2', 'extend adds the next cycle to the CoE master and the VoE calendar, back to 2 years ahead',
+  n = 2 and (select max(cycle) from public.course_coe_units where course_id = c) = 5 and (select count(*) from public.course_voe_units where course_id = c and cycle = 5) = 6
+  and (select max(end_date) from public.course_coe_units where course_id = c) >= v_ahead, n::text);
+ perform pg_temp.chk('axcal2', 'the new cycle starts the day after the last one ends, same units, order and lengths, VoE rates kept',
+  (select min(start_date) from public.course_coe_units where course_id = c and cycle = 5) = (select max(end_date) from public.course_coe_units where course_id = c and cycle = 4) + 1
+  and not exists (select 1 from public.course_coe_units a join public.course_coe_units b on b.course_id = a.course_id and b.unit_id = a.unit_id and b.cycle = 5
+                   where a.course_id = c and a.cycle = 4 and (b.sort <> a.sort or b.end_date - b.start_date <> a.end_date - a.start_date))
+  and not exists (select 1 from public.course_voe_units where course_id = c and cycle = 5 and rates <> array[15]::numeric[])
+  and (select cycles_planned from public.course_coe_timetables where course_id = c) = 5);
+ n := public.axcelerate_calendars_extend(c);
+ perform pg_temp.chk('axcal2', 'extend again: nothing to add while 2 years are covered', n = 0, n::text);
+ -- a calendar made in Skyline (no import master) is never extended
+ n := public.axcelerate_calendars_extend(null);
+ perform pg_temp.chk('axcal2', 'a calendar made in Skyline is not extended',
+  (select count(*) from public.course_coe_units where course_id = 'zz-ce-axcal') = 1 and (select count(*) from public.course_voe_units where course_id = 'zz-ce-axcal') = 1);
+ perform pg_temp.chk('axcal2', 'the daily job is scheduled', exists (select 1 from cron.job where jobname = 'axcelerate-calendars-extend' and command like '%axcelerate_calendars_extend()%'));
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal2', 'scenario ran', false, sqlerrm);
+end $axcal2$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

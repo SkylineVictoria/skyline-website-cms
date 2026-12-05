@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-05
 
+### AXCELERATE-STUDENT-LIST (owner: "I don't see students in the drop-down"; "active = can be imported, inactive = can't; click the problem to understand it; OK = allowed to import") - RELEASED 2026-12-05
+- Cause: the student list asked aXcelerate's /course/enrolments by course (ID) only; aXcelerate lists enrolments per class (instance), so the last four checks found 0 students (earlier 2).
+- Edge (commit A 966c3896): for "all students" (not changed-since), every class of each course (/course/instances, public and current false), then /course/enrolments by instanceID; the course-wide read stays. axcelerate-import 17 by MCP from clean main 966c3896 = origin/main (live 16 = recorded 16); files identical to main, OPTIONS 200, POST 401. Test: test-document-provider (students come from each class).
+- Frontend (commit B 6f483262): Import centre > Students: "Show" drop-down: Active, ready to import (n) / Inactive, needs a fix (n); Active rows show "OK, ready to import" with a tick box (up to 5 or 10, "Select next", "Import N selected"); Inactive rows show "Needs a fix" and "View problem and how to fix it", no tick box. "Import anyway" removed from this list.
+- Checks: type-check, lint, build, offline test:* (test:e2e needs a running app: NOT RUN), deno check, business rules, AVETMISS passed. No migration. Not yet seen with live aXcelerate data: press Check only.
+
 ### HANDOVER 2026-12-05 (IMPORT-COE-CAP-EXEMPT session, closed; read this first after /clear)
 - State: hosted 884 migrations, max 20261206020000 = repo (check-migration-sync PASS); live/main = the QUALIFICATION-CANCEL-RELEASE commit; no Edge Function or frontend change in this session.
 - Released today by this session (entries below): IMPORT-COE-CAP-EXEMPT + AXCELERATE-STALE-LINKS (20261205230000), AXCELERATE-FINAL-STATUS (20261206010000), QUALIFICATION-CANCEL-RELEASE (20261206020000, incl. the logged clean-up of SK00000195's BSB80120). Released by the other session: AXCELERATE-COURSE-SIDES (20261205210000), AXCELERATE-REACTIVATE-ON-HOLD (20261205220000), AXCELERATE-PICK-FIVE (axcelerate-import 16, frontend 813010ed).

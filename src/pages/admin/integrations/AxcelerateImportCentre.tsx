@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, Card, EmptyState, PageHeader, SectionTabs } from '@/pages/admin/components/ui';
 import AxcelerateImportButton from '@/components/axcelerate/AxcelerateImportButton';
 import AxcelerateRecordImport from '@/components/axcelerate/AxcelerateRecordImport';
+import AxcelerateCalendarImport from '@/components/axcelerate/AxcelerateCalendarImport';
 import {
   ALL_ENTITIES, cancelImport, continueAxcelerateImport, countsText, decideConflict, decideReview, ENTITY_LABEL, importOverview, resolveImportError, runAxcelerateImport,
   setImportPermission, surveyAxcelerate, undoSkip, useImportAllowed, type ImportOverview, type Survey,
@@ -79,6 +80,7 @@ export default function AxcelerateImportCentre() {
             <AxcelerateRecordImport kind="agents" label="Agents" onDone={() => void load()} />
             <AxcelerateRecordImport kind="students" label="Students and Qualifications" onDone={() => void load()} />
           </div>
+          <AxcelerateCalendarImport disabled={busy || !conn?.saved} onDone={() => void load()} />
           {survey && <div className="rounded border border-background-200 p-3" data-testid="axcelerate-survey-result">
             <p className="font-medium">In aXcelerate ({when(survey.at)}):</p>
             <ul className="mt-1 list-disc pl-5">

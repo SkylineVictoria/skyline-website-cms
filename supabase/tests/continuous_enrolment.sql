@@ -448,6 +448,22 @@ begin
      where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active') = bp || '@0,' || bq || '@20',
    (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
      where a.enrolment_id = (res->>'enrolmentId')::uuid and a.allocation_status = 'active'));
+  -- ENROL-SETS-ACTIVE (owner 2026-12-05): after Enrol in batch the screen sets the student's draft application to Active (Set to Active move, Admin)
+  t := null;
+  begin perform public.change_application_status(av, 'set_active', '{"notify": false}'::jsonb); exception when others then t := sqlerrm; end;
+  perform pg_temp.chk('enrol-sets-active', 'a Draft application is not set to Active (the student submits the wizard first): the screen warns, the enrolment stays',
+   t like '%submit the Student Application Wizard first%' and (select status from public.enrollment_applications where id = av) = 'draft'
+   and exists (select 1 from public.intake_enrolments e where e.student_id = sx2), t);
+  -- a submitted application (signed path, as the aXcelerate import does) becomes Active
+  perform set_config('portal.status_command', av::text, true); perform set_config('portal.signed_submit', av::text, true);
+  update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000a1' where id = av;
+  perform set_config('portal.status_command', '', true); perform set_config('portal.signed_submit', '', true);
+  t := null;
+  begin perform public.change_application_status(av, 'set_active', '{"notify": false, "note": "Enrolled in a batch (Enrol in batch)"}'::jsonb);
+  exception when others then t := sqlerrm; end;
+  perform pg_temp.chk('enrol-sets-active', 'Enrol in batch then Set to Active: a Submitted application is Active, with its history',
+   (select status from public.enrollment_applications where id = av) = 'active'
+   and exists (select 1 from public.enrollment_application_status_history h where h.application_id = av and h.new_status = 'active'), coalesce(t, (select status from public.enrollment_applications where id = av)));
   begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
   update public.cms_users set rto_manager = false where id = 'zz-ce-admin';
@@ -1289,6 +1305,47 @@ do $dra$ declare c text := 'zz-ce-dra'; i uuid; st uuid; e uuid; pid uuid; v_pu 
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform pg_temp.chk('deferral-return-alerts', 'scenario ran', false, sqlerrm);
 end $dra$;
+-- AXCELERATE-CALENDAR-IMPORT (20261205120000): a separate import of a course's master calendars (CoE and VoE): only courses linked to
+-- aXcelerate that miss one are offered; a request lets the class import build only the missing one (an existing one is never overwritten).
+do $axcal$
+declare c text := 'zz-ce-axcal'; v_conn uuid; r jsonb; l jsonb; u text;
+begin
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXCAL', 'ZZ CE calendar import', 'Draft');
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.cms_permissions(user_id, permission) values ('ce000000-0000-0000-0000-0000000000a1', 'axcelerate.import') on conflict do nothing;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ l := public.axcelerate_calendar_courses();
+ perform pg_temp.chk('axcal', 'a course not linked to aXcelerate is not offered', not exists (select 1 from jsonb_array_elements(l) x where x->>'courseId' = c));
+ begin r := public.axcelerate_calendar_request(c); perform pg_temp.chk('axcal', 'a course not linked to aXcelerate cannot be requested', false, r::text);
+ exception when others then perform pg_temp.chk('axcal', 'a course not linked to aXcelerate cannot be requested', sqlerrm like '%not linked to an aXcelerate course%', sqlerrm); end;
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', '990777', 'public.cms_courses', c);
+ l := public.axcelerate_calendar_courses();
+ perform pg_temp.chk('axcal', 'a linked course without master calendars is offered, with its aXcelerate id',
+  exists (select 1 from jsonb_array_elements(l) x where x->>'courseId' = c and x->>'axcelerateId' = '990777' and not (x->>'hasCoe')::boolean and not (x->>'hasVoe')::boolean), l::text);
+ perform pg_temp.chk('axcal', 'without a request the builder does not touch the course', not public.axcelerate_course_setup_allowed(c));
+ r := public.axcelerate_calendar_request(c);
+ perform pg_temp.chk('axcal', 'the request answers the aXcelerate id and asks both calendars (CoE and VoE)',
+  r->>'axcelerateId' = '990777' and public.axcelerate_course_setup_allowed(c) and public.axcelerate_course_calendars_chosen(c) = array['coe', 'voe'], r::text);
+ perform pg_temp.chk('axcal', 'the request is in the course''s activity', exists (select 1 from public.lms_audit_log a where a.action = 'axcelerate_calendar_requested' and a.entity_id = c));
+ update public.axcelerate_calendar_requests set requested_at = now() - interval '2 days' where course_id = c;
+ perform pg_temp.chk('axcal', 'a request is honoured for one day only', not public.axcelerate_course_setup_allowed(c));
+ -- a course that has both masters is not offered and cannot be requested (kept)
+ u := 'zz-ce-axcal-u1'; insert into public.cms_course_units(id, course_id, code, name, is_active) values (u, c, 'ZZAXU1', 'ZZ unit', true);
+ insert into public.course_coe_timetables(course_id, start_date) values (c, current_date); insert into public.course_voe_calendars(course_id, method, start_date) values (c, 'manual', current_date);
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values (c, 1, u, 1, 1, current_date, current_date + 6);
+ insert into public.course_voe_units(course_id, cycle, unit_id, sort, rates, start_date, end_date) values (c, 1, u, 1, array[20]::numeric[], current_date, current_date + 6);
+ l := public.axcelerate_calendar_courses();
+ perform pg_temp.chk('axcal', 'a course with both master calendars is not offered', not exists (select 1 from jsonb_array_elements(l) x where x->>'courseId' = c));
+ begin r := public.axcelerate_calendar_request(c); perform pg_temp.chk('axcal', 'a course with both master calendars cannot be requested (kept)', false, r::text);
+ exception when others then perform pg_temp.chk('axcal', 'a course with both master calendars cannot be requested (kept)', sqlerrm like '%already has its CoE and VoE%', sqlerrm); end;
+ -- without the aXcelerate import permission: refused
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ begin l := public.axcelerate_calendar_courses(); perform pg_temp.chk('axcal', 'without the aXcelerate permission the list is refused', false);
+ exception when others then perform pg_temp.chk('axcal', 'without the aXcelerate permission the list is refused', sqlstate = '42501', sqlerrm); end;
+ perform set_config('request.jwt.claims', '', true);
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal', 'scenario ran', false, sqlerrm);
+end $axcal$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

@@ -352,6 +352,42 @@ test("PDF-WORKBOOK Save draft enables Preview as learner and Publish without a r
 });
 
 // UPLOAD-FIRST Add assessment (owner 2026-11-26): the workbook first, its qualification and unit read from its first pages and prefilled
+// ASM-FILE-WORKBOOK (owner 2026-12-04: "When an assessment is created from a file ... that PDF must become its workbook automatically ...
+// Don't re-upload. Use the stored file."): Create assessment from this file reads the stored PDF in the PDF template tab and saves it on the
+// draft (never published).
+test("PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's workbook, read and saved, not published", async ({ page }) => {
+  test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
+  test.setTimeout(240_000);
+  const fileUnit = `unit-e2e-asm-file-${RUN}`;
+  sql(`insert into public.cms_course_units(id, course_id, code, name) values ('${fileUnit}', '${courseId}', 'CPCCPD2012', 'Use painting and decorating tools and equipment')`);
+  const job = sql(`insert into public.lms_resource_imports(tenant_id, created_by) select tenant_id, (select id from auth.users where email = '${admin.email}') from public.cms_course_units where id = '${fileUnit}' returning id`).split("\n")[0];
+  const title = `ZZ File Pack ${RUN}`;
+  sql(`with f as (insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
+      ('${job}', '${title}.pdf', 'ZZ pack.zip/Student/${title}.pdf', '${job}/w', 100, 'pdf', 'imported', 'sha-zz-file-pack-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}')
+      returning id, sha256)
+    insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at)
+    select u.tenant_id, u.id, f.id, '${title}', 'assessment', 'staff', false, f.sha256, now() from f, public.cms_course_units u where u.id = '${fileUnit}'`);
+  const stored = await serviceClient().storage.from("lms-bulk-resources").upload(`${job}/w`, new Blob([readFileSync(CPC_PDF!)], { type: "application/pdf" }));
+  expect(stored.error).toBeNull();
+  await signInAsAdmin(page, admin.email);
+  await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(fileUnit)}`);
+  await page.getByRole("button", { name: /^Assessments (0 assessments · )?1 file$/ }).click({ timeout: 30_000 });
+  await page.locator("tr").filter({ hasText: title }).getByRole("button", { name: "Create assessment from this file" }).click();
+  // the drawer opens on the PDF template tab with the stored PDF read: no upload by the person
+  await expect(page.getByTestId("assessment-panel")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("pdf-template-summary")).toContainText("14 questions", { timeout: 120_000 });
+  const id = sql(`select id from public.asm_assessments where title = '${title}'`);
+  await expect.poll(() => sql(`select count(*) from public.asm_versions where assessment_id = '${id}' and status = 'draft' and template is not null`), { timeout: 60_000 }).toBe("1");
+  expect(sql(`select count(*) from public.asm_versions where assessment_id = '${id}' and status = 'published'`), "never published").toBe("0");
+  await expect(page.getByTestId("status-badge")).toHaveText("Draft");
+  await shot(page, "assessment-workbook-from-unit-file");
+  await page.keyboard.press("Escape");
+  const row = page.getByTestId("unit-assessment-row").filter({ hasText: title });
+  await expect(row).toContainText("Workbook PDF · 14 questions", { timeout: 30_000 });
+  await expect(row.getByTestId("unit-assessment-use-pdf")).toHaveCount(0);
+  await expect(row.getByTestId("unit-assessment-file")).toContainText(`${title}.pdf`);
+});
+
 test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and the unit, opens with the workbook attached; from a unit a mismatch asks Switch or Keep", async ({ page }) => {
   test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
   test.setTimeout(240_000);

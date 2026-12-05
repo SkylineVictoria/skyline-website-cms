@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(37);
+select plan(59);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -54,22 +54,40 @@ reset role;
 -- without a person, the review's folder / units / "Show to students", move and one-click visibility, and where an identical copy is.
 create temp table p2_review_names(o int, path text, ai text, conf text) on commit drop;
 insert into p2_review_names values
- (1,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Assessor/CPCCWHS2001_Assessment Benchmarks.pdf','assessor','assessor_only'),
- (2,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Assessor/CPCCWHS2001_Assessment Mapping Matrix.pdf','assessor','assessor_only'),
- (3,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Assessment Instructions.pdf','assessment','student_safe'),
- (4,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Direct observation checklist.pdf','assessment','mixed'),
- (5,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Learner Workbook.pdf','learning','student_safe'),
- (6,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Self-Assessment Checklist.pdf','assessment','student_safe'),
- (7,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Student Assessment Pack.pdf','assessment','mixed'),
- (8,'CPCCWHS2001 Apply WHS requirements, policies and procedures in the construction industry/Student/CPCCWHS2001_Training Delivery Presentation.pdf','learning','student_safe');
+ (1,'CPCCWHS2001_CPC30620.zip/Assessor/CPCCWHS2001_Assessment Benchmarks.pdf','assessor','assessor_only'),
+ (2,'CPCCWHS2001_CPC30620.zip/Assessor/CPCCWHS2001_Assessment Mapping Matrix.pdf','assessor','assessor_only'),
+ (3,'CPCCWHS2001_CPC30620.zip/Student/CPCCWHS2001_Assessment Instructions.pdf','assessment','student_safe'),
+ (4,'CPCCWHS2001_CPC30620.zip/Student/CPCCWHS2001_Direct observation checklist.pdf','assessment','mixed'),
+ (5,'CPCCWHS2001_CPC30620.zip/Student/CPCCWHS2001_Learner Workbook.pdf','learning','student_safe'),
+ (6,'CPCCWHS2001_CPC30620.zip/Student/CPCCWHS2001_Self-Assessment Checklist.pdf','assessment','student_safe'),
+ (7,'CPCCWHS2001_CPC30620.zip/Student/CPCCWHS2001_Student Assessment Pack.pdf','assessment','mixed'),
+ (8,'CPCCWHS2001_CPC30620.zip/Student/CPCCWHS2001_Training Delivery Presentation.pdf','learning','student_safe'),
+ -- ZIP-FOLDER-RULES safety net: a file in Student/ that the AI reads as fully assessor-only (model answers)
+ (9,'CPCCWHS2001_CPC30620.zip/Student/CPCCWHS2001_Model Answers.pdf','assessor','assessor_only');
 create temp view p2_review_suggest as select o, public.lms_bulk_suggest(regexp_replace(path,'^.*/',''), path, jsonb_build_object('category',ai,'confidentiality',conf)) s from p2_review_names;
-select is((select string_agg(s->>'category', ',' order by o) from p2_review_suggest),
-  'assessor,assessor,learning,assessor,learning,self_assessment,assessment,learning',
-  'folder rules: benchmarks / mapping / observation -> Assessor Resources, self-assessment -> Self-Assessment, the pack -> Assessments, the rest Learning Materials');
-select is((select string_agg(o::text, ',' order by o) from p2_review_suggest where (s->>'check')::boolean), '3',
-  'only Assessment Instructions (the AI read an assessment) is marked Check category');
-select is((select string_agg(o::text, ',' order by o) from p2_review_suggest where (s->>'studentSafe')::boolean), '3,5,6,8',
-  'only Learning Materials / Self-Assessment without assessor content may be shown to students');
+-- ZIP-FOLDER-RULES (owner 2026-12-04): the folder beats the AI's reading and the file-name rules.
+select is((select string_agg(s->>'category', ',' order by o) from p2_review_suggest where o <= 8),
+  'assessor,assessor,learning,learning,learning,self_assessment,assessment,learning',
+  'folder rules: Assessor/ -> Assessor Resources; in Student/ only the assessment pack -> Assessments, self-assessment -> Self-Assessment, the rest (Learner Workbook, slides, instructions, direct observation checklist) Learning Materials');
+select is((select coalesce(string_agg(o::text, ',' order by o), 'none') from p2_review_suggest where o <= 8 and (s->>'check')::boolean), 'none',
+  'no file of the owner''s ZIP is marked Check category: the folder decides');
+select is((select string_agg(o::text, ',' order by o) from p2_review_suggest where (s->>'studentSafe')::boolean), '3,4,5,6,8',
+  'the Student folder''s Learning Materials / Self-Assessment may be shown to students; Assessor/ files, the pack and assessor-only content never');
+select is((select string_agg(distinct s->>'reason', ' | ') from p2_review_suggest where o <= 8), 'From folder Assessor/. | From folder Student/.',
+  'the review table shows the folder as the reason');
+select is((select coalesce(string_agg(o::text, ',' order by o), 'none') from p2_review_suggest where (s->>'mixed')::boolean), 'none',
+  'a Student folder''s file is not "mixed": the AI''s mixed reading does not hide it');
+select is((select (s->>'category') || ':' || (s->>'check') || ':' || (s->>'studentSafe') || ':' || (s->>'reason') from p2_review_suggest where o = 9),
+  'learning:true:false:From folder Student/. Check category: the AI read assessor-only content (for example model answers); it stays hidden from students.',
+  'safety net: an assessor-only reading in Student/ keeps the folder''s category, marked Check category and never for students');
+select is((select string_agg(public.lms_bulk_suggest(regexp_replace(x,'^.*/',''), x, null)->>'category', ',' order by i) from unnest(array[
+    'CPCCWHS2001_Direct observation checklist.pdf', 'a.zip/Learners/Unit Student Workbook.pdf', 'a.zip/Marking/Week 1 notes.pdf',
+    'a.zip/Student/Assessor/Guide.pdf', 'a.zip/Trainer/Self-Assessment.pdf']) with ordinality u(x, i)),
+  'assessor,assessment,assessor,assessor,assessor',
+  'without a folder the earlier rules apply (the name says observation); Learner(s)/ is a student folder, Marking/ and Trainer/ assessor folders, and the nearest folder decides');
+select is((select string_agg(e->>'category', ',' order by o) from jsonb_array_elements(public.lms_bulk_suggest_names(array(select regexp_replace(path, '^[^/]*\.zip/', '') from p2_review_names where o <= 8 order by o))) with ordinality z(e, o)),
+  'assessor,assessor,learning,learning,learning,self_assessment,assessment,learning',
+  'the plain uploader and Upload ZIP package (entry paths Assessor/... and Student/..., no AI reading) follow the same folder rules');
 -- Fixture: the same unit code in a second course, an AI import of three files (review), and an identical copy of the slides on both units.
 insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('course-p2-review', 'p2-review-course', 'P2R101', 'Review Course', 'Draft', 'Face to Face', '0403', '331212', 'Certificate III');
 insert into public.cms_course_units(id, course_id, code, name) values ('unit-p2-review', 'course-p2-review', 'P2SU1', 'Storage unit');
@@ -97,7 +115,19 @@ insert into public.lms_resource_import_files(id, import_id, name, source_path, o
  ('55000000-0000-0000-0000-000000000017','55000000-0000-0000-0000-000000000001','Reading guide.pdf','Reading guide.pdf','55000000-0000-0000-0000-000000000001/17',100,'pdf','review','sha-p2-reading',
   '{"category":"learning","confidentiality":"mixed","unitCode":"P2SU1","title":"Reading guide","confidence":90}'),
  ('55000000-0000-0000-0000-000000000018','55000000-0000-0000-0000-000000000001','Topic summary.pdf','Topic summary.pdf','55000000-0000-0000-0000-000000000001/18',100,'pdf','review','sha-p2-summary',
-  '{"category":"self_assessment","confidentiality":"student_safe","unitCode":"P2SU1","title":"Topic summary","confidence":90}');
+  '{"category":"self_assessment","confidentiality":"student_safe","unitCode":"P2SU1","title":"Topic summary","confidence":90}'),
+ ('55000000-0000-0000-0000-000000000020','55000000-0000-0000-0000-000000000001','CPCCWHS2001_Model Answers.pdf','CPCCWHS2001_CPC30620.zip/Student/CPCCWHS2001_Model Answers.pdf','55000000-0000-0000-0000-000000000001/20',100,'pdf','review','sha-p2-answers',
+  '{"category":"assessor","confidentiality":"assessor_only","unitCode":"P2SU1","title":"Model Answers","confidence":95}'),
+ ('55000000-0000-0000-0000-000000000021','55000000-0000-0000-0000-000000000001','CPCCWHS2001_Direct observation checklist.pdf','CPCCWHS2001_Direct observation checklist.pdf','55000000-0000-0000-0000-000000000001/21',100,'pdf','review','sha-p2-observation',
+  '{"category":"assessment","confidentiality":"mixed","unitCode":"P2SU1","title":"Direct observation checklist","confidence":90}'),
+ ('55000000-0000-0000-0000-000000000022','55000000-0000-0000-0000-000000000001','Held observation.pdf','Held observation.pdf','55000000-0000-0000-0000-000000000001/22',100,'pdf','imported','sha-p2-held-obs',
+  '{"category":"assessment","confidentiality":"mixed","unitCode":"P2SU1","title":"Held observation","confidence":90}'),
+ ('55000000-0000-0000-0000-000000000023','55000000-0000-0000-0000-000000000001','Held pack.pdf','Held pack.pdf','55000000-0000-0000-0000-000000000001/23',100,'pdf','imported','sha-p2-held-pack',
+  '{"category":"assessment","confidentiality":"mixed","unitCode":"P2SU1","title":"Held pack","confidence":90}');
+-- CONFIRM-CATEGORY fixture: files held by the earlier rules (moved out of Assessor Resources / a mixed pack), not read as assessor-only.
+insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at) values
+ (null, 'unit-p2-storage', '55000000-0000-0000-0000-000000000022', 'Held observation', 'learning', 'assessor', true, 'sha-p2-held-obs', now()),
+ (null, 'unit-p2-storage', '55000000-0000-0000-0000-000000000023', 'Held pack', 'assessment', 'assessor', true, 'sha-p2-held-pack', now());
 select is((select string_agg(f.name || '=' || (s->>'assessorOnly') || '/' || (s->>'mixed'), ',' order by f.id) from public.lms_resource_import_files f,
     lateral public.lms_bulk_suggest(f.name, f.source_path, f.result) s where f.id between '55000000-0000-0000-0000-000000000015' and '55000000-0000-0000-0000-000000000017'),
   'CPCCWHS2001_Assessment Benchmarks.pdf=true/false,Week 1 notes.pdf=false/false,Reading guide.pdf=false/true',
@@ -149,7 +179,47 @@ select throws_ok($$select public.lms_bulk_admin('publish', jsonb_build_object('i
   'P0001', 'Files are live as soon as they are saved. Use Show to students or Hide from students instead.', 'Publish is gone');
 select throws_ok($$select public.lms_bulk_admin('unpublish', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000016')))$$,
   'P0001', 'Files are live as soon as they are saved. Use Show to students or Hide from students instead.', 'Unpublish is gone');
+-- ZIP-FOLDER-RULES safety net: model answers in Student/ are saved in Learning Materials but held for assessors, marked Check category.
+select is(public.lms_bulk_admin('approve', '{"job":"55000000-0000-0000-0000-000000000001","items":[{"id":"55000000-0000-0000-0000-000000000020","category":"learning","units":["unit-p2-storage"]}]}')->0->>'filed',
+  '1', 'a Student folder file read as assessor-only is saved in the folder''s category');
+select is((select category || ':' || audience || ':' || security_hold::text from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000020'),
+  'learning:assessor:true', 'it is saved hidden (assessors only, held), never shown to students automatically');
+select is((select (r->>'check')::boolean from jsonb_array_elements(public.lms_bulk_resources('unit-p2-storage')) r where r->>'name' = 'CPCCWHS2001_Model Answers.pdf'), true,
+  'it is marked Check category in the unit''s list');
+select throws_ok($$select public.lms_bulk_admin('visibility', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000020'), 'visible', true))$$,
+  'P0001', 'This file has assessor-only content and stays hidden from students.', 'one click does not show it to students');
+-- ZIP-FOLDER-RULES move: the direct observation checklist filed in Assessor Resources (earlier name rule) moves to Learning Materials and is shown.
+select lives_ok($$select public.lms_bulk_admin('approve', '{"job":"55000000-0000-0000-0000-000000000001","items":[{"id":"55000000-0000-0000-0000-000000000021","category":"assessor","units":["unit-p2-storage"]}]}');
+  select public.lms_bulk_admin('move', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000021'), 'category', 'learning'))$$,
+  'a file in Assessor Resources that was not read as assessor-only moves to Learning Materials');
+select is((select category || ':' || audience || ':' || security_hold::text from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000021'),
+  'learning:staff:false', 'leaving Assessor Resources clears the hold; the file stays hidden from students until a person shows it');
+select lives_ok($$select public.lms_bulk_admin('visibility', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000021'), 'visible', true))$$,
+  'Show to students works on the moved file');
+-- CONFIRM-CATEGORY (owner 2026-12-04): one click clears the hold / Check category; student-facing categories are shown to students.
+select is((select (r->>'check')::boolean || ':' || (r->>'assessor_only') from jsonb_array_elements(public.lms_bulk_resources('unit-p2-storage')) r where r->>'name' = 'Held observation.pdf'), 'true:false',
+  'a held file in Learning Materials is marked Check category and may be confirmed');
+select lives_ok($$select public.lms_bulk_admin('confirm', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000022')))$$,
+  'Confirm category on the held file');
+select is((select category || ':' || audience || ':' || security_hold::text from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000022'),
+  'learning:student_staff:false', 'the hold is cleared and the Learning Materials file is shown to students');
+select is((select (r->>'check')::boolean from jsonb_array_elements(public.lms_bulk_resources('unit-p2-storage')) r where r->>'name' = 'Held observation.pdf'), false,
+  'it is no longer marked Check category');
+select lives_ok($$select public.lms_bulk_admin('confirm', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000023')))$$,
+  'Confirm category on a held assessment');
+select is((select category || ':' || audience || ':' || security_hold::text from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000023'),
+  'assessment:staff:false', 'a confirmed assessment is for staff and trainers, never students');
+select throws_ok($$select public.lms_bulk_admin('confirm', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000020')))$$,
+  'P0001', 'Confirm category is not offered for Assessor Resources or files with assessor-only content.', 'never for a file read as assessor-only content');
+select throws_ok($$select public.lms_bulk_admin('confirm', jsonb_build_object('id', (select id from public.lms_unit_resources where file_id = '55000000-0000-0000-0000-000000000015' and unit_id = 'unit-p2-storage')))$$,
+  'P0001', 'Confirm category is not offered for Assessor Resources or files with assessor-only content.', 'never for Assessor Resources');
 reset role;
+select is((select r.audience || ':' || (select string_agg(a.action || coalesce(':' || (a.detail->>'from') || '>' || (a.detail->>'to'), ''), ',' order by a.id) from public.lms_resource_audit a where a.file_id = r.file_id)
+    from public.lms_unit_resources r where r.file_id = '55000000-0000-0000-0000-000000000021'),
+  'student_staff:approve,move:assessor>learning,show', 'shown to students; the approve, the move and the show are logged');
+select is((select string_agg(a.action || ':' || (a.actor = '35000000-0000-0000-0000-000000000009') || ':' || (a.detail->>'audienceFrom') || '>' || (a.detail->>'audienceTo') || ':' || (a.detail->>'holdFrom'), ',' order by a.file_id)
+    from public.lms_resource_audit a where a.file_id in ('55000000-0000-0000-0000-000000000022','55000000-0000-0000-0000-000000000023')),
+  'confirm:true:assessor>student_staff:true,confirm:true:assessor>staff:true', 'Confirm category is logged with who did it, the audience change and the cleared hold');
 select is((select string_agg(right(file_id::text, 2) || ':' || category || ':' || audience || ':' || (published_at is not null)::text, ',' order by file_id) from public.lms_unit_resources
     where unit_id = 'unit-p2-storage' and file_id between '55000000-0000-0000-0000-000000000015' and '55000000-0000-0000-0000-000000000018'),
   '15:assessor:assessor:true,16:learning:student_staff:true,17:learning:student_staff:true,18:learning:staff:true',

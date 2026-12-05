@@ -35,7 +35,9 @@ export type ImportFile = {
   failure: string | null;
 };
 export type Resource = { id: string; unit_id: string; title: string; category: Category; audience: Audience; published_at: string | null;
-  path: string; name: string; bytes: number; previous_id: string | null; assessment_id: string | null; security_hold: boolean; check?: boolean };
+  path: string; name: string; bytes: number; previous_id: string | null; assessment_id: string | null; security_hold: boolean; check?: boolean;
+  /** CONFIRM-CATEGORY: the file was read as assessor-only content (no Confirm category). */
+  assessor_only?: boolean };
 
 /** UPLOAD-REVIEW (owner, 2026-12-04): the folder rules' answer for one file (lms_bulk_suggest). check: not sure, look at it;
  *  studentSafe: it may be shown to students (Learning Materials or Self-Assessment without assessor-only content). */
@@ -125,6 +127,13 @@ export async function listResources(unit: string | null): Promise<Resource[]> {
   if (result.error) throw new Error(result.error.message, { cause: result.error });
   return result.data as Resource[];
 }
+/** ASM-FILE-WORKBOOK: the stored unit document as a File (no new upload), to hand to an assessment's PDF template tab. */
+export async function resourceFile(path: string, name: string): Promise<File> {
+  const result = await supabase.storage.from(bulkBucket).download(path);
+  if (result.error || !result.data) throw new Error("This file could not be opened with your current permissions.");
+  return new File([result.data], name, { type: "application/pdf" });
+}
+
 export async function downloadResource(path: string, name: string) {
   const result = await supabase.storage.from(bulkBucket).download(path);
   if (result.error || !result.data) throw new Error("This file could not be opened with your current permissions.");

@@ -3,7 +3,8 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { asmAdmin, type AssessmentDetail, type AssessmentRow } from "@/pages/admin/lib/assessments";
 import AssessmentPanel from "@/pages/admin/assessments/AssessmentPanel";
 import NewAssessmentDialog from "@/pages/admin/assessments/NewAssessmentDialog";
-import { bulkAdmin, categories, categoryLabel, categoryTitle, downloadResource, fitsPolicy, inProgress, listResources, relativePath,
+import { setPendingWorkbook } from "@/lib/assessment/pdfTemplate/pending";
+import { bulkAdmin, categories, categoryLabel, categoryTitle, downloadResource, fitsPolicy, inProgress, listResources, relativePath, resourceFile,
   sendImportFiles, splitCategoryTitle, studentFolder, visibilityOf, type BulkPolicy, type Category, type ImportFile, type Resource } from "@/pages/admin/lib/bulkResources";
 
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -201,17 +202,42 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     catch (e) { handleError(e); }
     finally { setBusy(false); }
   };
+  // ASM-FILE-WORKBOOK (owner, 2026-12-04: "When an assessment is created from a file (or a file is linked to one), that PDF must become its
+  // workbook automatically ... Don't re-upload. Use the stored file."): the stored PDF is handed to the assessment's PDF template tab, which
+  // reads it (answer boxes, trainer marks, signatures, student details, unit check) and saves it on the draft; never published here.
+  // rule-policy: technical asm-file-workbook 2026-12-04 owner (ASM-FILE-WORKBOOK): a linked PDF becomes the workbook of an assessment without one; no configurable value.
+  const isPdf = (resource: Resource) => /\.pdf$/i.test(resource.name ?? "");
+  const workbookFromFile = async (resource: Resource, assessmentId: string) => {
+    if (!isPdf(resource)) return;
+    setPendingWorkbook(assessmentId, await resourceFile(resource.path, resource.name), { autoSave: true });
+    setOpenAssessment(assessmentId);
+  };
+  const linkTo = async (resource: Resource, assessmentId: string) => {
+    setBusy(true); setError("");
+    try {
+      await bulkAdmin("link", { id: resource.id, assessmentId });
+      await load();
+      if (assessmentId && workbooks[assessmentId] !== undefined && !workbooks[assessmentId]?.hasTemplate) await workbookFromFile(resource, assessmentId);
+    } catch (e) { handleError(e); }
+    finally { setBusy(false); }
+  };
   const createAssessment = async (resource: Resource) => {
     setBusy(true); setError("");
     let created: string | undefined;
+    let linked = false;
     try {
       const result = await asmAdmin<{ id?: string }>("assessment_create", { courseId, unitId, title: resource.title });
       if (!result.id) throw new Error("No assessment was created.");
       created = result.id;
       await bulkAdmin("link", { id: resource.id, assessmentId: created });
+      linked = true;
       await loadAssessments();
       await load();
-    } catch (e) { handleError(created ? new Error(`Draft assessment ${created} was created. Link it through the assessment picker.`) : e); }
+      await workbookFromFile(resource, created);
+    } catch (e) {
+      handleError(linked ? new Error(`The draft assessment was created and linked, but its workbook was not read: use "Use this PDF as the workbook" on its row. (${(e as Error).message})`)
+        : created ? new Error(`Draft assessment ${created} was created. Link it through the assessment picker.`) : e);
+    }
     finally { setBusy(false); }
   };
 
@@ -304,6 +330,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
         : <ul className="divide-y divide-background-200 rounded-lg border border-background-200">{assessments.map(a => {
           const w = workbooks[a.id];
           const linked = filesOf(a.id);
+          // rule-policy: technical asm-file-workbook 2026-12-04 owner (ASM-FILE-WORKBOOK): a linked PDF is offered as the workbook of a draft without one; no configurable value.
+          const workbookFrom = w !== undefined && !w?.hasTemplate && !(a.currentVersionStatus === "published" && !a.hasDraft) ? linked.find(isPdf) : undefined;
           // rule-policy: technical assessment-panel 2026-12-04 owner (ASSESSMENT-PANEL): the assessment as a drawer over the screen and its links; fixed layout, no configurable value.
           const status = a.currentVersionStatus === "published" ? `Published v${a.currentVersionNo}${a.hasDraft ? " · draft in progress" : ""}` : "Draft";
           return <li key={a.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm" data-testid="unit-assessment-row">
@@ -312,6 +340,9 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
             <span className={`rounded-md px-2 py-0.5 text-xs font-semibold ${a.currentVersionStatus === "published" ? "bg-green-100 text-green-900" : "bg-primary-50 text-primary-800"}`}>{status}</span>
             <span className="text-xs text-foreground-600">{w === undefined ? "…" : w?.hasTemplate ? <><i className="ri-file-pdf-2-line" aria-hidden="true" /> Workbook PDF · {w.questions} question{w.questions === 1 ? "" : "s"}</>
               : linked.length ? "Workbook not set up yet" : "No workbook PDF yet"}</span>
+            {canManage && workbookFrom && <button type="button" className={button} disabled={busy} data-testid="unit-assessment-use-pdf"
+              title={`Read ${workbookFrom.name} as this assessment's workbook (saved on the draft, not published)`}
+              onClick={() => void workbookFromFile(workbookFrom, a.id).catch(handleError)}>Use this PDF as the workbook</button>}
             <button type="button" className={button} onClick={() => setOpenAssessment(a.id)}>Open</button>
             {linked.map(file => <span key={file.id} className="flex basis-full flex-wrap items-center gap-2 text-xs" data-testid="unit-assessment-file">
               <button type="button" className="text-primary-800 underline dark:text-primary-300" title="Download the linked file"
@@ -404,6 +435,15 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
                 ? <button type="button" className={button} disabled={busy} data-testid="unit-item-show" onClick={() => void act("visibility", { id: resource.id, visible: false })}>Hide from students</button>
                 // rule-policy: business lms.bulk_allow_publication One-click Show to students needs publication allowed in the upload settings.
                 : <button type="button" className={button} disabled={busy || !policy?.allow_publication} data-testid="unit-item-show" onClick={() => void act("visibility", { id: resource.id, visible: true })}>Show to students</button>)}
+              {/* CONFIRM-CATEGORY (owner, 2026-12-04): one click on a held or Check category file clears the flag, then shows
+                  Learning Materials / Self-Assessment to students (logged); never for Assessor Resources or assessor-only content. */}
+              {/* // rule-policy: technical zip-folder-rules 2026-12-04 owner (CONFIRM-CATEGORY): which files offer Confirm category; no configurable value. */}
+              {(resource.check || resource.security_hold) && resource.category !== "assessor" && !resource.assessor_only && !!resource.published_at
+                && <button type="button" className={button} data-testid="unit-item-confirm"
+                  // rule-policy: business lms.bulk_allow_publication Confirm category shows a student-facing file, so it needs publication allowed.
+                  disabled={busy || (studentFolder(resource.category) && !policy?.allow_publication)}
+                  title={studentFolder(resource.category) ? "The folder is right: clear the flag and show it to students" : "The folder is right: clear the flag (staff and trainers only)"}
+                  onClick={() => void act("confirm", { id: resource.id })}>Confirm category</button>}
               <SearchableSelect className={button + " max-w-48"} aria-label={`Move ${resource.title} to`} value="" disabled={busy} data-testid="unit-item-move"
                 onChange={e => { if (e.target.value) void act("move", { id: resource.id, category: e.target.value }); }}>
                 <option value="">Move to…</option>
@@ -411,7 +451,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
               </SearchableSelect>
               {resource.category === "assessment" && <>
                 <SearchableSelect className={button + " max-w-56"} aria-label={`Link assessment for ${resource.title}`} disabled={busy} value={resource.assessment_id ?? ""}
-                  onChange={e => void act("link", { id: resource.id, assessmentId: e.target.value })}>
+                  onChange={e => void linkTo(resource, e.target.value)}>
                   <option value="">Assessment resource only</option>
                   {assessments.map(a => <option value={a.id} key={a.id}>{a.title}</option>)}
                 </SearchableSelect>

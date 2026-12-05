@@ -13,6 +13,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Draft "CPCCWHS2001 Student Assessment Pack" (6afebc47): Use this PDF as the workbook on production -> 57 pages, 20 questions, 2 tasks, saved as draft v1; 51 AI-set fields wait for Accept / Reject; no office-use box found (extra page). Not published. Published "Apply WHS requirements..." (ec8498f1) and its attempts untouched.
 - Checks: type-check, lint, build, 11 offline test:*, business rules, AVETMISS gate, deno check 45 PASS; migration sync PASS (868). Fresh lab (867 + this): phase2_storage_policy 59/59 (22 new, the owner's 8 ZIP paths as fixtures); known phase2_authorization_red 476/477; qualification 99/105 and qualification_brief 57/65 only in the Melbourne-ahead-of-UTC window (105/105, 65/65 on Melbourne time). e2e: unit uploads, upload review (folder reasons, safety net, Confirm category), ASSESSMENT-PANEL, create from a unit file (CPCCPD2012 read and saved as draft v1) 4/4. Highest hosted / local migration 20261205100000.
 
+## 2026-12-05
+
+### IMPORTED-ADD-TO-BATCH (owner: "Allow to add batch directly for imported student give link with student name" -> "List of imported")
+- Students list: a box "Imported from aXcelerate, no batch (N)" (staff with the aXcelerate import permission) lists every imported student without a batch as an "Add to batch · <name> (course)" link; it opens Enrol in batch over the list. An imported student is added directly whatever their (draft) application; the database rules (Admin / RTO Manager, CoE 20 h) are unchanged. The row's own Add to batch also shows for them. Frontend only, no migration (hosted and local 20261205090000).
+- Checks: type-check, build, lint, business rules, offline tests 11/11. Not run: lab e2e (no imported students in the lab). Students already in a batch (Hemil: one cycle) are unchanged.
+
 ## 2026-12-04
 
 ### IMPORTED-UNIT-STATUS 2 (owner: "I refreshed import ... not a single person has finished any unit ... we can't miss any status")

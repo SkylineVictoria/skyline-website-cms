@@ -798,6 +798,19 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
             const rows = await deps.client.getAll('/course/enrolments', { ID: c.studentCourses[i], type: 'p', ...extra }, { sizeParam: 'limit' });
             for (const r of rows) { const id = text(r, 'CONTACTID'); if (id) seen.add(id); }
           }
+          // AXCELERATE-STUDENT-LIST (owner 2026-12-05: the check found no students): aXcelerate lists enrolments per class ("contacts enrolled
+          // in an activity instance"); by course alone it answers almost nothing. Every class of the course (current or not, public or not),
+          // then each class's enrolled students. Changed-since keeps the course-wide lastUpdated windows above.
+          if (!windows.length) {
+            const instances = await deps.client.getAll('/course/instances', { ID: c.studentCourses[i], type: 'p', public: 'false', current: 'false' }).catch(() => [] as Row[]);
+            for (const inst of instances) {
+              const instId = text(inst, 'INSTANCEID', 'ID');
+              if (!/^[0-9]{1,12}$/.test(instId)) continue;
+            // rule-policy: technical axcelerate-student-list 2026-12-05 owner (AXCELERATE-STUDENT-LIST): students listed per aXcelerate class; numeric class ids only; no configurable value.
+              const rows = await deps.client.getAll('/course/enrolments', { instanceID: instId, type: 'p' }, { sizeParam: 'limit' }).catch(() => [] as Row[]);
+              for (const r of rows) { const id = text(r, 'CONTACTID'); if (id) seen.add(id); }
+            }
+          }
           c.studentCourseIndex = i + 1; c.contacts = [...seen];
           if (!(await checkpoint())) return { done: false, cancelled: true, cursor: c, counts: deps.counts };
         }

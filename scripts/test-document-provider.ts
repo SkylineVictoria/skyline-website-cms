@@ -626,6 +626,20 @@ test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled stude
  assert.equal(qualCalls.filter(q=>q[0]==='class').length,2,'a class is read once per run (once in each of the two runs)');
  assert.equal(r.counts.qualification?.created,1);
  assert.ok(gets.filter(g=>g[0]==='/course/enrolments'&&g[1].ID).every(g=>g[1].type==='p'&&!('lastUpdated_min' in g[1])));
+ // AXCELERATE-STUDENT-LIST: aXcelerate lists enrolments per class: every class of each course (current or not), then its students.
+ {
+  const byClass={...client,getAll:async(p:string,q:Record<string,unknown>={})=>{
+   if(p==='/course/instances'){gets.push([p,q]);return q.ID==='C2'?[{INSTANCEID:77},{INSTANCEID:'bad'}]:[];}
+   if(p==='/course/enrolments'&&q.instanceID){gets.push([p,q]);return q.instanceID==='77'?[{CONTACTID:'11'},{CONTACTID:'15'}]:[];}
+   if(p==='/course/enrolments'&&q.ID)return[];
+   return client.getAll(p,q);}};
+  gets.length=0;calls.length=0;
+  const rl=await runImport({client:byClass,rpc,connection:'c',run:'r',actor:'a',entities:['students'],cursor:{scope:'all'},counts:{},deadline:Date.now()+60000,save:async()=>true});
+  assert.equal(rl.done,true);
+  assert.deepEqual(rl.cursor.contacts,['11','15'],'the students come from each class of each course');
+  assert.ok(gets.filter(g=>g[0]==='/course/instances').every(g=>g[1].public==='false'&&g[1].current==='false'&&g[1].type==='p'));
+  assert.deepEqual(gets.filter(g=>g[0]==='/course/enrolments'&&g[1].instanceID).map(g=>g[1].instanceID),['77'],'only numeric class ids are read');
+ }
  // Changed since: lastUpdated windows of at most 90 days, one day of overlap.
  const now=Date.parse('2026-11-28T10:00:00Z');
  const w=updatedWindows('2026-06-01T00:00:00Z',now);

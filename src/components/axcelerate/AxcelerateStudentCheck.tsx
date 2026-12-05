@@ -17,17 +17,6 @@ import { ENTITY_LABEL, runAxcelerateImport, STUDENT_OUTCOME, type ImportRun, typ
 // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): these problem kinds belong to a course or class and are listed once for every student they hold back; wording and grouping only, no configurable value.
 const SHARED = new Set(['course', 'units', 'calendar', 'class', 'batch']);
 const AREA: Record<string, string> = { course: 'Course', units: 'Units', calendar: 'Master calendar', class: 'Class', batch: 'Batch', avetmiss: 'AVETMISS', student: 'Student' };
-// What "Import anyway" does with each kind of problem (shown before the admin confirms).
-const ANYWAY: Record<string, string> = {
-  avetmiss: 'the student is created and their Qualification waits as a draft application until the missing AVETMISS answers are completed and it is submitted',
-  student: 'a possible duplicate waits under Possible duplicates for you to Link or Create; a record Skyline cannot save is not imported',
-  course: 'the course is created from aXcelerate with the class (its master calendars, intake and batches still to be set up)',
-  units: 'the Qualification is made but its unit results are not written until the missing units are in the course (they wait under Units outside the course)',
-  calendar: 'the student is imported; if their class cannot be placed without the master calendar, the Qualification waits as a draft application with the course (import them again once it exists)',
-  class: 'the class is not imported, so the Qualification is not made (the student gets a draft application with the course)',
-  batch: 'the student is imported; if no batch has a seat, the Qualification waits as a draft application with the course (import them again once a batch has a seat)',
-};
-
 const held = (r: StudentResult) => r.action === 'held' || r.action === 'blocked';
 const name = (r: StudentResult) => r.name ?? `aXcelerate ${r.contactId}`;
 // AXCELERATE-PICK-FIVE (owner, 2026-12-05: "show me the students who are good to go and the ones that need a fix, so I can import 5 at a
@@ -36,18 +25,20 @@ const name = (r: StudentResult) => r.name ?? `aXcelerate ${r.contactId}`;
 const PICK_MAX = 5;
 // rule-policy: technical axcelerate-pick-five 2026-12-05 owner (AXCELERATE-PICK-FIVE): an aXcelerate enrolment is not active when it is completed, withdrawn, cancelled, discontinued, deferred or suspended (the import's own reading); no configurable value.
 const NOT_ACTIVE = /(withdraw|cancel|discontinu|complete|defer|suspend)/i;
-/** true: at least one aXcelerate course enrolment is active; false: none is; null: the check did not read the status (check again). */
-const isActive = (r: StudentResult) => (r.courses?.length ? r.courses.some((c) => !NOT_ACTIVE.test(c.status)) : null);
-type Show = 'active' | 'inactive' | 'all';
+// AXCELERATE-PICK-FIVE (owner 2026-12-05: "active = who can be imported, inactive = who can't; click the problem to understand it; OK
+// means allowed to import"): the list shows one of the two, chosen in a drop-down.
+type Show = 'ok' | 'fix';
 
 function StudentRow({ r, on, full, disabled, onToggle }: { r: StudentResult; on: boolean; full: boolean; disabled: boolean; onToggle: () => void }) {
   const problems = r.check?.problems ?? [];
   const own = problems.filter((p) => !SHARED.has(p.area));
   const common = problems.filter((p) => SHARED.has(p.area));
   return <li className={`rounded border p-2 ${held(r) ? 'border-red-200' : 'border-green-200'}`} data-testid="axcelerate-pick-row">
-    <label className="flex min-h-[44px] cursor-pointer items-start gap-2">
-      <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={on} disabled={disabled || (!on && full)} onChange={onToggle} aria-label={`Tick ${name(r)}`} />
+    <label className={`flex min-h-[44px] items-start gap-2 ${held(r) ? '' : 'cursor-pointer'}`}>
+      {held(r) ? <i className="ri-close-circle-line mt-0.5 text-xl text-red-700" aria-hidden="true" />
+        : <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={on} disabled={disabled || (!on && full)} onChange={onToggle} aria-label={`Tick ${name(r)}`} />}
       <span className="min-w-0 flex-1">
+        {held(r) ? <Badge tone="warn">Can&rsquo;t be imported</Badge> : <Badge tone="success">OK: can be imported</Badge>}{' '}
         <span className="font-semibold">{name(r)}</span>{' '}
         <span className="text-foreground-600">(aXcelerate {r.contactId}{r.check?.side ? `, ${r.check.side}` : ''})</span>
         <span className="mt-1 flex flex-wrap gap-1">
@@ -58,7 +49,7 @@ function StudentRow({ r, on, full, disabled, onToggle }: { r: StudentResult; on:
       </span>
     </label>
     {held(r) ? <details className="mt-1 pl-7">
-      <summary className="cursor-pointer font-medium text-red-800">{problems.length || 1} thing{problems.length === 1 ? '' : 's'} to fix</summary>
+      <summary className="cursor-pointer font-medium text-red-800 underline">Problem{problems.length > 1 ? `s (${problems.length})` : ''}: click to see what is wrong and how to fix it</summary>
       <div className="mt-1 space-y-2">
         {own.map((p) => <div key={p.problem}><p className="text-xs font-semibold uppercase tracking-wide text-red-800">{AREA[p.area] ?? p.area}</p><Fix p={p} /></div>)}
         {common.map((p) => <div key={p.problem}><p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{AREA[p.area] ?? p.area} (shared, see Course and class problems)</p><Fix p={p} /></div>)}
@@ -84,7 +75,7 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
   const [anyway, setAnyway] = useState<Record<string, string>>({});
   const [picked, setPicked] = useState<string[]>([]);
   const [size, setSize] = useState(5);
-  const [show, setShow] = useState<Show | null>(null);
+  const [show, setShow] = useState<Show>('ok');
   const finish = useFinishCourses();
   // The latest check (or check and import): this screen's own, else the last finished one in the import history.
   // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-and-import outcomes (ready / held / imported anyway); wording only, no configurable value.
@@ -136,27 +127,14 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
     } catch (e) { setError(e instanceof Error ? e.message : 'The import stopped.'); }
     setBusy(''); onDone?.();
   };
-  // Held-back students are imported only after the admin confirms what happens to each kind of problem.
-  const confirmAnyway = (list: StudentResult[]) => {
-    if (!list.length) return true;
-    const kinds = [...new Set(list.flatMap((r) => (r.check?.problems ?? []).map((p) => p.area)))];
-    const what = kinds.map((k) => `• ${AREA[k] ?? k}: ${ANYWAY[k] ?? 'the problem stays until it is fixed'}.`).join('\n');
-    // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): importing a held-back student needs the admin's confirmation with what will happen; no configurable value.
-    return window.confirm(`Import ${list.length === 1 ? name(list[0]) : `${list.length} students`} with problems still to fix?\n\nWhat happens:\n${what}\n\nNothing already in Skyline is overwritten.`);
-  };
   const importPicked = () => {
-    const list = results.filter((r) => picked.includes(r.contactId));
-    if (!list.length || !confirmAnyway(list.filter(held))) return;
+    const list = results.filter((r) => picked.includes(r.contactId) && !held(r));
+    if (!list.length) return;
     setPicked([]);
     void importList(list, list.length === 1 ? `Importing ${name(list[0])}` : `Importing ${list.length} ticked students`);
   };
-  // Active / not active (aXcelerate enrolment status); until a check has read the statuses, every student is shown.
-  const known = results.some((r) => isActive(r) !== null);
-  const view: Show = show ?? (known ? 'active' : 'all');
-  const fits = (r: StudentResult) => view === 'all' || isActive(r) === (view === 'active');
-  const good = ready.filter(fits);
-  const fix = blocked.filter(fits);
-  const count = (v: Show) => [...ready, ...blocked].filter((r) => v === 'all' || isActive(r) === (v === 'active')).length;
+  const good = ready;
+  const fix = blocked;
   const full = picked.length >= size;
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length < size ? [...p, id] : p));
   const tickNext = () => setPicked((p) => [...p, ...good.map((r) => r.contactId).filter((id) => !p.includes(id))].slice(0, size));
@@ -197,34 +175,33 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
       {ready.length || blocked.length ? <div className="space-y-2 rounded border border-primary-200 p-2" data-testid="axcelerate-check-picker">
         <p className="font-medium">Choose students to import</p>
         {/* // rule-policy: technical axcelerate-pick-five 2026-12-05 owner (AXCELERATE-PICK-FIVE): at most 5 or 10 students per pick-and-import, the admin's choice; wording only, no configurable value. */}
-        <p className="text-foreground-600">Tick up to {size} students and press Import. Good to go students are imported straight away; a student that needs a fix is imported with the problem still open, after you confirm what will happen.</p>
+        <p className="text-foreground-600">Active: the students who can be imported (OK). Not active: the students who can&rsquo;t be imported yet; click Problem to see what is wrong and how to fix it, then check again. Tick up to {size} OK students and press Import.</p>
         <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 text-foreground-700">Show
+            <select className="rounded border border-background-300 bg-background-50 px-2 py-1" value={show} data-testid="axcelerate-pick-show"
+              onChange={(e) => setShow(e.target.value as Show)}>
+              <option value="ok">Active: can be imported ({good.length})</option>
+              <option value="fix">Not active: can&rsquo;t be imported ({fix.length})</option>
+            </select>
+          </label>
           <label className="flex items-center gap-2 text-foreground-700">At a time
             <select className="rounded border border-background-300 bg-background-50 px-2 py-1" value={size} data-testid="axcelerate-pick-size"
               onChange={(e) => { const n = Number(e.target.value); setSize(n); setPicked((p) => p.slice(0, n)); }}>
               {[5, 10].map((n) => <option key={n} value={n}>{n} students</option>)}
             </select>
           </label>
-          {(['active', 'inactive', 'all'] as Show[]).map((v) => <Button key={v} size="sm" variant={view === v ? 'primary' : 'outline'} onClick={() => setShow(v)} data-testid={`axcelerate-pick-show-${v}`}>
-            {v === 'active' ? 'Active' : v === 'inactive' ? 'Not active' : 'All'} ({count(v)})</Button>)}
         </div>
-        {!known ? <p className="text-foreground-600">Press Check only again to see who is active in aXcelerate.</p> : null}
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={picked.length ? 'primary' : 'muted'}>{picked.length} of {size} ticked</Badge>
-          <Button size="sm" icon="ri-download-2-line" disabled={!picked.length || !!busy || disabled} onClick={importPicked} data-testid="axcelerate-pick-import">Import {picked.length || ''} ticked</Button>
-          {good.length ? <Button size="sm" variant="outline" disabled={full || !!busy || disabled} onClick={tickNext} data-testid="axcelerate-pick-next">Tick next {size} good to go</Button> : null}
-          {picked.length ? <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button> : null}
-        </div>
-        <details open>
-          <summary className="cursor-pointer font-medium text-green-800">Good to go ({good.length})</summary>
-          {good.length ? <ul className="mt-1 space-y-1">{good.map((r) => <StudentRow key={r.contactId} r={r} on={picked.includes(r.contactId)} full={full} disabled={!!busy || !!disabled} onToggle={() => toggle(r.contactId)} />)}</ul>
-            : <p className="mt-1 text-foreground-600">No {view === 'all' ? '' : view === 'active' ? 'active ' : 'not active '}student is ready to import.</p>}
-        </details>
-        <details open={!good.length}>
-          <summary className="cursor-pointer font-medium text-red-800">Needs a fix ({fix.length})</summary>
-          {fix.length ? <ul className="mt-1 space-y-1">{fix.map((r) => <StudentRow key={r.contactId} r={r} on={picked.includes(r.contactId)} full={full} disabled={!!busy || !!disabled} onToggle={() => toggle(r.contactId)} />)}</ul>
-            : <p className="mt-1 text-foreground-600">Nothing to fix here.</p>}
-        </details>
+        {show === 'ok' ? <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone={picked.length ? 'primary' : 'muted'}>{picked.length} of {size} ticked</Badge>
+            <Button size="sm" icon="ri-download-2-line" disabled={!picked.length || !!busy || disabled} onClick={importPicked} data-testid="axcelerate-pick-import">Import {picked.length || ''} ticked</Button>
+            {good.length ? <Button size="sm" variant="outline" disabled={full || !!busy || disabled} onClick={tickNext} data-testid="axcelerate-pick-next">Tick next {size}</Button> : null}
+            {picked.length ? <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button> : null}
+          </div>
+          {good.length ? <ul className="space-y-1">{good.map((r) => <StudentRow key={r.contactId} r={r} on={picked.includes(r.contactId)} full={full} disabled={!!busy || !!disabled} onToggle={() => toggle(r.contactId)} />)}</ul>
+            : <p className="text-foreground-600">No student can be imported yet. Choose Not active to see the problems.</p>}
+        </> : fix.length ? <ul className="space-y-1">{fix.map((r) => <StudentRow key={r.contactId} r={r} on={false} full disabled onToggle={() => undefined} />)}</ul>
+          : <p className="text-foreground-600">Every student can be imported.</p>}
       </div> : null}
 
       {Object.keys(anyway).length ? <details open>

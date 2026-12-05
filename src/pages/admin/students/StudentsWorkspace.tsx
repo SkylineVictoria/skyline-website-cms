@@ -408,7 +408,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     title={`Bring ${e.studentName ?? "the student"} back: return date, gap check, rejoin the home cohort, catch-up plan`}
                     className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"><i className="ri-login-circle-line" aria-hidden="true" />Rejoin</button>
                     // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value.
-                    : (e && !place?.batches.length) || (lone && ((s?.applicationRows ?? []).length === 0 || app?.status === "enrolled" || app?.status === "active" || imported.has(i.studentId)))
+                    : (e && !place?.batches.length) || (lone && !["withdrawn", "rejected", "completed"].includes(app?.status ?? ""))
                     ? <button type="button" data-testid="students-add-to-batch" onClick={(ev) => { ev.stopPropagation(); setAssignFor(i.studentId); }}
                       className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-user-add-line" aria-hidden="true" />Add to batch</button> : null}
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}

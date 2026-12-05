@@ -27,8 +27,8 @@ const in3 = (from: string) => { const d = new Date(`${from}T00:00:00Z`); d.setUT
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose, imported }: { studentId: string; onDone?: () => void; onProfile?: () => void;
-  /** IMPORTED-ADD-TO-BATCH: a student imported from aXcelerate is added directly, whatever their (draft) application's status. */
+export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose }: { studentId: string; onDone?: () => void; onProfile?: () => void;
+  /** IMPORTED-ADD-TO-BATCH: kept for callers; since ENROL-SETS-ACTIVE every student is added with a warning and the application set to Active. */
   imported?: boolean;
   /** Opened from outside (the Students list's Assign batch): no button of its own; onClose when it closes. */
   open?: boolean; onClose?: () => void }) {
@@ -76,16 +76,18 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     if (data) setOptions(data as Options);
   };
   const st = options?.students.find((s) => s.studentId === studentId);
-  // STUDENTS-APP-STATUS-ALL (owner, 2026-12-03: "only an Active application can get Assign batch"): the student's application must be Active.
-  const [appActive, setAppActive] = useState<boolean | null>(null);
+  // ENROL-SETS-ACTIVE (owner, 2026-12-05: "Enrol in batch should change the application's status to Active: just give a warning to the admin
+  // and allow"; replaces STUDENTS-APP-STATUS-ALL's block): the student's applications are read to warn which one becomes Active.
+  type App = { id: string; status: string; reference: string | null; courses: string[] };
+  const [apps, setApps] = useState<App[] | null>(null);
   useEffect(() => {
     if (!open) return;
     let live = true;
-    // rule-policy: technical students-app-status-all 2026-12-03 owner (STUDENTS-APP-STATUS-ALL): every application status listed, only the moves the status rules allow can be picked; Assign batch only for an Active application. No configurable value.
-    void supabase.from("enrollment_applications").select("status").eq("student_id", studentId).then(({ data }) => { if (live) setAppActive(((data ?? []) as { status: string }[]).some((a) => a.status === "enrolled" || a.status === "active") || !(data ?? []).length);
-      // IMPORTED-NO-APPLICATION (owner, 2026-12-03: "students imported from aXcelerate show No application: how do I assign them?"): a
-      // student with no application at all (imported) is assigned as a direct enrolment (intake_enrol_student makes the record).
-    });
+    void supabase.from("enrollment_applications").select("id, status, reference, created_at, enrollment_application_courses(course_id)").eq("student_id", studentId)
+      .order("created_at", { ascending: false }).then(({ data }) => {
+        if (live) setApps(((data ?? []) as { id: string; status: string; reference: string | null; enrollment_application_courses: { course_id: string }[] | null }[])
+          .map((a) => ({ id: a.id, status: a.status, reference: a.reference, courses: (a.enrollment_application_courses ?? []).map((c) => c.course_id) })));
+      });
     return () => { live = false; };
   }, [open, studentId]);
   const cal = (courseId && st?.chosen?.[courseId]?.calendar) || st?.calendar || "voe";
@@ -112,9 +114,17 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   }, [side, needsPre, preStart, today]);
   useEffect(() => { setReg(regs[0]?.date ?? ""); }, [regs]);
 
+  // rule-policy: technical enrol-sets-active 2026-12-05 owner (ENROL-SETS-ACTIVE): the application of the course (else the latest) is set to Active after enrolling; Completed, Withdrawn and Rejected stay as they are; no configurable value.
+  const app = (apps ?? []).find((a) => !!courseId && a.courses.includes(courseId)) ?? (apps ?? [])[0];
+  // A Draft is never set Active here: the student submits the Student Application Wizard first (signature, AVETMISS check); the enrolment goes ahead.
+  // rule-policy: technical enrol-sets-active 2026-12-05 owner (ENROL-SETS-ACTIVE): Draft never set Active (wizard first); Active / Completed / Withdrawn / Rejected unchanged; no configurable value.
+  const draft = !!app && app.status === "draft";
+  // rule-policy: technical enrol-sets-active 2026-12-05 owner (ENROL-SETS-ACTIVE): Draft never set Active (wizard first); Active / Completed / Withdrawn / Rejected unchanged; no configurable value.
+  const toActive = !!app && !draft && !["active", "completed", "withdrawn", "rejected"].includes(app.status);
+  const statusLabel = (v: string) => v.split("_").map((w, i) => (i ? w : w.charAt(0).toUpperCase() + w.slice(1))).join(" ").replace(/^Coe /, "CoE / VoE ");
   const noApp = !!st && !!courseId && !st.applications.includes(courseId) && !options?.canDirect;
   // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): what blocks Enrol, as the database checks it; no configurable value.
-  const why = !st ? "" : appActive === false && !imported ? "Only a student whose application is Enrolled or Active (or who has no application, e.g. imported) can be assigned a batch." : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
+  const why = !st ? "" : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
     : needsPre && !preStart ? "Pick the PreReq batch first." : !reg ? "No Regular start ahead." : "";
 
   const submit = async () => {
@@ -127,10 +137,19 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     const r = data as { prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number };
     const n = (r.regular ?? 0) + (r.nextCycle ?? 0);
     // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
-    const msg = `Enrolled in the ${course?.code ?? ""} ${cal === "coe" ? "CoE" : "VoE"} batch: ${r.prerequisite ? `${r.prerequisite} PreReq unit${r.prerequisite === 1 ? "" : "s"}, then ` : ""}${n} Regular unit${n === 1 ? "" : "s"} from ${day(reg)}${r.waiting ? ` (${r.waiting} waiting for a later cycle)` : ""}.`;
+    // ENROL-SETS-ACTIVE: the application moves to Active through the status rules' Set to Active move (Admin; logged in its history).
+    let activated = "";
+    if (toActive && app) {
+      // rule-policy: technical enrol-sets-active 2026-12-05 owner (ENROL-SETS-ACTIVE): Set to Active after Enrol in batch, no email to the student; no configurable value.
+      const { error: ae } = await supabase.rpc("change_application_status", { p_application: app.id, p_action: "set_active", p_payload: { notify: false, note: "Enrolled in a batch (Enrol in batch)" } });
+      // rule-policy: technical enrol-sets-active 2026-12-05 owner (ENROL-SETS-ACTIVE): the result is shown; Draft never set Active (wizard first); Active / Completed / Withdrawn / Rejected unchanged; no configurable value.
+      activated = ae ? ` The application ${app.reference ?? ""} was not set to Active: ${friendlyDbError(ae)}` : ` Application ${app.reference ?? ""} is now Active.`;
+    }
+    // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
+    const msg = `Enrolled in the ${course?.code ?? ""} ${cal === "coe" ? "CoE" : "VoE"} batch: ${r.prerequisite ? `${r.prerequisite} PreReq unit${r.prerequisite === 1 ? "" : "s"}, then ` : ""}${n} Regular unit${n === 1 ? "" : "s"} from ${day(reg)}${r.waiting ? ` (${r.waiting} waiting for a later cycle)` : ""}.${activated}`;
     // ENROL-CLOSE-ON-DONE (owner, 2026-12-03: "close the popup once finished"): the dialog closes and the result shows as a message.
     // rule-policy: technical enrol-close-on-done 2026-12-03 owner (ENROL-CLOSE-ON-DONE): the dialog closes after enrolling; no configurable value.
-    if (toast) { toast.push(msg, "success"); setOpen(false); } else setDone(msg);
+    if (toast) { toast.push(msg, activated.includes("was not set") ? "info" : "success"); setOpen(false); } else setDone(msg);
     onDone?.();
   };
 
@@ -184,10 +203,14 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {/* MISSING-FILL-IN (owner, 2026-12-03: "instead of a warning, show every missing item and let the admin fill them in, then assign the batch"):
               the student's AVETMISS details are edited right here; after each save the list is checked again and Enrol in batch appears once it is empty. */}
           {/* // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): missing details filled in the dialog, then the list is read again; no configurable value. */}
-          {appActive === false ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950" data-testid="enrol-needs-active">
-            <b>The application is not Enrolled yet.</b> A batch is assigned once the application is Enrolled (CoE / VoE issued) or Active: move it on in the Application status first.</p>
-          // rule-policy: technical students-app-status-all 2026-12-03 owner (STUDENTS-APP-STATUS-ALL): Assign batch only for an Active application; wording only, no configurable value.
-          : st.missing.length ? <section className="space-y-3" data-testid="enrol-missing">
+          {/* // rule-policy: technical enrol-sets-active 2026-12-05 owner (ENROL-SETS-ACTIVE): a warning, not a block; wording only, no configurable value. */}
+          {toActive && app ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950" data-testid="enrol-sets-active">
+            <i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" /><b>The application {app.reference ?? ""} is {statusLabel(app.status)}.</b> Enrolling in the batch sets it to <b>Active</b> (no email to the student).</p>
+            // rule-policy: technical enrol-sets-active 2026-12-05 owner (ENROL-SETS-ACTIVE): a Draft stays Draft (wizard first); a warning, not a block; wording only, no configurable value.
+            : draft && app ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950" data-testid="enrol-draft-application">
+            <i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" /><b>The application {app.reference ?? ""} is still a Draft.</b> You can enrol the student in the batch now; the application stays Draft until the student submits the Student Application Wizard, then set it to Active from Application status.</p> : null}
+          {/* // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): missing details filled in the dialog, then the list is read again; no configurable value. */}
+          {st.missing.length ? <section className="space-y-3" data-testid="enrol-missing">
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-950">
               <p className="font-semibold">Fill in {st.missing.length} missing detail{st.missing.length === 1 ? "" : "s"}, then assign the batch</p>
               <ul className="mt-1.5 flex flex-wrap gap-1.5">{st.missing.map((m) => <li key={m} className="rounded-full border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium">

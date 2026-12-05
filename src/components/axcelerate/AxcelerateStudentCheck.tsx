@@ -26,7 +26,7 @@ const PICK_MAX = 5;
 // rule-policy: technical axcelerate-pick-five 2026-12-05 owner (AXCELERATE-PICK-FIVE): an aXcelerate enrolment is not active when it is completed, withdrawn, cancelled, discontinued, deferred or suspended (the import's own reading); no configurable value.
 const NOT_ACTIVE = /(withdraw|cancel|discontinu|complete|defer|suspend)/i;
 // AXCELERATE-PICK-FIVE (owner 2026-12-05: "active = who can be imported, inactive = who can't; click the problem to understand it; OK
-// means allowed to import"): the list shows one of the two, chosen in a drop-down.
+// means allowed to import"; wording owner 2026-12-05): the list shows one of the two, chosen in a drop-down.
 type Show = 'ok' | 'fix';
 
 function StudentRow({ r, on, full, disabled, onToggle }: { r: StudentResult; on: boolean; full: boolean; disabled: boolean; onToggle: () => void }) {
@@ -38,7 +38,7 @@ function StudentRow({ r, on, full, disabled, onToggle }: { r: StudentResult; on:
       {held(r) ? <i className="ri-close-circle-line mt-0.5 text-xl text-red-700" aria-hidden="true" />
         : <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={on} disabled={disabled || (!on && full)} onChange={onToggle} aria-label={`Tick ${name(r)}`} />}
       <span className="min-w-0 flex-1">
-        {held(r) ? <Badge tone="warn">Can&rsquo;t be imported</Badge> : <Badge tone="success">OK: can be imported</Badge>}{' '}
+        {held(r) ? <Badge tone="warn">Needs a fix</Badge> : <Badge tone="success">OK, ready to import</Badge>}{' '}
         <span className="font-semibold">{name(r)}</span>{' '}
         <span className="text-foreground-600">(aXcelerate {r.contactId}{r.check?.side ? `, ${r.check.side}` : ''})</span>
         <span className="mt-1 flex flex-wrap gap-1">
@@ -49,7 +49,7 @@ function StudentRow({ r, on, full, disabled, onToggle }: { r: StudentResult; on:
       </span>
     </label>
     {held(r) ? <details className="mt-1 pl-7">
-      <summary className="cursor-pointer font-medium text-red-800 underline">Problem{problems.length > 1 ? `s (${problems.length})` : ''}: click to see what is wrong and how to fix it</summary>
+      <summary className="cursor-pointer font-medium text-red-800 underline">View problem{problems.length > 1 ? `s (${problems.length})` : ''} and how to fix {problems.length > 1 ? 'them' : 'it'}</summary>
       <div className="mt-1 space-y-2">
         {own.map((p) => <div key={p.problem}><p className="text-xs font-semibold uppercase tracking-wide text-red-800">{AREA[p.area] ?? p.area}</p><Fix p={p} /></div>)}
         {common.map((p) => <div key={p.problem}><p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{AREA[p.area] ?? p.area} (shared, see Course and class problems)</p><Fix p={p} /></div>)}
@@ -175,13 +175,13 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
       {ready.length || blocked.length ? <div className="space-y-2 rounded border border-primary-200 p-2" data-testid="axcelerate-check-picker">
         <p className="font-medium">Choose students to import</p>
         {/* // rule-policy: technical axcelerate-pick-five 2026-12-05 owner (AXCELERATE-PICK-FIVE): at most 5 or 10 students per pick-and-import, the admin's choice; wording only, no configurable value. */}
-        <p className="text-foreground-600">Active: the students who can be imported (OK). Not active: the students who can&rsquo;t be imported yet; click Problem to see what is wrong and how to fix it, then check again. Tick up to {size} OK students and press Import.</p>
+        <p className="text-foreground-600">Active students are ready to import. Inactive students need a fix first: open View problem to see what is wrong and how to fix it, then run Check only again. Tick up to {size} active students, then press Import.</p>
         <div className="flex flex-wrap items-center gap-2">
           <label className="flex items-center gap-2 text-foreground-700">Show
             <select className="rounded border border-background-300 bg-background-50 px-2 py-1" value={show} data-testid="axcelerate-pick-show"
               onChange={(e) => setShow(e.target.value as Show)}>
-              <option value="ok">Active: can be imported ({good.length})</option>
-              <option value="fix">Not active: can&rsquo;t be imported ({fix.length})</option>
+              <option value="ok">Active, ready to import ({good.length})</option>
+              <option value="fix">Inactive, needs a fix ({fix.length})</option>
             </select>
           </label>
           <label className="flex items-center gap-2 text-foreground-700">At a time
@@ -193,15 +193,15 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
         </div>
         {show === 'ok' ? <>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={picked.length ? 'primary' : 'muted'}>{picked.length} of {size} ticked</Badge>
-            <Button size="sm" icon="ri-download-2-line" disabled={!picked.length || !!busy || disabled} onClick={importPicked} data-testid="axcelerate-pick-import">Import {picked.length || ''} ticked</Button>
-            {good.length ? <Button size="sm" variant="outline" disabled={full || !!busy || disabled} onClick={tickNext} data-testid="axcelerate-pick-next">Tick next {size}</Button> : null}
+            <Badge tone={picked.length ? 'primary' : 'muted'}>{picked.length} of {size} selected</Badge>
+            <Button size="sm" icon="ri-download-2-line" disabled={!picked.length || !!busy || disabled} onClick={importPicked} data-testid="axcelerate-pick-import">Import {picked.length || ''} selected</Button>
+            {good.length ? <Button size="sm" variant="outline" disabled={full || !!busy || disabled} onClick={tickNext} data-testid="axcelerate-pick-next">Select next {size}</Button> : null}
             {picked.length ? <Button size="sm" variant="ghost" onClick={() => setPicked([])}>Clear</Button> : null}
           </div>
           {good.length ? <ul className="space-y-1">{good.map((r) => <StudentRow key={r.contactId} r={r} on={picked.includes(r.contactId)} full={full} disabled={!!busy || !!disabled} onToggle={() => toggle(r.contactId)} />)}</ul>
-            : <p className="text-foreground-600">No student can be imported yet. Choose Not active to see the problems.</p>}
+            : <p className="text-foreground-600">No student is ready to import yet. Choose Inactive to see what needs fixing.</p>}
         </> : fix.length ? <ul className="space-y-1">{fix.map((r) => <StudentRow key={r.contactId} r={r} on={false} full disabled onToggle={() => undefined} />)}</ul>
-          : <p className="text-foreground-600">Every student can be imported.</p>}
+          : <p className="text-foreground-600">No student needs a fix.</p>}
       </div> : null}
 
       {Object.keys(anyway).length ? <details open>

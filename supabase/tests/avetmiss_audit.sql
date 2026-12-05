@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- AVETMISS-AUDIT (20261127070517): the full audit runs read-only and reports by rule; an assessment result applies to exactly one unit
 -- enrolment, otherwise it waits in avetmiss_outcome_reconcile; the AVETMISS guards cannot be dropped silently. Rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(11);
+select plan(25);
 
 select lives_ok($$select count(*) from public.avetmiss_full_audit()$$, 'the full audit runs');
 select ok((select bool_and(severity in ('critical', 'warning')) from public.avetmiss_full_audit()) is not false, 'every finding has a severity');
@@ -31,6 +31,42 @@ set local session_replication_role = origin;
 select is((select message from public.avetmiss_full_audit() where rule = 'AVM-XF-009' and record_id = '26000000-0000-0000-0000-000000000002'),
   'Details say not stated, record says 2015. An admin reviews it and fixes it through the student edit (logged).', 'an older not stated year is flagged for an admin, not rewritten');
 select is((select count(*)::int from public.avetmiss_full_audit() where rule = 'AVM-XF-009' and record_id = '26000000-0000-0000-0000-000000000001'), 0, 'a matching record is not flagged');
+
+-- STUDENT-AVETMISS-SAVE (20261205180100): the AVETMISS panel saves through student_avetmiss_save, which writes one audit row per changed
+-- field (before -> after, the user as actor); school year '@@@@' or a past year on or after the year of birth, refused in the database.
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('26000000-0000-0000-0000-0000000000a1', 'zz.avm.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('26000000-0000-0000-0000-0000000000b1', 'zz.avm.nobody@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password)
+ values ('zz-avm-admin', 'ZZ AVM Admin', 'zz.avm.admin@example.test', 'Admin', 'Active', '26000000-0000-0000-0000-0000000000a1', false);
+insert into public.enrollment_students(id, agency_id, full_name, email, date_of_birth) values
+ ('26000000-0000-0000-0000-000000000003', '16000000-0000-0000-0000-000000000001', 'Year Panel', 'year.panel@example.test', date '1995-06-01');
+select set_config('request.jwt.claims', '{"sub":"26000000-0000-0000-0000-0000000000a1","role":"authenticated"}', true);
+set local role authenticated;
+select is((public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"@@@@"')->>'changed')::boolean, true, 'Not stated saves @@@@');
+select is((public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"2012"')->>'to'), '2012', 'a 4-digit year is still accepted');
+select is((public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"2012"')->>'changed')::boolean, false, 'saving the same value changes nothing');
+select throws_ok($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"1990"')$$, '23514',
+  'Year school level completed cannot be before the student''s year of birth.', 'a year before the year of birth is refused');
+select throws_ok(format($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"%s"')$$, extract(year from current_date)::int + 2), '23514',
+  'Year school level completed cannot be in the future.', 'a future year is refused');
+select is((public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'sex_code', '"F"')->>'to'), 'F', 'a code column is saved through the same function');
+select throws_ok($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'usi', '"ABC"')$$, '22023', null, 'a USI in the wrong format is refused');
+select throws_ok($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'full_name', '"X"')$$, '22023', null, 'only the AVETMISS fields can be saved here');
+select set_config('request.jwt.claims', '{"sub":"26000000-0000-0000-0000-0000000000b1","role":"authenticated"}', true);
+select throws_ok($$select public.student_avetmiss_save('26000000-0000-0000-0000-000000000003', 'school_level_year', '"@@@@"')$$, '42501', null, 'a user who may not edit the student is refused');
+reset role;
+select is((select school_level_year from public.enrollment_students where id = '26000000-0000-0000-0000-000000000003'), '2012', 'the refused saves changed nothing');
+select is((select jsonb_agg(jsonb_build_object('f', before->>'field', 'from', before->'value', 'to', after->'value') order by at, id)::text from public.lms_audit_log
+            where action = 'student_avetmiss_updated' and entity_id = '26000000-0000-0000-0000-000000000003'),
+  '[{"f": "school_level_year", "to": "@@@@", "from": null}, {"f": "school_level_year", "to": "2012", "from": "@@@@"}, {"f": "sex_code", "to": "F", "from": null}]',
+  'one audit row per change, old -> new per field (none for an unchanged or refused save)');
+select is((select count(*)::int from public.lms_audit_log where action = 'student_avetmiss_updated' and entity_id = '26000000-0000-0000-0000-000000000003'
+            and actor = '26000000-0000-0000-0000-0000000000a1'), 3, 'each audit row names who made the change');
+select throws_ok(format($$update public.enrollment_students set school_level_year = '%s' where id = '26000000-0000-0000-0000-000000000003'$$, extract(year from current_date)::int + 1),
+  '23514', 'Year school level completed cannot be in the future.', 'the database refuses a future year on any write');
+update public.enrollment_students set details = coalesce(details, '{}') || '{"year_completed": "1980"}' where id = '26000000-0000-0000-0000-000000000003';
+select is((select school_level_year from public.enrollment_students where id = '26000000-0000-0000-0000-000000000003'), '2012', 'the details sync does not copy a year before the year of birth (and the save is not refused)');
 
 select * from finish();
 rollback;

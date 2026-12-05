@@ -908,3 +908,28 @@ test("stages: a step the config does not name joins the stage of the step before
   assert.ok(holder?.sections.includes(2), "placed next to the step before it");
   assert.equal(stages.flatMap((stage) => stage.sections).length, extra.length);
 });
+
+// STUDENT-AVETMISS-SAVE (owner 2026-12-05): "Not stated" saves '@@@@'; a 4-digit year is still accepted, never in the future or before the
+// year of birth (the browser twin of enrollment_students_school_year_guard); every panel save goes through the audited student_avetmiss_save.
+import { SCHOOL_YEAR_NOT_STATED, schoolYearProblem } from "../src/pages/admin/components/avetmiss/avetmissValues.ts";
+test("student AVETMISS panel: school year Not stated or a past year after the year of birth, every save audited", () => {
+  const today = new Date("2026-12-05T03:00:00Z");
+  assert.equal(SCHOOL_YEAR_NOT_STATED, "@@@@");
+  assert.equal(schoolYearProblem("@@@@", "1995-06-01", today), "", "Not stated saves @@@@");
+  assert.equal(schoolYearProblem("2012", "1995-06-01", today), "", "a 4-digit year is accepted");
+  assert.equal(schoolYearProblem("1995", "1995-06-01", today), "", "the year of birth itself is allowed (as in the database)");
+  assert.equal(schoolYearProblem("2026", "1995-06-01", today), "", "this year is allowed");
+  assert.equal(schoolYearProblem("", null, today), "", "blank is not a problem (the field shows Missing)");
+  assert.match(schoolYearProblem("1990", "1995-06-01", today), /before the student's year of birth/);
+  assert.match(schoolYearProblem("2027", "1995-06-01", today), /cannot be in the future/);
+  assert.equal(schoolYearProblem("2027", null, new Date("2026-12-31T13:30:00Z")), "", "the year is Melbourne's: 31 Dec 13:30 UTC is already 2027 there");
+  assert.match(schoolYearProblem("12", "1995-06-01", today), /4 digits/);
+  assert.match(schoolYearProblem("@@@", "1995-06-01", today), /4 digits/);
+  assert.equal(schoolYearProblem("1980", null, today), "", "no date of birth: only the future is checked");
+  const panel = readFileSync(new URL("../src/pages/admin/components/avetmiss/StudentAvetmissPanel.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(panel, /\.(update|insert|delete|upsert)\(/, "the panel writes nothing directly: every save is student_avetmiss_save");
+  assert.match(panel, /rpc\("student_avetmiss_save"/);
+  for (const field of ["disability_types", "prior_education", "usi", "study_reason", "enrolment.${column}"]) assert.ok(panel.includes(`saveField(${field.startsWith("enrolment") ? "`" + field + "`" : `"${field}"`}`), field);
+  const sql = readFileSync(new URL("../supabase/migrations/20261205180100_student_avetmiss_save.sql", import.meta.url), "utf8");
+  for (const message of ["Year school level completed cannot be in the future.", "Year school level completed cannot be before the student''s year of birth."]) assert.ok(sql.includes(message), message);
+});

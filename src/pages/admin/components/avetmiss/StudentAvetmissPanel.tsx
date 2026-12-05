@@ -7,37 +7,41 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissLabel, avetmissOptions, useAvetmissCodes, type AvetmissCodeSet, type AvetmissCodes } from "@/lib/avetmissCodes";
 import { usiState, type UsiState } from "@/lib/usi";
 import { DisabilityTypesInput, PriorEducationInput } from "./AvetmissInputs";
-import { parseCodeList, parsePriorEducation, priorEducationProblem, type PriorEducationRow } from "./avetmissValues";
+import { parseCodeList, parsePriorEducation, priorEducationProblem, SCHOOL_YEAR_NOT_STATED, schoolYearProblem, type PriorEducationRow } from "./avetmissValues";
 import { dbErrorText, userErrorMessage } from "@/lib/dbErrors";
 
 /**
  * AVETMISS-UI (2026-11-25, owner): a student's AVETMISS details on the CMS student page. Every code field with its label, missing
  * values marked, and staff can fix them inline:
- *  - enrollment_students code columns (written directly; the trigger only derives them from details when details change),
+ *  - enrollment_students code columns (the trigger only derives them from details when details change),
  *  - student_disabilities (types, when the disability flag is Yes) and student_prior_education (rows, when the flag is Yes),
  *  - intake_enrolments.study_reason_code / funding_source_code per enrolment,
  *  - the USI and its last check (usi_state of the latest application).
  * Answers given in the application wizard but not saved to the student yet (an agent cannot write these tables) are shown as
  * "From the application, not saved yet" with Save.
+ * Every save goes through student_avetmiss_save (STUDENT-AVETMISS-SAVE, 2026-12-05), one audit row per changed field.
  */
 type Student = {
   id: string; student_number: string | null; sex_code: string | null; birth_country_code: string | null; home_language_code: string | null;
   english_proficiency_code: string | null; indigenous_status_code: string | null; school_level_code: string | null; school_level_year: string | null;
   labour_force_code: string | null; disability_flag: string | null; prior_education_flag: string | null; at_school_flag: string | null;
+  date_of_birth: string | null;
 };
 type Enrolment = { id: string; status: string; study_reason_code: string | null; funding_source_code: string | null; intakeName: string; course: string };
 type AppValues = Record<string, unknown>;
 
-const STUDENT_COLUMNS = "id, student_number, sex_code, birth_country_code, home_language_code, english_proficiency_code, indigenous_status_code, school_level_code, school_level_year, labour_force_code, disability_flag, prior_education_flag, at_school_flag";
+// rule-policy: technical student-avetmiss-save 2026-12-05 owner (STUDENT-AVETMISS-SAVE): the panel's audited save and school-year choice; fixed, no configurable value.
+const STUDENT_COLUMNS = "id, student_number, sex_code, birth_country_code, home_language_code, english_proficiency_code, indigenous_status_code, school_level_code, school_level_year, labour_force_code, disability_flag, prior_education_flag, at_school_flag, date_of_birth";
 const ENGLISH_ONLY = "1201";
 
 /** Coded fields on the student record: column, label, code set (or a pattern for free codes without a code list). */
-const FIELDS: Array<{ column: keyof Student; label: string; set?: AvetmissCodeSet; pattern?: RegExp; hint?: string; when?: (s: Student) => boolean }> = [
+type CodeColumn = Exclude<keyof Student, "id" | "student_number" | "date_of_birth">;
+const FIELDS: Array<{ column: CodeColumn; label: string; set?: AvetmissCodeSet; pattern?: RegExp; hint?: string; when?: (s: Student) => boolean }> = [
   { column: "sex_code", label: "Sex", set: "sex" },
   { column: "indigenous_status_code", label: "Indigenous status", set: "indigenous_status" },
   { column: "labour_force_code", label: "Labour force status", set: "labour_force" },
   { column: "school_level_code", label: "Highest school level completed", set: "school_level" },
-  { column: "school_level_year", label: "Year school level completed", pattern: /^\d{4}$/, hint: "4 digits, e.g. 2018" },
+  { column: "school_level_year", label: "Year school level completed", pattern: /^(\d{4}|@@@@)$/, hint: "4 digits, e.g. 2018" },
   { column: "at_school_flag", label: "Still at school", set: "flag" },
   { column: "home_language_code", label: "Language spoken at home (ASCL code)", pattern: /^\d{4}$/, hint: "4 digits, 1201 = English only" },
   { column: "english_proficiency_code", label: "English proficiency", set: "english_proficiency", when: (s) => Boolean(s.home_language_code) && s.home_language_code !== ENGLISH_ONLY },
@@ -111,35 +115,32 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
     } catch (e) { push(e instanceof Error ? friendly(e) : "The change could not be saved.", "error"); return false; }
     finally { setBusy(""); }
   };
-  const saveColumn = (column: keyof Student, value: string) =>
-    run(`col-${column}`, async () => supabase.from("enrollment_students").update({ [column]: value || null }).eq("id", studentId), "Saved.");
-  const saveDisabilities = (next: string[]) => run("disabilities", async () => {
-    const gone = disabilities.filter((c) => !next.includes(c));
-    const added = next.filter((c) => !disabilities.includes(c));
-    if (gone.length) { const r = await supabase.from("student_disabilities").delete().eq("student_id", studentId).in("disability_type_code", gone); if (r.error) return r; }
-    if (added.length) return supabase.from("student_disabilities").insert(added.map((code) => ({ student_id: studentId, disability_type_code: code })));
-  }, "Disability types saved.");
+  // STUDENT-AVETMISS-SAVE (owner 2026-12-05: "The student AVETMISS panel's save writes its own audit row (old -> new, per field, by
+  // whom), for every field"): every save of this panel goes through student_avetmiss_save, which runs as the signed-in user (the tables'
+  // own policies decide) and logs one audit row per changed field (lms_audit_log student_avetmiss_updated).
+  // rule-policy: technical student-avetmiss-save 2026-12-05 owner (STUDENT-AVETMISS-SAVE): one audited save for every AVETMISS field; no configurable value.
+  const saveField = (field: string, value: unknown) => supabase.rpc("student_avetmiss_save", { p_student: studentId, p_field: field, p_value: value });
+  const saveColumn = (column: CodeColumn, value: string) => run(`col-${column}`, async () => {
+    const problem = column === "school_level_year" ? schoolYearProblem(value, student?.date_of_birth) : "";
+    if (problem) throw new Error(problem);
+    return saveField(column, value || null);
+  }, "Saved.");
+  const saveDisabilities = (next: string[]) => run("disabilities", async () => saveField("disability_types", next), "Disability types saved.");
   const savePrior = (next: PriorEducationRow[]) => run("prior", async () => {
     const problem = priorEducationProblem(next);
     if (problem) throw new Error(problem);
-    const del = await supabase.from("student_prior_education").delete().eq("student_id", studentId);
-    if (del.error) return del;
-    return supabase.from("student_prior_education").insert(next.map((r) => ({ student_id: studentId, prior_education_code: r.code, recognition_code: r.recognition, qualification_name: r.name.trim() || null })));
+    return saveField("prior_education", next.map((r) => ({ code: r.code, recognition: r.recognition, name: r.name.trim() || null })));
   }, "Prior education saved.");
   // rule-policy: technical student-study-reason 2026-12-01 owner (STUDENT-STUDY-REASON): saved through student_set_study_reason (AVETMISS code checked); no configurable value.
   // USI-EDIT (owner, 2026-12-03: "allow an edit button so I can insert the USI"): the USI is typed here and kept on the student record's
   // details (usi_number, what avetmiss_student_missing checks); the format is checked first (10 characters, no 0, 1, I or O). A USI imported
   // from aXcelerate (details.usi) is offered to save as is.
   // rule-policy: technical usi-edit 2026-12-03 owner (USI-EDIT): the USI saved on the student record in the USI format; no configurable value.
-  const saveUsi = (value: string) => run("usi", async () => {
-    const cur = await supabase.from("enrollment_students").select("details").eq("id", studentId).maybeSingle();
-    if (cur.error) return cur;
-    const details = { ...(((cur.data as { details?: Record<string, unknown> } | null)?.details) ?? {}), usi_number: value, has_usi: "Yes" };
-    return supabase.from("enrollment_students").update({ details }).eq("id", studentId);
-  }, "USI saved.");
-  const saveMainReason = (value: string) => run("main-study-reason", async () => supabase.rpc("student_set_study_reason", { p_student: studentId, p_code: value }), "Study reason saved.");
+  const saveUsi = (value: string) => run("usi", async () => saveField("usi", value), "USI saved.");
+  const saveMainReason = (value: string) => run("main-study-reason", async () => saveField("study_reason", value), "Study reason saved.");
   const saveEnrolment = (id: string, column: "study_reason_code" | "funding_source_code", value: string) =>
-    run(`enr-${id}-${column}`, async () => supabase.from("intake_enrolments").update({ [column]: value || null }).eq("id", id), "Saved.");
+    // rule-policy: technical student-avetmiss-save 2026-12-05 owner (STUDENT-AVETMISS-SAVE): the panel's audited save and school-year choice; fixed, no configurable value.
+    run(`enr-${id}-${column}`, async () => saveField(`enrolment.${column}`, { enrolment: id, value: value || null }), "Saved.");
 
   if (error) return <Card className="p-5"><h2 className="font-heading text-base font-semibold text-foreground-900">AVETMISS details</h2><p role="alert" className="mt-2 text-sm text-red-700">{error}</p></Card>;
   if (!student) return <Card className="p-5"><p className="text-sm text-foreground-600" role="status">Loading AVETMISS details…</p></Card>;
@@ -189,6 +190,9 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
           const key = `col-${f.column}`;
           // The ASCL language list (avetmiss_codes 'language', 2026-11-25) once it is in the database; a typed 4-digit code before that.
           const set: AvetmissCodeSet | undefined = f.column === "home_language_code" && codes.language?.length ? "language" : f.set;
+          // STUDENT-AVETMISS-SAVE: the school year is a year or "Not stated" ('@@@@', never typed by hand), checked against the date of birth.
+          const isYear = f.column === "school_level_year";
+          const problem = !draft ? "" : isYear ? schoolYearProblem(draft, student.date_of_birth) : f.pattern && !f.pattern.test(draft) ? (f.hint ?? "") : "";
           return (
             <div key={f.column} data-testid={`avetmiss-field-${f.column}`}>
               <dt className="text-xs text-foreground-500">{f.label}</dt>
@@ -199,14 +203,26 @@ export default function StudentAvetmissPanel({ studentId, onSaved }: { studentId
                       <option value="">Not recorded</option>
                       {avetmissOptions(codes, set, value).map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
                     </SearchableSelect>
+                  ) : isYear ? (
+                    <>
+                      <select aria-label={`${f.label}: year or not stated`} className={BOX} data-testid="avetmiss-school-year-kind"
+                        value={draft === SCHOOL_YEAR_NOT_STATED ? "not-stated" : "year"}
+                        onChange={(e) => setDraft(e.target.value === "not-stated" ? SCHOOL_YEAR_NOT_STATED : "")}>
+                        <option value="year">Year</option>
+                        <option value="not-stated">Not stated</option>
+                      </select>
+                      {/* // rule-policy: technical student-avetmiss-save 2026-12-05 owner (STUDENT-AVETMISS-SAVE): the panel's audited save and school-year choice; fixed, no configurable value. */}
+                      {draft !== SCHOOL_YEAR_NOT_STATED ? <input aria-label={f.label} className={`${BOX} w-28`} value={draft} maxLength={4} inputMode="numeric" placeholder={f.hint}
+                        onChange={(e) => setDraft(e.target.value.replace(/\D/g, ""))} /> : null}
+                    </>
                   ) : <input aria-label={f.label} className={`${BOX} w-28`} value={draft} maxLength={4} placeholder={f.hint} onChange={(e) => setDraft(e.target.value.toUpperCase())} />}
-                  <Button size="sm" disabled={busy === key || Boolean(draft && f.pattern && !f.pattern.test(draft))} onClick={() => void saveColumn(f.column, draft)}>{busy === key ? "Saving…" : "Save"}</Button>
+                  <Button size="sm" disabled={busy === key || Boolean(problem)} onClick={() => void saveColumn(f.column, draft)}>{busy === key ? "Saving…" : "Save"}</Button>
                   <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-                  {draft && f.pattern && !f.pattern.test(draft) ? <span className="w-full text-xs text-red-700">{f.hint}</span> : null}
+                  {problem ? <span role="alert" className="w-full text-xs text-red-700">{problem}</span> : null}
                 </dd>
               ) : (
                 <dd className="flex flex-wrap items-center gap-1 text-foreground-900">
-                  {value ? <span>{set ? `${avetmissLabel(codes, set, value)}` : value}{set ? <span className="ml-1 text-xs text-foreground-500">({value})</span> : null}</span> : <span className="text-foreground-500">Not recorded</span>}
+                  {value ? <span>{set ? `${avetmissLabel(codes, set, value)}` : value === SCHOOL_YEAR_NOT_STATED ? "Not stated" : value}{set || value === SCHOOL_YEAR_NOT_STATED ? <span className="ml-1 text-xs text-foreground-500">({value})</span> : null}</span> : <span className="text-foreground-500">Not recorded</span>}
                   {!value ? missingBadge : null}
                   <button type="button" className="ml-1 cursor-pointer rounded p-0.5 text-foreground-500 hover:bg-background-100 hover:text-foreground-900" aria-label={`Edit ${f.label}`}
                     onClick={() => { setEditing(key); setDraft(value); }} data-testid={`avetmiss-edit-${f.column}`}><i className="ri-pencil-line" aria-hidden="true" /></button>

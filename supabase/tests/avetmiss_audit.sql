@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- AVETMISS-AUDIT (20261127070517): the full audit runs read-only and reports by rule; an assessment result applies to exactly one unit
 -- enrolment, otherwise it waits in avetmiss_outcome_reconcile; the AVETMISS guards cannot be dropped silently. Rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(25);
+select plan(31);
 
 select lives_ok($$select count(*) from public.avetmiss_full_audit()$$, 'the full audit runs');
 select ok((select bool_and(severity in ('critical', 'warning')) from public.avetmiss_full_audit()) is not false, 'every finding has a severity');
@@ -67,6 +67,26 @@ select throws_ok(format($$update public.enrollment_students set school_level_yea
   '23514', 'Year school level completed cannot be in the future.', 'the database refuses a future year on any write');
 update public.enrollment_students set details = coalesce(details, '{}') || '{"year_completed": "1980"}' where id = '26000000-0000-0000-0000-000000000003';
 select is((select school_level_year from public.enrollment_students where id = '26000000-0000-0000-0000-000000000003'), '2012', 'the details sync does not copy a year before the year of birth (and the save is not refused)');
+
+-- AXCELERATE-STALE-LINKS (20261205230000): aXcelerate links whose Skyline record is gone are one AVM-AX-001 warning per kind, with the count;
+-- axcelerate_stale_links(kind) lists them (Admin only); a link to a record that exists is not counted; the links are not changed.
+select set_config('request.jwt.claims', '', true);
+insert into public.integration_connections(connector_id, status) select 'axcelerate', 'connected' where not exists (select 1 from public.integration_connections where connector_id = 'axcelerate');
+insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values
+  ((select id from public.integration_connections where connector_id = 'axcelerate' limit 1), 'unit_result', 'zz-aud-stale', 'public.lms_unit_students', '00000000-0000-0000-0000-0000000000aa:zz-unit', '{"NAME": "ZZ gone unit"}'),
+  ((select id from public.integration_connections where connector_id = 'axcelerate' limit 1), 'student', 'zz-aud-live', 'public.enrollment_students', '26000000-0000-0000-0000-000000000003', '{}');
+select ok((select message from public.avetmiss_full_audit() where rule = 'AVM-AX-001' and record_id = 'unit_result')
+  like 'stale aXcelerate links: % unit result% point at Skyline records that no longer exist (public.lms_unit_students); %select * from public.axcelerate_stale_links(''unit_result'');',
+  'the stale unit-result links are one warning with their count and the drill-down');
+select is((select count(*)::int from public.avetmiss_full_audit() where rule = 'AVM-AX-001'), (select count(distinct record_id)::int from public.avetmiss_full_audit() where rule = 'AVM-AX-001'), 'one warning per kind, not one per link');
+select is((select string_agg(axcelerate_id || '/' || coalesce(label, '-'), ',' order by axcelerate_id) from public.axcelerate_stale_links('unit_result') where axcelerate_id like 'zz-aud-%'), 'zz-aud-stale/ZZ gone unit', 'the drill-down lists the stale link');
+select is((select count(*)::int from public.axcelerate_stale_links() where axcelerate_id = 'zz-aud-live'), 0, 'a link to a record that exists is not listed');
+select set_config('request.jwt.claims', '{"sub":"26000000-0000-0000-0000-0000000000b1","role":"authenticated"}', true);
+set local role authenticated;
+select throws_ok($$select count(*) from public.axcelerate_stale_links()$$, '42501', null, 'only an Admin can list them');
+reset role;
+select set_config('request.jwt.claims', '', true);
+select is((select count(*)::int from public.axcelerate_links where axcelerate_id in ('zz-aud-stale', 'zz-aud-live')), 2, 'the audit changes no link');
 
 select * from finish();
 rollback;

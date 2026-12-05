@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { deleteAxcelerateLines, deleteStudentLines, type DeleteAxcelerate, type DeleteStudent } from "@/pages/admin/lib/deleteImpact";
 
 type Counts = Record<string, number>;
 const clean = (t: string) => t.replace(/^public\./, "").replace(/^"|"$/g, "").replace(/_/g, " ");
@@ -8,6 +9,7 @@ const clean = (t: string) => t.replace(/^public\./, "").replace(/^"|"$/g, "").re
 export default function DeleteForTesting({ kind, id, label, onDeleted }: { kind: "student" | "course"; id: string; label: string; onDeleted: () => void }) {
   const [open, setOpen] = useState(false);
   const [counts, setCounts] = useState<Counts | null>(null);
+  const [impact, setImpact] = useState<string[]>([]);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -15,10 +17,13 @@ export default function DeleteForTesting({ kind, id, label, onDeleted }: { kind:
     ? supabase.rpc("admin_delete_student", { p_student: id, p_confirm: dry ? null : "DELETE", p_dry: dry })
     : supabase.rpc("admin_delete_course", { p_course: id, p_confirm: dry ? null : "DELETE", p_dry: dry });
   const start = async () => {
-    setOpen(true); setCounts(null); setTyped(""); setError("");
+    setOpen(true); setCounts(null); setImpact([]); setTyped(""); setError("");
     const { data, error: e } = await call(true);
     if (e) { setError(e.message); return; }
-    setCounts((data as { counts: Counts }).counts);
+    const dry = data as { counts: Counts; students?: DeleteStudent[]; axcelerate?: DeleteAxcelerate[] };
+    setCounts(dry.counts);
+    // DELETE-CLEANUP (owner 2026-12-05): the affected students and the aXcelerate records a re-import would bring back
+    setImpact([...deleteStudentLines(dry.students), ...deleteAxcelerateLines(dry.axcelerate)]);
   };
   const remove = async () => {
     setBusy(true); setError("");
@@ -38,6 +43,9 @@ export default function DeleteForTesting({ kind, id, label, onDeleted }: { kind:
           {counts ? <ul className="mt-3 max-h-56 list-disc space-y-0.5 overflow-y-auto pl-5 text-sm text-foreground-700">
             {rows.length ? rows.map(([t, n]) => <li key={t}>{n} {clean(t)}</li>) : <li>Nothing else is linked.</li>}
           </ul> : !error ? <p className="mt-3 text-sm text-foreground-500">Checking what is linked…</p> : null}
+          {impact.length ? <ul className="mt-3 max-h-56 space-y-0.5 overflow-y-auto text-sm text-foreground-700" data-testid="delete-impact">
+            {impact.map((line, i) => <li key={i} className={line.endsWith(":") ? "font-semibold text-foreground-900" : "pl-3"}>{line}</li>)}
+          </ul> : null}
           <label className="mt-4 block text-sm font-medium text-foreground-700">Type DELETE to confirm
             <input value={typed} onChange={(e) => setTyped(e.target.value)} className="mt-1 w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm" autoComplete="off" />
           </label>

@@ -29,6 +29,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { loadCricos, lookupCricos, saveCricos } from "@/pages/admin/lib/cricos";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { isMissingDbObject } from "@/lib/dbErrors";
+import { deleteAxcelerateLines, deleteStudentLines, type DeleteAxcelerate, type DeleteStudent } from "@/pages/admin/lib/deleteImpact";
 
 type Tab = "overview" | "units" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
@@ -453,7 +454,10 @@ export default function LmsCoursesPage() {
     setDeleteError(""); setDeletePreview(null); setDeleteOpen(true);
     void supabase.rpc("admin_delete_course", { p_course: selectedId, p_dry: true }).then(({ data, error: e }) => {
       if (e) { setDeletePreview([]); setDeleteError(isMissingDbObject(e, "admin_delete_course") ? "Deleting a course with everything under it needs a database update that is not applied yet (COURSE-DELETE-EVERYTHING)." : e.message); return; }  // rule-policy: technical friendly-errors a missing RPC reads as an update not applied yet
-      setDeletePreview(describePurge(Object.fromEntries(Object.entries((data as { counts?: Record<string, number> } | null)?.counts ?? {}).map(([t, n]) => [t, { deleted: n }]))));
+      const dry = data as { counts?: Record<string, number>; students?: DeleteStudent[]; axcelerate?: DeleteAxcelerate[] } | null;
+      // DELETE-CLEANUP (owner 2026-12-05): the affected students and the aXcelerate records a re-import would bring back
+      setDeletePreview([...describePurge(Object.fromEntries(Object.entries(dry?.counts ?? {}).map(([t, n]) => [t, { deleted: n }]))),
+        ...deleteStudentLines(dry?.students), ...deleteAxcelerateLines(dry?.axcelerate)]);
     });
   }, [canEdit, saving, selectedId]);
   const confirmRemove = useCallback(async () => {

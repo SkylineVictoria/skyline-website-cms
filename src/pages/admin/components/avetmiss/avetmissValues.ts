@@ -32,3 +32,22 @@ export function priorEducationProblem(rows: PriorEducationRow[]): string {
   return "";
 }
 
+
+/** STUDENT-AVETMISS-SAVE (owner 2026-12-05): "Not stated" for the year school level completed, saved as AVETMISS's '@@@@'. */
+export const SCHOOL_YEAR_NOT_STATED = "@@@@";
+
+/**
+ * The problem with a year school level completed, or "" when it can be saved: '@@@@' (not stated) or a 4-digit year, not in the future
+ * (Melbourne) and not before the student's year of birth. The database refuses the same (enrollment_students_school_year_guard, 23514).
+ */
+// rule-policy: regulatory avetmiss-school-year 2026-12-05 owner (STUDENT-AVETMISS-SAVE): the browser twin of enrollment_students_school_year_guard, https://www.ncver.edu.au/rto-hub/avetmiss-for-vet-providers
+export function schoolYearProblem(value: string, dateOfBirth: string | null | undefined, today: Date = new Date()): string {
+  const v = value.trim();
+  if (!v || v === SCHOOL_YEAR_NOT_STATED) return "";
+  if (!/^\d{4}$/.test(v)) return "Enter the year as 4 digits, e.g. 2018, or choose Not stated.";
+  const thisYear = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", year: "numeric" }).format(today));
+  if (Number(v) > thisYear) return "Year school level completed cannot be in the future.";
+  const born = /^(\d{4})-\d{2}-\d{2}/.exec(dateOfBirth ?? "")?.[1];
+  if (born && Number(v) < Number(born)) return "Year school level completed cannot be before the student's year of birth.";
+  return "";
+}

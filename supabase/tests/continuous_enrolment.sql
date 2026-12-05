@@ -464,6 +464,56 @@ begin
   perform pg_temp.chk('enrol-sets-active', 'Enrol in batch then Set to Active: a Submitted application is Active, with its history',
    (select status from public.enrollment_applications where id = av) = 'active'
    and exists (select 1 from public.enrollment_application_status_history h where h.application_id = av and h.new_status = 'active'), coalesce(t, (select status from public.enrollment_applications where id = av)));
+  -- AXCELERATE-START-SOURCE (20261205190000): Enrol in batch gives a student In Progress in aXcelerate aXcelerate's start date (after the
+  -- placement) and points the aXcelerate link at the new Qualification; the import's link path takes aXcelerate's start date when In Progress.
+  declare sa uuid; ea uuid; a3 uuid; v_conn3 uuid; v_run3 uuid; o3 jsonb; v_axs date := base - 30; al uuid; v_alloc text; begin
+   select id into sa from public.enrollment_students where full_name = 'ZZ CE From aXcelerate' order by created_at desc limit 1;
+   select id into v_conn3 from public.integration_connections where connector_id = 'axcelerate' limit 1;
+   perform set_config('request.jwt.claims', '', true); -- the fixture rows are written as the suite, not as the admin
+   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sa;
+   insert into public.enrollment_applications(agency_id, student_id) values (v_agency, sa) returning id into a3;
+   insert into public.enrollment_application_courses(application_id, course_id) values (a3, cB);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values (v_conn3, 'qualification', '990002', 'public.intake_enrolments',
+     gen_random_uuid()::text, jsonb_build_object('CONTACTID', 990001, 'CODE', 'ZZCEB', 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs, 'YYYY-MM-DD') || ' 00:00', 'ENROLID', 990002, 'NAME', 'ZZCEB aX class'))
+     returning id into al;
+   perform pg_temp.chk('ax-start', 'aXcelerate''s In Progress enrolment of the course is found from the link (before the open import error)',
+    public.axcelerate_qualification_for(sa, cB) = jsonb_build_object('ax', '990002', 'start', v_axs::text, 'status', 'In Progress', 'linkId', al), public.axcelerate_qualification_for(sa, cB)::text);
+   perform set_config('rto.carry_over_planning', '', true);
+   o3 := public.intake_enrol_student(gv, sa, base + 20, base);
+   perform set_config('rto.carry_over_planning', 'on', true);
+   ea := (o3->>'enrolmentId')::uuid;
+   perform pg_temp.chk('ax-start', 'Enrol in batch: the Qualification starts on aXcelerate''s start date, with a Dates changed history row',
+    (select course_start_date from public.intake_enrolments where id = ea) = v_axs and o3->>'axcelerateStart' = v_axs::text
+    and exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed' and h.note like '%Commencement from aXcelerate (enrolment 990002)%'),
+    o3::text || ' ' || (select course_start_date::text from public.intake_enrolments where id = ea));
+   v_alloc := (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+                where a.enrolment_id = ea and a.allocation_status = 'active');
+   perform pg_temp.chk('ax-start', 'the placement is unchanged: the units run from the chosen PreReq and Regular starts', v_alloc = bp || '@0,' || bq || '@20', v_alloc);
+   perform pg_temp.chk('ax-start', 'the aXcelerate link (its old Qualification gone) now points at the new Qualification',
+    (select target_id from public.axcelerate_links where id = al) = ea::text);
+   insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn3, 'page', array['qualification'], 'done') returning id into v_run3;
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 7, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'the import: a linked In Progress Qualification takes aXcelerate''s new start date (updated, warned, logged)',
+    o3->>'action' = 'updated' and (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7 and o3->'warnings'->>0 like 'Commencement set to %'
+    and (select count(*) from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed') = 2, o3::text);
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 7, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'the same start again changes nothing', o3->>'action' = 'unchanged'
+    and (select count(*) from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed') = 2, o3::text);
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'Completed', 'STARTDATE', to_char(v_axs - 60, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'Completed in aXcelerate: the start date stays', (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7, o3::text);
+   update public.axcelerate_links set edited_in_skyline_at = clock_timestamp() + interval '1 minute' where id = al;
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 3, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'a link edited in Skyline after its import keeps the Skyline date', (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7, o3::text);
+   perform pg_temp.chk('ax-start', 'the new functions are not callable from the browser',
+    not has_function_privilege('authenticated', 'public.axcelerate_apply_start(uuid, date, text, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.axcelerate_qualification_for(uuid, text)', 'execute'));
+  exception when others then perform pg_temp.chk('ax-start', 'scenario ran', false, sqlerrm);
+  end;
   begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
   -- ENROL-PICK-BATCH (20261205130000): the admin picks the Regular and PreReq batch (all of the side's batches, with seats, next 3 units and week);
@@ -1524,7 +1574,155 @@ begin
    and not has_function_privilege('authenticated', 'public.axcelerate_course_week_sessions(text, text, boolean)', 'execute'));
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axweeks', 'scenario ran', false, sqlerrm);
 end $axweeks$;
--- AXCELERATE-COURSE-SIDES (20261205190000): a course offers only the sides its running / coming aXcelerate classes with students need (side by
+-- IMPORT-CALENDARS-BEFORE-SETUP + IMPORT-CALENDARS-2Y (20261205180000): a requested course gets its master calendars from the class before
+-- the setup check (the class still waits for the setup); only 2 years ahead are built, and the daily extend adds the next cycle.
+do $axcal2$
+declare c text := 'zz-ce-axcal2'; c3 text := 'zz-ce-axcal3'; v_conn uuid; v_run uuid; r jsonb; units jsonb := '[]'; rec jsonb; i integer;
+  v_first date := current_date - 100; v_ahead date := (public.course_intake_today() + interval '24 months')::date; n integer; m record; v_stamp timestamptz;
+  a1 uuid := 'ce000000-0000-0000-0000-0000000000a1';
+begin
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn, 'page', array['classes'], 'done') returning id into v_run;
+ insert into public.cms_permissions(user_id, permission) values (a1, 'axcelerate.import') on conflict do nothing;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXCAL2', 'ZZ CE calendars before setup', 'Draft'), (c3, c3, 'ZZAXCAL3', 'ZZ CE not requested', 'Draft');
+ -- six units of 8 weeks each, the class started 100 days ago (aXcelerate's dates)
+ for i in 1..6 loop
+  insert into public.cms_course_units(id, course_id, code, name, is_active) values (c || '-u' || i, c, 'ZZAX2U' || i, 'ZZ unit ' || i, true),
+   (c3 || '-u' || i, c3, 'ZZAX3U' || i, 'ZZ unit ' || i, true);
+  units := units || jsonb_build_object('unitId', c || '-u' || i, 'start', to_char(v_first + (i - 1) * 56, 'YYYY-MM-DD') || ' 00:00',
+                                       'end', to_char(v_first + i * 56 - 1, 'YYYY-MM-DD') || ' 00:00', 'order', i);
+ end loop;
+ rec := jsonb_build_object('INSTANCEID', '990779', 'NAME', 'ZZ CAL2 class_CoE', 'STARTDATE', to_char(v_first, 'YYYY-MM-DD') || ' 00:00',
+                           'FINISHDATE', to_char(v_first + 6 * 56 - 1, 'YYYY-MM-DD') || ' 00:00');
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', '990779', 'public.cms_courses', c),
+  (v_conn, 'course', '990780', 'public.cms_courses', c3);
+ perform set_config('request.jwt.claims', json_build_object('sub', a1, 'role', 'authenticated')::text, true);
+ -- a course nobody asked for: the class waits for the setup and nothing is built (unchanged rule)
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec || jsonb_build_object('INSTANCEID', '990780'), c3,
+   (select jsonb_agg(x || jsonb_build_object('unitId', replace(x->>'unitId', c, c3))) from jsonb_array_elements(units) x), null, null);
+ perform pg_temp.chk('axcal2', 'a course nobody asked for: the class is skipped and no calendar is built',
+  r->>'action' = 'skipped' and not exists (select 1 from public.course_coe_units where course_id = c3) and not exists (select 1 from public.course_voe_units where course_id = c3), r::text);
+ -- the admin asks for the master calendars: the class import builds both before the setup check
+ perform public.axcelerate_calendar_request(c);
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec, c, units, null, null);
+ perform pg_temp.chk('axcal2', 'requested: the class is still skipped (the setup is not finished) and says what is missing',
+  r->>'action' = 'skipped' and r->>'reason' like 'The course setup is not finished: Save the CoE batch week%Its students wait%' and (r->'calendars'->>'coe')::boolean and (r->'calendars'->>'voe')::boolean, r::text);
+ select count(*) filter (where k = 'coe') as coe, count(*) filter (where k = 'voe') as voe, max(cy) filter (where k = 'coe') as cyc, max(e) filter (where k = 'coe') as e
+   into m from (select 'coe' k, cycle cy, end_date e from public.course_coe_units where course_id = c union all select 'voe', cycle, end_date from public.course_voe_units where course_id = c) z;
+ -- 2 cycles before aXcelerate's class (to 24 months back), its class, and 2 more to reach 2 years ahead: 5 cycles of 6 units
+ perform pg_temp.chk('axcal2', 'the CoE master and the VoE calendar are built: 5 cycles of 6 units each, 2 years ahead and no more',
+  m.coe = 30 and m.voe = 30 and m.cyc = 5 and m.e >= v_ahead and m.e < v_ahead + 336
+  and (select cycles_planned from public.course_coe_timetables where course_id = c) = 5 and (select cycles_planned from public.course_voe_calendars where course_id = c) = 5,
+  m::text);
+ perform pg_temp.chk('axcal2', 'aXcelerate''s class keeps its own unit dates (cycle 3)',
+  (select min(start_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first
+  and (select max(end_date) from public.course_coe_units where course_id = c and cycle = 3) = v_first + 6 * 56 - 1);
+ -- the VoE class of the same course: the calendars exist, nothing is overwritten
+ select updated_at into v_stamp from public.course_coe_timetables where course_id = c;
+ r := public.axcelerate_import_class(v_conn, v_run, a1, rec || jsonb_build_object('INSTANCEID', '990781', 'NAME', 'ZZ CAL2 class_VoE'), c, units, null, null);
+ perform pg_temp.chk('axcal2', 'a second class leaves the built calendars as they are',
+  r->>'action' = 'skipped' and (select updated_at from public.course_coe_timetables where course_id = c) = v_stamp
+  and (select count(*) from public.course_coe_units where course_id = c) = 30, r::text);
+ perform set_config('request.jwt.claims', '', true);
+ -- the daily extend: time passes (the last cycle is gone, so less than 2 years are covered): the next cycle follows the last one
+ delete from public.course_coe_units where course_id = c and cycle = 5; delete from public.course_voe_units where course_id = c and cycle = 5;
+ update public.course_voe_units set rates = array[15]::numeric[] where course_id = c and cycle = 4;
+ n := public.axcelerate_calendars_extend(c);
+ perform pg_temp.chk('axcal2', 'extend adds the next cycle to the CoE master and the VoE calendar, back to 2 years ahead',
+  n = 2 and (select max(cycle) from public.course_coe_units where course_id = c) = 5 and (select count(*) from public.course_voe_units where course_id = c and cycle = 5) = 6
+  and (select max(end_date) from public.course_coe_units where course_id = c) >= v_ahead, n::text);
+ perform pg_temp.chk('axcal2', 'the new cycle starts the day after the last one ends, same units, order and lengths, VoE rates kept',
+  (select min(start_date) from public.course_coe_units where course_id = c and cycle = 5) = (select max(end_date) from public.course_coe_units where course_id = c and cycle = 4) + 1
+  and not exists (select 1 from public.course_coe_units a join public.course_coe_units b on b.course_id = a.course_id and b.unit_id = a.unit_id and b.cycle = 5
+                   where a.course_id = c and a.cycle = 4 and (b.sort <> a.sort or b.end_date - b.start_date <> a.end_date - a.start_date))
+  and not exists (select 1 from public.course_voe_units where course_id = c and cycle = 5 and rates <> array[15]::numeric[])
+  and (select cycles_planned from public.course_coe_timetables where course_id = c) = 5);
+ n := public.axcelerate_calendars_extend(c);
+ perform pg_temp.chk('axcal2', 'extend again: nothing to add while 2 years are covered', n = 0, n::text);
+ -- a calendar made in Skyline (no import master) is never extended
+ n := public.axcelerate_calendars_extend(null);
+ perform pg_temp.chk('axcal2', 'a calendar made in Skyline is not extended',
+  (select count(*) from public.course_coe_units where course_id = 'zz-ce-axcal') = 1 and (select count(*) from public.course_voe_units where course_id = 'zz-ce-axcal') = 1);
+ perform pg_temp.chk('axcal2', 'the daily job is scheduled', exists (select 1 from cron.job where jobname = 'axcelerate-calendars-extend' and command like '%axcelerate_calendars_extend()%'));
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal2', 'scenario ran', false, sqlerrm);
+end $axcal2$;
+-- DELETE-CLEANUP (20261205200000): a course delete takes its application-course rows whatever their tenant; every delete takes the
+-- aXcelerate links of what it removes and is in the hard-delete log; the DELETE confirmations list the students and aXcelerate records.
+do $del$
+declare v_ag uuid; v_conn uuid; sd uuid; se uuid; sf uuid; ap uuid; r jsonb; v_cnt jsonb;
+begin
+ begin
+  perform set_config('request.jwt.claims', '', true);
+  -- hosted has student_profiles.auth_user_id (the login step of Delete student with everything reads it); the lab replay has not: added for this rolled-back run
+  execute 'alter table public.student_profiles add column if not exists auth_user_id uuid';
+  execute 'alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_del0';
+  execute $f$create function public.business_rule_evaluate(p_scope_key text, p_identifier text, p_context jsonb) returns jsonb
+    language sql stable security definer set search_path to '' as $b$
+    select case when p_identifier = 'testing.allow_delete_students_courses' then 'true'::jsonb
+                else public.business_rule_evaluate_del0(p_scope_key, p_identifier, p_context) end $b$$f$;
+  insert into public.agencies(name, code) values ('ZZ CE delete agency', 'ZZ-CE-DEL') returning id into v_ag;
+  insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-del', 'zz-ce-del', 'ZZCEDEL', 'ZZ CE delete course', 'Draft');
+  sd := pg_temp.mk_student(v_ag, 'ZZ CE Delete Course Applicant'); se := pg_temp.mk_student(v_ag, 'ZZ CE Delete Testing'); sf := pg_temp.mk_student(v_ag, 'ZZ CE Delete Everything');
+  insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sd) returning id into ap;
+  insert into public.enrollment_application_courses(application_id, course_id, tenant_id) values (ap, 'zz-ce-del', null);
+  select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+  if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+  insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values
+   (v_conn, 'course', '990101', 'public.cms_courses', 'zz-ce-del', '{"CODE": "ZZCEDEL", "NAME": "ZZ CE delete course"}'),
+   (v_conn, 'student', '990103', 'public.enrollment_students', se::text, '{"GIVENNAME": "ZZ CE", "SURNAME": "Delete Testing"}'),
+   (v_conn, 'student', '990104', 'public.enrollment_students', sf::text, '{"GIVENNAME": "ZZ CE", "SURNAME": "Delete Everything"}'),
+   (v_conn, 'qualification', '990105', 'public.intake_enrolments', gen_random_uuid()::text, '{"NAME": "already pointing at nothing"}');
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  -- course: the confirmation
+  r := public.admin_delete_course('zz-ce-del', null, true);
+  v_cnt := r->'counts';
+  perform pg_temp.chk('delete-cleanup', 'the course delete counts the application-course row with an empty tenant',
+   coalesce(v_cnt->>'enrollment_application_courses', v_cnt->>'public.enrollment_application_courses')::int = 1, r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course DELETE confirmation lists the affected student and what of theirs goes',
+   exists (select 1 from jsonb_array_elements(r->'students') x where x->>'id' = sd::text and x->'what'->>0 like 'course ZZCEDEL on application%'), r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course DELETE confirmation lists the aXcelerate record a re-import would bring back',
+   exists (select 1 from jsonb_array_elements(r->'axcelerate') x where x->>'axcelerateId' = '990101' and x->>'entity' = 'course' and x->>'label' = 'ZZ CE delete course'), r::text);
+  -- course: the delete
+  r := public.admin_delete_course('zz-ce-del', 'DELETE', false);
+  perform pg_temp.chk('delete-cleanup', 'the course delete removes the application-course row (empty tenant), keeps the application',
+   not exists (select 1 from public.enrollment_application_courses where course_id = 'zz-ce-del') and exists (select 1 from public.enrollment_applications where id = ap), r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course''s aXcelerate link is deleted and the delete is logged with it',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990101')
+   and exists (select 1 from public.hard_delete_log where kind = 'course' and root_id = 'zz-ce-del' and (counts->>'public.axcelerate_links')::int = 1),
+   (select counts::text from public.hard_delete_log where kind = 'course' and root_id = 'zz-ce-del'));
+  -- student (testing delete)
+  r := public.admin_delete_student(se, null, true);
+  perform pg_temp.chk('delete-cleanup', 'the student DELETE confirmation lists the student and their aXcelerate record',
+   r->'students'->0->>'id' = se::text and r->'axcelerate'->0->>'axcelerateId' = '990103', r::text);
+  r := public.admin_delete_student(se, 'DELETE', false);
+  perform pg_temp.chk('delete-cleanup', 'the testing student delete removes the student''s aXcelerate link and logs it',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990103')
+   and exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = se::text and (counts->>'public.axcelerate_links')::int = 1), r::text);
+  -- student (Delete student with everything)
+  r := public.admin_student_delete_preview(sf);
+  perform pg_temp.chk('delete-cleanup', 'the Delete student with everything confirmation lists the aXcelerate record',
+   exists (select 1 from jsonb_array_elements(r->'axcelerate') x where x->>'axcelerateId' = '990104' and x->>'label' = 'ZZ CE Delete Everything'), r::text);
+  r := public.admin_student_delete_all(sf, 'DELETE');
+  perform pg_temp.chk('delete-cleanup', 'Delete student with everything removes the aXcelerate link and writes the hard-delete log',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990104')
+   and exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = sf::text and counts->>'path' = 'delete student with everything'
+               and (counts->>'public.axcelerate_links')::int = 1), r::text);
+  perform pg_temp.chk('delete-cleanup', 'a link that already pointed at nothing is not touched by a delete',
+   exists (select 1 from public.axcelerate_links where axcelerate_id = '990105'));
+  perform pg_temp.chk('delete-cleanup', 'the new helpers are not callable from the browser',
+   not has_function_privilege('authenticated', 'public.hard_delete_axcelerate_links()', 'execute')
+   and not has_function_privilege('authenticated', 'public.student_axcelerate_links(uuid)', 'execute')
+   and not has_function_privilege('authenticated', 'public.hard_delete_students()', 'execute'));
+  perform set_config('request.jwt.claims', '', true);
+  execute 'drop function public.business_rule_evaluate(text, text, jsonb)';
+  execute 'alter function public.business_rule_evaluate_del0(text, text, jsonb) rename to business_rule_evaluate';
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('delete-cleanup', 'scenario ran', false, sqlerrm);
+ end;
+end $del$;
+-- AXCELERATE-COURSE-SIDES (20261205210000): a course offers only the sides its running / coming aXcelerate classes with students need (side by
 -- the class name, else chosen once); a side not needed and empty in Skyline loses its empty batches and intakes and is not offered.
 do $axsides$
 declare c text := 'zz-ce-axsides'; v_conn uuid; iC uuid; iV uuid; gV uuid; bV uuid; v jsonb; x jsonb; v_today date := (now() at time zone 'Australia/Melbourne')::date;

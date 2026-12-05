@@ -262,6 +262,44 @@ begin
   return v;
 end $function$;
 
+-- course_setup_complete: per side. A side is finished with its master, its PreReq calendar (with prerequisite units), a booked batch
+-- week and its batches (cohort group). While a student's class is imported (axcelerate.class_side) only that side must be finished, so
+-- a CoE class is not held up by an unfinished VoE side; otherwise every side the course offers and has a master for, at least one.
+create or replace function public.course_side_setup_complete(p_course text, p_cal text)
+returns boolean language plpgsql stable security definer set search_path to 'pg_catalog', 'public', 'pg_temp' as $function$
+declare i public.course_intakes;
+begin
+  if not public.course_side_offered(p_course, p_cal) then return false; end if;
+  if not case p_cal when 'coe' then exists (select 1 from public.course_coe_timetables m where m.course_id = p_course)
+                    else exists (select 1 from public.course_voe_units x where x.course_id = p_course) end then return false; end if;
+  if exists (select 1 from public.course_prereq_units(p_course))
+     and not exists (select 1 from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = p_cal and jsonb_array_length(pc.week) > 0) then
+    return false;
+  end if;
+  select * into i from public.course_intakes where id = public.cohort_week_intake(p_course, p_cal);
+  if i.id is null or coalesce(i.status, 'open') in ('closed', 'draft') or coalesce(i.wizard_pending, false)
+     or not exists (select 1 from public.intake_class_times t where t.intake_id = i.id) then return false; end if;
+  return exists (select 1 from public.cohort_groups g where g.course_id = p_course and g.calendar = p_cal and g.archived_at is null);
+end $function$;
+revoke all on function public.course_side_setup_complete(text, text) from public, anon, authenticated;
+
+create or replace function public.course_setup_complete(p_course text)
+returns boolean language plpgsql stable security definer set search_path to 'pg_catalog', 'public', 'pg_temp' as $function$
+declare v_side text := nullif(current_setting('axcelerate.class_side', true), ''); v_cal text; v_any boolean := false;
+begin
+  if not exists (select 1 from public.cms_course_units u where u.course_id = p_course and u.is_active) then return false; end if;
+  -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course needs only the sides it offers, not CoE and VoE both; no configurable value.
+  if v_side is not null then return public.course_side_setup_complete(p_course, v_side); end if;
+  foreach v_cal in array array['coe', 'voe'] loop
+    continue when not public.course_side_offered(p_course, v_cal)
+      or not case v_cal when 'coe' then exists (select 1 from public.course_coe_timetables m where m.course_id = p_course)
+                        else exists (select 1 from public.course_voe_units x where x.course_id = p_course) end;
+    if not public.course_side_setup_complete(p_course, v_cal) then return false; end if;
+    v_any := true;
+  end loop;
+  return v_any;
+end $function$;
+
 -- intake_onboard, axcelerate_course_weeks: a side not offered is skipped.
 do $patch$
 declare d text; a text; n integer;

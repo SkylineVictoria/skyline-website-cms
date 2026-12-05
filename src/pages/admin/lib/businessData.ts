@@ -1,4 +1,5 @@
 import { textInviteNote } from "@/lib/textInvite";
+import type { DeleteAxcelerate } from "@/pages/admin/lib/deleteImpact";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleNumber } from "@/lib/businessRules";
 import { invokePortalUsers } from "@/pages/agency/lib/portalData";
@@ -233,6 +234,8 @@ export type StudentDeletePreview = {
   applications: { id: string; reference: string | null; status: string; submittedAt: string | null; completion: number | null; documents: number; files: number; offerLetters: number }[];
   logins?: { email: string | null; delete: boolean; keepReason: string | null }[];
   links: { table: string; count: number }[];
+  /** DELETE-CLEANUP (20261205200000): the student's aXcelerate records whose Skyline copy goes. */
+  axcelerate?: DeleteAxcelerate[];
 };
 const missingRpc = (e: unknown) => (e as { cause?: { code?: string } })?.cause?.code === "PGRST202";
 /** null while migration 20261127080517 is not applied (the dialog then uses admin_student_links). */

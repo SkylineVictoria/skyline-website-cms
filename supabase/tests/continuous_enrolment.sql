@@ -1518,6 +1518,75 @@ begin
    and not has_function_privilege('authenticated', 'public.axcelerate_course_week_sessions(text, text, boolean)', 'execute'));
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axweeks', 'scenario ran', false, sqlerrm);
 end $axweeks$;
+-- AXCELERATE-COURSE-SIDES (20261205190000): a course offers only the sides its running / coming aXcelerate classes with students need (side by
+-- the class name, else chosen once); a side not needed and empty in Skyline loses its empty batches and intakes and is not offered.
+do $axsides$
+declare c text := 'zz-ce-axsides'; v_conn uuid; iC uuid; iV uuid; gV uuid; bV uuid; v jsonb; x jsonb; v_today date := (now() at time zone 'Australia/Melbourne')::date;
+begin
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXSIDE', 'ZZ CE course sides', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, is_active) values ('zz-ce-axsides-u1', c, 'ZZSIDEU1', 'ZZ side unit', true);
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.cms_permissions(user_id, permission) values ('ce000000-0000-0000-0000-0000000000a1', 'axcelerate.import') on conflict do nothing;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', 'zz-axsides', 'public.cms_courses', c);
+ insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'coe') returning id into iC;
+ insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'voe') returning id into iV;
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values
+  (v_conn, 'class', 'zz-axs-1', 'public.course_intakes', iC::text, jsonb_build_object('NAME', 'ZZ 2026_CoE', 'PARTICIPANTS', '5', 'FINISHDATE', to_char(v_today + 90, 'YYYY-MM-DD') || ' 00:00')),
+  (v_conn, 'class', 'zz-axs-2', 'public.course_intakes', iV::text, jsonb_build_object('NAME', 'ZZ 2024_VoE', 'PARTICIPANTS', '4', 'FINISHDATE', to_char(v_today - 30, 'YYYY-MM-DD') || ' 00:00')),
+  (v_conn, 'class', 'zz-axs-3', 'public.course_intakes', iC::text, jsonb_build_object('NAME', 'ZZ JAN 2026 -G1', 'PARTICIPANTS', '3', 'FINISHDATE', to_char(v_today + 30, 'YYYY-MM-DD') || ' 00:00')),
+  (v_conn, 'class', 'zz-axs-4', 'public.course_intakes', iV::text, jsonb_build_object('NAME', 'ZZ VoE- G2', 'PARTICIPANTS', '0'));
+ perform pg_temp.chk('axsides', 'the side comes from the class name (VoE / CoE as a word), neither or both -> none',
+   public.axcelerate_name_side('CPC30220 NOV 2025 TO DEC 2026_VoE') = 'voe' and public.axcelerate_name_side('MSF30422 2026_CoE') = 'coe'
+   and public.axcelerate_name_side('BSB80120 - VoE- G1') = 'voe' and public.axcelerate_name_side('BSB80120 - JAN 2026 TO DEC 2026 -G1') is null
+   and public.axcelerate_name_side('Coexist course') is null and public.axcelerate_name_side('CoE and VoE') is null);
+ v := public.axcelerate_course_sides(c);
+ perform pg_temp.chk('axsides', 'only running / coming classes with students count; one needs its side chosen',
+   jsonb_array_length(v->'classes') = 2 and (v->>'unknown')::integer = 1 and v->'needed' = '["coe"]'::jsonb, v::text);
+ v := public.axcelerate_course_sides_apply(c);
+ perform pg_temp.chk('axsides', 'nothing is removed while a class still needs its side chosen',
+   v->>'status' = 'choose' and not exists (select 1 from public.course_calendar_sides_off o where o.course_id = c), v::text);
+ begin
+  perform public.axcelerate_class_side_set('zz-axs-1', 'voe');
+  perform pg_temp.chk('axsides', 'a class whose name says its side cannot be changed here', false);
+ exception when others then perform pg_temp.chk('axsides', 'a class whose name says its side cannot be changed here', sqlerrm like '%already says COE%', sqlerrm);
+ end;
+ perform public.axcelerate_class_side_set('zz-axs-3', 'coe');
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'voe', 'ZZ CE sides VoE intake', v_today) returning id into gV;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iV, 'ZZSV', 'ZZ CE sides VoE', c, 'regular', 'voe', gV, 'planned', v_today) returning id into bV;
+ v := public.axcelerate_course_sides_apply(c);
+ select y into x from jsonb_array_elements(v->'sides') y where y->>'calendar' = 'voe';
+ perform pg_temp.chk('axsides', 'an empty side not needed is removed: its batch and intake go, it is not offered',
+   v->>'status' = 'done' and x->>'action' = 'removed' and (x->>'batches')::integer = 1
+   and (select archived_at is not null from public.intake_batches where id = bV) and (select archived_at is not null from public.cohort_groups where id = gV)
+   and (select status from public.course_intakes where id = iV) = 'closed' and (select status from public.course_intakes where id = iC) <> 'closed'
+   and v->'off' = '["voe"]'::jsonb and not public.course_side_offered(c, 'voe') and public.course_side_offered(c, 'coe'), v::text);
+ perform pg_temp.chk('axsides', 'the setup no longer needs the VoE side (one side is enough)',
+   not exists (select 1 from unnest(public.course_setup_gaps(c)) g where g like '%VoE%') and 'Save the Master CoE or VoE calendar.' = any(public.course_setup_gaps(c)),
+   array_to_string(public.course_setup_gaps(c), ' | '));
+ v := public.axcelerate_calendar_request(c, array['coe', 'voe']);
+ perform pg_temp.chk('axsides', 'only the offered side''s master calendar is asked for and built',
+   v->'requested' = '["coe"]'::jsonb and public.axcelerate_course_calendars_chosen(c) = array['coe'], v::text);
+ select y into x from jsonb_array_elements(public.axcelerate_setup_courses()) y where y->>'courseId' = c;
+ perform pg_temp.chk('axsides', 'the readiness list says which side is not offered and how many classes need a side',
+   (x->>'voeOff')::boolean and not (x->>'coeOff')::boolean and (x->>'chooseSides')::integer = 0, coalesce(x::text, 'missing'));
+ v := public.axcelerate_course_weeks(c);
+ perform pg_temp.chk('axsides', 'the weekly calendars skip a side not offered',
+   exists (select 1 from jsonb_array_elements(v) y where y->>'calendar' = 'voe' and y->>'action' = 'off'), v::text);
+ perform pg_temp.chk('axsides', 'intake_onboard skips a side not offered',
+   pg_get_functiondef('public.intake_onboard(text, text)'::regprocedure) like '%course_side_offered(p_course, cal)%');
+ update public.axcelerate_links set raw = raw || jsonb_build_object('FINISHDATE', to_char(v_today + 200, 'YYYY-MM-DD') || ' 00:00') where axcelerate_id = 'zz-axs-2';
+ v := public.axcelerate_course_sides_apply(c);
+ perform pg_temp.chk('axsides', 'a side needed again (a coming VoE class with students) is offered again',
+   v->'needed' = '["coe", "voe"]'::jsonb and public.course_side_offered(c, 'voe') and v->'off' = '[]'::jsonb, v::text);
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('axsides', 'the new functions are refused to anonymous callers',
+   not has_function_privilege('anon', 'public.axcelerate_course_sides_apply(text)', 'execute') and not has_function_privilege('anon', 'public.axcelerate_class_side_set(text, text)', 'execute')
+   and not has_function_privilege('anon', 'public.axcelerate_calendar_request(text, text[])', 'execute'));
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axsides', 'scenario ran', false, sqlerrm);
+end $axsides$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

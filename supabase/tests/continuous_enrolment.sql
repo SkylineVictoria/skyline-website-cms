@@ -266,11 +266,23 @@ begin
  perform pg_temp.chk('DEFER', 'fixture: the student is back in progress', t = 'active', t);
  -- IMPORTED-UNIT-STATUS: a Qualification staff enrolled in Skyline gets aXcelerate results only: the outcome on its unit enrolment, a unit
  -- done in aXcelerate on aXcelerate's actual dates, and its later place released; Skyline's cohort and batches stay
+ -- IMPORT-STOPS-ON-MISSING-UNITS (owner 2026-12-05: "aXcelerate is the boss ... if that unit is not in Skyline stop and ask admin"): a unit
+ -- missing from the Skyline course stops the Qualification's results: nothing written, the unit kept under Units outside the course
+ select outcome_code into t from public.lms_unit_students where student_id = s7 and unit_id = a1;
  r := public.axcelerate_import_unit_results(v_conn, null, null, e7, jsonb_build_array(
    jsonb_build_object('CODE', 'ZZA1', 'OUTCOMECODE', '20', 'COMMENCEDDATE', to_char(base + 10, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(base + 20, 'YYYY-MM-DD')),
    jsonb_build_object('CODE', 'ZZA2'), jsonb_build_object('CODE', 'ZZNOPE', 'OUTCOMECODE', '20')));
- perform pg_temp.chk('AXRES', 'results only: the done unit is updated, an open one stays open, an unknown code is an error',
-   r->'units'->0->>'action' = 'updated' and r->'units'->1->>'action' = 'open' and r->'units'->2->>'action' = 'error', r::text);
+ perform pg_temp.chk('AXSTOP', 'a unit not in the Skyline course stops the import: the answer is stopped, names the unit and says to add it',
+   (r->>'stopped')::boolean and jsonb_array_length(r->'units') = 1 and r->'units'->0->>'code' = 'ZZNOPE' and r->'units'->0->>'action' = 'stopped'
+   and r->'warnings'->>0 like 'Stopped: aXcelerate lists 1 unit that is not in % in Skyline (ZZNOPE).%import the student again.', r::text);
+ perform pg_temp.chk('AXSTOP', 'nothing is written: the known unit keeps its result', (select outcome_code from public.lms_unit_students where student_id = s7 and unit_id = a1) is not distinct from t,
+   (select coalesce(outcome_code, 'none') from public.lms_unit_students where student_id = s7 and unit_id = a1));
+ perform pg_temp.chk('AXSTOP', 'the missing unit waits for the admin under Units outside the course', exists (select 1 from public.enrolment_outside_units where enrolment_id = e7 and code = 'ZZNOPE' and decision = 'pending'));
+ r := public.axcelerate_import_unit_results(v_conn, null, null, e7, jsonb_build_array(
+   jsonb_build_object('CODE', 'ZZA1', 'OUTCOMECODE', '20', 'COMMENCEDDATE', to_char(base + 10, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(base + 20, 'YYYY-MM-DD')),
+   jsonb_build_object('CODE', 'ZZA2')));
+ perform pg_temp.chk('AXRES', 'results only: the done unit is updated, an open one stays open',
+   r->'units'->0->>'action' = 'updated' and r->'units'->1->>'action' = 'open' and r->>'stopped' is null, r::text);
  perform pg_temp.chk('AXRES', 'the unit enrolment has outcome 20 on aXcelerate''s actual dates (Skyline''s automatic status gives way)',
    (select outcome_code || '|' || actual_start_date || '|' || actual_end_date from public.lms_unit_students where student_id = s7 and unit_id = a1) = '20|' || (base + 10) || '|' || (base + 20),
    (select outcome_code || '|' || actual_start_date || '|' || actual_end_date from public.lms_unit_students where student_id = s7 and unit_id = a1));

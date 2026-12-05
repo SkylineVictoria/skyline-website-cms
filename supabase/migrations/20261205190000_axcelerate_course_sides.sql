@@ -13,6 +13,11 @@
 --    axcelerate_course_weeks and intake_onboard skip them.
 --  * course_setup_gaps no longer needs both CoE and VoE: each offered side that has a master calendar needs its PreReq calendar (with
 --    prerequisite units) and its batch week; at least one side needs a master calendar.
+-- Calendars come with the students (owner, 2026-12-05: "merge student and calendar: while bringing a student spin up his calendar and weekly
+-- schedule and create the batch; no separate calendar import"): while a student is imported, their class's side (by its name, else chosen)
+-- is the only master calendar built for the course (axcelerate.class_side, set by axcelerate_import_class for that call), always allowed
+-- and offered again; a class whose side is not known stops that student's Qualification with how to fix it. The Import centre then finishes
+-- the course (weekly and PreReq calendars, batch week, batches) and places the students.
 -- Read only towards aXcelerate. No student record, enrolment or anything reportable (AVETMISS) is changed by this migration.
 begin;
 
@@ -144,7 +149,7 @@ begin
   -- Not needed, nobody in it: its empty batches (with their classes) go, its empty intakes are closed, the side is not offered.
   v_removed := 0; v_kept := '[]'::jsonb;
   for b in select x.id, x.name from public.intake_batches x
-            where x.archived_at is null and x.course_id = p_course
+            where x.archived_at is null
               and (x.group_id in (select g.id from public.cohort_groups g where g.course_id = p_course and lower(g.calendar) = v_side and g.archived_at is null)
                    or x.intake_id in (select i.id from public.course_intakes i where i.course_id = p_course and coalesce(i.study_load, 'coe') = v_side))
             order by case x.cohort_type when 'regular' then 2 else 1 end loop
@@ -184,9 +189,18 @@ grant execute on function public.axcelerate_course_sides_apply(text) to authenti
 -- The import builds only an offered side's master calendar.
 create or replace function public.axcelerate_course_calendars_chosen(p_course text) returns text[]
 language sql stable security definer set search_path = public as $$
- select nullif(array(select distinct x from unnest(coalesce((select n.calendars from public.axcelerate_new_courses n where n.course_id = p_course and n.import_setup), '{}')
+ -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): while a student is imported, only their class's side is built; no configurable value.
+ select case when nullif(current_setting('axcelerate.class_side', true), '') is not null then array[current_setting('axcelerate.class_side', true)] else nullif(array(select distinct x from unnest(coalesce((select n.calendars from public.axcelerate_new_courses n where n.course_id = p_course and n.import_setup), '{}')
                                                   || coalesce(public.axcelerate_calendar_requested(p_course), '{}')) x
-                     where public.course_side_offered(p_course, x) order by 1), '{}');
+                     where public.course_side_offered(p_course, x) order by 1), '{}') end;
+$$;
+
+-- A student's class side may always be built (no request needed).
+create or replace function public.axcelerate_course_setup_allowed(p_course text) returns boolean
+language sql stable security definer set search_path = public as $$
+ select exists (select 1 from public.axcelerate_new_courses n where n.course_id = p_course and n.import_setup)
+     or public.axcelerate_calendar_requested(p_course) is not null
+     or nullif(current_setting('axcelerate.class_side', true), '') is not null;
 $$;
 
 -- The master calendars asked for: the sides given (else both), less the ones not offered and the ones the course already has.
@@ -235,7 +249,7 @@ begin
                         else exists (select 1 from public.course_voe_units x where x.course_id = p_course) end;
     continue when not v_has;
     v_any := true;
-    if v_prereq > 0 and not exists (select 1 from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = v_cal) then
+    if v_prereq > 0 and not exists (select 1 from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = v_cal and jsonb_array_length(pc.week) > 0) then
       v := v || format('Save the %s PreReq calendar.', v_label);
     end if;
     select * into i from public.course_intakes where id = public.cohort_week_intake(p_course, v_cal);
@@ -261,6 +275,23 @@ begin
 ' || a);
   execute d;
 
+  d := pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure);
+  a := '  if public.axcelerate_is_skipped(p_connection, ''class'', v_ax) then return public.axcelerate_outcome(''skipped'', null); end if;
+';
+  n := (length(d) - length(replace(d, a, ''))) / length(a);
+  if n <> 1 then raise exception 'axcelerate_import_class: anchor found % times', n; end if;
+  d := replace(d, a, a || '  -- AXCELERATE-COURSE-SIDES: while a student is imported, the class''s side (its name, else chosen) is the calendar built and offered.
+  if exists (select 1 from public.axcelerate_run_students rs where rs.run_id = p_run) then
+   perform set_config(''axcelerate.class_side'', coalesce(public.axcelerate_name_side(p_rec->>''NAME''),
+     (select cs.calendar from public.axcelerate_class_sides cs where cs.axcelerate_id = v_ax), ''''), true);
+   if current_setting(''axcelerate.class_side'', true) = '''' then
+    raise exception ''The aXcelerate class "%" does not say CoE or VoE in its name. Choose its side in the Import centre (Courses, Choose sides), then import the student again.'', v_name using errcode = ''22023'';
+   end if;
+   delete from public.course_calendar_sides_off o where o.course_id = p_course and o.calendar = current_setting(''axcelerate.class_side'', true);
+  end if;
+');
+  execute d;
+
   d := pg_get_functiondef('public.axcelerate_course_weeks(text)'::regprocedure);
   a := ' foreach v_side in array array[''coe'', ''voe''] loop
 ';
@@ -280,6 +311,72 @@ begin
   d := replace(d, a, a || '
             ''coeOff'', not public.course_side_offered(c.id, ''coe''), ''voeOff'', not public.course_side_offered(c.id, ''voe''),
             ''chooseSides'', (select count(*) from jsonb_array_elements(public.axcelerate_course_sides(c.id)->''classes'') y where y->>''side'' is null),');
+  execute d;
+end $patch$;
+
+
+-- axcelerate_precheck_student: the side comes from the class (its name, else chosen), not the visa; a missing calendar or batch on that
+-- side is a note (the student import builds it), not a block; a class whose name says neither side holds the student until it is chosen.
+do $patch$
+declare d text; a text; n integer;
+  procedure_name constant text := 'axcelerate_precheck_student';
+begin
+  d := pg_get_functiondef('public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)'::regprocedure);
+
+  a := 'v_sidelabel text; v_master boolean;';
+  n := (length(d) - length(replace(d, a, ''))) / length(a);
+  if n <> 1 then raise exception '%: anchor 1 found % times', procedure_name, n; end if;
+  d := replace(d, a, 'v_sidelabel text; v_visa_side text; v_master boolean;');
+
+  a := '    v_side := coalesce(v_side, ''coe'');
+';
+  n := (length(d) - length(replace(d, a, ''))) / length(a);
+  if n <> 1 then raise exception '%: anchor 2 found % times', procedure_name, n; end if;
+  d := replace(d, a, a || '    v_visa_side := v_side;
+');
+
+  a := '      select c.code, c.name into v_course_code, v_course_name from public.cms_courses c where c.id = v_course;
+';
+  n := (length(d) - length(replace(d, a, ''))) / length(a);
+  if n <> 1 then raise exception '%: anchor 3 found % times', procedure_name, n; end if;
+  d := replace(d, a, a || '      -- AXCELERATE-COURSE-SIDES: the class''s side by its name, else as chosen in the Import centre.
+      v_side := coalesce(public.axcelerate_name_side(public.axcelerate_text(d, ''NAME'')),
+                         (select cs.calendar from public.axcelerate_class_sides cs where cs.axcelerate_id = v_inst));
+      if v_side is null then
+        v_qp := v_qp || public.axcelerate_precheck_problem(''side'',
+          format(''The aXcelerate class %s does not say CoE or VoE in its name.'', v_class_label),
+          ''Choose its side in the Import centre (Courses, Choose sides), then check again. Or rename the class in aXcelerate so its name says CoE or VoE.'',
+          ''Open Import centre'', ''/admin/integrations/axcelerate'');
+        v_side := v_visa_side;
+      end if;
+      v_sidelabel := case when v_side = ''coe'' then ''CoE'' else ''VoE'' end;
+');
+
+  a := '      if not v_master or not v_week then
+';
+  n := (length(d) - length(replace(d, a, ''))) / length(a);
+  if n <> 1 then raise exception '%: anchor 4 found % times', procedure_name, n; end if;
+  d := replace(d, a, '      if not v_master or not v_week then
+        v_warn := v_warn || to_jsonb(format(''%s has no %s calendar yet: importing the student builds it from the aXcelerate class (master, weekly and PreReq calendars, then the batch week and batches). If something stops it, the Import centre names the fix and the student waits in the course.'', v_course_code, v_sidelabel));
+        v_master := true; v_week := true;
+      end if;
+' || a);
+
+  a := '      if coalesce(v_regular, 0) = 0 then
+';
+  n := (length(d) - length(replace(d, a, ''))) / length(a);
+  if n <> 1 then raise exception '%: anchor 5 found % times', procedure_name, n; end if;
+  d := replace(d, a, '      if coalesce(v_regular, 0) = 0 and not exists (select 1 from public.intake_batches b join public.cohort_groups g on g.id = b.group_id and g.archived_at is null
+                     where g.course_id = v_course and lower(g.calendar) = v_side and b.archived_at is null and b.cohort_type = ''regular'') then
+        v_warn := v_warn || to_jsonb(format(''%s has no %s batches yet: importing the student creates them from the weekly calendar.'', v_course_code, v_sidelabel));
+        v_regular := 1;
+      end if;
+' || a);
+
+  a := 'Then import its master calendars (Import centre > Master calendars) and check again.';
+  n := (length(d) - length(replace(d, a, ''))) / length(a);
+  if n <> 1 then raise exception '%: anchor 6 found % times', procedure_name, n; end if;
+  d := replace(d, a, 'Then check again: its calendars and batches are built when its students are imported.');
   execute d;
 end $patch$;
 

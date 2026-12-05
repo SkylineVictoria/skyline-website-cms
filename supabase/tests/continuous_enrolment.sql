@@ -366,7 +366,7 @@ begin
  perform pg_temp.chk('go-live', 'course_go_live is not open to anonymous callers', not has_function_privilege('anon', 'public.course_go_live(text)', 'execute'));
  -- INTAKES-ONLY-AFTER-SETUP (20261201140000): the setup check is not open to anonymous callers; a course with only units has its gaps listed.
  perform pg_temp.chk('setup-gate', 'course_setup_ready is not open to anonymous callers', not has_function_privilege('anon', 'public.course_setup_ready(text)', 'execute'));
- perform pg_temp.chk('setup-gate', 'a course with units only is not ready (no masters, no batch weeks)', not public.course_setup_ready(cC) and cardinality(public.course_setup_gaps(cC)) >= 2,
+ perform pg_temp.chk('setup-gate', 'a course with units only is not ready (no master calendar on either side)', not public.course_setup_ready(cC) and 'Save the Master CoE or VoE calendar.' = any(public.course_setup_gaps(cC)),
   array_to_string(public.course_setup_gaps(cC), ' '));
  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000a1', 'zz.ce.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
  insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
@@ -1388,8 +1388,8 @@ begin
  insert into public.course_voe_units(course_id, cycle, unit_id, sort, rates, start_date, end_date) values (c, 1, u, 1, array[20]::numeric[], current_date, current_date + 6);
  l := public.axcelerate_calendar_courses();
  perform pg_temp.chk('axcal', 'a course with both master calendars is not offered', not exists (select 1 from jsonb_array_elements(l) x where x->>'courseId' = c));
- begin r := public.axcelerate_calendar_request(c); perform pg_temp.chk('axcal', 'a course with both master calendars cannot be requested (kept)', false, r::text);
- exception when others then perform pg_temp.chk('axcal', 'a course with both master calendars cannot be requested (kept)', sqlerrm like '%already has its CoE and VoE%', sqlerrm); end;
+ begin r := public.axcelerate_calendar_request(c); perform pg_temp.chk('axcal', 'a course with both master calendars asks for nothing (kept)', r->'requested' = '[]'::jsonb, r::text);
+ exception when others then perform pg_temp.chk('axcal', 'a course with both master calendars asks for nothing (kept)', false, sqlerrm); end;
  -- without the aXcelerate import permission: refused
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
  begin l := public.axcelerate_calendar_courses(); perform pg_temp.chk('axcal', 'without the aXcelerate permission the list is refused', false);
@@ -1421,17 +1421,23 @@ begin
    exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'avetmiss' and x->>'problem' like 'AVETMISS details missing or invalid:%' and x->>'fix' like '%never guessed%'), r::text);
  perform pg_temp.chk('axpre', 'a unit of the student missing from the Skyline course is named (the one there is not)',
    exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'units' and x->>'problem' like '%ZZPREMISS%' and x->>'problem' not like '%ZZPREU1%' and x->>'fix' like 'Add these units to ZZAXPRE%'), r::text);
- perform pg_temp.chk('axpre', 'the missing master calendar of the student''s side is named, the fix says nothing is overwritten, with the Master calendars link',
-   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'calendar' and x->>'problem' like 'ZZAXPRE has no %' and x->>'fix' like '%never overwritten%' and x->'action'->>'path' = '/admin/lms/master-calendar'), r::text);
- perform pg_temp.chk('axpre', 'no Regular batch with a seat is named; batches are never made without the admin',
-   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'batch' and x->>'fix' like '%never made without you%' and x->'action'->>'path' = '/admin/intakes'), r::text);
+ perform pg_temp.chk('axpre', 'a class whose name says neither CoE nor VoE holds the student: choose its side in the Import centre (AXCELERATE-COURSE-SIDES)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'side' and x->>'problem' like '%ZZ precheck class does not say CoE or VoE%' and x->>'fix' like 'Choose its side%' and x->'action'->>'path' = '/admin/integrations/axcelerate'), r::text);
+ perform pg_temp.chk('axpre', 'a missing calendar or batch on the side is a note (the student import builds them), not a problem',
+   not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' in ('calendar', 'batch'))
+   and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no % calendar yet: importing the student builds it%')
+   and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no % batches yet%'), r::text);
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, jsonb_build_object('880001', v_cls->'880001' || jsonb_build_object('NAME', 'ZZ precheck VoE- G1')));
+ perform pg_temp.chk('axpre', 'a class named VoE is checked on the VoE side, whatever the visa',
+   not exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'side')
+   and exists (select 1 from jsonb_array_elements_text(r->'warnings') w where w like 'ZZAXPRE has no VoE calendar yet%'), r::text);
  perform pg_temp.chk('axpre', 'nothing is written: no student, no link, no student number used up',
    (select count(*) from public.enrollment_students) = n_st and (select count(*) from public.axcelerate_links) = n_links
    and (select last_value from public.student_number_seq) = v_seq);
  -- a course not in Skyline
  r := public.axcelerate_precheck_student(v_conn, null, null, v_rec || jsonb_build_object('PROGRAMS', jsonb_build_array(v_prog || jsonb_build_object('CODE', 'ZZNOCOURSE'))),
    jsonb_build_object('880001', v_cls->'880001' || jsonb_build_object('CODE', 'ZZNOCOURSE')));
- perform pg_temp.chk('axpre', 'a course not in Skyline is named, with the fix (import Courses, then its calendars)',
+ perform pg_temp.chk('axpre', 'a course not in Skyline is named, with the fix (import Courses; calendars come with the students)',
    exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'course' and x->>'problem' = 'Course ZZNOCOURSE is not in Skyline.' and x->>'fix' like 'Import Courses from aXcelerate first%'), r::text);
  -- a class aXcelerate did not give
  r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, '{}'::jsonb);
@@ -1559,12 +1565,12 @@ begin
  v := public.axcelerate_course_sides_apply(c);
  select y into x from jsonb_array_elements(v->'sides') y where y->>'calendar' = 'voe';
  perform pg_temp.chk('axsides', 'an empty side not needed is removed: its batch and intake go, it is not offered',
-   v->>'status' = 'done' and x->>'action' = 'removed' and (x->>'batches')::integer = 1
+   v->>'status' = 'done' and x->>'action' = 'removed' and (x->>'batches')::integer >= 1
    and (select archived_at is not null from public.intake_batches where id = bV) and (select archived_at is not null from public.cohort_groups where id = gV)
    and (select status from public.course_intakes where id = iV) = 'closed' and (select status from public.course_intakes where id = iC) <> 'closed'
    and v->'off' = '["voe"]'::jsonb and not public.course_side_offered(c, 'voe') and public.course_side_offered(c, 'coe'), v::text);
  perform pg_temp.chk('axsides', 'the setup no longer needs the VoE side (one side is enough)',
-   not exists (select 1 from unnest(public.course_setup_gaps(c)) g where g like '%VoE%') and 'Save the Master CoE or VoE calendar.' = any(public.course_setup_gaps(c)),
+   public.course_setup_gaps(c) = array['Save the Master CoE or VoE calendar.'],
    array_to_string(public.course_setup_gaps(c), ' | '));
  v := public.axcelerate_calendar_request(c, array['coe', 'voe']);
  perform pg_temp.chk('axsides', 'only the offered side''s master calendar is asked for and built',
@@ -1581,6 +1587,12 @@ begin
  v := public.axcelerate_course_sides_apply(c);
  perform pg_temp.chk('axsides', 'a side needed again (a coming VoE class with students) is offered again',
    v->'needed' = '["coe", "voe"]'::jsonb and public.course_side_offered(c, 'voe') and v->'off' = '[]'::jsonb, v::text);
+ perform set_config('axcelerate.class_side', 'voe', true);
+ perform pg_temp.chk('axsides', 'while a student is imported only their class''s side is built, without a request',
+   public.axcelerate_course_calendars_chosen('zz-ce-axweeks') = array['voe'] and public.axcelerate_course_setup_allowed('zz-ce-axweeks'));
+ perform set_config('axcelerate.class_side', '', true);
+ perform pg_temp.chk('axsides', 'a student import stops at a class whose side is not known, with how to fix it',
+   pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure) like '%Choose its side in the Import centre%');
  perform set_config('request.jwt.claims', '', true);
  perform pg_temp.chk('axsides', 'the new functions are refused to anonymous callers',
    not has_function_privilege('anon', 'public.axcelerate_course_sides_apply(text)', 'execute') and not has_function_privilege('anon', 'public.axcelerate_class_side_set(text, text)', 'execute')

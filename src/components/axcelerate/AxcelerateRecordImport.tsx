@@ -123,6 +123,7 @@ export function ImportAfterRun({ run }: { run: ImportRun }) {
   const [version, setVersion] = useState(0);
   const ran = useRef('');
   useEffect(() => {
+    // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): the student import finishes the courses of the sides its students need; wording and flow only, no configurable value.
     if (run.status !== 'done' || ran.current === run.id) return;
     ran.current = run.id;
     void after(run).then(() => setVersion((v) => v + 1));

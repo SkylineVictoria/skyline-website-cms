@@ -61,6 +61,7 @@ export function bookingProblem(name: string, message: string, link: Problem['lin
   // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): a trainer or a room cannot be in two classes at once; the clash is explained with its fix; no configurable value.
   if (/room is already used/i.test(message)) return { what: `${name} week not booked, room clash: ${message}`,
     fix: `In the ${name} weekly calendar, choose another room for that day${when}, or move the class to times when the room is free. Save it, then press Finish setup again.`, link };
+  // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): the student import finishes the courses of the sides its students need; wording and flow only, no configurable value.
   return { what: `${name} week not booked: ${message}`, fix: `Check the ${name} weekly calendar (days, times, rooms, trainers), save it, then press Finish setup again.`, link };
 }
 
@@ -123,6 +124,7 @@ export async function finishCourse(c: SetupCourse, say: (t: string) => void): Pr
   const problems: Problem[] = [];
   let changed = false;
   say(`${label}: weekly and PreReq calendars…`);
+  // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): the student import finishes the courses of the sides its students need; wording and flow only, no configurable value.
   const weeks = await supabase.rpc('axcelerate_course_weeks', { p_course: c.courseId });
   if (weeks.error) problems.push({ what: `${label}: the weekly / PreReq calendars could not be made: ${weeks.error.message}`, fix: 'Fix what the message says, then press Finish setup again.', link: weeklyLink(c, builtSides(c)[0] ?? 'coe') });
   else for (const w of (weeks.data ?? []) as { calendar: Side; item: string; action: string; message?: string | null }[]) {
@@ -186,6 +188,7 @@ export function useFinishCourses() {
   const [busy, setBusy] = useState('');
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const after = useCallback(async (run: ImportRun | null | undefined) => {
+    // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): the student import finishes the courses of the sides its students need; wording and flow only, no configurable value.
     if (!run || run.status !== 'done' || !run.entities.includes('students') || run.cursor?.check) return;
     setOutcomes([]);
     try { setOutcomes(await finishAfterStudents(run, setBusy)); }

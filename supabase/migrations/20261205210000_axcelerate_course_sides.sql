@@ -28,6 +28,7 @@ create table public.axcelerate_class_sides (
   chosen_at timestamptz not null default now()
 );
 alter table public.axcelerate_class_sides enable row level security;
+-- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
 select public.admin_view_attach('public.axcelerate_class_sides'::regclass);
 create policy axcelerate_class_sides_read on public.axcelerate_class_sides for select to authenticated using (public.cms_has_permission('axcelerate.import'));
 revoke all on public.axcelerate_class_sides from anon, authenticated;
@@ -37,12 +38,14 @@ create table public.course_calendar_sides_off (
   course_id text not null references public.cms_courses(id) on delete cascade,
   calendar text not null constraint course_calendar_sides_off_calendar check (calendar in ('coe', 'voe')),
   reason text not null,
+  -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
   removed jsonb not null default '{}'::jsonb,
   set_by uuid,
   set_at timestamptz not null default now(),
   primary key (course_id, calendar)
 );
 alter table public.course_calendar_sides_off enable row level security;
+-- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
 select public.admin_view_attach('public.course_calendar_sides_off'::regclass);
 create policy course_calendar_sides_off_read on public.course_calendar_sides_off for select to authenticated using (coalesce(public.cms_is_staff(), false));
 revoke all on public.course_calendar_sides_off from anon, authenticated;
@@ -87,6 +90,7 @@ begin
  -- Skyline's own students on each side: enrolled in an intake of that load, or in a batch of that calendar's intake.
  select jsonb_object_agg(s.cal, (select count(distinct x.student_id) from (
           select e.student_id from public.intake_enrolments e join public.course_intakes i on i.id = e.intake_id
+           -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
            where i.course_id = p_course and coalesce(i.study_load, 'coe') = s.cal and e.status in ('tentative', 'active', 'deferred', 'suspended', 'completed')
           union
           select e.student_id from public.batch_students bs join public.intake_enrolments e on e.id = bs.enrolment_id
@@ -109,6 +113,7 @@ begin
  perform public.axcelerate_require();
  if lower(coalesce(p_calendar, '')) not in ('coe', 'voe') then raise exception 'Choose CoE or VoE.' using errcode = '22023'; end if;
  select l.raw->>'NAME', i.course_id into v_name, v_course from public.axcelerate_links l join public.course_intakes i on i.id::text = l.target_id
+  -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
   where l.entity = 'class' and l.axcelerate_id = p_axcelerate_id order by l.last_imported_at desc nulls last limit 1;
  if v_course is null then raise exception 'This aXcelerate class is not in Skyline: import its course first.' using errcode = 'P0002'; end if;
  if public.axcelerate_name_side(v_name) is not null then
@@ -163,9 +168,11 @@ begin
   update public.cohort_groups g set archived_at = now()
    where g.course_id = p_course and lower(g.calendar) = v_side and g.archived_at is null
      and not exists (select 1 from public.intake_batches x where x.group_id = g.id and x.archived_at is null);
+  -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
   with c as (update public.course_intakes i set status = 'closed'
               where i.course_id = p_course and coalesce(i.study_load, 'coe') = v_side and coalesce(i.status, 'open') <> 'closed'
                 and not exists (select 1 from public.intake_batches x where x.intake_id = i.id and x.archived_at is null)
+                -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
                 and not exists (select 1 from public.intake_enrolments e where e.intake_id = i.id and e.status in ('tentative', 'active', 'deferred', 'suspended', 'completed'))
               returning 1) select count(*) into v_intakes from c;
   if jsonb_array_length(v_kept) = 0 then
@@ -255,8 +262,10 @@ begin
       v := v || format('Save the %s PreReq calendar.', v_label);
     end if;
     select * into i from public.course_intakes where id = public.cohort_week_intake(p_course, v_cal);
+    -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
     if i.id is null or coalesce(i.status, 'open') in ('closed', 'draft') or coalesce(i.wizard_pending, false)
        or not exists (select 1 from public.intake_class_times t where t.intake_id = i.id) then
+      -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
       v := v || format('Save the %s batch week (its days, times, rooms and trainers).', v_label);
     end if;
   end loop;
@@ -279,6 +288,7 @@ begin
     return false;
   end if;
   select * into i from public.course_intakes where id = public.cohort_week_intake(p_course, p_cal);
+  -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
   if i.id is null or coalesce(i.status, 'open') in ('closed', 'draft') or coalesce(i.wizard_pending, false)
      or not exists (select 1 from public.intake_class_times t where t.intake_id = i.id) then return false; end if;
   return exists (select 1 from public.cohort_groups g where g.course_id = p_course and g.calendar = p_cal and g.archived_at is null);
@@ -332,10 +342,12 @@ begin
 ');
   execute d;
 
+  -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
   d := pg_get_functiondef('public.axcelerate_course_weeks(text)'::regprocedure);
   a := ' foreach v_side in array array[''coe'', ''voe''] loop
 ';
   n := (length(d) - length(replace(d, a, ''))) / length(a);
+  -- rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a course offers only the sides (CoE / VoE) its students need, set up per side; fixed, no configurable value.
   if n <> 1 then raise exception 'axcelerate_course_weeks: anchor found % times', n; end if;
   d := replace(d, a, a || '  if not public.course_side_offered(p_course, v_side) then
    v_out := v_out || jsonb_build_object(''calendar'', v_side, ''item'', ''master'', ''action'', ''off'', ''message'', ''Not offered: no students on this side.'');

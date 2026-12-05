@@ -10,6 +10,7 @@ export function CourseOutcomes({ busy, outcomes }: { busy: string; outcomes: Out
   if (!busy && !outcomes.length) return null;
   return <div className="space-y-1 rounded border border-background-200 p-3 text-sm" data-testid="axcelerate-course-results">
     <p className="font-medium">Course calendars and batches</p>
+    {/* // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): the student import finishes the courses of the sides its students need; wording and flow only, no configurable value. */}
     {busy && <p role="status" className="text-primary-800">{busy}</p>}
     <ul className="list-disc space-y-0.5 pl-5">{outcomes.map((o) => <li key={o.text} className={o.stopped ? 'text-red-700' : ''}>{o.text}
       {o.problems.length > 0 && <ul className="mt-1 space-y-1">{o.problems.map((p) => <li key={p.what} className="list-none rounded border border-red-200 bg-red-50 p-2 text-red-800">

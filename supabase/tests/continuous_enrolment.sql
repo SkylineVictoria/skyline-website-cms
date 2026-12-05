@@ -464,6 +464,56 @@ begin
   perform pg_temp.chk('enrol-sets-active', 'Enrol in batch then Set to Active: a Submitted application is Active, with its history',
    (select status from public.enrollment_applications where id = av) = 'active'
    and exists (select 1 from public.enrollment_application_status_history h where h.application_id = av and h.new_status = 'active'), coalesce(t, (select status from public.enrollment_applications where id = av)));
+  -- AXCELERATE-START-SOURCE (20261205190000): Enrol in batch gives a student In Progress in aXcelerate aXcelerate's start date (after the
+  -- placement) and points the aXcelerate link at the new Qualification; the import's link path takes aXcelerate's start date when In Progress.
+  declare sa uuid; ea uuid; a3 uuid; v_conn3 uuid; v_run3 uuid; o3 jsonb; v_axs date := base - 30; al uuid; v_alloc text; begin
+   select id into sa from public.enrollment_students where full_name = 'ZZ CE From aXcelerate' order by created_at desc limit 1;
+   select id into v_conn3 from public.integration_connections where connector_id = 'axcelerate' limit 1;
+   perform set_config('request.jwt.claims', '', true); -- the fixture rows are written as the suite, not as the admin
+   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sa;
+   insert into public.enrollment_applications(agency_id, student_id) values (v_agency, sa) returning id into a3;
+   insert into public.enrollment_application_courses(application_id, course_id) values (a3, cB);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values (v_conn3, 'qualification', '990002', 'public.intake_enrolments',
+     gen_random_uuid()::text, jsonb_build_object('CONTACTID', 990001, 'CODE', 'ZZCEB', 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs, 'YYYY-MM-DD') || ' 00:00', 'ENROLID', 990002, 'NAME', 'ZZCEB aX class'))
+     returning id into al;
+   perform pg_temp.chk('ax-start', 'aXcelerate''s In Progress enrolment of the course is found from the link (before the open import error)',
+    public.axcelerate_qualification_for(sa, cB) = jsonb_build_object('ax', '990002', 'start', v_axs::text, 'status', 'In Progress', 'linkId', al), public.axcelerate_qualification_for(sa, cB)::text);
+   perform set_config('rto.carry_over_planning', '', true);
+   o3 := public.intake_enrol_student(gv, sa, base + 20, base);
+   perform set_config('rto.carry_over_planning', 'on', true);
+   ea := (o3->>'enrolmentId')::uuid;
+   perform pg_temp.chk('ax-start', 'Enrol in batch: the Qualification starts on aXcelerate''s start date, with a Dates changed history row',
+    (select course_start_date from public.intake_enrolments where id = ea) = v_axs and o3->>'axcelerateStart' = v_axs::text
+    and exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed' and h.note like '%Commencement from aXcelerate (enrolment 990002)%'),
+    o3::text || ' ' || (select course_start_date::text from public.intake_enrolments where id = ea));
+   v_alloc := (select string_agg(a.unit_id || '@' || (u.start_date - base), ',' order by u.start_date) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+                where a.enrolment_id = ea and a.allocation_status = 'active');
+   perform pg_temp.chk('ax-start', 'the placement is unchanged: the units run from the chosen PreReq and Regular starts', v_alloc = bp || '@0,' || bq || '@20', v_alloc);
+   perform pg_temp.chk('ax-start', 'the aXcelerate link (its old Qualification gone) now points at the new Qualification',
+    (select target_id from public.axcelerate_links where id = al) = ea::text);
+   insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn3, 'page', array['qualification'], 'done') returning id into v_run3;
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 7, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'the import: a linked In Progress Qualification takes aXcelerate''s new start date (updated, warned, logged)',
+    o3->>'action' = 'updated' and (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7 and o3->'warnings'->>0 like 'Commencement set to %'
+    and (select count(*) from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed') = 2, o3::text);
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 7, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'the same start again changes nothing', o3->>'action' = 'unchanged'
+    and (select count(*) from public.intake_enrolment_status_history h where h.enrolment_id = ea and h.reason = 'Dates changed') = 2, o3::text);
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'Completed', 'STARTDATE', to_char(v_axs - 60, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'Completed in aXcelerate: the start date stays', (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7, o3::text);
+   update public.axcelerate_links set edited_in_skyline_at = clock_timestamp() + interval '1 minute' where id = al;
+   o3 := public.axcelerate_import_qualification(v_conn3, v_run3, 'ce000000-0000-0000-0000-0000000000a1', sa,
+     jsonb_build_object('ENROLID', 990002, 'STATUS', 'In Progress', 'STARTDATE', to_char(v_axs - 3, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB aX class'), iv);
+   perform pg_temp.chk('ax-start', 'a link edited in Skyline after its import keeps the Skyline date', (select course_start_date from public.intake_enrolments where id = ea) = v_axs - 7, o3::text);
+   perform pg_temp.chk('ax-start', 'the new functions are not callable from the browser',
+    not has_function_privilege('authenticated', 'public.axcelerate_apply_start(uuid, date, text, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.axcelerate_qualification_for(uuid, text)', 'execute'));
+  exception when others then perform pg_temp.chk('ax-start', 'scenario ran', false, sqlerrm);
+  end;
   begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
   -- ENROL-PICK-BATCH (20261205130000): the admin picks the Regular and PreReq batch (all of the side's batches, with seats, next 3 units and week);

@@ -514,6 +514,109 @@ begin
     and not has_function_privilege('authenticated', 'public.axcelerate_qualification_for(uuid, text)', 'execute'));
   exception when others then perform pg_temp.chk('ax-start', 'scenario ran', false, sqlerrm);
   end;
+  -- AXCELERATE-FINAL-STATUS (20261206010000): a finished aXcelerate enrolment is imported with its status and dates, never placed; its unit
+  -- results come on aXcelerate's dates with no batch; one is never linked to a Qualification still In Progress in Skyline.
+  declare sf uuid; sw uuid; af uuid; aw uuid; ef uuid; ew uuid; o4 jsonb; v_conn4 uuid; v_run4 uuid; t4 text; v_code4 text; n4 int; iv4 uuid; begin
+   insert into public.course_intakes(course_id, start_date, study_load, campus) values (cB, v_today - 400, 'voe', (select name from public.locations order by created_at limit 1)) returning id into iv4;
+   perform set_config('request.jwt.claims', '', true);
+   sf := pg_temp.mk_student(v_agency, 'ZZ CE Final Done'); sw := pg_temp.mk_student(v_agency, 'ZZ CE Final Cancelled');
+   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id in (sf, sw);
+   insert into public.enrollment_applications(agency_id, student_id, source, data) values (v_agency, sf, 'axcelerate', '{"values": {"study_reason": "01"}}') returning id into af;
+   insert into public.enrollment_applications(agency_id, student_id, source, data) values (v_agency, sw, 'axcelerate', '{"values": {"study_reason": "01"}}') returning id into aw;
+   insert into public.enrollment_application_courses(application_id, course_id) values (af, cB), (aw, cB);
+   perform set_config('portal.status_command', af::text, true); perform set_config('portal.signed_submit', af::text, true);
+   update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000a1' where id = af;
+   perform set_config('portal.status_command', aw::text, true); perform set_config('portal.signed_submit', aw::text, true);
+   update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000a1' where id = aw;
+   perform set_config('portal.status_command', '', true); perform set_config('portal.signed_submit', '', true);
+   select id into v_conn4 from public.integration_connections where connector_id = 'axcelerate' limit 1;
+   insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn4, 'page', array['qualification'], 'done') returning id into v_run4;
+   ef := public.axcelerate_final_qualification(af, iv4, 'completed', v_today - 400, v_today - 30, '990010', null);
+   perform pg_temp.chk('ax-final', 'Completed in aXcelerate: the Qualification is Completed on aXcelerate''s dates',
+    (select status = 'completed' and course_start_date = v_today - 400 and enrolled_on = v_today - 400 and course_end_date = v_today - 30 and actual_completion_date = v_today - 30
+       from public.intake_enrolments where id = ef), (select to_jsonb(e)::text from public.intake_enrolments e where id = ef));
+   perform pg_temp.chk('ax-final', 'no batch place, no unit place, no allocation, no assessment, no task',
+    not exists (select 1 from public.batch_students where enrolment_id = ef) and not exists (select 1 from public.batch_allocations where enrolment_id = ef)
+    and not exists (select 1 from public.lms_unit_students where student_id = sf) and not exists (select 1 from public.asm_assignments where only_student_id = sf)
+    and not exists (select 1 from public.qualification_tasks where enrolment_id = ef));
+   perform pg_temp.chk('ax-final', 'the history says Completed in aXcelerate (the aXcelerate enrolment named) and the application is Completed',
+    exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ef and h.to_status = 'completed' and h.reason = 'Completed in aXcelerate'
+            and h.note like '%990010%' and h.effective_on = v_today - 30)
+    and (select status from public.enrollment_applications where id = af) = 'completed', (select status from public.enrollment_applications where id = af));
+   select code into v_code4 from public.cms_course_units where id = bq;
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ef, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 300, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 280, 'YYYY-MM-DD'), 'ENROLID', 'zz-u-1', 'STATUS', 'Competent')));
+   perform pg_temp.chk('ax-final', 'its unit result comes on aXcelerate''s dates with no batch (and no allocation)',
+    (select count(*) = 1 and min(outcome_code) = '20' and min(actual_start_date) = v_today - 300 and min(actual_end_date) = v_today - 280 and bool_and(batch_id is null)
+       from public.lms_unit_students where student_id = sf) and not exists (select 1 from public.batch_allocations where enrolment_id = ef)
+    and exists (select 1 from public.axcelerate_links where entity = 'unit_result' and axcelerate_id = ef::text || ':' || bq), o4::text);
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ef, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 300, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 280, 'YYYY-MM-DD'))));
+   perform pg_temp.chk('ax-final', 'the same result again changes nothing', o4->'units'->0->>'action' = 'unchanged', o4::text);
+   ew := public.axcelerate_final_qualification(aw, iv4, 'withdrawn', v_today - 100, null, '990011', null);
+   perform pg_temp.chk('ax-final', 'Cancelled in aXcelerate: Cancelled on its date, application Withdrawn, no place and no PRISMS / refund task',
+    (select status = 'withdrawn' and withdrawn_on = v_today - 100 and course_start_date = v_today - 100 from public.intake_enrolments where id = ew)
+    and (select status from public.enrollment_applications where id = aw) = 'withdrawn'
+    and not exists (select 1 from public.batch_students where enrolment_id = ew) and not exists (select 1 from public.qualification_tasks where enrolment_id = ew)
+    and exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ew and h.reason = 'Cancelled in aXcelerate'),
+    (select to_jsonb(e)::text from public.intake_enrolments e where id = ew));
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ew, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 100, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 90, 'YYYY-MM-DD'))));
+   perform pg_temp.chk('ax-final', 'a Cancelled Qualification''s result is saved without placing the student again (one Qualification, no batch)',
+    o4->'units'->0->>'action' = 'created' and (select count(*) from public.intake_enrolments where student_id = sw) = 1
+    and not exists (select 1 from public.batch_students bs join public.intake_enrolments e on e.id = bs.enrolment_id where e.student_id = sw)
+    and (select bool_and(batch_id is null) from public.lms_unit_students where student_id = sw), o4::text);
+   -- a Completed aXcelerate enrolment with an In Progress Qualification of the course made in Skyline: not linked, nothing changes
+   select id into sf from public.enrollment_students where full_name = 'ZZ CE From aXcelerate' order by created_at desc limit 1;
+   select count(*) into n4 from public.intake_enrolments where student_id = sf;
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   t4 := null;
+   begin
+    o4 := public.axcelerate_import_qualification(v_conn4, v_run4, 'ce000000-0000-0000-0000-0000000000a1', sf,
+      jsonb_build_object('ENROLID', 990012, 'STATUS', 'Completed', 'STARTDATE', to_char(v_today - 500, 'YYYY-MM-DD') || ' 00:00',
+        'FINISHDATE', to_char(v_today - 60, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB done'), iv);
+    t4 := 'imported: ' || o4::text;
+   exception when others then t4 := sqlerrm; end;
+   perform pg_temp.chk('ax-final', 'Completed in aXcelerate but In Progress in Skyline: not linked, the error names both, nothing changes',
+    t4 like 'Not imported: ZZCEB done is Completed in aXcelerate (% to %) but ZZ CE From aXcelerate has an In Progress ZZCEB Qualification made in Skyline (from %)%'
+    and (select count(*) from public.intake_enrolments where student_id = sf) = n4 and not exists (select 1 from public.axcelerate_links where axcelerate_id = '990012'), t4);
+   perform pg_temp.chk('ax-final', 'the new functions are not callable from the browser',
+    not has_function_privilege('authenticated', 'public.axcelerate_final_qualification(uuid, uuid, text, date, date, text, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.axcelerate_final_unit_results(uuid, uuid, uuid, uuid, jsonb)', 'execute'));
+  exception when others then perform pg_temp.chk('ax-final', 'scenario ran', false, sqlerrm);
+  end;
+  -- QUALIFICATION-CANCEL-RELEASE (20261206020000): a Qualification that becomes Cancelled (any path) releases its live allocations and
+  -- archives its batch places, logged; the release runs once. (Rolled back inside the scenario: ev keeps its places for the later checks.)
+  declare c_before int; c_bs int; c_after int; c_bs_after int; c_audit int; c_log int; c_again jsonb; c_units int; c_units_after int; c_t text; begin
+   select count(*) into c_before from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended');
+   select count(*) into c_bs from public.batch_students where enrolment_id = ev and archived_at is null;
+   select count(*) into c_units from public.lms_unit_students u join public.intake_enrolments e on e.intake_id = u.intake_id and e.student_id = u.student_id where e.id = ev;
+   begin
+    perform set_config('qualification.system', 'on', true); perform set_config('qualification.quiet', 'on', true);
+    perform set_config('qualification.reason', 'Student request', true);
+    update public.intake_enrolments set status = 'withdrawn', withdrawn_on = base - 1, status_reason = 'Student request' where id = ev;
+    perform set_config('qualification.system', '', true); perform set_config('qualification.quiet', '', true); perform set_config('qualification.reason', '', true);
+    select count(*) into c_after from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended');
+    select count(*) into c_bs_after from public.batch_students where enrolment_id = ev and archived_at is null;
+    select count(*) into c_audit from public.lms_audit_log where action = 'qualification_places_released' and entity_id = ev::text
+      and reason like 'Released: Qualification Cancelled (Student request)%' and jsonb_array_length(before->'allocations') = c_before;
+    select count(*) into c_log from public.batch_assignment_log where enrolment_id = ev and action = 'archived' and reason like 'Released: Qualification Cancelled%';
+    select count(*) into c_units_after from public.lms_unit_students u join public.intake_enrolments e on e.intake_id = u.intake_id and e.student_id = u.student_id where e.id = ev;
+    c_again := public.qualification_release_places(ev, 'again');
+    raise exception 'undo';
+   exception when others then c_t := sqlerrm; end;
+   perform pg_temp.chk('cancel-release', 'Cancelled: every live allocation is released and every batch place archived',
+    c_t = 'undo' and c_before > 0 and c_bs > 0 and c_after = 0 and c_bs_after = 0, format('%s: alloc %s -> %s, places %s -> %s', c_t, c_before, c_after, c_bs, c_bs_after));
+   perform pg_temp.chk('cancel-release', 'logged: one audit row with the released allocations, the batch log records the archived place',
+    c_audit = 1 and c_log = c_bs, format('audit %s, batch log %s of %s', c_audit, c_log, c_bs));
+   perform pg_temp.chk('cancel-release', 'unit enrolments stay; a second release finds nothing (no second audit row)',
+    c_units_after = c_units and (c_again->>'allocations')::int = 0 and (c_again->>'batchPlaces')::int = 0, coalesce(c_again::text, 'null'));
+   perform pg_temp.chk('cancel-release', 'the release is not callable from the browser',
+    not has_function_privilege('authenticated', 'public.qualification_release_places(uuid, text)', 'execute'));
+   perform pg_temp.chk('cancel-release', 'rolled back: ev keeps its places for the later checks',
+    (select count(*) from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended')) = c_before);
+  exception when others then perform pg_temp.chk('cancel-release', 'scenario ran', false, sqlerrm);
+  end;
   begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
   -- ENROL-PICK-BATCH (20261205130000): the admin picks the Regular and PreReq batch (all of the side's batches, with seats, next 3 units and week);
@@ -1205,6 +1308,7 @@ end $mb$;
 -- COE-WEEK-CAP (owner 2026-12-04, 20261204230000): a CoE week is 20 h at most anywhere; a CoE student never gets more than 20 h a week across
 -- their classes (the classes My timetable shows: unit batches they are placed in, catch-up included); a change that moves no class still saves.
 do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid; ur uuid; ub uuid; st uuid; e uuid; v_e text; begin
+ perform set_config('axcelerate.importing', '', true);   -- an earlier scenario's import (one transaction here; one per call on hosted)
  s0 := date_trunc('week', current_date)::date + 14;
  set local session_replication_role = replica;
  insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZCAP1', 'ZZ CE cap', 'Draft');
@@ -1266,6 +1370,61 @@ do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid
  perform pg_temp.chk('coe-week-cap', 'releasing a place (fewer hours) always saves', v_e = 'saved', v_e);
 exception when others then perform pg_temp.chk('coe-week-cap', 'scenario ran', false, sqlerrm);
 end $cw$;
+-- IMPORT-COE-CAP-EXEMPT (owner 2026-12-05, 20261205230000): an aXcelerate import places a CoE student even over 20 h a week, keeps the week
+-- (coe_week_import_exemptions) and flags it in the audit log; Skyline changes may keep that week at the imported hours, never add to it.
+do $ic$ declare c text := 'zz-ce-icap'; s0 date; i uuid; b uuid; b2 uuid; ur uuid; ub uuid; st uuid; e uuid; v_e text; a record; begin
+ perform set_config('axcelerate.importing', '', true);
+ s0 := date_trunc('week', current_date)::date + 14;
+ set local session_replication_role = replica;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZICAP1', 'ZZ CE import cap', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  ('zz-icap-u', c, 'ZZICAPU', 'Import cap unit', 40, '080301', true), ('zz-icap-v', c, 'ZZICAPV', 'Import cap unit 2', 40, '080301', true);
+ insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0, 'coe', 'open') returning id into i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date) values (i, 'ZZICAP', 'ZZ icap regular', c, 'regular', 'coe', 'planned', s0) returning id into b;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date) values (i, 'ZZICAPC', 'ZZ icap second', c, 'catch_up', 'coe', 'planned', s0) returning id into b2;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (b, c, 'zz-icap-v', 'regular', s0, s0 + 27) returning id into ur;
+ insert into public.intake_batch_units(batch_id, course_id, unit_id, batch_type, start_date, end_date) values (b2, c, 'zz-icap-u', 'catchup', s0, s0 + 27) returning id into ub;
+ insert into public.enrollment_students(agency_id, full_name, email, details)
+  values ((select agency_id from public.enrollment_students where agency_id is not null limit 1), 'ZZ Import Cap Student', 'zz.ce.icap@example.test', '{}'::jsonb) returning id into st;
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (st, i, c, 'active', 'CoE', '01', s0) returning id into e;
+ insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-icap-v', ur);
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id)
+  select i, b, ur, s0 + d, time '09:00', time '13:00', 'theory', 'zz-icap-v' from generate_series(0, 3) d union all select i, b, ur, s0 + d, time '09:00', time '13:00', 'theory', 'zz-icap-v' from generate_series(7, 10) d;   -- 16 h regular in the weeks of s0 and s0 + 7
+ insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id)
+  select i, b2, ub, s0 + d, '14:00', '18:00', 'theory', 'zz-icap-u' from generate_series(0, 1) d;  -- 8 h in the second unit run
+ set local session_replication_role = origin;
+ -- 1. a Skyline placement over 20 h is still refused
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-icap-u', ub); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('import-cap', 'a Skyline placement giving 24 h a week is still refused', v_e like 'ZZ Import Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most%', v_e);
+ -- 2. the same placement in an aXcelerate import saves, keeps the week and flags it
+ perform public.axcelerate_importing(null);
+ begin insert into public.batch_allocations(enrolment_id, unit_id, batch_id) values (e, 'zz-icap-u', ub); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform set_config('axcelerate.importing', '', true);
+ perform pg_temp.chk('import-cap', 'the import places the student over 20 h (aXcelerate is the source)', v_e = 'saved', v_e);
+ perform pg_temp.chk('import-cap', 'the week is kept with the imported hours',
+   (select count(*) = 1 and min(hours) = 24 and min(cap) = 20 and min(week) = s0 from public.coe_week_import_exemptions where student_id = st),
+   (select jsonb_agg(to_jsonb(x))::text from public.coe_week_import_exemptions x where student_id = st));
+ select * into a from public.lms_audit_log where action = 'coe_week_over_cap_imported' and entity_id = st::text;
+ perform pg_temp.chk('import-cap', 'the audit log flags it "over 20 h/week (imported)"',
+   a.entity = 'student' and a.reason like 'over 20 h/week (imported): 24 h in the week of %' and (a.after->>'hours')::numeric = 24, coalesce(a.reason, 'no audit row'));
+ perform pg_temp.chk('import-cap', 'an imported week is not one of the Admin''s 2 week exceptions', not exists (select 1 from public.coe_week_exceptions where student_id = st));
+ -- 3. afterwards Skyline may keep the week at 24 h (moving a class within it) but never add to it
+ begin update public.class_sessions set session_date = s0 + 5 where unit_batch_id = ub and session_date = s0 + 1; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('import-cap', 'moving a class within the imported week (still 24 h) saves', v_e = 'saved', v_e);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) values (i, b2, ub, s0 + 6, '09:00', '13:00', 'theory', 'zz-icap-u'); v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('import-cap', 'adding hours to the imported week is refused, saying it was imported at 24 h',
+   v_e like 'ZZ Import Cap Student would have 28 h of classes in the week of %: a CoE student has 20 h a week at most, catch-up and every other batch included. (this week was imported over the cap at 24 h)', v_e);
+ begin insert into public.class_sessions(intake_id, batch_id, unit_batch_id, session_date, start_time, end_time, session_type, unit_id) select i, b2, ub, s0 + d, '09:00', '13:00', 'theory', 'zz-icap-u' from generate_series(11, 12) d; v_e := 'saved';
+ exception when others then v_e := sqlerrm; end;
+ perform pg_temp.chk('import-cap', 'the next week (not imported over) keeps the 20 h cap: 16 + 8 refused', v_e like 'ZZ Import Cap Student would have 24 h of classes in the week of %: a CoE student has 20 h a week at most, catch-up and every other batch included.', v_e);
+ perform pg_temp.chk('import-cap', 'the kept weeks are not readable from the browser',
+   not has_function_privilege('anon', 'public.coe_week_cap_problem(jsonb)', 'execute') and not has_function_privilege('authenticated', 'public.axcelerate_link_target_exists(text,text)', 'execute'));
+exception when others then perform pg_temp.chk('import-cap', 'scenario ran', false, sqlerrm);
+end $ic$;
 -- CATCH-UP-DAYS (owner 2026-12-04, 20261204350000): the Return wizard books each missed class on a day the Admin clicks; catch_up_days_create
 -- makes the catch-up batch from exactly those days (each with its room and trainer), no hour rules; refuses past days and clashes.
 do $cdays$ declare rb uuid; rub uuid; rub2 uuid; c text := 'zz-ce-days'; s0 date; i uuid; g uuid; st uuid; e uuid; v_loc uuid; r1 uuid; r2 uuid; t1 uuid := gen_random_uuid(); r jsonb; v_e text; v_days jsonb; begin

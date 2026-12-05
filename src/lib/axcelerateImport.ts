@@ -20,17 +20,26 @@ export type StudentResult = {
   qualifications?: { name: string; action: string; status?: string; message?: string; warnings?: string[]; units?: { code: string; outcome?: string; action: string; message?: string }[]; attendance?: { sessions: number; marked: number; kept: number; skipped: number } }[];
   /** The student's aXcelerate invoices and payments (AXCELERATE-FEES), amounts in cents. */
   fees?: { invoices: number; totalCents: number; paidCents: number; balanceCents: number; payments: number; action?: string; message?: string; warnings?: string[] };
+  /** AXCELERATE-PRECHECK: the check before importing (nothing was written). */
+  check?: PrecheckResult;
 };
+/** AXCELERATE-PRECHECK: one problem the check found: what is wrong, the fix that will be applied, and where it is done. */
+export type PrecheckProblem = { area: string; problem: string; fix: string; action?: { label: string; path: string } | null };
+// rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+export type PrecheckResult = { status: 'ready' | 'blocked' | 'skipped'; side?: string; studentId?: string | null; problems: PrecheckProblem[]; warnings: string[];
+  qualifications: { name: string; course?: string; class?: string; problems: PrecheckProblem[] }[] };
 /** The owner's wording for each outcome. */
 export const STUDENT_OUTCOME: Record<string, string> = {
   created: 'Student imported', updated: 'Student updated', unchanged: 'Already up to date',
   duplicate: 'Needs review: possible duplicate', conflict: 'Needs review: changed in both systems',
   skipped: 'Not imported: this student was deleted in Skyline (undo in the Import centre)', error: 'Not imported',
+  ready: 'Checked: ready to import', blocked: 'Checked: fix the problems first', held: 'Not imported: fix the problems first (or import anyway)',
 };
 export type ImportRun = {
   id: string; mode: 'page' | 'everything' | 'nightly'; entities: string[]; status: 'running' | 'done' | 'failed' | 'cancelled';
   counts: Record<string, Record<string, number>>;
-  cursor: { stage?: string; notes?: string[]; scope?: 'one' | 'all'; results?: StudentResult[]; contacts?: string[]; contactIndex?: number; agentResult?: StudentResult['agent'] };
+  // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+  cursor: { stage?: string; notes?: string[]; scope?: 'one' | 'all' | 'list'; check?: boolean; checkImport?: boolean; results?: StudentResult[]; contacts?: string[]; contactIndex?: number; agentResult?: StudentResult['agent'] };
   started_at: string; finished_at: string | null;
   last_error: string | null; startedByName?: string | null; openErrors?: number; cancel_requested?: boolean;
 };
@@ -86,8 +95,8 @@ export function useImportAllowed(): boolean {
  * Starts an import (or retries one) and keeps it going until it finishes: each call works for up to about 100 seconds, then
  * the run is continued. `onProgress` gets the run after every call.
  */
-export async function runAxcelerateImport(start: { entities: ImportEntity[]; mode: 'page' | 'everything'; students?: { scope: 'one'; contactId: string } | { scope: 'all'; changedOnly: boolean };
-  courses?: { courseId: string }; agents?: { contactId: string } } | { retry: string }, onProgress?: (run: ImportRun) => void): Promise<ImportRun> {
+export async function runAxcelerateImport(start: { entities: ImportEntity[]; mode: 'page' | 'everything'; students?: { scope: 'one'; contactId: string } | { scope: 'all'; changedOnly: boolean } | { scope: 'list'; contactIds: string[] };
+  courses?: { courseId: string }; agents?: { contactId: string }; check?: boolean; checkImport?: boolean } | { retry: string }, onProgress?: (run: ImportRun) => void): Promise<ImportRun> {
   let answer = await invoke<{ run: ImportRun; error?: string }>('retry' in start ? { action: 'retry', runId: start.retry } : { action: 'start', ...start });
   onProgress?.(answer.run);
   for (let guard = 0; answer.run?.status === 'running' && guard < 200; guard++) {

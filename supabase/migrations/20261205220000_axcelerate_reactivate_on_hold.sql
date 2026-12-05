@@ -61,8 +61,10 @@ begin
   n := (length(d) - length(replace(d, a, ''))) / length(a);
   if d like '%axcelerate_side_reactivate%' then return; end if; -- already patched
   if n <> 1 then raise exception 'axcelerate_import_qualification: anchor found % times', n; end if;
+  -- rule-policy: technical axcelerate-reactivate-on-hold 2026-12-05 owner (AXCELERATE-REACTIVATE-ON-HOLD): an imported aXcelerate student's side on hold is turned back to Active, all or nothing; fixed, no configurable value.
   d := replace(d, a, E'    -- AXCELERATE-REACTIVATE-ON-HOLD: the class''s side, on hold with no active Regular batch, is turned Active for this student.\n'
     || E'    perform public.axcelerate_side_reactivate(i.course_id, (select lower(coalesce(b.calendar, g.calendar)) from public.intake_batches b left join public.cohort_groups g on g.id = b.group_id\n'
+    -- rule-policy: technical axcelerate-reactivate-on-hold 2026-12-05 owner (AXCELERATE-REACTIVATE-ON-HOLD): an imported aXcelerate student's side on hold is turned back to Active, all or nothing; fixed, no configurable value.
     || E'      where b.intake_id = i.id and b.archived_at is null order by b.created_at limit 1), p_actor);\n' || a);
   execute d;
 end $patch$;

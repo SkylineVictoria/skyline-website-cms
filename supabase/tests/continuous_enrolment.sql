@@ -514,6 +514,77 @@ begin
     and not has_function_privilege('authenticated', 'public.axcelerate_qualification_for(uuid, text)', 'execute'));
   exception when others then perform pg_temp.chk('ax-start', 'scenario ran', false, sqlerrm);
   end;
+  -- AXCELERATE-FINAL-STATUS (20261206010000): a finished aXcelerate enrolment is imported with its status and dates, never placed; its unit
+  -- results come on aXcelerate's dates with no batch; one is never linked to a Qualification still In Progress in Skyline.
+  declare sf uuid; sw uuid; af uuid; aw uuid; ef uuid; ew uuid; o4 jsonb; v_conn4 uuid; v_run4 uuid; t4 text; v_code4 text; n4 int; iv4 uuid; begin
+   insert into public.course_intakes(course_id, start_date, study_load, campus) values (cB, v_today - 400, 'voe', (select name from public.locations order by created_at limit 1)) returning id into iv4;
+   perform set_config('request.jwt.claims', '', true);
+   sf := pg_temp.mk_student(v_agency, 'ZZ CE Final Done'); sw := pg_temp.mk_student(v_agency, 'ZZ CE Final Cancelled');
+   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id in (sf, sw);
+   insert into public.enrollment_applications(agency_id, student_id, source, data) values (v_agency, sf, 'axcelerate', '{"values": {"study_reason": "01"}}') returning id into af;
+   insert into public.enrollment_applications(agency_id, student_id, source, data) values (v_agency, sw, 'axcelerate', '{"values": {"study_reason": "01"}}') returning id into aw;
+   insert into public.enrollment_application_courses(application_id, course_id) values (af, cB), (aw, cB);
+   perform set_config('portal.status_command', af::text, true); perform set_config('portal.signed_submit', af::text, true);
+   update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000a1' where id = af;
+   perform set_config('portal.status_command', aw::text, true); perform set_config('portal.signed_submit', aw::text, true);
+   update public.enrollment_applications set status = 'submitted', submitted_at = now(), submitted_by = 'ce000000-0000-0000-0000-0000000000a1' where id = aw;
+   perform set_config('portal.status_command', '', true); perform set_config('portal.signed_submit', '', true);
+   select id into v_conn4 from public.integration_connections where connector_id = 'axcelerate' limit 1;
+   insert into public.axcelerate_import_runs(connection_id, mode, entities, status) values (v_conn4, 'page', array['qualification'], 'done') returning id into v_run4;
+   ef := public.axcelerate_final_qualification(af, iv4, 'completed', v_today - 400, v_today - 30, '990010', null);
+   perform pg_temp.chk('ax-final', 'Completed in aXcelerate: the Qualification is Completed on aXcelerate''s dates',
+    (select status = 'completed' and course_start_date = v_today - 400 and enrolled_on = v_today - 400 and course_end_date = v_today - 30 and actual_completion_date = v_today - 30
+       from public.intake_enrolments where id = ef), (select to_jsonb(e)::text from public.intake_enrolments e where id = ef));
+   perform pg_temp.chk('ax-final', 'no batch place, no unit place, no allocation, no assessment, no task',
+    not exists (select 1 from public.batch_students where enrolment_id = ef) and not exists (select 1 from public.batch_allocations where enrolment_id = ef)
+    and not exists (select 1 from public.lms_unit_students where student_id = sf) and not exists (select 1 from public.asm_assignments where only_student_id = sf)
+    and not exists (select 1 from public.qualification_tasks where enrolment_id = ef));
+   perform pg_temp.chk('ax-final', 'the history says Completed in aXcelerate (the aXcelerate enrolment named) and the application is Completed',
+    exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ef and h.to_status = 'completed' and h.reason = 'Completed in aXcelerate'
+            and h.note like '%990010%' and h.effective_on = v_today - 30)
+    and (select status from public.enrollment_applications where id = af) = 'completed', (select status from public.enrollment_applications where id = af));
+   select code into v_code4 from public.cms_course_units where id = bq;
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ef, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 300, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 280, 'YYYY-MM-DD'), 'ENROLID', 'zz-u-1', 'STATUS', 'Competent')));
+   perform pg_temp.chk('ax-final', 'its unit result comes on aXcelerate''s dates with no batch (and no allocation)',
+    (select count(*) = 1 and min(outcome_code) = '20' and min(actual_start_date) = v_today - 300 and min(actual_end_date) = v_today - 280 and bool_and(batch_id is null)
+       from public.lms_unit_students where student_id = sf) and not exists (select 1 from public.batch_allocations where enrolment_id = ef)
+    and exists (select 1 from public.axcelerate_links where entity = 'unit_result' and axcelerate_id = ef::text || ':' || bq), o4::text);
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ef, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 300, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 280, 'YYYY-MM-DD'))));
+   perform pg_temp.chk('ax-final', 'the same result again changes nothing', o4->'units'->0->>'action' = 'unchanged', o4::text);
+   ew := public.axcelerate_final_qualification(aw, iv4, 'withdrawn', v_today - 100, null, '990011', null);
+   perform pg_temp.chk('ax-final', 'Cancelled in aXcelerate: Cancelled on its date, application Withdrawn, no place and no PRISMS / refund task',
+    (select status = 'withdrawn' and withdrawn_on = v_today - 100 and course_start_date = v_today - 100 from public.intake_enrolments where id = ew)
+    and (select status from public.enrollment_applications where id = aw) = 'withdrawn'
+    and not exists (select 1 from public.batch_students where enrolment_id = ew) and not exists (select 1 from public.qualification_tasks where enrolment_id = ew)
+    and exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = ew and h.reason = 'Cancelled in aXcelerate'),
+    (select to_jsonb(e)::text from public.intake_enrolments e where id = ew));
+   o4 := public.axcelerate_import_unit_results_apply(v_conn4, v_run4, null, ew, jsonb_build_array(jsonb_build_object('CODE', v_code4, 'OUTCOMECODE', '20',
+     'COMMENCEDDATE', to_char(v_today - 100, 'YYYY-MM-DD'), 'COMPLETIONDATE', to_char(v_today - 90, 'YYYY-MM-DD'))));
+   perform pg_temp.chk('ax-final', 'a Cancelled Qualification''s result is saved without placing the student again (one Qualification, no batch)',
+    o4->'units'->0->>'action' = 'created' and (select count(*) from public.intake_enrolments where student_id = sw) = 1
+    and not exists (select 1 from public.batch_students bs join public.intake_enrolments e on e.id = bs.enrolment_id where e.student_id = sw)
+    and (select bool_and(batch_id is null) from public.lms_unit_students where student_id = sw), o4::text);
+   -- a Completed aXcelerate enrolment with an In Progress Qualification of the course made in Skyline: not linked, nothing changes
+   select id into sf from public.enrollment_students where full_name = 'ZZ CE From aXcelerate' order by created_at desc limit 1;
+   select count(*) into n4 from public.intake_enrolments where student_id = sf;
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   t4 := null;
+   begin
+    o4 := public.axcelerate_import_qualification(v_conn4, v_run4, 'ce000000-0000-0000-0000-0000000000a1', sf,
+      jsonb_build_object('ENROLID', 990012, 'STATUS', 'Completed', 'STARTDATE', to_char(v_today - 500, 'YYYY-MM-DD') || ' 00:00',
+        'FINISHDATE', to_char(v_today - 60, 'YYYY-MM-DD') || ' 00:00', 'NAME', 'ZZCEB done'), iv);
+    t4 := 'imported: ' || o4::text;
+   exception when others then t4 := sqlerrm; end;
+   perform pg_temp.chk('ax-final', 'Completed in aXcelerate but In Progress in Skyline: not linked, the error names both, nothing changes',
+    t4 like 'Not imported: ZZCEB done is Completed in aXcelerate (% to %) but ZZ CE From aXcelerate has an In Progress ZZCEB Qualification made in Skyline (from %)%'
+    and (select count(*) from public.intake_enrolments where student_id = sf) = n4 and not exists (select 1 from public.axcelerate_links where axcelerate_id = '990012'), t4);
+   perform pg_temp.chk('ax-final', 'the new functions are not callable from the browser',
+    not has_function_privilege('authenticated', 'public.axcelerate_final_qualification(uuid, uuid, text, date, date, text, uuid)', 'execute')
+    and not has_function_privilege('authenticated', 'public.axcelerate_final_unit_results(uuid, uuid, uuid, uuid, jsonb)', 'execute'));
+  exception when others then perform pg_temp.chk('ax-final', 'scenario ran', false, sqlerrm);
+  end;
   begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
   -- ENROL-PICK-BATCH (20261205130000): the admin picks the Regular and PreReq batch (all of the side's batches, with seats, next 3 units and week);

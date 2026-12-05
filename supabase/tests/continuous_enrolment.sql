@@ -1397,6 +1397,60 @@ begin
  perform set_config('request.jwt.claims', '', true);
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal', 'scenario ran', false, sqlerrm);
 end $axcal$;
+-- AXCELERATE-PRECHECK (owner 2026-12-05: "check the prerequisites first, course and units, master, weekly and all, so nothing is missed";
+-- "explain what fix you are going to apply"): the check before importing writes nothing and names each problem with its fix
+do $axpre$
+declare c text := 'zz-ce-axpre'; v_conn uuid; r jsonb; n_st int; n_links int; v_seq bigint; sdup uuid; v_rec jsonb; v_prog jsonb; v_cls jsonb;
+begin
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ if not exists (select 1 from public.agencies where is_direct) then insert into public.agencies(name, is_direct) values ('ZZ CE direct', true); end if;
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXPRE', 'ZZ CE precheck', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, is_active) values ('zz-ce-axpre-u1', c, 'ZZPREU1', 'ZZ unit one', true);
+ select count(*) into n_st from public.enrollment_students; select count(*) into n_links from public.axcelerate_links;
+ select last_value into v_seq from public.student_number_seq;
+ -- a new contact with an incomplete AVETMISS profile, one Qualification of a known course: unit missing, no master, no batch
+ v_prog := jsonb_build_object('INSTANCEID', '880001', 'ENROLID', '770001', 'NAME', 'ZZ precheck course', 'CODE', 'ZZAXPRE', 'STATUS', 'Active');
+ v_rec := jsonb_build_object('CONTACTID', '880100', 'GIVENNAME', 'Zz', 'SURNAME', 'Precheck', 'EMAILADDRESS', 'zz.ce.axpre@example.test', 'DOB', '2000-01-01',
+   'PROGRAMS', jsonb_build_array(v_prog),
+   'ENROLMENTS', jsonb_build_array(jsonb_build_object('TYPE', 's', 'CODE', 'ZZPREU1', 'ENROLID', '770001'), jsonb_build_object('TYPE', 's', 'CODE', 'ZZPREMISS', 'ENROLID', '770001')));
+ v_cls := jsonb_build_object('880001', jsonb_build_object('INSTANCEID', '880001', 'NAME', 'ZZ precheck class', 'CODE', 'ZZAXPRE', 'UNITS', '[]'::jsonb));
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, v_cls);
+ perform pg_temp.chk('axpre', 'a contact with problems is Blocked, with its name and aXcelerate id', r->>'status' = 'blocked' and r->>'name' like 'Zz%Precheck' and r->>'contactId' = '880100', r::text);
+ perform pg_temp.chk('axpre', 'missing AVETMISS details are named, with the fix (correct in aXcelerate; never guessed)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'avetmiss' and x->>'problem' like 'AVETMISS details missing or invalid:%' and x->>'fix' like '%never guessed%'), r::text);
+ perform pg_temp.chk('axpre', 'a unit of the student missing from the Skyline course is named (the one there is not)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'units' and x->>'problem' like '%ZZPREMISS%' and x->>'problem' not like '%ZZPREU1%' and x->>'fix' like 'Add these units to ZZAXPRE%'), r::text);
+ perform pg_temp.chk('axpre', 'the missing master calendar of the student''s side is named, the fix says nothing is overwritten, with the Master calendars link',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'calendar' and x->>'problem' like 'ZZAXPRE has no %' and x->>'fix' like '%never overwritten%' and x->'action'->>'path' = '/admin/lms/master-calendar'), r::text);
+ perform pg_temp.chk('axpre', 'no Regular batch with a seat is named; batches are never made without the admin',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'batch' and x->>'fix' like '%never made without you%' and x->'action'->>'path' = '/admin/intakes'), r::text);
+ perform pg_temp.chk('axpre', 'nothing is written: no student, no link, no student number used up',
+   (select count(*) from public.enrollment_students) = n_st and (select count(*) from public.axcelerate_links) = n_links
+   and (select last_value from public.student_number_seq) = v_seq);
+ -- a course not in Skyline
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec || jsonb_build_object('PROGRAMS', jsonb_build_array(v_prog || jsonb_build_object('CODE', 'ZZNOCOURSE'))),
+   jsonb_build_object('880001', v_cls->'880001' || jsonb_build_object('CODE', 'ZZNOCOURSE')));
+ perform pg_temp.chk('axpre', 'a course not in Skyline is named, with the fix (import Courses, then its calendars)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'course' and x->>'problem' = 'Course ZZNOCOURSE is not in Skyline.' and x->>'fix' like 'Import Courses from aXcelerate first%'), r::text);
+ -- a class aXcelerate did not give
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, '{}'::jsonb);
+ perform pg_temp.chk('axpre', 'a class that could not be read is named', exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'class' and x->>'problem' like '%could not be read%'), r::text);
+ -- a duplicate: a Skyline student with the same email, not linked
+ insert into public.enrollment_students(agency_id, full_name, email) select id, 'ZZ CE Precheck Dup', 'zz.ce.axpre@example.test' from public.agencies where is_direct limit 1 returning id into sdup;
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, v_cls);
+ perform pg_temp.chk('axpre', 'a possible duplicate is named with the reason, and the fix (Link or Create under Reviews; nothing overwritten without you)',
+   exists (select 1 from jsonb_array_elements(r->'problems') x where x->>'area' = 'student' and x->>'problem' like 'Possible duplicate of ZZ CE Precheck Dup%same email%' and x->>'fix' like '%nothing is overwritten without you%'), r::text);
+ -- skipped
+ insert into public.axcelerate_skipped(connection_id, entity, axcelerate_id) values (v_conn, 'student', '880100');
+ r := public.axcelerate_precheck_student(v_conn, null, null, v_rec, v_cls);
+ perform pg_temp.chk('axpre', 'a contact on the Skipped list is reported as skipped', r->>'status' = 'skipped', r::text);
+ delete from public.axcelerate_skipped where connection_id = v_conn and entity = 'student' and axcelerate_id = '880100';
+ perform pg_temp.chk('axpre', 'only the import (service role) can run the check',
+   not has_function_privilege('authenticated', 'public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)', 'execute')
+   and not has_function_privilege('anon', 'public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)', 'execute'));
+exception when others then perform pg_temp.chk('axpre', 'scenario ran', false, sqlerrm);
+end $axpre$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

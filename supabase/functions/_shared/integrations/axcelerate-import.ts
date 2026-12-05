@@ -39,7 +39,14 @@ export type StudentResult = {
   documents?: DocumentsResult;
   /** Everything else on the aXcelerate contact (AXCELERATE-STUDENT-EXTRAS): every field kept, the photo, the comment and contact notes. */
   extras?: { fields: number; photo: string; notes: number; warnings?: string[] };
+  /** AXCELERATE-PRECHECK: the check before importing (action ready | blocked | skipped); nothing was written. */
+  check?: PrecheckResult;
 };
+/** One problem the check found: what is wrong, the fix that will be applied, and where it is done. */
+export type PrecheckProblem = { area: string; problem: string; fix: string; action?: { label: string; path: string } | null };
+// rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+export type PrecheckResult = { status: 'ready' | 'blocked' | 'skipped'; side?: string; studentId?: string | null; problems: PrecheckProblem[]; warnings: string[];
+  qualifications: { name: string; course?: string; class?: string; problems: PrecheckProblem[] }[] };
 /** A student's aXcelerate portfolio files: found, imported now, already in Skyline, deleted in Skyline (not brought back), not read. */
 export type DocumentsResult = { found: number; imported: number; kept: number; skipped: number; failed: number; warnings?: string[] };
 /** A Qualification's attendance from aXcelerate (AXCELERATE-ATTENDANCE): class days marked, kept (marked in Skyline), skipped. */
@@ -57,9 +64,14 @@ export type Cursor = {
   locations?: Record<string, string>;
   trainers?: Record<string, string>;
   notes?: string[];
-  /** Students: "one" (contactId) or "all" (every enrolled contact; `since` = only enrolments changed since then, ISO time). */
-  scope?: 'one' | 'all';
+  /** Students: "one" (contactId), "list" (contactIds: the students a check found Ready) or "all" (every enrolled contact; `since` =
+   *  only enrolments changed since then, ISO time). */
+  scope?: 'one' | 'all' | 'list';
   contactId?: string;
+  contactIds?: string[];
+  /** AXCELERATE-PRECHECK: check only. The students are read from aXcelerate as the import reads them and checked (in a transaction that is
+   *  always rolled back); nothing is written to Skyline and no import error is logged. */
+  check?: boolean;
   since?: string | null;
   studentCourses?: string[];
   studentCourseIndex?: number;
@@ -637,10 +649,68 @@ async function importStudentAgent(deps: ImportDeps, c: Cursor, rec: Row, student
 }
 
 /** Runs (or continues) an import until it is done, cancelled, or the time budget is used. */
+/**
+ * The student's enrolments as the import reads them: unit enrolments (TYPE s, every page) and the qualification enrolments (TYPE p, with
+ * their class) of the contact.
+ */
+async function studentEnrolments(deps: ImportDeps, id: string): Promise<{ enrolments: Row[]; programs: Row[] }> {
+  // rule-policy: technical imported-unit-status 2026-12-04 owner (IMPORTED-UNIT-STATUS): every aXcelerate unit result is read; no configurable value.
+  const enrolments = (await deps.client.getAll(`/contact/enrolments/${id}`, {}, { sizeParam: 'displayLength', maxRows: 2000 })
+    .catch(async () => { const en = await deps.client.get(`/contact/enrolments/${id}`, {}); return en.status < 300 ? list(en.data) : []; }))
+    .filter((e) => !['w', 'el'].includes(text(e, 'TYPE').toLowerCase()));
+  const programs = await deps.client.getAll('/course/enrolments', { contactID: id, type: 'p' }, { sizeParam: 'limit', maxRows: 200 })
+    .then((rows) => rows.filter((e) => text(e, 'INSTANCEID') && String(text(e, 'CONTACTID') || id) === id)).catch(() => [] as Row[]);
+  return { enrolments, programs };
+}
+
+/**
+ * AXCELERATE-PRECHECK (owner 2026-12-05: "check the prerequisites first, course and units, master, weekly and all, so nothing is missed";
+ * "explain what fix you are going to apply"): one student checked, not imported. The contact, its enrolments and each class (detail with
+ * units and sessions, as the class import reads them) are read from aXcelerate; axcelerate_precheck_student tries the import's own rules in
+ * a transaction it always rolls back and answers each problem with its fix. Nothing is written; no import error is logged.
+ */
+async function checkStudent(deps: ImportDeps, id: string, rec: Row, classCache: Map<string, Row | null>): Promise<StudentResult> {
+  const { enrolments, programs } = await studentEnrolments(deps, id);
+  const quals = programs.length ? programs : enrolments.filter((e) => text(e, 'TYPE').toLowerCase() === 'p');
+  const classes: Record<string, Row> = {};
+  for (const e of quals) {
+    const instId = text(e, 'INSTANCEID');
+    if (!instId) continue;
+    if (!classCache.has(instId)) {
+      const d = await deps.client.get('/course/instance/detail', { instanceID: instId, type: 'p' });
+      // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+      const detail = d.status < 300 ? one(d.data) : null;
+      if (detail) {
+        const att = await deps.client.get('/course/instance/attendance', { instanceID: instId, type: 'p' });
+        detail.SESSIONS = att.status < 300 ? list(att.data).slice(0, 500).map((x) => Object.fromEntries(Object.entries(x).filter(([k]) => k.toUpperCase() !== 'ENROLLEES')))
+          : { status: att.status };
+      }
+      classCache.set(instId, detail ? { ...detail, INSTANCEID: instId, NAME: text(detail, 'NAME') || text(e, 'NAME') } : null);
+    }
+    const cached = classCache.get(instId);
+    if (cached) classes[instId] = cached;
+  }
+  const raw = { ...rec, CONTACTID: text(rec, 'CONTACTID') || id, ENROLMENTS: enrolments, PROGRAMS: programs };
+  const name = `${text(raw, 'GIVENNAME')} ${text(raw, 'SURNAME')}`.trim();
+  const r = await deps.rpc('axcelerate_precheck_student', { p_connection: deps.connection, p_run: deps.run, p_actor: deps.actor, p_rec: raw, p_classes: classes });
+  if (r.error) {
+    const message = `The check stopped: ${r.error.message ?? 'unknown error'}`;
+    // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+    return { contactId: id, action: 'blocked', name, message, check: { status: 'blocked', problems: [{ area: 'student', problem: message, fix: 'Check again; if it stays, send this message to support.' }], warnings: [], qualifications: [] } };
+  }
+  const v = (r.data ?? {}) as PrecheckResult & { name?: string };
+  // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+  const check: PrecheckResult = { status: v.status ?? 'blocked', side: v.side, studentId: v.studentId ?? null, problems: v.problems ?? [], warnings: v.warnings ?? [], qualifications: v.qualifications ?? [] };
+  return { contactId: id, action: check.status, name: v.name ?? name, id: check.studentId ?? null, check };
+}
+
 export async function runImport(deps: ImportDeps): Promise<ImportResult> {
   const now = deps.now ?? (() => Date.now());
   const c: Cursor = { locations: {}, trainers: {}, classCourses: [], notes: [], ...deps.cursor };
-  const stages = stagesFor(deps.entities);
+  // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+  const stages = c.check ? (['student_list', 'students'] as Stage[]) : stagesFor(deps.entities);
+  // AXCELERATE-PRECHECK: class details read once per call of the check.
+  const classCache = new Map<string, Row | null>();
   if (!c.stage) c.stage = stages[0] ?? 'done';
   const next = () => { const i = stages.indexOf(c.stage as Stage); c.stage = stages[i + 1] ?? 'done'; c.courseIndex = 0; };
   const checkpoint = async () => (await deps.save(c, deps.counts));
@@ -704,6 +774,8 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
     if (c.stage === 'student_list') {
       if (c.scope === 'one') {
         c.contacts = c.contactId ? [c.contactId] : [];
+      } else if (c.scope === 'list') {
+        c.contacts = [...new Set(c.contactIds ?? [])];
       } else {
         // The courses to read enrolments from: the ones this run already listed, else aXcelerate's course list.
         if (!c.studentCourses) {
@@ -740,6 +812,23 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
         const a = await deps.client.get(`/contact/${id}`, {});
         const rec = a.status < 300 ? one(a.data) : null;
         let result: StudentResult;
+        if (rec && c.check) {
+          result = await checkStudent(deps, id, rec, classCache);
+          bump(deps.counts, 'check', result.action);
+          if (c.results.length < 500) c.results.push(result);
+          c.contactIndex = i + 1;
+          if ((i + 1) % 10 === 0 && !(await checkpoint())) return { done: false, cancelled: true, cursor: c, counts: deps.counts };
+          continue;
+        }
+        if (!rec && c.check) {
+          const message = a.status === 404 ? `aXcelerate has no contact ${id}.` : `aXcelerate answered HTTP ${a.status} for contact ${id}.`;
+          bump(deps.counts, 'check', 'blocked');
+          if (c.results.length < 500) c.results.push({ contactId: id, action: 'blocked', message,
+            // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
+            check: { status: 'blocked', problems: [{ area: 'student', problem: message, fix: 'Check again in a few minutes; if it stays, the contact may have been removed in aXcelerate.' }], warnings: [], qualifications: [] } });
+          c.contactIndex = i + 1;
+          continue;
+        }
         if (!rec) {
           const message = a.status === 404 ? `aXcelerate has no contact ${id}.` : `aXcelerate answered HTTP ${a.status} for contact ${id}.`;
           await fail(deps, 'student', id, '', message);
@@ -748,12 +837,7 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
           // The student's enrolments. /contact/enrolments/:id lists unit enrolments (TYPE s, with their outcome) and e-learning (el);
           // the qualification enrolments themselves (TYPE p, with their class) come from /course/enrolments for the contact.
           // IMPORTED-UNIT-STATUS (owner 2026-12-04: "we can't miss any status"): every page (the default page is 10 rows)
-          // rule-policy: technical imported-unit-status 2026-12-04 owner (IMPORTED-UNIT-STATUS): every aXcelerate unit result is read; no configurable value.
-          const enrolments = (await deps.client.getAll(`/contact/enrolments/${id}`, {}, { sizeParam: 'displayLength', maxRows: 2000 })
-            .catch(async () => { const en = await deps.client.get(`/contact/enrolments/${id}`, {}); return en.status < 300 ? list(en.data) : []; }))
-            .filter((e) => !['w', 'el'].includes(text(e, 'TYPE').toLowerCase()));
-          const programs = await deps.client.getAll('/course/enrolments', { contactID: id, type: 'p' }, { sizeParam: 'limit', maxRows: 200 })
-            .then((rows) => rows.filter((e) => text(e, 'INSTANCEID') && String(text(e, 'CONTACTID') || id) === id)).catch(() => [] as Row[]);
+          const { enrolments, programs } = await studentEnrolments(deps, id);
           const raw = { ...rec, CONTACTID: text(rec, 'CONTACTID') || id, ENROLMENTS: enrolments, PROGRAMS: programs };
           const r = await deps.rpc('axcelerate_import_student', { p_connection: deps.connection, p_run: deps.run, p_actor: deps.actor, p_rec: raw, p_target: null, p_create: false });
           const name = `${text(raw, 'GIVENNAME')} ${text(raw, 'SURNAME')}`.trim();

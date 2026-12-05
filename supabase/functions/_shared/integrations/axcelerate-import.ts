@@ -704,7 +704,10 @@ async function checkStudent(deps: ImportDeps, id: string, rec: Row, classCache: 
   const v = (r.data ?? {}) as PrecheckResult & { name?: string };
   // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
   const check: PrecheckResult = { status: v.status ?? 'blocked', side: v.side, studentId: v.studentId ?? null, problems: v.problems ?? [], warnings: v.warnings ?? [], qualifications: v.qualifications ?? [] };
-  return { contactId: id, action: check.status, name: v.name ?? name, id: check.studentId ?? null, check };
+  // AXCELERATE-PICK-FIVE: each course enrolment with its aXcelerate status, so the Import centre shows active and not active students.
+  // rule-policy: technical axcelerate-pick-five 2026-12-05 owner (AXCELERATE-PICK-FIVE): show each student's aXcelerate enrolment status (active / not active); wording only, no configurable value.
+  const courses = quals.map((e) => ({ name: text(e, 'NAME', 'CODE') || `Course ${text(e, 'INSTANCEID')}`, status: text(e, 'STATUS', 'ENROLMENTSTATUS') || 'enrolled' }));
+  return { contactId: id, action: check.status, name: v.name ?? name, id: check.studentId ?? null, check, ...(courses.length ? { courses } : {}) };
 }
 
 export async function runImport(deps: ImportDeps): Promise<ImportResult> {

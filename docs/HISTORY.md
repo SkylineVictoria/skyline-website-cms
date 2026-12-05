@@ -6,27 +6,25 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-05
 
-### HANDOVER 2026-12-05 (IMPORT-COE-CAP-EXEMPT session; read this first after /clear)
-- Hosted: 883 migrations, max 20261206010000 = repo (check-migration-sync PASS). AXCELERATE-FINAL-STATUS released (entry below).
-- Decisions (owner, 2026-12-05):
-  - 20 h a week maximum (lms.coe_weekly_study_hours = 20; sources: COE-WEEK-CAP 4 Dec, "Coe max 20 hrs weekly" MASTER-BLOCKS) stays as is for Skyline-native CoE enrolments. Only aXcelerate imports are exempt (IMPORT-COE-CAP-EXEMPT below).
+### HANDOVER 2026-12-05 (IMPORT-COE-CAP-EXEMPT session, closed; read this first after /clear)
+- State: hosted 884 migrations, max 20261206020000 = repo (check-migration-sync PASS); live/main = the QUALIFICATION-CANCEL-RELEASE commit; no Edge Function or frontend change in this session.
+- Released today by this session (entries below): IMPORT-COE-CAP-EXEMPT + AXCELERATE-STALE-LINKS (20261205230000), AXCELERATE-FINAL-STATUS (20261206010000), QUALIFICATION-CANCEL-RELEASE (20261206020000, incl. the logged clean-up of SK00000195's BSB80120). Released by the other session: AXCELERATE-COURSE-SIDES (20261205210000), AXCELERATE-REACTIVATE-ON-HOLD (20261205220000), AXCELERATE-PICK-FIVE (axcelerate-import 16, frontend 813010ed).
+- NO aXcelerate re-import (any student) until the owner says so.
+- For Mihir (owner 2026-12-05: do not change; he checks whether they were his tests and cleans them up):
   - SK00000188 ANMOL CHAND, AUR30620 Qualification 60d5c7c1-abf1-4adf-9e2c-da076604c055 (active, made by hand by Mihir Patel 2 Dec 2026 08:24 UTC with no application, then two deferrals: 3 -> 19 Dec 2026 "Student request", 15 -> 16 Jan 2027 "Medical or compassionate"; 36 unit results imported, all 20; aXcelerate 12214066 says Completed). LEFT AS IS: probably Mihir's deferral test; the owner checks with him and Mihir cleans it up if it was a test. The probed correction (set Completed) is NOT to be applied.
-  - Stale aXcelerate links (941): left in place, shown grouped in the AVETMISS audit (AVM-AX-001, one warning per kind with count; drill-down axcelerate_stale_links('<kind>')). Not cleaned.
-  - No aXcelerate re-import until the owner says so (still true after AXCELERATE-FINAL-STATUS).
-  - For Mihir (owner 2026-12-05, do not change): SK00000188 ANMOL AUR30620 60d5c7c1 (above) and SK00000185 HEMPRASAD CPC30220 67cfab7c (made by hand in Skyline from 3 Dec 2026, 34 live allocations, 1 assessment; aXcelerate 13232073 says Completed 5 Jan-11 Oct 2026; the import refuses to link it). Both look like Mihir's tests; he checks and cleans up.
-  - SK00000190 CPC30220 9eb9e4cc: aXcelerate is the source, so the next import moving its start to 17/11/2025 is accepted; before any re-import show the owner what else moves (placements, unit dates, AVETMISS).
-  - Contact 12233938: nothing to do until they become a Skyline student.
-- Open items:
-  1. AXCELERATE-FINAL-STATUS: RELEASED (entry below).
-  2. Mismatches found (aXcelerate finished vs Skyline):
-     - SK00000185 HEMPRASAD, aXcelerate 13232073 CPC30220 Completed (5 Jan-11 Oct 2026) vs hand-made active CPC30220 67cfab7c (from 3 Dec 2026, 34 live allocations, 34 units at 85, 1 assessment). Owner / staff to decide which is right.
-     - SK00000188 ANMOL, 12214066 AUR30620 Completed vs 60d5c7c1 active (left for Mihir, above).
-     - SK00000195 HIMANSHU, 13267845 BSB80120 Cancelled vs 4b92174f withdrawn (start 8 Jan 2029, withdrawn 5 Dec 2026) that still has 8 live batch allocations and 1 batch place (units outcome 0). Owner: a bug; find the cause (cancellation flow or 20261205220000), list every cancelled / withdrawn Qualification with live allocations or places, fix the flow, release his leftovers with a logged clean-up, probe and WAIT (in progress).
-     - contact 12233938 (not a Skyline student yet): 12113977 BSB80120 Completed, 13109675 CPC30220 Cancelled.
-     - Other open enrolments: SK00000190 12982106 CPC30220 would link to hand-made 9eb9e4cc and move its start to 17/11/2025 (aXcelerate is the source); SK00000197 ABHIJIT 13412577's link would re-point to 2e509a6b; classes of SK00000189 CPC30620 VoE, SK00000195 CPC30620 CoE / CPC50220 not imported yet.
-  3. Item 8 (HIMANSHU on CPC30620 + the CPCCPD2012 test) waits for the owner to enter the CPC30620 CoE and VoE batch weeks.
-  4. Unchanged from earlier: SUPABASE_ACCESS_TOKEN repo secret 401 (deploy with the CLI); the owner-only items in CLAUDE.md.
-- Other session released today: AXCELERATE-COURSE-SIDES (20261205210000), AXCELERATE-REACTIVATE-ON-HOLD (20261205220000), AXCELERATE-PICK-FIVE (axcelerate-import 16, frontend 813010ed).
+  - SK00000185 HEMPRASAD, CPC30220 Qualification 67cfab7c (made by hand in Skyline, from 3 Dec 2026; 34 live allocations, 34 units at 85, 1 assessment). aXcelerate 13232073 says Completed 5 Jan-11 Oct 2026; since 20261206010000 the import refuses to link the two ("Not imported: ... Check which is right").
+- Owner's compliance check before any re-import: SK00000190, CPC30220 Qualification 9eb9e4cc-4ff2-496f-aea9-0c63efbf9b0f (aXcelerate 12982106, In Progress). A re-import links it and moves the commencement from 03/12/2026 to aXcelerate's 17/11/2025 (owner: correct, aXcelerate is the source). Rolled-back probe: only course_start_date, one "Dates changed" history row and the qualification link change; no allocation, batch place, unit enrolment / date or assessment moves (unit results come live from aXcelerate at import time: NOT probed). Open for compliance: (a) his NAT00120 commencing program identifier becomes 4 (continuing) instead of 3 for 2026 while his enrolment date (enrolled_on) stays 03/12/2026; (b) he stays in his Skyline intake ec36fa73, a different intake from aXcelerate's class 1403809 (intake 7dc806ba). The owner confirms both are acceptable before any re-import.
+- Item 8 (HIMANSHU SK00000195 on CPC30620 + the CPCCPD2012 test) waits for the owner to enter the CPC30620 CoE and VoE batch weeks.
+- Other decisions (owner, 2026-12-05):
+  - 20 h a week maximum (lms.coe_weekly_study_hours = 20; sources: COE-WEEK-CAP 4 Dec, "Coe max 20 hrs weekly" MASTER-BLOCKS) stays as is for Skyline-native CoE enrolments; only aXcelerate imports are exempt.
+  - Stale aXcelerate links (941): left in place, shown grouped in the AVETMISS audit (AVM-AX-001; drill-down axcelerate_stale_links('<kind>')). Not cleaned.
+  - aXcelerate contact 12233938 (12113977 BSB80120 Completed, 13109675 CPC30220 Cancelled): nothing to do until they become a Skyline student.
+- Still to import when the owner allows: SK00000197 ABHIJIT 13412577 (link would re-point to 2e509a6b); classes of SK00000189 CPC30620 VoE and SK00000195 CPC30620 CoE / CPC50220 are not imported yet. Unchanged: SUPABASE_ACCESS_TOKEN repo secret 401 (deploy with the CLI); owner-only items in CLAUDE.md.
+
+### QUALIFICATION-CANCEL-RELEASE (owner: SK00000195's Cancelled BSB80120 kept 8 live allocations + 1 batch place, "that's a bug ... fix the flow, release his leftovers with a logged clean-up") - RELEASED 2026-12-05
+- Cause: nothing released a Qualification's places when it became Cancelled (staff Cancel via qualification_set_status and the import's "Withdrawn in aXcelerate" only change the status). His import (5 Dec 01:08 UTC) placed and cancelled him in one go; the unit-results import 4 s later added the B1 batch place (no longer possible since 20261206010000). AXCELERATE-REACTIVATE-ON-HOLD (released 14:16 UTC) was not involved. He was the only Cancelled Qualification on hosted; no Completed Qualification holds places.
+- Migration 20261206020000_qualification_cancel_release (applied hosted with its history row; hosted 884, sync PASS): qualification_release_places (service only) releases live allocations and archives batch places, one lms_audit_log row qualification_places_released (entity enrolment) + batch log 'archived'; trigger qualification_cancel_release on any change to Cancelled; unit enrolments / results unchanged; undo re-plans as before. Clean-up: SK00000195 4b92174f 8 allocations released, 1 place archived ("Clean-up: released after the Qualification was Cancelled on 05/12/2026"); his 8 future unit enrolments (outcome 0, not reported) stay.
+- Checks: fresh lab replay (20261206020000), continuous_enrolment 361/361 (5 cancel-release checks), every suite PASS except known phase2_authorization_red 476/477 (qualification 105/105, qualification_brief 65/65 on Melbourne time); type-check, lint, build, 11 offline test:*, deno 45/45, business rules, AVETMISS gate PASS. Hosted probe (rolled back) before apply: only his 8 + 1 rows changed. After apply: 0 live allocations, 0 live places, 1 audit row.
 
 ### AXCELERATE-FINAL-STATUS (owner: "an enrolment that's Completed (or Withdrawn/Cancelled) in aXcelerate must import with that status and its real dates and results, with no batch placement and no assessments") - RELEASED 2026-12-05
 - Cause: the import's create path always enrolled and placed (since AXCELERATE-QUALIFICATIONS 20261128081517); Completed / Cancelled only warned. Not caused by the 5 Dec migrations.

@@ -1451,6 +1451,30 @@ begin
    and not has_function_privilege('anon', 'public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)', 'execute'));
 exception when others then perform pg_temp.chk('axpre', 'scenario ran', false, sqlerrm);
 end $axpre$;
+-- AXCELERATE-SETUP-STEPS (20261205160000): the Import centre's course readiness (units, CoE / VoE master calendars, Regular batches) for
+-- the courses linked to aXcelerate, and its own menu item.
+do $axsteps$
+declare c text := 'zz-ce-axsteps'; v_conn uuid; l jsonb; x jsonb;
+begin
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXSTEP', 'ZZ CE setup steps', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, is_active) values ('zz-ce-axsteps-u1', c, 'ZZSTEPU1', 'ZZ step unit', true);
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.cms_permissions(user_id, permission) values ('ce000000-0000-0000-0000-0000000000a1', 'axcelerate.import') on conflict do nothing;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ l := public.axcelerate_setup_courses();
+ perform pg_temp.chk('axsteps', 'a course not linked to aXcelerate is not listed', not exists (select 1 from jsonb_array_elements(l) y where y->>'courseId' = c));
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', 'zz-axsteps', 'public.cms_courses', c);
+ l := public.axcelerate_setup_courses();
+ select y into x from jsonb_array_elements(l) y where y->>'courseId' = c;
+ perform pg_temp.chk('axsteps', 'a linked course is listed with its units, no master calendars and no batches',
+   x is not null and (x->>'units')::int = 1 and x->>'code' = 'ZZAXSTEP' and x->>'axcelerateId' = 'zz-axsteps'
+   and not (x->>'coeMaster')::boolean and not (x->>'voeMaster')::boolean and not (x->>'coeBatch')::boolean and not (x->>'voeBatch')::boolean, coalesce(x::text, l::text));
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('axsteps', 'the readiness list is refused to anonymous callers', not has_function_privilege('anon', 'public.axcelerate_setup_courses()', 'execute'));
+ perform pg_temp.chk('axsteps', 'the Import centre has its own menu item', exists (select 1 from public.admin_menu_items where id = 'axcelerate_import' and route = '/admin/integrations/axcelerate' and parent_id is null and is_enabled));
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axsteps', 'scenario ran', false, sqlerrm);
+end $axsteps$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

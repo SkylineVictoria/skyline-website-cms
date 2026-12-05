@@ -149,6 +149,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // STUDENTS-REJOIN (owner, 2026-12-04: "give a Rejoin button or Add to batch when the student needs to join a batch, on the main screen")
   const [rejoinFor, setRejoinFor] = useState<EnrolmentRow | null>(null);
   const [placements, setPlacements] = useState<Map<string, Placement>>(new Map());
+  // IMPORTED-ADD-TO-BATCH (owner, 2026-12-05: "Allow to add batch directly for imported student; give link with student name"): the students
+  // imported from aXcelerate (their link; read only by holders of the aXcelerate import permission) who have no batch, each a link with their name.
+  const [imported, setImported] = useState<Set<string>>(new Set());
   const [moveMenu, setMoveMenu] = useState<{ key: string; q: QualificationDetail | null } | null>(null);
   const [changing, setChanging] = useState<{ q: QualificationDetail; to: string } | null>(null);
   const [linkBusy, setLinkBusy] = useState("");
@@ -172,6 +175,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     ] as const);
     if (mine !== request.current) return;
     void loadPlacements().then((m) => { if (mine === request.current) setPlacements(m); }, () => undefined);
+    // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value.
+    void supabase.from("axcelerate_links").select("target_id").eq("entity", "student").limit(20000)
+      .then(({ data }) => { if (mine === request.current) setImported(new Set(((data ?? []) as { target_id: string }[]).map((r) => String(r.target_id)))); }, () => undefined);
     setStudents(s.status === "fulfilled" ? s.value : []);
     setEnrolments(mergeEnrolmentRows(e.status === "fulfilled" ? e.value : [], q.status === "fulfilled" ? q.value : []));
     setNoIntake(new Map((w.status === "fulfilled" ? w.value : []).map((r) => [r.student_id, { reason: r.reason, course: r.course_code }])));
@@ -269,6 +275,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     ...TASK_FILTERS.map((f) => ({ id: f.id, label: f.label, count: tasks[f.kind]?.length ?? 0, on: task?.id === f.id, toggle: () => setParam("task", task?.id === f.id ? "" : f.id), testid: `filter-${f.id}` })),
   ];
   const waiting = task ? (tasks[task.kind] ?? []).filter((x) => !x.enrolmentId) : [];
+  // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value.
+  const importedNoBatch = (students ?? []).filter((x) => imported.has(x.id) && noIntake.has(x.id)).sort((a, b) => a.name.localeCompare(b.name));
   const head = (k: SortKey, label: string, cls = "") => <th className={`px-3 py-2 ${cls}`}>
     <button type="button" onClick={() => { setSort((s) => ({ key: k, desc: s.key === k ? !s.desc : false })); setPage(0); }} className="inline-flex items-center gap-1 font-semibold uppercase hover:text-foreground-900">
       {label}{sort.key === k ? <i className={sort.desc ? "ri-arrow-down-s-line" : "ri-arrow-up-s-line"} aria-hidden="true" /> : null}</button></th>;
@@ -343,6 +351,15 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         </li>)}</ul>
       </section> : null}
 
+      {importedNoBatch.length ? <section data-testid="imported-no-batch" className="rounded-xl border border-primary-200 bg-primary-50 p-4">
+        {/* // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value. */}
+        <h2 className="font-semibold text-primary-900">Imported from aXcelerate, no batch ({importedNoBatch.length})</h2>
+        <p className="mt-0.5 text-xs text-primary-800">Add each one to a batch: pick the PreReq / Regular start from the master calendar.</p>
+        <div className="mt-2 flex flex-wrap gap-2">{importedNoBatch.map((s) => <button key={s.id} type="button" data-testid="imported-add-to-batch" onClick={() => setAssignFor(s.id)}
+          className="inline-flex items-center gap-1 rounded-full border border-primary-300 bg-white px-3 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100">
+          <i className="ri-user-add-line" aria-hidden="true" />Add to batch · {s.name || "Student"}{noIntake.get(s.id)?.course ? <span className="font-normal text-primary-700"> ({noIntake.get(s.id)?.course})</span> : null}</button>)}</div>
+      </section> : null}
+
       <div className="overflow-hidden rounded-xl border border-background-200 bg-background-50 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs text-foreground-600">
           <span><b className="text-foreground-900">{items ? ordered.length : "…"}</b> shown{pages > 1 ? ` · page ${at + 1} of ${pages}` : ""}</span>
@@ -391,7 +408,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     title={`Bring ${e.studentName ?? "the student"} back: return date, gap check, rejoin the home cohort, catch-up plan`}
                     className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"><i className="ri-login-circle-line" aria-hidden="true" />Rejoin</button>
                     // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value.
-                    : (e && !place?.batches.length) || (lone && ((s?.applicationRows ?? []).length === 0 || app?.status === "enrolled" || app?.status === "active"))
+                    : (e && !place?.batches.length) || (lone && ((s?.applicationRows ?? []).length === 0 || app?.status === "enrolled" || app?.status === "active" || imported.has(i.studentId)))
                     ? <button type="button" data-testid="students-add-to-batch" onClick={(ev) => { ev.stopPropagation(); setAssignFor(i.studentId); }}
                       className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-user-add-line" aria-hidden="true" />Add to batch</button> : null}
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
@@ -512,7 +529,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         <EnrolmentDetail key={unitsFor.enrolmentId} id={unitsFor.enrolmentId} compact onChanged={async () => { setReload((n) => n + 1); }} />
       </Modal> : null}
       {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
-      {assignFor ? <EnrolInBatch key={assignFor} studentId={assignFor} open onClose={() => setAssignFor("")} onDone={() => setReload((n) => n + 1)} /> : null}
+      {assignFor ? <EnrolInBatch key={assignFor} studentId={assignFor} imported={imported.has(assignFor)} open onClose={() => setAssignFor("")} onDone={() => setReload((n) => n + 1)} /> : null}
       {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
       {rejoinFor ? <ReturnWizard enrolmentId={rejoinFor.id} studentName={rejoinFor.studentName ?? "Student"} studentId={rejoinFor.studentId} coe={rejoinFor.type === "CoE"} pauseStart={rejoinFor.pause?.start ?? null}
         expectedReturn={returnOn ?? rejoinFor.pause?.expectedReturn ?? rejoinFor.qualification?.resumeDate ?? null} onClose={() => { setRejoinFor(null); setReturnOn(null); }}

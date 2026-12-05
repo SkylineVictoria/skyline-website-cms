@@ -27,7 +27,9 @@ const in3 = (from: string) => { const d = new Date(`${from}T00:00:00Z`); d.setUT
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose }: { studentId: string; onDone?: () => void; onProfile?: () => void;
+export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose, imported }: { studentId: string; onDone?: () => void; onProfile?: () => void;
+  /** IMPORTED-ADD-TO-BATCH: a student imported from aXcelerate is added directly, whatever their (draft) application's status. */
+  imported?: boolean;
   /** Opened from outside (the Students list's Assign batch): no button of its own; onClose when it closes. */
   open?: boolean; onClose?: () => void }) {
   const [ownOpen, setOwnOpen] = useState(false);
@@ -112,7 +114,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
 
   const noApp = !!st && !!courseId && !st.applications.includes(courseId) && !options?.canDirect;
   // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): what blocks Enrol, as the database checks it; no configurable value.
-  const why = !st ? "" : appActive === false ? "Only a student whose application is Enrolled or Active (or who has no application, e.g. imported) can be assigned a batch." : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
+  const why = !st ? "" : appActive === false && !imported ? "Only a student whose application is Enrolled or Active (or who has no application, e.g. imported) can be assigned a batch." : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
     : needsPre && !preStart ? "Pick the PreReq batch first." : !reg ? "No Regular start ahead." : "";
 
   const submit = async () => {

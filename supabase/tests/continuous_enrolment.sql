@@ -1641,6 +1641,81 @@ begin
  perform pg_temp.chk('axcal2', 'the daily job is scheduled', exists (select 1 from cron.job where jobname = 'axcelerate-calendars-extend' and command like '%axcelerate_calendars_extend()%'));
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axcal2', 'scenario ran', false, sqlerrm);
 end $axcal2$;
+-- DELETE-CLEANUP (20261205200000): a course delete takes its application-course rows whatever their tenant; every delete takes the
+-- aXcelerate links of what it removes and is in the hard-delete log; the DELETE confirmations list the students and aXcelerate records.
+do $del$
+declare v_ag uuid; v_conn uuid; sd uuid; se uuid; sf uuid; ap uuid; r jsonb; v_cnt jsonb;
+begin
+ begin
+  perform set_config('request.jwt.claims', '', true);
+  -- hosted has student_profiles.auth_user_id (the login step of Delete student with everything reads it); the lab replay has not: added for this rolled-back run
+  execute 'alter table public.student_profiles add column if not exists auth_user_id uuid';
+  execute 'alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_del0';
+  execute $f$create function public.business_rule_evaluate(p_scope_key text, p_identifier text, p_context jsonb) returns jsonb
+    language sql stable security definer set search_path to '' as $b$
+    select case when p_identifier = 'testing.allow_delete_students_courses' then 'true'::jsonb
+                else public.business_rule_evaluate_del0(p_scope_key, p_identifier, p_context) end $b$$f$;
+  insert into public.agencies(name, code) values ('ZZ CE delete agency', 'ZZ-CE-DEL') returning id into v_ag;
+  insert into public.cms_courses(id, slug, code, name, status) values ('zz-ce-del', 'zz-ce-del', 'ZZCEDEL', 'ZZ CE delete course', 'Draft');
+  sd := pg_temp.mk_student(v_ag, 'ZZ CE Delete Course Applicant'); se := pg_temp.mk_student(v_ag, 'ZZ CE Delete Testing'); sf := pg_temp.mk_student(v_ag, 'ZZ CE Delete Everything');
+  insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sd) returning id into ap;
+  insert into public.enrollment_application_courses(application_id, course_id, tenant_id) values (ap, 'zz-ce-del', null);
+  select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+  if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+  insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id, raw) values
+   (v_conn, 'course', '990101', 'public.cms_courses', 'zz-ce-del', '{"CODE": "ZZCEDEL", "NAME": "ZZ CE delete course"}'),
+   (v_conn, 'student', '990103', 'public.enrollment_students', se::text, '{"GIVENNAME": "ZZ CE", "SURNAME": "Delete Testing"}'),
+   (v_conn, 'student', '990104', 'public.enrollment_students', sf::text, '{"GIVENNAME": "ZZ CE", "SURNAME": "Delete Everything"}'),
+   (v_conn, 'qualification', '990105', 'public.intake_enrolments', gen_random_uuid()::text, '{"NAME": "already pointing at nothing"}');
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  -- course: the confirmation
+  r := public.admin_delete_course('zz-ce-del', null, true);
+  v_cnt := r->'counts';
+  perform pg_temp.chk('delete-cleanup', 'the course delete counts the application-course row with an empty tenant',
+   coalesce(v_cnt->>'enrollment_application_courses', v_cnt->>'public.enrollment_application_courses')::int = 1, r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course DELETE confirmation lists the affected student and what of theirs goes',
+   exists (select 1 from jsonb_array_elements(r->'students') x where x->>'id' = sd::text and x->'what'->>0 like 'course ZZCEDEL on application%'), r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course DELETE confirmation lists the aXcelerate record a re-import would bring back',
+   exists (select 1 from jsonb_array_elements(r->'axcelerate') x where x->>'axcelerateId' = '990101' and x->>'entity' = 'course' and x->>'label' = 'ZZ CE delete course'), r::text);
+  -- course: the delete
+  r := public.admin_delete_course('zz-ce-del', 'DELETE', false);
+  perform pg_temp.chk('delete-cleanup', 'the course delete removes the application-course row (empty tenant), keeps the application',
+   not exists (select 1 from public.enrollment_application_courses where course_id = 'zz-ce-del') and exists (select 1 from public.enrollment_applications where id = ap), r::text);
+  perform pg_temp.chk('delete-cleanup', 'the course''s aXcelerate link is deleted and the delete is logged with it',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990101')
+   and exists (select 1 from public.hard_delete_log where kind = 'course' and root_id = 'zz-ce-del' and (counts->>'public.axcelerate_links')::int = 1),
+   (select counts::text from public.hard_delete_log where kind = 'course' and root_id = 'zz-ce-del'));
+  -- student (testing delete)
+  r := public.admin_delete_student(se, null, true);
+  perform pg_temp.chk('delete-cleanup', 'the student DELETE confirmation lists the student and their aXcelerate record',
+   r->'students'->0->>'id' = se::text and r->'axcelerate'->0->>'axcelerateId' = '990103', r::text);
+  r := public.admin_delete_student(se, 'DELETE', false);
+  perform pg_temp.chk('delete-cleanup', 'the testing student delete removes the student''s aXcelerate link and logs it',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990103')
+   and exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = se::text and (counts->>'public.axcelerate_links')::int = 1), r::text);
+  -- student (Delete student with everything)
+  r := public.admin_student_delete_preview(sf);
+  perform pg_temp.chk('delete-cleanup', 'the Delete student with everything confirmation lists the aXcelerate record',
+   exists (select 1 from jsonb_array_elements(r->'axcelerate') x where x->>'axcelerateId' = '990104' and x->>'label' = 'ZZ CE Delete Everything'), r::text);
+  r := public.admin_student_delete_all(sf, 'DELETE');
+  perform pg_temp.chk('delete-cleanup', 'Delete student with everything removes the aXcelerate link and writes the hard-delete log',
+   not exists (select 1 from public.axcelerate_links where axcelerate_id = '990104')
+   and exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = sf::text and counts->>'path' = 'delete student with everything'
+               and (counts->>'public.axcelerate_links')::int = 1), r::text);
+  perform pg_temp.chk('delete-cleanup', 'a link that already pointed at nothing is not touched by a delete',
+   exists (select 1 from public.axcelerate_links where axcelerate_id = '990105'));
+  perform pg_temp.chk('delete-cleanup', 'the new helpers are not callable from the browser',
+   not has_function_privilege('authenticated', 'public.hard_delete_axcelerate_links()', 'execute')
+   and not has_function_privilege('authenticated', 'public.student_axcelerate_links(uuid)', 'execute')
+   and not has_function_privilege('authenticated', 'public.hard_delete_students()', 'execute'));
+  perform set_config('request.jwt.claims', '', true);
+  execute 'drop function public.business_rule_evaluate(text, text, jsonb)';
+  execute 'alter function public.business_rule_evaluate_del0(text, text, jsonb) rename to business_rule_evaluate';
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('delete-cleanup', 'scenario ran', false, sqlerrm);
+ end;
+end $del$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

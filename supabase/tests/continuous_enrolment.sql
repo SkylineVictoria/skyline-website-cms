@@ -466,6 +466,57 @@ begin
    and exists (select 1 from public.enrollment_application_status_history h where h.application_id = av and h.new_status = 'active'), coalesce(t, (select status from public.enrollment_applications where id = av)));
   begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
+  -- ENROL-PICK-BATCH (20261205130000): the admin picks the Regular and PreReq batch (all of the side's batches, with seats, next 3 units and week);
+  -- a disabled batch or another intake's batch is refused; one whole Regular / PreReq batch at a time
+  declare rv2 uuid; rv3 uuid; pv2 uuid; sp uuid; ep uuid; lst jsonb; r2 jsonb; begin
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
+    values (iv, 'ZZV-2', 'ZZ CE B VoE second', cB, 'regular', 'voe', 'planned', base, rv) returning id into rv2;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
+    values (iv, 'ZZV-3', 'ZZ CE B VoE third', cB, 'regular', 'voe', 'planned', base, rv) returning id into rv3;
+   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date, parallel_of)
+    values (iv, 'ZZP-2', 'ZZ CE B PreReq second', cB, 'prerequisite', 'voe', 'planned', base, pv) returning id into pv2;
+   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle)
+    select x.id, u.unit_id, u.batch_type, u.course_id, u.start_date, u.end_date, u.capacity, u.cycle from public.intake_batch_units u
+    join (values (rv, rv2), (rv, rv3), (pv, pv2)) m(src, id) on m.src = u.batch_id cross join lateral (select m.id) x;
+   perform public.batch_set_active(rv3, false);
+   lst := public.intake_enrol_batches(gv);
+   perform pg_temp.chk('enrol-pick-batch', 'the side lists its 3 Regular batches (first one first) and 2 PreReq batches, with seats and the disabled one marked',
+    jsonb_array_length(lst->'regular') = 3 and jsonb_array_length(lst->'prerequisite') = 2 and (lst->'regular'->0->>'id')::uuid = rv
+    and exists (select 1 from jsonb_array_elements(lst->'regular') x where (x->>'id')::uuid = rv3 and not (x->>'active')::boolean)
+    and exists (select 1 from jsonb_array_elements(lst->'regular') x where (x->>'id')::uuid = rv2 and (x->>'active')::boolean and x ? 'filled' and x ? 'week'), lst::text);
+   perform pg_temp.chk('enrol-pick-batch', 'each batch shows at most its next 3 units, with code and dates',
+    not exists (select 1 from jsonb_array_elements(lst->'regular') x where jsonb_array_length(x->'upcoming') > 3)
+    and (select (u->>'start')::date from jsonb_array_elements(lst->'regular') x, jsonb_array_elements(x->'upcoming') u where (x->>'id')::uuid = rv2 limit 1) >= v_today - 30,
+    (select x->'upcoming' from jsonb_array_elements(lst->'regular') x where (x->>'id')::uuid = rv2)::text);
+   sp := pg_temp.mk_student(v_agency, 'ZZ CE Pick Batch');
+   update public.enrollment_students set details = details || '{"study_reason": "01"}' where id = sp;
+   t := null; begin perform public.intake_enrol_student(gv, sp, null, null, null, rv3, null); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('enrol-pick-batch', 'a disabled Regular batch cannot be picked', t like '%chosen Regular batch is disabled%', t);
+   t := null; begin perform public.intake_enrol_student(gv, sp, null, null, null, pv, null); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('enrol-pick-batch', 'a batch that is not one of the side''s Regular batches cannot be picked as Regular', t like '%not a Regular batch of this intake%', t);
+   perform set_config('rto.carry_over_planning', '', true);
+   r2 := public.intake_enrol_student(gv, sp, base + 20, base, null, rv2, pv2);
+   perform set_config('rto.carry_over_planning', 'on', true);
+   ep := (r2->>'enrolmentId')::uuid;
+   perform pg_temp.chk('enrol-pick-batch', 'the picked Regular batch is the home batch, the picked PreReq batch holds the PreReq units',
+    (select home_cohort_id from public.intake_enrolments where id = ep) = rv2
+    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = pv2)
+    and exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ep and a.allocation_status = 'active' and u.batch_id = rv2), r2::text);
+   perform pg_temp.chk('enrol-pick-batch', 'one whole Regular and one whole PreReq batch row (the intake''s default batch row was closed as a move)',
+    (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'regular') = 1
+    and (select count(*) from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep and s.unit_id is null and s.archived_at is null and s.left_on is null and b.cohort_type = 'prerequisite') = 1,
+    (select string_agg(b.code || ':' || coalesce(s.unit_id, '-') || ':' || (s.archived_at is null)::text, ',') from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = ep));
+   t := null;
+   begin
+    insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (ep, rv, 'home', current_date);
+    set constraints public.batch_students_one_per_kind immediate;
+   exception when others then t := sqlerrm; end;
+   set constraints public.batch_students_one_per_kind deferred;
+   perform pg_temp.chk('enrol-pick-batch', 'a second whole Regular batch for the same Qualification is refused', t like '%one Regular batch at a time%', t);
+   t := null; begin perform public.batch_set_active(rv2, false); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('enrol-pick-batch', 'a batch with a student cannot be disabled', t like '%Students are in this batch%', t);
+  exception when others then perform pg_temp.chk('enrol-pick-batch', 'scenario ran', false, sqlerrm);
+  end;
   update public.cms_users set rto_manager = false where id = 'zz-ce-admin';
   begin perform public.intake_enrol_student(gv, sx, null, null); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'an Admin cannot enrol a student without an application', t = 'refused', t);

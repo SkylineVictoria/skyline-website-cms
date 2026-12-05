@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-05
 
+### ENROL-PICK-BATCH (owner: "at batch selection give the admin the choice: batch name, dates, 3 upcoming units, weekly schedule; all batches with an Active / Disabled drop-down and student count; deactivate only without students; one Regular and one PreReq batch at a time")
+- Migration 20261205130000_enrol_pick_batch (applied hosted with its history row; no row changed): intake_enrol_batches(group) lists the side's Regular and PreReq batches (first + parallel, active and disabled) with seats, the next 3 different units and the weekly times; intake_enrol_student(..., p_regular_batch, p_prereq_batch) enrols into the picked batches (of this intake, active, free seat; refused with the reason); batch_with_seat prefers the picked PreReq batch; cohort_add_member closes the student's other whole Regular / PreReq batch row as a move (found by the new rule: a new Qualification's default intake batch row stayed open); deferred constraint trigger batch_students_one_per_kind (whole-batch rows; next-cycle unit rows and catch-up not counted). Hosted had 0 Qualifications in two Regular / PreReq batches.
+- Enrol in batch: batch cards per PreReq / Regular (name, dates, students / seats, next 3 units, weekly schedule, Active / Disabled drop-down using batch_set_active; Disabled greyed out with students), radio pick, then the start date as before.
+- Checks: type-check, build, lint, business rules, AVETMISS gate, 11 offline test:* PASS. Fresh lab (870): continuous_enrolment 267/267 (8 new enrol-pick-batch), all suites PASS except known phase2_authorization_red 476/477; all suites also run with the new rule immediate: no flow breaks. Hosted probe (rolled back): anchors found; CPC30220 CoE lists its Regular and PreReq batch with units and week. Browser check of the new cards NOT RUN (owner to look).
+- Highest hosted and local migration 20261205130000 (871).
+
 ### MASTER-CALENDAR-IMPORT-LINK (owner: "I don't see it, can you put the link on the master pages: import")
 - LMS > Master calendars: "Import from aXcelerate" button (aXcelerate import permission only) opens the Master calendars import box on the page (one course or all; missing calendars only, never overwrites), plus an "Import centre" link. Frontend only; no migration, no function.
 - Checks: type-check, build, lint, business rules, AVETMISS gate, 11 offline test:* PASS. Highest hosted and local migration 20261205120000 (870).

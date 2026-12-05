@@ -17,6 +17,7 @@ import { getAllowedActions, statusInfo, useApplicationStatuses, type StatusActio
 import { changeApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { deleteAxcelerateLines } from "@/pages/admin/lib/deleteImpact";
 
 // Up to 100 students load per page and are sorted on this device (like the Agents list).
 const PAGE_SIZE = 100;
@@ -203,7 +204,10 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
         `${n} application${n === 1 ? "" : "s"}${n ? ", with all their documents and files:" : ""}`,
         ...(preview?.applications ?? []).map((a) => `${a.reference ?? "Draft"} · ${statusInfo(workflow, a.status).label}${a.submittedAt ? "" : " (not submitted)"}${a.completion != null && !a.submittedAt ? ` · ${a.completion}%` : ""} · ${a.documents} document${a.documents === 1 ? "" : "s"}${a.offerLetters ? ` · ${a.offerLetters} offer letter${a.offerLetters === 1 ? "" : "s"}` : ""}`),
         ...(preview?.logins ?? []).map((l) => l.delete ? `Portal login ${l.email ?? ""} (the student's workspace) is deleted too` : `Portal login ${l.email ?? ""} is kept (${l.keepReason}); only unlinked`),
-        ...found.links.filter((l) => l.table !== "enrollment_applications" && l.table !== "enrollment_application_documents" && l.table !== "agency_memberships").map((l) => `${l.count} ${linkLabel(l.table)}`)];
+        // rule-policy: technical delete-cleanup 2026-12-05 owner (DELETE-CLEANUP): the aXcelerate lines of the confirmation; no configurable value.
+        ...found.links.filter((l) => l.table !== "enrollment_applications" && l.table !== "enrollment_application_documents" && l.table !== "agency_memberships").map((l) => `${l.count} ${linkLabel(l.table)}`),
+        // DELETE-CLEANUP (owner 2026-12-05): the aXcelerate records whose Skyline copy goes (a re-import would bring them back)
+        ...deleteAxcelerateLines(preview?.axcelerate)];
       setDeleteError("");
       setConfirmDelete(row);
       setDeleteAsk({ row, items, applications: n });

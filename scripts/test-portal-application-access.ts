@@ -933,3 +933,21 @@ test("student AVETMISS panel: school year Not stated or a past year after the ye
   const sql = readFileSync(new URL("../supabase/migrations/20261205180100_student_avetmiss_save.sql", import.meta.url), "utf8");
   for (const message of ["Year school level completed cannot be in the future.", "Year school level completed cannot be before the student''s year of birth."]) assert.ok(sql.includes(message), message);
 });
+
+// DELETE-CLEANUP (owner 2026-12-05): the DELETE confirmations list the affected students and the aXcelerate records a re-import would bring back.
+import { deleteAxcelerateLines, deleteStudentLines } from "../src/pages/admin/lib/deleteImpact.ts";
+test("DELETE confirmations: affected students and aXcelerate records", () => {
+  assert.deepEqual(deleteStudentLines([]), [], "no student touched: no lines");
+  assert.deepEqual(deleteStudentLines([{ id: "s1", number: "SK00000189", name: "Student One", what: ["CPC30620 enrolment (active)", "course CPC30620 on application SLIT-2026-0225"] }]),
+    ["Students affected (1):", "SK00000189 Student One: CPC30620 enrolment (active), course CPC30620 on application SLIT-2026-0225"]);
+  assert.deepEqual(deleteAxcelerateLines(null), [], "no aXcelerate record: no lines");
+  const units = Array.from({ length: 34 }, (_, i) => ({ id: `u${i}`, entity: "unit_result", axcelerateId: `r${i}`, label: null }));
+  assert.deepEqual(deleteAxcelerateLines([{ id: "c", entity: "course", axcelerateId: "1001", label: "CPC30620 Painting" }, ...units,
+    { id: "q", entity: "qualification", axcelerateId: "13412577", label: "CPC30220 NOV 2025 TO DEC 2026_CoE" }]), [
+    "From aXcelerate (36): an aXcelerate import would bring these back:",
+    "aXcelerate course: CPC30620 Painting (aXcelerate ID 1001)",
+    "aXcelerate qualification enrolment: CPC30220 NOV 2025 TO DEC 2026_CoE (aXcelerate ID 13412577)",
+    "34 aXcelerate unit results"]);
+  const sql = readFileSync(new URL("../supabase/migrations/20261205200000_delete_cleanup.sql", import.meta.url), "utf8");
+  for (const key of ["''students'', v_students, ''axcelerate'', v_links", "'path', 'delete student with everything'", "x.course_id = p_root"]) assert.ok(sql.includes(key), key);
+});

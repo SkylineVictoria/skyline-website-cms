@@ -1795,6 +1795,35 @@ begin
  perform pg_temp.chk('axsides', 'the new functions are refused to anonymous callers',
    not has_function_privilege('anon', 'public.axcelerate_course_sides_apply(text)', 'execute') and not has_function_privilege('anon', 'public.axcelerate_class_side_set(text, text)', 'execute')
    and not has_function_privilege('anon', 'public.axcelerate_calendar_request(text, text[])', 'execute'));
+ -- AXCELERATE-REACTIVATE-ON-HOLD (20261205220000): an imported student's side with every Regular batch on hold is turned back to Active
+ declare r1 uuid; p1 uuid; k1 uuid; r2 uuid; t text; names text[]; begin
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+   values (iV, 'ZZAXR-1', 'ZZ axsides VoE regular', c, 'regular', 'voe', 'planned', v_today) returning id into r1;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+   values (iV, 'ZZAXP-1', 'ZZ axsides VoE prereq', c, 'prerequisite', 'voe', 'planned', v_today) returning id into p1;
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+   values (iV, 'ZZAXK-1', 'ZZ axsides VoE catch-up', c, 'catch_up', 'voe', 'planned', v_today) returning id into k1;
+  update public.intake_batches set is_active = false, held_at = now() where id in (r1, p1, k1);
+  t := null; perform set_config('axcelerate.reactivate', k1::text, true);
+  begin perform public.batch_set_active(r1, true); exception when others then t := sqlerrm; end;
+  perform set_config('axcelerate.reactivate', '', true);
+  perform pg_temp.chk('reactivate-on-hold', 'a caller who is not an Admin cannot activate a batch the import did not name', t like '%Only an Admin or RTO Manager%', t);
+  names := public.axcelerate_side_reactivate(c, 'voe', 'ce000000-0000-0000-0000-0000000000a1');
+  perform pg_temp.chk('reactivate-on-hold', 'the side''s on-hold Regular and PreReq batches are Active again; the catch-up batch stays on hold',
+   (select is_active and held_at is null from public.intake_batches where id = r1) and (select is_active from public.intake_batches where id = p1)
+   and not (select is_active from public.intake_batches where id = k1) and cardinality(names) = 2, names::text);
+  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+   values (iV, 'ZZAXR-2', 'ZZ axsides VoE regular 2', c, 'regular', 'voe', 'planned', v_today) returning id into r2;
+  update public.intake_batches set is_active = false, held_at = now() where id = r2;
+  names := public.axcelerate_side_reactivate(c, 'voe', null);
+  perform pg_temp.chk('reactivate-on-hold', 'nothing is reactivated while the side has an active Regular batch',
+   cardinality(names) = 0 and not (select is_active from public.intake_batches where id = r2), names::text);
+  perform pg_temp.chk('reactivate-on-hold', 'the import and the check reactivate; the function is not callable from the browser',
+   not has_function_privilege('authenticated', 'public.axcelerate_side_reactivate(text, text, uuid)', 'execute')
+   and pg_get_functiondef('public.axcelerate_import_qualification(uuid, uuid, uuid, uuid, jsonb, uuid)'::regprocedure) like '%axcelerate_side_reactivate%'
+   and pg_get_functiondef('public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)'::regprocedure) like '%importing the student turns them back to Active%');
+ exception when others then perform pg_temp.chk('reactivate-on-hold', 'scenario ran', false, sqlerrm);
+ end;
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axsides', 'scenario ran', false, sqlerrm);
 end $axsides$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a

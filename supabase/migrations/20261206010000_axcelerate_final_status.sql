@@ -13,9 +13,11 @@
 --    - an enrolment already linked keeps today's behaviour (unchanged).
 --  * axcelerate_import_unit_results_apply: a Completed or Cancelled Qualification takes aXcelerate's unit results on aXcelerate's dates
 --    (axcelerate_final_unit_results): a unit enrolment with no batch, outcome and dates from aXcelerate, linked as before; no batch, class
---    or allocation is made.
--- Existing rows are not changed. Rollback: restore axcelerate_import_qualification and axcelerate_import_unit_results_apply from the
--- live definitions (pg_get_functiondef before this migration) and drop the two new functions.
+--    or allocation is made. While it runs (axcelerate.final_results on), rto_lms_place_student does not place the student and
+--    lms_unit_students_batch keeps the unit result without a batch; every other insert is unchanged.
+-- Existing rows are not changed. Rollback: restore axcelerate_import_qualification, axcelerate_import_unit_results_apply,
+-- rto_lms_place_student and lms_unit_students_batch from the live definitions (pg_get_functiondef before this migration) and drop the two
+-- new functions.
 -- rule-policy: technical axcelerate-final-status 2026-12-05 owner (AXCELERATE-FINAL-STATUS): aXcelerate's final status is imported as it is; no configurable value.
 begin;
 

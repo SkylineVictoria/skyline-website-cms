@@ -54,7 +54,9 @@ const QUAL_LABEL: Record<string, string> = { created: 'imported', linked: 'match
 const money = (cents: number) => (cents / 100).toLocaleString('en-AU', { style: 'currency', currency: 'AUD' });
 /** AVETMISS outcome codes as staff read them (NAT00120). */
 const OUTCOME_LABEL: Record<string, string> = { '20': 'Competent', '30': 'Not yet competent', '40': 'Withdrawn', '41': 'Incomplete', '51': 'RPL granted', '52': 'RPL not granted', '60': 'Credit transfer', '61': 'Superseded', '70': 'Continuing', '85': 'Not yet started' };
-const UNIT_ACTION: Record<string, string> = { created: 'imported', updated: 'updated', unchanged: 'up to date', kept: 'kept from Skyline', open: 'no result yet', error: 'not imported' };
+const UNIT_ACTION: Record<string, string> = { created: 'imported', updated: 'updated', unchanged: 'up to date', kept: 'kept from Skyline', open: 'no result yet', error: 'not imported',
+  // rule-policy: technical import-stops-on-missing-units 2026-12-05 owner (IMPORT-STOPS-ON-MISSING-UNITS): a unit missing from the Skyline course stops the import of the Qualification's results; wording only, no configurable value.
+  stopped: 'missing in Skyline: import stopped' };
 
 /** One student's outcome: the owner's wording, the agent, the Qualifications (with unit results), and what needs attention. */
 export function StudentOutcome({ r }: { r: StudentResult }) {
@@ -73,7 +75,9 @@ export function StudentOutcome({ r }: { r: StudentResult }) {
     {(r.qualifications ?? []).length > 0 && <ul className="mt-1 space-y-0.5" data-testid="axcelerate-student-qualifications">
       {r.qualifications!.map((q, n) => <li key={`${q.name}-${n}`} className={q.action === 'error' ? 'text-red-700' : 'text-foreground-700'}>
         Qualification {q.name}: {QUAL_LABEL[q.action] ?? q.action}{q.status && q.action !== 'error' ? ` (${q.status === 'active' ? 'In Progress' : q.status})` : ''}{q.message ? `: ${q.message}` : ''}
-        {(q.warnings ?? []).map((w) => <span key={w} className="block text-foreground-600">{w}</span>)}
+        {/* // rule-policy: technical import-stops-on-missing-units 2026-12-05 owner (IMPORT-STOPS-ON-MISSING-UNITS): a stopped import's warning shown in red for the admin; no configurable value. */}
+        {(q.warnings ?? []).map((w) => <span key={w} data-testid={w.startsWith('Stopped:') ? 'axcelerate-import-stopped' : undefined}
+          className={w.startsWith('Stopped:') ? 'mt-0.5 block rounded-md border border-red-300 bg-red-50 px-2 py-1 font-semibold text-red-800' : 'block text-foreground-600'}>{w.startsWith('Stopped:') ? <><i className="ri-error-warning-line mr-1" aria-hidden="true" />{w}</> : w}</span>)}
         {q.attendance && <span className="block text-foreground-600" data-testid="axcelerate-attendance">Attendance: {q.attendance.marked} class day{q.attendance.marked === 1 ? '' : 's'} imported{q.attendance.kept ? `, ${q.attendance.kept} kept as marked in Skyline` : ''}{q.attendance.skipped ? `, ${q.attendance.skipped} not readable` : ''}</span>}
         {(q.units ?? []).length > 0 && <span className="block text-foreground-600" data-testid="axcelerate-unit-results">
           Unit results: {q.units!.map((u) => `${u.code}${u.outcome ? ` ${OUTCOME_LABEL[u.outcome] ?? u.outcome}` : ''} (${UNIT_ACTION[u.action] ?? u.action}${u.message ? `: ${u.message}` : ''})`).join('; ')}

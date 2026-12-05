@@ -1539,6 +1539,12 @@ Migrations 20261129220000-20261129220200 (APPLIED hosted, additive). `intake_bat
 ## aXcelerate Import steps (AXCELERATE-SETUP-STEPS, 2026-12-05, RELEASED: migration 20261205160000)
 - public.axcelerate_setup_courses() (authenticated, axcelerate_require; read only): per course linked to aXcelerate {courseId, code, name, axcelerateId, units, coeMaster, voeMaster, coeBatch, voeBatch} (master = units + weekly timetable / VoE calendar; batch = an active Regular batch of that side). Menu row admin_menu_items 'axcelerate_import' (sort 15, top level).
 
+## aXcelerate course calendars and setup lists (AXCELERATE-COURSE-WEEKS, 2026-12-05: migration 20261205170000; Edge axcelerate-import action catalogue)
+- public.axcelerate_course_weeks(p_course) (authenticated, axcelerate_require; course must be linked): per side with a master calendar, makes the missing weekly calendar (course_master_weeks), and with course_prereq_units the PreReq master (course_prereq_calendars, via prereq_calendar save) and PreReq weekly calendar; via master_week save; returns [{calendar, item master|weekly|prereq|prereqWeekly, action created|kept|missing|error, message}]. Helper axcelerate_course_week_sessions (no grants).
+- public.axcelerate_setup_courses() also returns coeWeekly, voeWeekly, hasPrereq, coePrereq, voePrereq, coePrereqWeekly, voePrereqWeekly, coePrereqBatch, voePrereqBatch.
+- public.axcelerate_setup_records() (authenticated, axcelerate_require; read only): {locations, trainers, agents}: [{id, axcelerateId, name, problems[]}].
+- Edge axcelerate-import `catalogue {}` -> {courses: [{courseId, code, name}], locations: [{id, name}] | null} (GET /courses, /course/deliveryLocations; read only).
+
 ## Cron history purge (CRON-HISTORY-PURGE, 2026-12-05, RELEASED: migration 20261205140000)
 - public.cron_history_purge() (no grant to anon / authenticated) deletes cron.job_run_details older than 30 days and returns the count; cron job cron-history-purge '43 16 * * 0' (Sundays 16:43 UTC).
 

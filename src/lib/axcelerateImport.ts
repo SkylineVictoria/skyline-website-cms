@@ -117,8 +117,8 @@ export const surveyAxcelerate = () => invoke<{ survey: Survey }>({ action: 'surv
 export const searchAxcelerateStudents = (query: string) => invoke<{ results: StudentSearchResult[] }>({ action: 'search_students', query }).then((r) => r.results ?? []);
 export type CourseSearchResult = { courseId: string; code: string; name: string };
 export const searchAxcelerateCourses = (query: string) => invoke<{ results: CourseSearchResult[] }>({ action: 'search_courses', query }).then((r) => r.results ?? []);
-/** Every aXcelerate course and the number of campuses in aXcelerate (AXCELERATE-SETUP-STEPS; read only). */
-export const axcelerateCatalogue = () => invoke<{ courses: CourseSearchResult[]; locations: number | null }>({ action: 'catalogue' });
+/** Every aXcelerate course and delivery location (AXCELERATE-SETUP-STEPS; read only; locations null when aXcelerate could not list them). */
+export const axcelerateCatalogue = () => invoke<{ courses: CourseSearchResult[]; locations: { id: string; name: string }[] | null }>({ action: 'catalogue' });
 export const searchAxcelerateAgents = (query: string) => invoke<{ results: StudentSearchResult[] }>({ action: 'search_agents', query }).then((r) => r.results ?? []);
 /** A possible duplicate: link to one of the students listed, create a new student, or dismiss. */
 export const decideReview = (reviewId: string, action: 'link' | 'create' | 'dismiss', studentId?: string) =>

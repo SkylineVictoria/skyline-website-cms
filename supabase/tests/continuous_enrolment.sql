@@ -1475,6 +1475,49 @@ begin
  perform pg_temp.chk('axsteps', 'the Import centre has its own menu item', exists (select 1 from public.admin_menu_items where id = 'axcelerate_import' and route = '/admin/integrations/axcelerate' and parent_id is null and is_enabled));
 exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axsteps', 'scenario ran', false, sqlerrm);
 end $axsteps$;
+-- AXCELERATE-COURSE-WEEKS (20261205170000): a calendar is finished with its master, weekly, and (with prerequisite units) PreReq master and
+-- PreReq weekly calendars; the import builds only what is missing; campuses / trainers / agents from aXcelerate are listed with their problems.
+do $axweeks$
+declare c text := 'zz-ce-axweeks'; v_conn uuid; l jsonb; x jsonb; w jsonb; v_loc uuid;
+begin
+ insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZAXWEEK', 'ZZ CE course weeks', 'Draft');
+ insert into public.cms_course_units(id, course_id, code, name, is_active) values ('zz-ce-axweeks-u1', c, 'ZZWEEKU1', 'ZZ week unit', true);
+ select id into v_conn from public.integration_connections where connector_id = 'axcelerate' limit 1;
+ if v_conn is null then insert into public.integration_connections(connector_id, status) values ('axcelerate', 'connected') returning id into v_conn; end if;
+ insert into public.cms_permissions(user_id, permission) values ('ce000000-0000-0000-0000-0000000000a1', 'axcelerate.import') on conflict do nothing;
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+ begin
+  perform public.axcelerate_course_weeks(c);
+  perform pg_temp.chk('axweeks', 'a course not from aXcelerate is refused', false);
+ exception when others then perform pg_temp.chk('axweeks', 'a course not from aXcelerate is refused', sqlerrm like '%did not come from aXcelerate%', sqlerrm);
+ end;
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'course', 'zz-axweeks', 'public.cms_courses', c);
+ w := public.axcelerate_course_weeks(c);
+ perform pg_temp.chk('axweeks', 'without master calendars nothing is made and both sides say so',
+   jsonb_array_length(w) = 2 and not exists (select 1 from jsonb_array_elements(w) y where y->>'action' <> 'missing' or y->>'item' <> 'master')
+   and not exists (select 1 from public.course_master_weeks m where m.course_id = c), w::text);
+ select y into x from jsonb_array_elements(public.axcelerate_setup_courses()) y where y->>'courseId' = c;
+ perform pg_temp.chk('axweeks', 'the readiness list carries the weekly, PreReq and PreReq batch flags',
+   x ? 'coeWeekly' and x ? 'voePrereqWeekly' and x ? 'coePrereqBatch' and not (x->>'hasPrereq')::boolean and not (x->>'coeWeekly')::boolean, coalesce(x::text, 'missing'));
+ w := public.axcelerate_course_week_sessions(c, 'coe', true);
+ perform pg_temp.chk('axweeks', 'the starting CoE week is Mon-Fri 09:00-13:00 (the weekly hours)',
+   jsonb_array_length(w) = 5 and not exists (select 1 from jsonb_array_elements(w) y where y->>'start' <> '09:00' or y->>'end' <> '13:00')
+   and public.week_hours_problem('coe', 20) is null, w::text);
+ w := public.axcelerate_course_week_sessions(c, 'voe', true);
+ perform pg_temp.chk('axweeks', 'the starting VoE week fills the VoE weekly hours',
+   public.week_hours_problem('voe', (select sum(extract(epoch from ((y->>'end')::time - (y->>'start')::time)) / 3600) from jsonb_array_elements(w) y)) is null, w::text);
+ -- An incomplete campus can only be stored switched off (locations_avetmiss_fill), as the import does.
+ insert into public.locations(name, address, is_active) values ('ZZ CE ax campus', null, false) returning id into v_loc;
+ insert into public.axcelerate_links(connection_id, entity, axcelerate_id, target_table, target_id) values (v_conn, 'location', 'zz-axweeks-loc', 'public.locations', v_loc::text);
+ select y into x from jsonb_array_elements(public.axcelerate_setup_records()->'locations') y where y->>'id' = v_loc::text;
+ perform pg_temp.chk('axweeks', 'an imported campus is listed with its problems (switched off, address, room)',
+   x is not null and x->>'axcelerateId' = 'zz-axweeks-loc' and x->'problems' ? 'Switched off' and x->'problems' ? 'Address not complete' and x->'problems' ? 'No active room', coalesce(x::text, 'missing'));
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('axweeks', 'the new functions are refused to anonymous callers',
+   not has_function_privilege('anon', 'public.axcelerate_course_weeks(text)', 'execute') and not has_function_privilege('anon', 'public.axcelerate_setup_records()', 'execute')
+   and not has_function_privilege('authenticated', 'public.axcelerate_course_week_sessions(text, text, boolean)', 'execute'));
+exception when others then perform set_config('request.jwt.claims', '', true); perform pg_temp.chk('axweeks', 'scenario ran', false, sqlerrm);
+end $axweeks$;
 -- CE-TAP (owner 2026-12-03): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.
 create temp table ce_tap as

@@ -1536,6 +1536,9 @@ Migrations 20261129220000-20261129220200 (APPLIED hosted, additive). `intake_bat
 - public.axcelerate_precheck_student(connection, run, actor, contact, classes) (service role only; called by axcelerate-import after the permission check): one contact tried with the import's own functions in a block always rolled back (marker exception axcelerate_precheck_rollback; simulated student number SKPRECHECK, so no number or reference is used up). Returns {contactId, name, studentId, side, status ready | blocked | skipped, problems[{area, problem, fix, action{label, path}}], warnings[], qualifications[]}. Areas: student, avetmiss, course, units, calendar, class, batch.
 - axcelerate-import: start {check: true} = students only, check only (stages student_list + students; cursor.check); start {checkImport: true} = each student checked, Ready imported, others kept as "held" (cursor.checkImport); students {scope: 'list', contactIds} (<= 500) imports those contacts (Import anyway). Retry keeps both flags. "Changed since the last import" and axcelerate_import_overview's last student import ignore check runs.
 
+## aXcelerate Import steps (AXCELERATE-SETUP-STEPS, 2026-12-05, RELEASED: migration 20261205160000)
+- public.axcelerate_setup_courses() (authenticated, axcelerate_require; read only): per course linked to aXcelerate {courseId, code, name, axcelerateId, units, coeMaster, voeMaster, coeBatch, voeBatch} (master = units + weekly timetable / VoE calendar; batch = an active Regular batch of that side). Menu row admin_menu_items 'axcelerate_import' (sort 15, top level).
+
 ## Cron history purge (CRON-HISTORY-PURGE, 2026-12-05, RELEASED: migration 20261205140000)
 - public.cron_history_purge() (no grant to anon / authenticated) deletes cron.job_run_details older than 30 days and returns the count; cron job cron-history-purge '43 16 * * 0' (Sundays 16:43 UTC).
 

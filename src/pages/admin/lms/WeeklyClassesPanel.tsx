@@ -2,7 +2,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { generateClassSessions, intakeDefaultName, LOAD_HOURS, rto, rtoFlow, setIntakeLoad, type CourseDetail, type IntakeDetail, type StudyLoad } from "@/pages/admin/lib/rto";
+import { bookFirstCohort, LOAD_HOURS, type CourseDetail, type StudyLoad } from "@/pages/admin/lib/rto";
 import { WeeklyClassBooking, type DraftWeek } from "@/pages/admin/components/rto/WeeklyClassBooking";
 
 const shortDate = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
@@ -39,24 +39,10 @@ export default function WeeklyClassesPanel({ course, detail, loads, load, canEdi
   const create = async (week: DraftWeek) => {
     if (!start) return;
     // Only the course wizard creates a cohort (20261121160000): the same steps as its Finish, under its lock; nothing is left behind on failure.
-    const lock = await supabase.rpc("rto_wizard_session", { p_action: "acquire", p_data: { courseId: course.id } });
-    const held = lock.data as { ok?: boolean; lockedBy?: string } | null;
-    if (!lock.error && held && !held.ok) throw new Error(`${held.lockedBy ?? "Another manager"} has this course's setup open. Try again when they finish.`);
-    const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId: course.id } });
     try {
-      await discard();
-      const names = detail.intakes.map(i => i.customName || i.name);
-      const out = await rto<IntakeDetail>("intake_save", { courseId: course.id, startDate: start, status: "open", generate: true, wizard: true, campus: detail.course.campus ?? "", name: intakeDefaultName(course.code, load, start, names) });
-      if (load === "voe") await setIntakeLoad(out.intake.id, "voe");
-      const setup = await rtoFlow<IntakeDetail & { batchId: string }>("batch_setup", { batchId: null, intakeId: out.intake.id, sessions: week.sessions, capacity: week.capacity, trainerIds: week.trainerIds });
-      await generateClassSessions(setup.batchId);
-      const fin = await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId: course.id } });
-      if (fin.error) throw new Error(fin.error.message);
+      await bookFirstCohort({ courseId: course.id, courseCode: course.code, load, start, campus: detail.course.campus ?? "", takenNames: detail.intakes.map(i => i.customName || i.name), week });
     } catch (e) {
-      await discard();
       throw new Error(`The ${load === "coe" ? "CoE" : "VoE"} cohort was not created: ${e instanceof Error ? e.message : "error"} Nothing was saved; change the week and book again.`);
-    } finally {
-      await supabase.rpc("rto_wizard_session", { p_action: "release", p_data: { courseId: course.id } }).then(() => undefined, () => undefined);
     }
     // INTAKE-ON-ONBOARD (owner, 2026-12-01): the week is booked: the course's intake for it (Regular, Prerequisite, Catch-up batches).
     // The booked week is kept if this fails; the intake can be created on Cohort / Intake.

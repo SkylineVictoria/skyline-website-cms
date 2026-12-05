@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Modal } from '@/pages/admin/components/ui';
 import { recordBadge, runAxcelerateImport, useImportAllowed, type ImportRun } from '@/lib/axcelerateImport';
-import { RunSummary, StudentOutcome } from '@/components/axcelerate/AxcelerateRecordImport';
+import { ImportAfterRun, RunSummary, StudentOutcome } from '@/components/axcelerate/AxcelerateRecordImport';
 
 /**
  * Student page: "Refresh from aXcelerate" (AXCELERATE-IMPORT-SCREENS). For a student imported from aXcelerate, imports them again with
@@ -38,7 +38,7 @@ export default function AxcelerateRefreshStudent({ studentId, onDone }: { studen
       <div className="space-y-3 text-sm">
         <p>Skyline reads this student again from aXcelerate (contact {contactId}) with everything they have there: their details, their agent and agency, and each course with its class and Qualification. Nothing is sent to aXcelerate. Fields an admin changed in Skyline are kept (differences go to Conflicts in the Import centre).</p>
         {error && <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p>}
-        {result ? <StudentOutcome r={result} /> : run ? <RunSummary run={run} /> : null}
+        {result ? <><StudentOutcome r={result} /><ImportAfterRun run={run!} /></> : run ? <RunSummary run={run} /> : null}
       </div>
     </Modal>
   </>;

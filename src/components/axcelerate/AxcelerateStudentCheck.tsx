@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button } from '@/pages/admin/components/ui';
+import { CourseOutcomes } from '@/components/axcelerate/AxcelerateCourseOutcomes';
+import { useFinishCourses } from '@/lib/axcelerateCourseSetup';
 import { ENTITY_LABEL, runAxcelerateImport, STUDENT_OUTCOME, type ImportRun, type PrecheckProblem, type StudentResult } from '@/lib/axcelerateImport';
 
 /**
@@ -43,6 +45,7 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
   const [error, setError] = useState('');
   const [mine, setMine] = useState<ImportRun | null>(null);
   const [anyway, setAnyway] = useState<Record<string, string>>({});
+  const finish = useFinishCourses();
   // The latest check (or check and import): this screen's own, else the last finished one in the import history.
   // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-and-import outcomes (ready / held / imported anyway); wording only, no configurable value.
   const run = mine ?? runs?.find((r) => (r.cursor?.check || r.cursor?.checkImport) && r.status === 'done') ?? null;
@@ -69,8 +72,10 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
     setError(''); setAnyway({}); setBusy(importToo ? 'Checking and importing students…' : 'Checking students…');
     try {
       // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): every enrolled student is checked one at a time; only Ready ones are imported; no configurable value.
-      setMine(await runAxcelerateImport({ entities: ['students'], mode: 'page', ...(importToo ? { checkImport: true } : { check: true }), students: { scope: 'all', changedOnly: false } },
-        (r) => setBusy(r.status === 'running' ? `${importToo ? 'Checking and importing' : 'Checking'} students… ${r.cursor?.contactIndex ?? 0} of ${r.cursor?.contacts?.length ?? '?'} (${ENTITY_LABEL[r.cursor?.stage ?? ''] ?? r.cursor?.stage ?? 'starting'})` : '')));
+      const r = await runAxcelerateImport({ entities: ['students'], mode: 'page', ...(importToo ? { checkImport: true } : { check: true }), students: { scope: 'all', changedOnly: false } },
+        (r) => setBusy(r.status === 'running' ? `${importToo ? 'Checking and importing' : 'Checking'} students… ${r.cursor?.contactIndex ?? 0} of ${r.cursor?.contacts?.length ?? '?'} (${ENTITY_LABEL[r.cursor?.stage ?? ''] ?? r.cursor?.stage ?? 'starting'})` : ''));
+      setMine(r);
+      if (importToo) await finish.after(r);
     } catch (e) { setError(e instanceof Error ? e.message : 'The check stopped.'); }
     setBusy(''); onDone?.();
   };
@@ -87,6 +92,7 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
         const o = out.get(x.contactId);
         return [x.contactId, o ? `${STUDENT_OUTCOME[o.action] ?? o.action}${o.message ? `: ${o.message}` : ''}` : 'Imported'];
       })) }));
+      await finish.after(r);
     } catch (e) { setError(e instanceof Error ? e.message : 'The import stopped.'); }
     setBusy(''); onDone?.();
   };
@@ -115,6 +121,7 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
     </div>
     {busy && <p className="text-foreground-600" role="status">{busy}</p>}
     {error && <p className="text-red-700" role="alert">{error}</p>}
+    <CourseOutcomes busy={finish.busy} outcomes={finish.outcomes} />
     {run ? <>
       <div className="flex flex-wrap items-center gap-2" data-testid="axcelerate-check-summary">
         <span className="text-foreground-600">{imports ? 'Checked and imported' : 'Checked'} {new Date(run.started_at).toLocaleString()}:</span>

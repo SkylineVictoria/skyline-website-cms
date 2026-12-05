@@ -440,3 +440,34 @@ export async function updateClassSession(id: string, change: Partial<{ status: "
 export function bestIntake<T extends { id: string; batchList?: { enrolled: number }[] }>(list: T[]): string {
   return (list.find((i) => i.batchList?.some((b) => b.enrolled > 0)) ?? list.find((i) => i.batchList?.length) ?? list[0])?.id ?? "";
 }
+
+/**
+ * Books a course's first CoE or VoE week when it has no cohort of that kind yet (the course wizard's Weekly class times "Book"): the
+ * intake from the master calendar's start date, its week (days, times, rooms, trainers) and dated classes, under the wizard's lock;
+ * nothing is left behind on failure. Used by Setup › Weekly class times and by the aXcelerate Import centre (AXCELERATE-COURSE-BATCHES).
+ * The caller then calls intake_onboard, which turns the booked weeks into the intake's Regular, Prerequisite and Catch-up batches.
+ */
+export async function bookFirstCohort(o: { courseId: string; courseCode: string; load: StudyLoad; start: string; campus: string; takenNames: string[];
+  week: { sessions: { weekday: number; startTime: string; endTime: string; type: SessionType; roomId: string; trainerId: string }[]; capacity: string; trainerIds: string[] } }) {
+  const lock = await supabase.rpc("rto_wizard_session", { p_action: "acquire", p_data: { courseId: o.courseId } });
+  const held = lock.data as { ok?: boolean; lockedBy?: string } | null;
+  if (!lock.error && held && !held.ok) throw new Error(`${held.lockedBy ?? "Another manager"} has this course's setup open. Try again when they finish.`);
+  const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId: o.courseId } });
+  try {
+    await discard();
+    // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): the course wizard's own steps to book a first CoE / VoE week, moved here unchanged; no configurable value.
+    const out = await rto<IntakeDetail>("intake_save", { courseId: o.courseId, startDate: o.start, status: "open", generate: true, wizard: true, campus: o.campus,
+      name: intakeDefaultName(o.courseCode, o.load, o.start, o.takenNames) });
+    // rule-policy: technical axcelerate-course-batches 2026-12-05 owner (AXCELERATE-COURSE-BATCHES): the course wizard's own steps to book a first CoE / VoE week, moved here unchanged; no configurable value.
+    if (o.load === "voe") await setIntakeLoad(out.intake.id, "voe");
+    const setup = await rtoFlow<IntakeDetail & { batchId: string }>("batch_setup", { batchId: null, intakeId: out.intake.id, sessions: o.week.sessions, capacity: o.week.capacity, trainerIds: o.week.trainerIds });
+    await generateClassSessions(setup.batchId);
+    const fin = await supabase.rpc("rto_intake_wizard", { p_action: "finish", p_data: { courseId: o.courseId } });
+    if (fin.error) throw new Error(fin.error.message);
+  } catch (e) {
+    await discard();
+    throw e;
+  } finally {
+    await supabase.rpc("rto_wizard_session", { p_action: "release", p_data: { courseId: o.courseId } }).then(() => undefined, () => undefined);
+  }
+}

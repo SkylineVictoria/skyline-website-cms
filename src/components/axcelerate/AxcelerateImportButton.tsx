@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Modal } from '@/pages/admin/components/ui';
+import { ImportAfterRun } from '@/components/axcelerate/AxcelerateRecordImport';
 import { ALL_ENTITIES, countsText, ENTITY_LABEL, runAxcelerateImport, useImportAllowed, type ImportEntity, type ImportRun } from '@/lib/axcelerateImport';
 
 const WHAT: Record<string, string> = {
@@ -53,6 +54,7 @@ export default function AxcelerateImportButton({ entities, mode = 'page', label,
           <p className="font-medium">{run.status === 'running' ? `Working… (${run.cursor?.stage ?? 'starting'})` : run.status === 'done' ? 'Import finished.' : run.status === 'cancelled' ? 'Import cancelled.' : 'Import stopped.'}</p>
           {entityKeys.length ? <ul className="mt-2 space-y-0.5">{entityKeys.map((k) => <li key={k}>{ENTITY_LABEL[k] ?? k}: {countsText(run.counts[k])}</li>)}</ul> : null}
           {(run.cursor?.notes ?? []).map((n) => <p key={n} className="mt-1 text-foreground-600">{n}</p>)}
+          <ImportAfterRun run={run} />
           {run.status !== 'running' && <p className="mt-2"><Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/axcelerate">Open the Import centre</Link> for errors, conflicts and the audit log.</p>}
         </div>}
       </div>

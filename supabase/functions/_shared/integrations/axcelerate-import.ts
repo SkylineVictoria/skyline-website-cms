@@ -892,7 +892,10 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
         }
         // Keep each student's outcome for "one"; for "all", only the ones that need attention (the counts carry the rest).
         if (pre) result.check = pre.check;
-        if (c.scope === 'one' || c.checkImport || !['created', 'updated', 'unchanged'].includes(result.action) || (result.warnings?.length ?? 0) > 0) {
+        // AXCELERATE-COURSE-SIDES: a student whose Qualification waited is kept too, so it is imported again once its course is finished.
+        // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a Qualification that was not imported (created, updated or unchanged) waited; no configurable value.
+        const waited = (result.qualifications ?? []).some((q) => !['created', 'updated', 'unchanged', 'linked'].includes(q.action));
+        if (c.scope === 'one' || c.checkImport || waited || !['created', 'updated', 'unchanged'].includes(result.action) || (result.warnings?.length ?? 0) > 0) {
           if (c.results.length < 500) c.results.push(result);
         }
         c.contactIndex = i + 1;

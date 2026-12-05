@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Modal } from '@/pages/admin/components/ui';
 import { supabase } from '@/pages/admin/lib/supabase';
@@ -6,6 +6,8 @@ import {
   countsText, ENTITY_LABEL, runAxcelerateImport, searchAxcelerateAgents, searchAxcelerateCourses, searchAxcelerateStudents, STUDENT_OUTCOME,
   useImportAllowed, type ImportEntity, type ImportRun, type StudentResult,
 } from '@/lib/axcelerateImport';
+import { CourseOutcomes } from '@/components/axcelerate/AxcelerateCourseOutcomes';
+import { useFinishCourses } from '@/lib/axcelerateCourseSetup';
 
 /** Which records a screen imports (AXCELERATE-IMPORT-SCREENS, owner 2026-11-28: "import button on all screens, individually or all together"). */
 export type RecordKind = 'students' | 'courses' | 'agents' | 'locations';
@@ -111,96 +113,23 @@ export function ImportSetupNotice({ refreshKey, courseId }: { refreshKey?: unkno
 }
 
 /**
- * AXCELERATE-SETUP-AFTER-RUN (owner, 2026-12-01): asked only after the import, and only for a course it did not find (created with its
- * units): import its master calendar and daily schedule from aXcelerate? Yes asks CoE and / or VoE, then imports the course's classes again,
- * which builds only those calendars, and places the imported students waiting for it. A course already in Skyline is never changed.
- */
-type NewCourse = { courseId: string; code: string; name: string; axcelerateId: string | null; decided: boolean; hasCoe: boolean; hasVoe: boolean };
-function NewCourseQuestion({ c, onDone }: { c: NewCourse; onDone: (msg: string) => void }) {
-  const [yes, setYes] = useState(false);
-  const [cal, setCal] = useState({ coe: false, voe: false });
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
-  const decide = async (importSetup: boolean) => {
-    const cals = importSetup ? (['coe', 'voe'] as const).filter((k) => cal[k]) : [];
-    if (importSetup && !cals.length) { setError('Tick the CoE master calendar, the VoE master calendar or both.'); return; }
-    setError(''); setBusy('Saving…');
-    const { data, error: e } = await supabase.rpc('axcelerate_course_setup_decide', { p_course: c.courseId, p_import: importSetup, p_calendars: cals });
-    if (e) { setError(e.message); setBusy(''); return; }
-    if (!importSetup) { setBusy(''); onDone(`${c.code}: set up its master calendar and daily schedule yourself (Finish setup).`); return; }
-    const ax = (data as { axcelerateId?: string | null }).axcelerateId ?? c.axcelerateId;
-    if (!ax) { setBusy(''); setError('The aXcelerate course was not found: import the course again from Courses.'); return; }
-    try {
-      setBusy(`Importing ${c.code} ${cals.map((k) => k.toUpperCase()).join(' and ')} master calendar…`);
-      await runAxcelerateImport({ entities: ['classes'], mode: 'page', courses: { courseId: ax } }, (r) => setBusy(r.status === 'running' ? `Importing ${c.code}… (${ENTITY_LABEL[r.cursor?.stage ?? ''] ?? r.cursor?.stage ?? 'starting'})` : 'Placing the imported students…'));
-      const placed = await supabase.rpc('imported_place_course', { p_course: c.courseId });
-      const res = (placed.data ?? { results: [] }) as { results: { groupId?: string; waiting?: string }[] };
-      const n = res.results.filter((x) => x.groupId).length;
-      onDone(`${c.code}: ${cals.map((k) => k.toUpperCase()).join(' and ')} master calendar imported.${n ? ` ${n} student${n === 1 ? '' : 's'} placed in the Imported intake.` : ''}`);
-    } catch (x) { setError(x instanceof Error ? x.message : 'The import stopped.'); }
-    finally { setBusy(''); }
-  };
-  return <div role="group" className="rounded-md border border-primary-300 bg-primary-50 p-3 text-sm" data-testid="axcelerate-new-course">
-    <p className="font-semibold">{c.code} {c.name}</p>
-    <p className="mt-1 text-foreground-700"><b>1.</b> Import its master calendar and daily schedule from aXcelerate?</p>
-    {!yes ? <div className="mt-2 flex flex-wrap gap-2">
-      <Button size="sm" disabled={!!busy} onClick={() => setYes(true)}>Yes</Button>
-      <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void decide(false)}>No, I will set it up myself</Button>
-    </div> : <div className="mt-2 space-y-2" data-testid="axcelerate-new-course-calendars">
-      <p className="font-medium"><b>2.</b> Which master calendar?</p>
-      <div className="flex flex-wrap gap-4">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={cal.coe} disabled={!!busy} onChange={(e) => setCal((x) => ({ ...x, coe: e.target.checked }))} />CoE master calendar{c.hasCoe ? ' (already there, kept)' : ''}</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={cal.voe} disabled={!!busy} onChange={(e) => setCal((x) => ({ ...x, voe: e.target.checked }))} />VoE master calendar{c.hasVoe ? ' (already there, kept)' : ''}</label>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={!!busy} onClick={() => void decide(true)}>Import</Button>
-        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setYes(false)}>Back</Button>
-      </div>
-    </div>}
-    {busy && <p className="mt-2 text-foreground-600" role="status">{busy}</p>}
-    {error && <p className="mt-2 text-red-700" role="alert">{error}</p>}
-  </div>;
-}
-
-/**
- * After a run: a pop-up asks, for each course the run had to create, how to configure its calendar (AXCELERATE-SETUP-POPUP, owner
- * 2026-12-01: "importing a student opens one more pop-up with the questions to configure the calendar"). Closed with Later, the course
- * stays listed with a button that opens the pop-up again. Then what is still to set up.
+ * After a student import (AXCELERATE-COURSE-SIDES, owner 2026-12-05: "merge student and calendar ... no separate calendar import";
+ * replaces the AXCELERATE-SETUP-POPUP question): the side of each student's class already got its master calendar during the import;
+ * here its weekly and PreReq calendars, batch week and batches are made, the waiting students placed and imported again. Then what is
+ * still to set up.
  */
 export function ImportAfterRun({ run }: { run: ImportRun }) {
-  const [courses, setCourses] = useState<NewCourse[]>([]);
-  const [done, setDone] = useState<string[]>([]);
+  const { busy, outcomes, after } = useFinishCourses();
   const [version, setVersion] = useState(0);
-  const [popup, setPopup] = useState(false);
+  const ran = useRef('');
   useEffect(() => {
-    if (run.status === 'running') return;
-    let live = true;
-    supabase.rpc('axcelerate_run_new_courses', { p_run: run.id }).then(({ data }) => {
-      if (!live) return;
-      const open = ((data ?? []) as NewCourse[]).filter((c) => !c.decided);
-      setCourses(open);
-      if (open.length) setPopup(true);
-    });
-    return () => { live = false; };
-  }, [run.id, run.status]);
+    if (run.status !== 'done' || ran.current === run.id) return;
+    ran.current = run.id;
+    void after(run).then(() => setVersion((v) => v + 1));
+  }, [run, after]);
   if (run.status === 'running') return null;
-  const answered = (c: NewCourse, msg: string) => {
-    setCourses((l) => { const rest = l.filter((x) => x.courseId !== c.courseId); if (!rest.length) setPopup(false); return rest; });
-    setDone((l) => [...l, msg]); setVersion((v) => v + 1);
-  };
   return <div className="space-y-2">
-    {courses.length > 0 && !popup && <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-sm text-amber-900">
-      <span>{courses.map((c) => c.code).join(', ')}: the calendar is not configured yet.</span>
-      <Button size="sm" className="ml-auto" onClick={() => setPopup(true)}>Configure the calendar</Button>
-    </div>}
-    <Modal open={popup && courses.length > 0} keepOpen title={courses.length === 1 ? `Configure the ${courses[0].code} calendar` : 'Configure the course calendars'} width="max-w-xl"
-      onClose={() => setPopup(false)} footer={<Button variant="outline" onClick={() => setPopup(false)}>Later</Button>}>
-      <div className="space-y-3" data-testid="axcelerate-configure-calendar">
-        <p className="text-sm text-foreground-600">The student's course was not in Skyline, so it was created with its units. Answer these questions to configure its calendar.</p>
-        {courses.map((c) => <NewCourseQuestion key={c.courseId} c={c} onDone={(msg) => answered(c, msg)} />)}
-      </div>
-    </Modal>
-    {done.map((m) => <p key={m} role="status" className="rounded-md border border-green-300 p-2.5 text-sm">{m}</p>)}
+    <CourseOutcomes busy={busy} outcomes={outcomes} />
     <ImportSetupNotice refreshKey={`${run.status}-${version}`} />
   </div>;
 }

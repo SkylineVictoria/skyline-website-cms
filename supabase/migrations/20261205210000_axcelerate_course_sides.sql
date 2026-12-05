@@ -28,6 +28,7 @@ create table public.axcelerate_class_sides (
   chosen_at timestamptz not null default now()
 );
 alter table public.axcelerate_class_sides enable row level security;
+select public.admin_view_attach('public.axcelerate_class_sides'::regclass);
 create policy axcelerate_class_sides_read on public.axcelerate_class_sides for select to authenticated using (public.cms_has_permission('axcelerate.import'));
 revoke all on public.axcelerate_class_sides from anon, authenticated;
 grant select on public.axcelerate_class_sides to authenticated;
@@ -42,6 +43,7 @@ create table public.course_calendar_sides_off (
   primary key (course_id, calendar)
 );
 alter table public.course_calendar_sides_off enable row level security;
+select public.admin_view_attach('public.course_calendar_sides_off'::regclass);
 create policy course_calendar_sides_off_read on public.course_calendar_sides_off for select to authenticated using (coalesce(public.cms_is_staff(), false));
 revoke all on public.course_calendar_sides_off from anon, authenticated;
 grant select on public.course_calendar_sides_off to authenticated;
@@ -270,8 +272,8 @@ returns boolean language plpgsql stable security definer set search_path to 'pg_
 declare i public.course_intakes;
 begin
   if not public.course_side_offered(p_course, p_cal) then return false; end if;
-  if not case p_cal when 'coe' then exists (select 1 from public.course_coe_timetables m where m.course_id = p_course)
-                    else exists (select 1 from public.course_voe_units x where x.course_id = p_course) end then return false; end if;
+  if not (case p_cal when 'coe' then exists (select 1 from public.course_coe_timetables m where m.course_id = p_course)
+                     else exists (select 1 from public.course_voe_units x where x.course_id = p_course) end) then return false; end if;
   if exists (select 1 from public.course_prereq_units(p_course))
      and not exists (select 1 from public.course_prereq_calendars pc where pc.course_id = p_course and pc.calendar = p_cal and jsonb_array_length(pc.week) > 0) then
     return false;

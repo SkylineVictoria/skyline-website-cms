@@ -33,13 +33,13 @@ export const STUDENT_OUTCOME: Record<string, string> = {
   created: 'Student imported', updated: 'Student updated', unchanged: 'Already up to date',
   duplicate: 'Needs review: possible duplicate', conflict: 'Needs review: changed in both systems',
   skipped: 'Not imported: this student was deleted in Skyline (undo in the Import centre)', error: 'Not imported',
-  ready: 'Checked: ready to import', blocked: 'Checked: fix the problems first',
+  ready: 'Checked: ready to import', blocked: 'Checked: fix the problems first', held: 'Not imported: fix the problems first (or import anyway)',
 };
 export type ImportRun = {
   id: string; mode: 'page' | 'everything' | 'nightly'; entities: string[]; status: 'running' | 'done' | 'failed' | 'cancelled';
   counts: Record<string, Record<string, number>>;
   // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
-  cursor: { stage?: string; notes?: string[]; scope?: 'one' | 'all' | 'list'; check?: boolean; results?: StudentResult[]; contacts?: string[]; contactIndex?: number; agentResult?: StudentResult['agent'] };
+  cursor: { stage?: string; notes?: string[]; scope?: 'one' | 'all' | 'list'; check?: boolean; checkImport?: boolean; results?: StudentResult[]; contacts?: string[]; contactIndex?: number; agentResult?: StudentResult['agent'] };
   started_at: string; finished_at: string | null;
   last_error: string | null; startedByName?: string | null; openErrors?: number; cancel_requested?: boolean;
 };
@@ -96,7 +96,7 @@ export function useImportAllowed(): boolean {
  * the run is continued. `onProgress` gets the run after every call.
  */
 export async function runAxcelerateImport(start: { entities: ImportEntity[]; mode: 'page' | 'everything'; students?: { scope: 'one'; contactId: string } | { scope: 'all'; changedOnly: boolean } | { scope: 'list'; contactIds: string[] };
-  courses?: { courseId: string }; agents?: { contactId: string }; check?: boolean } | { retry: string }, onProgress?: (run: ImportRun) => void): Promise<ImportRun> {
+  courses?: { courseId: string }; agents?: { contactId: string }; check?: boolean; checkImport?: boolean } | { retry: string }, onProgress?: (run: ImportRun) => void): Promise<ImportRun> {
   let answer = await invoke<{ run: ImportRun; error?: string }>('retry' in start ? { action: 'retry', runId: start.retry } : { action: 'start', ...start });
   onProgress?.(answer.run);
   for (let guard = 0; answer.run?.status === 'running' && guard < 200; guard++) {

@@ -266,12 +266,13 @@ begin
 end $$;
 revoke all on function public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb) from public, anon, authenticated;
 
--- "Students last imported" (Import centre) and "changed since the last import" count real imports only, never a check.
+-- "Students last imported" (Import centre) and "changed since the last import" count full imports only: never a check, nor a "Check and
+-- import" (it leaves blocked students out, so they must be read again next time).
 do $patch$
 declare v_def text := pg_get_functiondef('public.axcelerate_import_overview(uuid)'::regprocedure); v_new text;
 begin
   v_new := replace(v_def, $o$and 'students' = any(r.entities) and r.cursor->>'scope' = 'all'),$o$,
-                          $n$and 'students' = any(r.entities) and r.cursor->>'scope' = 'all' and r.cursor->>'check' is null),$n$);
+                          $n$and 'students' = any(r.entities) and r.cursor->>'scope' = 'all' and r.cursor->>'check' is null and r.cursor->>'checkImport' is null),$n$);
   if v_new = v_def then raise exception 'axcelerate_import_overview: anchor not found'; end if;
   execute v_new;
 end $patch$;

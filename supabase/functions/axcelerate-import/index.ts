@@ -158,13 +158,15 @@ Deno.serve(async (req: Request) => {
         retryStudents = oc.scope === 'one' ? { scope: 'one', contactId: oc.contactId } : oc.scope === 'list' ? { scope: 'list', contactIds: oc.contactIds ?? [] }
           : { scope: 'all', since: oc.since ?? null, notes: [] };
         if (oc.check) retryStudents.check = true;
+        if (oc.checkImport) retryStudents.checkImport = true;
       } else {
         const asked = Array.isArray(body.entities) ? body.entities.map(String) : [];
         entities = mode === 'everything' ? [...IMPORT_ENTITIES] : asked.filter((e): e is ImportEntity => (IMPORT_ENTITIES as readonly string[]).includes(e));
       }
       // AXCELERATE-PRECHECK: "Check before import" reads students only and writes nothing.
       const checkOnly = action === 'start' && body.check === true;
-      if (checkOnly) entities = ['students'];
+      const checkImport = action === 'start' && body.checkImport === true;
+      if (checkOnly || checkImport) entities = ['students'];
       if (!entities.length) return json({ error: 'Choose what to import.' }, 400);
       // One course (with its classes) or one agent, from the courses / agents pages.
       const oneCourse = (body.courses as { courseId?: unknown } | undefined)?.courseId;
@@ -191,13 +193,14 @@ Deno.serve(async (req: Request) => {
           if (st?.changedOnly === true) {
             const { data: last } = await admin.from('axcelerate_import_runs').select('started_at').eq('connection_id', conn.id).eq('status', 'done')
               // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
-              .contains('entities', ['students']).eq('cursor->>scope', 'all').is('cursor->check', null).order('started_at', { ascending: false }).limit(1).maybeSingle();
+              .contains('entities', ['students']).eq('cursor->>scope', 'all').is('cursor->check', null).is('cursor->checkImport', null).order('started_at', { ascending: false }).limit(1).maybeSingle();
             if (last?.started_at) cursor.since = last.started_at as string;
             else cursor.notes!.push('No earlier import of all students: every enrolled student was imported.');
           }
         }
       }
       if (checkOnly) cursor.check = true;
+      else if (checkImport) cursor.checkImport = true;
       if (oneCourse !== undefined) cursor.onlyCourse = String(oneCourse);
       if (oneAgent !== undefined) cursor.agentId = String(oneAgent);
       const r = await admin.rpc('axcelerate_run_start', { p_connection: conn.id, p_actor: who.user.id, p_mode: mode, p_entities: entities, p_retry_of: retryOf, p_ip: ip });

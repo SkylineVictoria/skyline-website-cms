@@ -72,6 +72,9 @@ export type Cursor = {
   /** AXCELERATE-PRECHECK: check only. The students are read from aXcelerate as the import reads them and checked (in a transaction that is
    *  always rolled back); nothing is written to Skyline and no import error is logged. */
   check?: boolean;
+  /** AXCELERATE-PRECHECK "Check and import": each student is checked first; a Ready one is imported at once, a Blocked one is left out
+   *  (listed with its problems, for the admin to fix or import anyway). */
+  checkImport?: boolean;
   since?: string | null;
   studentCourses?: string[];
   studentCourseIndex?: number;
@@ -829,6 +832,18 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
           c.contactIndex = i + 1;
           continue;
         }
+        // AXCELERATE-PRECHECK "Check and import": a student the check does not find Ready is not imported (the admin can import them anyway).
+        let pre: StudentResult | null = null;
+        if (rec && c.checkImport) {
+          pre = await checkStudent(deps, id, rec, classCache);
+          bump(deps.counts, 'check', pre.action);
+          if (pre.action !== 'ready') {
+            if (c.results.length < 500) c.results.push({ ...pre, action: pre.action === 'skipped' ? 'skipped' : 'held' });
+            c.contactIndex = i + 1;
+            if ((i + 1) % 10 === 0 && !(await checkpoint())) return { done: false, cancelled: true, cursor: c, counts: deps.counts };
+            continue;
+          }
+        }
         if (!rec) {
           const message = a.status === 404 ? `aXcelerate has no contact ${id}.` : `aXcelerate answered HTTP ${a.status} for contact ${id}.`;
           await fail(deps, 'student', id, '', message);
@@ -876,7 +891,8 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
           }
         }
         // Keep each student's outcome for "one"; for "all", only the ones that need attention (the counts carry the rest).
-        if (c.scope === 'one' || !['created', 'updated', 'unchanged'].includes(result.action) || (result.warnings?.length ?? 0) > 0) {
+        if (pre) result.check = pre.check;
+        if (c.scope === 'one' || c.checkImport || !['created', 'updated', 'unchanged'].includes(result.action) || (result.warnings?.length ?? 0) > 0) {
           if (c.results.length < 500) c.results.push(result);
         }
         c.contactIndex = i + 1;

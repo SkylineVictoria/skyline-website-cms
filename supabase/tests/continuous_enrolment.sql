@@ -585,6 +585,38 @@ begin
     and not has_function_privilege('authenticated', 'public.axcelerate_final_unit_results(uuid, uuid, uuid, uuid, jsonb)', 'execute'));
   exception when others then perform pg_temp.chk('ax-final', 'scenario ran', false, sqlerrm);
   end;
+  -- QUALIFICATION-CANCEL-RELEASE (20261206020000): a Qualification that becomes Cancelled (any path) releases its live allocations and
+  -- archives its batch places, logged; the release runs once. (Rolled back inside the scenario: ev keeps its places for the later checks.)
+  declare c_before int; c_bs int; c_after int; c_bs_after int; c_audit int; c_log int; c_again jsonb; c_units int; c_units_after int; c_t text; begin
+   select count(*) into c_before from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended');
+   select count(*) into c_bs from public.batch_students where enrolment_id = ev and archived_at is null;
+   select count(*) into c_units from public.lms_unit_students u join public.intake_enrolments e on e.intake_id = u.intake_id and e.student_id = u.student_id where e.id = ev;
+   begin
+    perform set_config('qualification.system', 'on', true); perform set_config('qualification.quiet', 'on', true);
+    perform set_config('qualification.reason', 'Student request', true);
+    update public.intake_enrolments set status = 'withdrawn', withdrawn_on = base - 1, status_reason = 'Student request' where id = ev;
+    perform set_config('qualification.system', '', true); perform set_config('qualification.quiet', '', true); perform set_config('qualification.reason', '', true);
+    select count(*) into c_after from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended');
+    select count(*) into c_bs_after from public.batch_students where enrolment_id = ev and archived_at is null;
+    select count(*) into c_audit from public.lms_audit_log where action = 'qualification_places_released' and entity_id = ev::text
+      and reason like 'Released: Qualification Cancelled (Student request)%' and jsonb_array_length(before->'allocations') = c_before;
+    select count(*) into c_log from public.batch_assignment_log where enrolment_id = ev and action = 'archived' and reason like 'Released: Qualification Cancelled%';
+    select count(*) into c_units_after from public.lms_unit_students u join public.intake_enrolments e on e.intake_id = u.intake_id and e.student_id = u.student_id where e.id = ev;
+    c_again := public.qualification_release_places(ev, 'again');
+    raise exception 'undo';
+   exception when others then c_t := sqlerrm; end;
+   perform pg_temp.chk('cancel-release', 'Cancelled: every live allocation is released and every batch place archived',
+    c_t = 'undo' and c_before > 0 and c_bs > 0 and c_after = 0 and c_bs_after = 0, format('%s: alloc %s -> %s, places %s -> %s', c_t, c_before, c_after, c_bs, c_bs_after));
+   perform pg_temp.chk('cancel-release', 'logged: one audit row with the released allocations, the batch log records the archived place',
+    c_audit = 1 and c_log = c_bs, format('audit %s, batch log %s of %s', c_audit, c_log, c_bs));
+   perform pg_temp.chk('cancel-release', 'unit enrolments stay; a second release finds nothing (no second audit row)',
+    c_units_after = c_units and (c_again->>'allocations')::int = 0 and (c_again->>'batchPlaces')::int = 0, coalesce(c_again::text, 'null'));
+   perform pg_temp.chk('cancel-release', 'the release is not callable from the browser',
+    not has_function_privilege('authenticated', 'public.qualification_release_places(uuid, text)', 'execute'));
+   perform pg_temp.chk('cancel-release', 'rolled back: ev keeps its places for the later checks',
+    (select count(*) from public.batch_allocations where enrolment_id = ev and allocation_status in ('active', 'suspended')) = c_before);
+  exception when others then perform pg_temp.chk('cancel-release', 'scenario ran', false, sqlerrm);
+  end;
   begin perform public.intake_enrol_student(gv, sv, null, null); t := 'accepted'; exception when unique_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'a student already in an intake is refused', t = 'refused', t);
   -- ENROL-PICK-BATCH (20261205130000): the admin picks the Regular and PreReq batch (all of the side's batches, with seats, next 3 units and week);

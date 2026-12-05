@@ -11,6 +11,8 @@ import MasterTimetableTab from "./MasterTimetableTab";
 import MasterClassesSection from "./MasterClassesSection";
 import { VoeTab } from "./VoeCalendarEditor";
 import { DailyTimetableTab } from "./CourseWeeklyTimetable";
+import AxcelerateCalendarImport from "@/components/axcelerate/AxcelerateCalendarImport";
+import { useImportAllowed } from "@/lib/axcelerateImport";
 
 /**
  * LMS › Master calendar and LMS › Weekly calendar (owner 2026-11-28: "separate screens under Courses in the main menu, not inside the
@@ -31,6 +33,9 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
   const [loads, setLoads] = useState<Record<string, StudyLoad> | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [unfinished, setUnfinished] = useState<RtoCourse[]>([]);
+  // MASTER-CALENDAR-IMPORT-LINK (owner, 2026-12-05: "put the link on the master pages: import"): the aXcelerate calendar import, on this page.
+  const axAllowed = useImportAllowed();
+  const [axOpen, setAxOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -78,7 +83,18 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" | "wee
           : kind === "classes" ? "Each course's CoE and VoE Regular batch week: kind, room, trainer and times for every day, booked together."
           : "The course's week of sessions: any sessions on any day, each with its own times, kind, room and trainer. Only the week's hours count (CoE 20 h a week, VoE 40 h at most); there is no limit on hours a day. Every unit of the master calendar is laid out from it."}</p>
       </div>
+      {/* // rule-policy: technical master-calendar-import-link 2026-12-05 owner (MASTER-CALENDAR-IMPORT-LINK): the aXcelerate calendar import on the master page; layout only, no configurable value. */}
+      {kind === "master" && axAllowed ? <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setAxOpen((v) => !v)} aria-expanded={axOpen} data-testid="master-axcelerate-import"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-primary-50 px-3 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-100">
+          <i className="ri-download-cloud-2-line" aria-hidden="true" />Import from aXcelerate</button>
+        <Link to="/admin/integrations/axcelerate" className="text-sm font-medium text-primary-700 hover:underline">Import centre</Link>
+      </div> : null}
     </header>
+    {/* // rule-policy: technical master-calendar-import-link 2026-12-05 owner (MASTER-CALENDAR-IMPORT-LINK): the aXcelerate calendar import on the master page; layout only, no configurable value. */}
+    {kind === "master" && axAllowed && axOpen ? <section className="rounded-2xl border border-primary-200 bg-white p-1 text-sm shadow-sm">
+      <AxcelerateCalendarImport onDone={() => setReloadKey((k) => k + 1)} />
+    </section> : null}
     <section className="flex flex-wrap items-end gap-3 rounded-2xl border border-background-200 bg-background-50 p-4 shadow-sm">
       <label className="min-w-72 flex-1 text-sm font-medium text-foreground-800">Course
         <SearchableSelect aria-label="Course" value={courseId} disabled={!courses?.length}

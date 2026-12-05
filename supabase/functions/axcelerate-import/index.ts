@@ -7,6 +7,7 @@
 //             students?: {scope: 'one', contactId} | {scope: 'all', changedOnly}}             -> starts a run and works on it
 //   search_students / search_agents {query}                                            -> up to 20 aXcelerate contacts (read only)
 //   search_courses {query}                                                             -> up to 20 aXcelerate courses (read only)
+//   catalogue {}                                                                       -> every aXcelerate course and delivery location (read only)
 //   start ... courses: {courseId} (one course with its classes) | agents: {contactId} (one agent)
 //   continue {runId}                                                                  -> works on a running run (the page calls it until done)
 //   retry    {runId}                                                                  -> a new run for the same entities as a failed / cancelled one
@@ -115,6 +116,19 @@ Deno.serve(async (req: Request) => {
       const results = rows.map((r) => ({ courseId: str(r, 'ID'), code: str(r, 'CODE'), name: str(r, 'NAME') }))
         .filter((r) => r.courseId && `${r.code} ${r.name}`.toLowerCase().includes(query)).slice(0, 20);
       return json({ ok: true, results });
+    }
+
+    if (action === 'catalogue') {
+      // AXCELERATE-SETUP-STEPS: every aXcelerate course (code, name) and delivery location (id, name), so the Import centre shows
+      // "X of Y in" and every course with its own import. Read only.
+      const rows = await client.getAll('/courses', ALL_COURSES).catch(() => null);
+      if (!rows) return json({ error: 'aXcelerate could not be read. Check the connection.' }, 502);
+      const str = (r: Record<string, unknown>, k: string) => (r[k] === null || r[k] === undefined ? '' : String(r[k]).trim());
+      // The campus id as the import links it (ID, else CONTACTID).
+      const locations = await client.getAll('/course/deliveryLocations', {})
+        .then((r) => r.map((l) => ({ id: str(l, 'ID') || str(l, 'CONTACTID'), name: str(l, 'NAME') })).filter((l) => l.id)).catch(() => null);
+      const courses = rows.map((r) => ({ courseId: str(r, 'ID'), code: str(r, 'CODE'), name: str(r, 'NAME') })).filter((r) => r.courseId);
+      return json({ ok: true, courses, locations });
     }
 
     if (action === 'search_students' || action === 'search_agents') {

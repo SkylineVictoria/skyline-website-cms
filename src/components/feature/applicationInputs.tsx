@@ -3,6 +3,7 @@ import { hasForbiddenUsiCharacter, normalizeUsi, validateUsi } from "../../../su
 import { COUNTRY_CODE_MESSAGE, DEFAULT_PHONE_COUNTRY, PHONE_PLACEHOLDER, formatPhone, normalizePhone, phoneCountries, phoneCountry, phoneProblem, type CountryCode, type PhoneKind } from "../../../supabase/functions/_shared/validation/phone";
 import { baseFieldClass } from "./applicationFieldHelpers";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { getCountryCallingCode, validatePhoneNumberLength } from "libphonenumber-js/max";
 
 const OLDEST_YEAR = 1960;
 const lockedClass = " bg-background-100 text-foreground-600";
@@ -103,6 +104,31 @@ function countryList() {
 // rule-policy: technical phone-au-no-zero 2026-12-06 owner (PHONE-AU-NO-ZERO): display only; the number is stored in E.164 as before. No configurable value.
 const shownPhone = (value: string) => formatPhone(value).replace(/^0(?=\d)/, "");
 
+
+// PHONE-AU-9 (owner, 2026-12-06: "aus has 9 digits ... allow validation for 9 only"): an Australian number is 9 digits after +61
+// (a typed leading 0 is the trunk 0, not counted); other countries stop at their own longest length (libphonenumber).
+// rule-policy: technical phone-au-9 2026-12-06 owner (PHONE-AU-9): Australia's 9-digit numbers and each country's own longest length; no configurable value.
+const AU_DIGITS = 9;
+const longest = new Map<CountryCode, number>();
+function maxDigits(c: CountryCode): number {
+  if (c === DEFAULT_PHONE_COUNTRY) return AU_DIGITS;
+  let n = longest.get(c);
+  if (n === undefined) {
+    n = 17 - getCountryCallingCode(c).length;
+    while (n > 4 && validatePhoneNumberLength("9".repeat(n), c) === "TOO_LONG") n -= 1;
+    longest.set(c, n);
+  }
+  return n;
+}
+/** Digits of the number after its country code (a leading trunk 0 left out). */
+function nationalDigits(typed: string, c: CountryCode): string {
+  const t = typed.trim();
+  const all = t.replace(/\D/g, "");
+  if (/^(\+|00)/.test(t)) return all.replace(/^00/, "").slice(getCountryCallingCode(c).length);
+  return all.replace(/^0/, "");
+}
+const AU_LENGTH_MESSAGE = "Australian numbers have 9 digits after +61, e.g. 412 345 678.";
+
 export function PhoneInput({ id, name, value, locked, required, placeholder = PHONE_PLACEHOLDER, onValueChange, invalid, kind = "any", onChange, testId }: { id: string; name: string; value?: string; locked?: boolean; required?: boolean; placeholder?: string;
   /** Controlled forms (the F04 wizard): the E.164 value after every edit ("" when blank or invalid). */ onValueChange?: (e164: string) => void; /** An error the form shows itself. */ invalid?: boolean;
   /** "mobile" refuses landlines and 1300 / 1800 / 13 numbers (anything that has to receive a text). */ kind?: PhoneKind;
@@ -116,6 +142,7 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
   const countries = useMemo(() => countryList(), []);
   /** The message for a number as read for the picked country. */
   const problemFor = (typed: string, c: CountryCode) => {
+    if (c === DEFAULT_PHONE_COUNTRY && typed.trim() && nationalDigits(typed, c).length !== AU_DIGITS) return AU_LENGTH_MESSAGE;
     const p = phoneProblem(typed, kind, c);
     const picked = countries.find((x) => x.code === c);
     // rule-policy: technical phone-country 2026-12-06 owner (PHONE-COUNTRY): the picked country's number checked by libphonenumber; message only, no configurable value.
@@ -176,7 +203,7 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
   // (E.164), so more are refused as typed; the message shows while typing once the number is long enough to judge, not only on leaving.
   // rule-policy: technical phone-live-check 2026-12-06 owner (PHONE-LIVE-CHECK): E.164's 15-digit limit and when the message shows; no configurable value.
   const digits = text.replace(/\D/g, "").length;
-  const shown = touched || digits >= 9 ? message : "";
+  const shown = touched || digits >= Math.min(9, maxDigits(country)) ? message : "";
   const pickedCountry = countries.find((x) => x.code === country);
   return (
     <>
@@ -202,7 +229,14 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
         placeholder={country === DEFAULT_PHONE_COUNTRY ? placeholder.replace(/^0(?=\d)/, "") : "Phone number"}
         aria-invalid={shown || invalid ? true : undefined}
         aria-describedby={shown ? `${id}-error` : undefined}
-        onChange={(event) => { const typed = event.target.value; if (typed.replace(/\D/g, "").length > 15) return; commit(typed); }}
+        onChange={(event) => {
+          const typed = event.target.value;
+          if (typed.replace(/\D/g, "").length > 15) return;
+          const found = phoneCountry(typed);
+          const c = found && getCountryCallingCode(found) === getCountryCallingCode(country) ? country : found ?? country;
+          if (nationalDigits(typed, c).length > maxDigits(c)) return;
+          commit(typed);
+        }}
         onBlur={() => {
           setTouched(true);
           if (text.trim() && !problemFor(text, phoneCountry(text) ?? country)) setText(shownPhone(normalizePhone(text, phoneCountry(text) ?? country) ?? text));

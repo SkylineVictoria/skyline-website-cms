@@ -253,3 +253,32 @@ export const myHours = (from: string, to: string) => rpc<TrainerHoursRow>("hr_my
 export const addShift = (profileId: string, date: string, punchIn: string | null, punchOut: string, reason: string) =>
   // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   rpc<TrainerHoursDetail>("hr_admin_add_shift", { p_profile: profileId, p_date: date, p_in: punchIn, p_out: punchOut, p_reason: reason }, "The punch could not be added.");
+
+/* ------------------------------------------------------------------ Xero Payroll AU link (XERO-LINK) */
+export interface XeroLinkState {
+  connection: { id: string; status: string; updatedAt: string } | null;
+  tenantName: string | null; earningsRateId: string | null; payrollCalendarId: string | null; syncedAt: string | null;
+  rates: { id: string; name: string; type: string; rateType: string }[];
+  calendars: { id: string; name: string; type: string; startDate: string | null; paymentDate: string | null }[];
+  employees: { id: string; name: string; email: string; status: string }[];
+  staff: { profileId: string; name: string; email: string; xeroEmployeeId: string | null }[];
+  // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
+  pushes: { id: string; from: string; to: string; status: "sent" | "partial" | "failed"; source: string | null; timesheets: number; result: Record<string, unknown>; at: string }[];
+}
+export interface XeroHours { from: string; to: string; source: string | null; sourceLabel: string; rows: { profileId: string; xeroEmployeeId: string | null; name: string; days: { date: string; hours: number }[] }[] }
+export const xeroLinkState = () => rpc<XeroLinkState>("hr_xero_state", undefined, "The Xero link could not be loaded.");
+export const xeroMap = (profileId: string, xeroEmployeeId: string | null) => rpc<XeroLinkState>("hr_xero_map", { p_profile: profileId, p_xero_employee_id: xeroEmployeeId }, "The match could not be saved.");
+export const xeroSettingsSave = (s: { earningsRateId: string | null; payrollCalendarId: string | null }) => rpc<XeroLinkState>("hr_xero_settings_save", { p_settings: s }, "The Xero settings could not be saved.");
+// rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
+export const xeroHours = (from: string, to: string) => rpc<XeroHours>("hr_xero_hours", { p_from: from, p_to: to }, "The hours could not be loaded.");
+/** xero-push: 'sync' reads employees / pay items / calendars from Xero; 'push' sends the period's hours as DRAFT timesheets. */
+export async function xeroCall<T = Record<string, unknown>>(body: { action: "sync" } | { action: "push"; from: string; to: string }): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("xero-push", { body });
+  if (error) {
+    let message = error.message;
+    const context = (error as { context?: unknown }).context;
+    if (context instanceof Response) { try { const parsed = (await context.clone().json()) as { error?: string; details?: string[] }; if (parsed?.error) message = [parsed.error, ...(parsed.details ?? [])].join(" "); } catch { /* keep the generic message */ } }
+    throw new Error(message || "Xero could not be reached.");
+  }
+  return data as T;
+}

@@ -172,7 +172,11 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
     ownChange.current = false;
   };
 
-  const shown = touched ? message : "";
+  // PHONE-LIVE-CHECK (owner, 2026-12-06: a 17-digit emergency number showed no error while typing): no number has more than 15 digits
+  // (E.164), so more are refused as typed; the message shows while typing once the number is long enough to judge, not only on leaving.
+  // rule-policy: technical phone-live-check 2026-12-06 owner (PHONE-LIVE-CHECK): E.164's 15-digit limit and when the message shows; no configurable value.
+  const digits = text.replace(/\D/g, "").length;
+  const shown = touched || digits >= 9 ? message : "";
   const pickedCountry = countries.find((x) => x.code === country);
   return (
     <>
@@ -198,7 +202,7 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
         placeholder={country === DEFAULT_PHONE_COUNTRY ? placeholder.replace(/^0(?=\d)/, "") : "Phone number"}
         aria-invalid={shown || invalid ? true : undefined}
         aria-describedby={shown ? `${id}-error` : undefined}
-        onChange={(event) => commit(event.target.value)}
+        onChange={(event) => { const typed = event.target.value; if (typed.replace(/\D/g, "").length > 15) return; commit(typed); }}
         onBlur={() => {
           setTouched(true);
           if (text.trim() && !problemFor(text, phoneCountry(text) ?? country)) setText(shownPhone(normalizePhone(text, phoneCountry(text) ?? country) ?? text));

@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-06
+- PHONE-LIVE-CHECK (frontend): PhoneInput (wizard emergency contact, profile phones) refuses more than 15 digits as typed (E.164 limit) and shows the country message while typing once 9+ digits are entered, not only on leaving the field. Checks: type-check, lint, build, 11/11 offline tests, business rules PASS; browser harness: 17 digits stop at 15 with the error shown, 412345678 valid with no error. SQL suites NOT RUN (no DB change).
 
 - PHONE-COUNTRY + PHONE-AU-NO-ZERO (owner): every phone field (PhoneInput) gets a country picker (flag + dial code, Australia first); a number without its code is checked as the picked country's (libphonenumber), one typed with + / 00 sets the country; Australian numbers are shown without the trunk 0 (412 345 678). Student profile edit: mobile, phone and emergency contact phone use the field and are checked before Save (were free text). Stored E.164 as before (<= 16 chars, inside AVETMISS's 20). Shared phone.ts gains phoneCountry / phoneCountries (Edge Functions not redeployed: nothing they call changed). Frontend only. Checks: type-check, lint, build, business rules, AVETMISS, offline tests, deno check (all functions, --node-modules-dir=none) PASS; browser harness PASS; lab wizard e2e NOT RUN (no Docker).
 

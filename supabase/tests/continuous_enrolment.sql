@@ -668,6 +668,17 @@ begin
    perform pg_temp.chk('enrol-pick-batch', 'a second whole Regular batch for the same Qualification is refused', t like '%one Regular batch at a time%', t);
    t := null; begin perform public.batch_set_active(rv2, false); exception when others then t := sqlerrm; end;
    perform pg_temp.chk('enrol-pick-batch', 'a batch with a student cannot be disabled', t like '%Students are in this batch%', t);
+   -- BATCH-DEACTIVATE (20261206040000): deactivating with a reason removes the students (nothing deleted), then puts the batch on hold
+   t := null; begin perform public.batch_deactivate(rv2, ' '); exception when others then t := sqlerrm; end;
+   perform pg_temp.chk('batch-deactivate', 'deactivating a batch with students needs a reason', t like '%Give a reason%', t);
+   r2 := public.batch_deactivate(rv2, 'ZZ test deactivate');
+   perform pg_temp.chk('batch-deactivate', 'the batch is on hold and its student was removed: batch row closed with the reason, home batch cleared, allocations released',
+    not (select is_active from public.intake_batches where id = rv2) and (r2->>'removed')::integer >= 1
+    and not exists (select 1 from public.batch_students s where s.batch_id = rv2 and s.archived_at is null)
+    and exists (select 1 from public.batch_students s where s.batch_id = rv2 and s.enrolment_id = ep and s.archive_reason like 'Batch deactivated: ZZ test deactivate%')
+    and (select home_cohort_id from public.intake_enrolments where id = ep) is distinct from rv2
+    and not exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id
+                     where u.batch_id = rv2 and u.end_date >= current_date and a.allocation_status in ('active', 'suspended')), r2::text);
   exception when others then perform pg_temp.chk('enrol-pick-batch', 'scenario ran', false, sqlerrm);
   end;
   update public.cms_users set rto_manager = false where id = 'zz-ce-admin';

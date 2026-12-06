@@ -6,6 +6,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-06
 
+- BATCH-CHANGE-STUDENT + ASSIGN-NEW-BATCH (owner): batch Students tab › Change batch moves a student to another active Regular / PreReq / Catch-up batch of the same course and calendar, with a reason (units still to come move, same cycle first; finished units and results stay); migration 20261206060000 (batch_change_options, batch_change_student) applied to hosted with its history row after a rolled-back probe (8 units moved, home batch followed, same batch refused). Assign batch popup gets + New CoE / VoE batch (the New batch window over the popup). Highest hosted and local migration 20261206060000. Checks: type-check, lint, build, business rules, AVETMISS, offline tests PASS; lab SQL suites NOT RUN (no Docker); live admin click-through NOT RUN.
+
 - BATCH-TOUCH-DRAG (owner): New batch › Its own calendar opens its unit calendar right under the choice (was at the bottom, below the class times); phone cards get a hold-and-slide handle to reorder units (pointer events; HTML drag does not work on touch), dates worked out again. Frontend only, no migration; highest hosted and local migration 20261206050000. Checks: type-check, lint, build, business rules, AVETMISS, offline tests PASS; phone-size touch drag on mocked data PASS; live admin test NOT RUN.
 
 ### COE-WEEK-ONE-SET + BATCH-OWN-CALENDAR (owner: "admin can't allow more than 20 h for a CoE batch at all; remove all which is wrong"; "small calendar icon on the batch card"; "custom calendar greyed out: let the admin fix the unit-wise schedule, same view as the master")

@@ -130,6 +130,16 @@ export default function CohortsPage() {
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
     setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setDraft([]); setPWeek(null); setPProblems([]); setPSeats("10"); setNewBatch(x);
   };
+  // ASSIGN-NEW-BATCH (owner, 2026-12-06: "inside the Assign batch popup allow adding a new batch, so the user doesn't jump screens"): the
+  // New batch window for a course's CoE / VoE side, opened from the batch list or over the Assign batch popup.
+  const newBatchFor = (courseId: string, code: string, cal: "coe" | "voe"): NewBatch | null => {
+    const g = cohortGroups.find((x) => x.courseId === courseId && x.calendar === cal);
+    if (!g) return null;
+    const of = (t: CohortType) => rows.find((r) => r.id === g.batches[t]);
+    const catchUps = (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).filter((id) => rows.some((r) => r.id === id)).length;
+    return { g, code, cal, canRegular: !of("regular"), showPre: !!hasPrereq[courseId], canPre: !of("prerequisite"), catchUps,
+      regularId: of("regular")?.id, prereqId: of("prerequisite")?.id, end: of("regular")?.end ?? null, parallelCount: (g.parallels ?? []).length };
+  };
   /** The batch of that type the step just made in the intake side gets the typed name. */
   const nameNew = async (group: string, type: string, name: string) => {
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
@@ -879,6 +889,27 @@ export default function CohortsPage() {
       </div> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
       {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
+      {(() => {
+        const code = courses.find((c) => c.id === assignFor)?.code ?? "";
+        // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
+        const list = assignFor ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(assignFor)) : [];
+        return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-3xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
+          {canManage && assignFor ? (() => {
+            const sides = (["coe", "voe"] as const).filter((cal) => cohortGroups.some((x) => x.courseId === assignFor && x.calendar === cal));
+            // rule-policy: technical assign-new-batch 2026-12-06 owner (ASSIGN-NEW-BATCH): a new batch made from the Assign batch popup; the server checks it. No configurable value.
+            return sides.length ? <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-xs" data-testid="assign-new-batch">
+              <span className="text-primary-900">Need another batch (for example, the first one is full)? Make it here, then assign the students.</span>
+              <span className="flex gap-1.5">{sides.map((cal) => <button key={cal} type="button" onClick={() => { const x = newBatchFor(assignFor, code, cal); if (x) openNewBatch(x); }}
+                className="rounded-md border border-primary-300 bg-white px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100" data-testid={`assign-new-batch-${cal}`}>
+                <i className="ri-add-line mr-0.5" aria-hidden="true" />New {cal === "coe" ? "CoE" : "VoE"} batch</button>)}</span>
+            </div> : null;
+          })() : null}
+          {assignError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{assignError}</p> : null}
+          {/* // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): Assign batch from the popup; no configurable value. */}
+          {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts}
+            onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
+        </Modal>;
+      })()}
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
         title={creating?.type === "regular" ? `New cohort${(() => { const code = courses.find((x) => x.id === creating.course)?.code; return code ? ` · ${code}` : ""; })()}` : creating?.assign ? `Catch-up for ${creating.assign.student} · ${creating.assign.code}` : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
@@ -985,17 +1016,6 @@ export default function CohortsPage() {
         </div>;
       })()}
       {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
-      {(() => {
-        const code = courses.find((c) => c.id === assignFor)?.code ?? "";
-        // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
-        const list = assignFor ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(assignFor)) : [];
-        return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-3xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
-          {assignError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{assignError}</p> : null}
-          {/* // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): Assign batch from the popup; no configurable value. */}
-          {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts}
-            onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
-        </Modal>;
-      })()}
       <Modal open={!!newBatch} width={isParallel ? "max-w-4xl" : "max-w-md"} onClose={() => { if (!nb.busy) setNewBatch(null); }} title={newBatch ? `New batch · ${newBatch.code} ${newBatch.cal === "coe" ? "CoE" : "VoE"}` : ""}>
         {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
         {newBatch ? <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void createBatch(); }}>
@@ -1180,6 +1200,64 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
     })}</ul>
     {fill ? <EnrolInBatch studentId={fill.studentId} open onClose={() => { setFill(null); void onEnrolled(""); }} onDone={() => undefined} /> : null}
   </section>;
+}
+
+// BATCH-CHANGE-STUDENT (owner, 2026-12-06: "allow admin to change his regular, prereq and catch-up batch in case the student wants custom timing,
+// anytime"): the other active batches of the same kind, course and calendar, with their class times and seats; a reason is required. The
+// units still to come move to the new batch; finished units and results stay.
+interface ChangeOption { id: string; name: string; type: string; ownCalendar: boolean; filled: number; allowed: number | null; start: string | null; end: string | null; week: string | null }
+function ChangeBatch({ from, student, onClose, onDone }: { from: Cohort; student: { enrolmentId: string; name: string }; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+  const [opts, setOpts] = useState<ChangeOption[] | null>(null);
+  const [pick, setPick] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    void supabase.rpc("batch_change_options", { p_batch: from.id }).then(({ data, error: e }) => {
+      if (e) { setError(e.message); setOpts([]); return; }
+      setOpts((data ?? []) as ChangeOption[]);
+    });
+  }, [from.id]);
+  const kind = from.type === "regular" ? "Regular" : from.type === "prerequisite" ? "PreReq" : "Catch-up";
+  const save = async () => {
+    if (!pick || !reason.trim() || busy) return;
+    setBusy(true); setError("");
+    // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): the student's batch changed to another of the same kind, with a reason; the server checks it.
+    const { data, error: e } = await supabase.rpc("batch_change_student", { p_enrolment: student.enrolmentId, p_from: from.id, p_to: pick, p_reason: reason.trim() });
+    setBusy(false);
+    if (e) { setError(e.message); return; }
+    const r = data as { to: string; units: number };
+    await onDone(`${student.name} moved to ${r.to}: ${r.units} unit${r.units === 1 ? "" : "s"} still to come moved with them.`);
+  };
+  return <Modal open width="max-w-lg" onClose={() => { if (!busy) onClose(); }} title={`Change ${kind} batch · ${student.name}`}>
+      {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): what moves and what stays; the server checks it. No configurable value. */}
+    <form className="space-y-3 text-sm" data-testid="batch-change-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <p className="text-foreground-700">Now in <b>{from.name}</b>. Pick another {kind} batch of {from.courseCode ?? "this course"} {from.calendar ? from.calendar.toUpperCase() : ""}: the units still to come move with the student; finished units and results stay.</p>
+      {!opts ? <LoadingState variant="panel" rows={3} label="Loading the batches" /> : !opts.length ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">
+        There is no other active {kind} batch for this course and calendar. Make one with <b>+ Batch</b> (Another {kind} batch, its own times), then change the batch here.</p>
+        : <fieldset className="space-y-1.5"><legend className="mb-1 font-semibold text-foreground-900">New batch</legend>
+          {opts.map((o) => {
+            const full = o.allowed !== null && o.filled >= o.allowed;
+            return <label key={o.id} className={`flex items-start gap-2 rounded-lg border p-2 ${pick === o.id ? "border-primary-400 bg-primary-50" : "border-background-200"} ${full ? "opacity-60" : "cursor-pointer"}`}>
+              <input type="radio" name="change-batch" className="mt-1" disabled={busy || full} checked={pick === o.id} onChange={() => setPick(o.id)} />
+              <span className="min-w-0"><b>{o.name}</b>{o.ownCalendar ? <span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-px text-2xs font-semibold">Own calendar</span> : null}
+                <span className="block text-xs text-foreground-600">{o.week ?? "The intake's class times"}{o.start ? ` · ${fmt(o.start)} – ${fmt(o.end)}` : ""}</span>
+                {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}
+                <span className={`block text-xs ${full ? "font-semibold text-red-700" : "text-foreground-500"}`}>{o.filled} of {o.allowed ?? "—"} seats taken{full ? " · full" : ""}</span></span>
+            </label>;
+          })}</fieldset>}
+      <label className="block font-semibold text-foreground-900" htmlFor="change-batch-reason">Reason (kept with the student's history)</label>
+      {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}
+      <textarea id="change-batch-reason" rows={2} maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder="For example: the student asked for evening classes"
+        className="w-full rounded-md border border-background-300 px-3 py-2" />
+      {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-red-700">{error}</p> : null}
+      <div className="flex justify-end gap-2">
+        <button type="button" disabled={busy} onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 font-semibold">Cancel</button>
+        <button type="submit" disabled={busy || !pick || !reason.trim()} data-testid="batch-change-save"
+          className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : "Change batch"}</button>
+      </div>
+    </form>
+  </Modal>;
 }
 
 function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated, onCancel }: { type: CohortType; initialCourse?: string; group?: CohortGroup; assign?: AssignTarget; batchId?: string; onCreated: (label: string) => void; onCancel: () => void }) {
@@ -1525,6 +1603,7 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
   const [editUnit, setEditUnit] = useState<string | null>(null);
   const [d, setD] = useState<Detail | null>(null);
   const [add, setAdd] = useState<{ enrolment: string; role: "home" | "add_on" | "guest"; unit: string; reason: string } | null>(null);
+  const [changeFor, setChangeFor] = useState<{ enrolmentId: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -1632,11 +1711,18 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
           {d.students.map((s) => <li key={s.enrolmentId} className="flex items-center justify-between gap-3 px-3 py-2">
             <span><span className="font-semibold text-foreground-900">{s.name}</span>
               <span className="ml-2 text-xs text-foreground-500">{s.role === "home" ? "Home cohort" : `${s.role === "add_on" ? "Add-on" : "Guest"}${s.unitId ? ` · ${d.units.find((u) => u.unitId === s.unitId)?.code ?? ""}` : ""}`}</span></span>
-            {canManage ? <button disabled={busy} className="text-xs font-semibold text-red-700 hover:underline"
-              onClick={() => { if (window.confirm(`Take ${s.name} out of this cohort? Their places in units that have not finished are released.`)) void run(`${s.name} removed from the cohort.`, () => supabase.rpc("cohort_remove_member", { p_cohort: cohort.id, p_enrolment: s.enrolmentId, p_reason: "Removed by staff" })); }}>Remove</button> : null}
+            {canManage ? <span className="flex shrink-0 items-center gap-3">
+            {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): the student's batch changed to another of the same kind, with a reason; the server checks it. */}
+            <button type="button" disabled={busy} className="text-xs font-semibold text-primary-700 hover:underline" data-testid="batch-change-open"
+              onClick={() => setChangeFor({ enrolmentId: s.enrolmentId, name: s.name })}>Change batch</button>
+            <button disabled={busy} className="text-xs font-semibold text-red-700 hover:underline"
+              /* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): remove kept beside Change batch; no configurable value. */
+              onClick={() => { if (window.confirm(`Take ${s.name} out of this cohort? Their places in units that have not finished are released.`)) void run(`${s.name} removed from the cohort.`, () => supabase.rpc("cohort_remove_member", { p_cohort: cohort.id, p_enrolment: s.enrolmentId, p_reason: "Removed by staff" })); }}>Remove</button></span> : null}
           </li>)}
           {!d.students.length ? <li className="px-3 py-4 text-center text-sm text-foreground-500">No students in this batch yet.</li> : null}
         </ul>
+        {changeFor ? <ChangeBatch from={cohort} student={changeFor} onClose={() => setChangeFor(null)}
+          onDone={async (m) => { setChangeFor(null); setNotice(m); await load(); await onChanged(); }} /> : null}
         {canManage && cohort.type === "catch_up" && needs.length ? <section className="rounded-lg border border-amber-200 bg-amber-50 p-3" aria-label="Waiting for a catch-up">
           <p className="text-sm font-semibold text-amber-900">Waiting for a catch-up ({needs.length})</p>
           <ul className="mt-1 space-y-1">{needs.map((n) => {

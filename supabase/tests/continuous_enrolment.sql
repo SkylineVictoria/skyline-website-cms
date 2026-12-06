@@ -965,6 +965,17 @@ begin
    perform pg_temp.chk('catch-up-delivery', 'leave: the trainer''s classes on the leave days are listed to reschedule first',
     exists (select 1 from jsonb_array_elements(hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)) x where (x->>'id')::uuid = c3)
     and jsonb_array_length(hr.leave_trainer_classes(v_tr, v_today + 10, v_today + 11)) = 0, hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)::text);
+   -- RESCHEDULE-BOARD (owner 2026-12-06): the Reschedule classes page lists the class (admins every class, a trainer their own); not for anonymous callers
+   r := public.class_reschedule_board(14);
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board: the coming class is listed with a Reschedule action',
+    exists (select 1 from jsonb_array_elements(coalesce(r->'needs', '[]') || coalesce(r->'upcoming', '[]')) x where (x->>'id')::uuid = c3), r::text);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+   r := public.class_reschedule_board(14);
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board: the trainer sees their own class and may reschedule it',
+    not (r->>'admin')::boolean and public.class_reschedule_can(c3)
+    and exists (select 1 from jsonb_array_elements(coalesce(r->'needs', '[]') || coalesce(r->'upcoming', '[]')) x where (x->>'id')::uuid = c3), r::text);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board is refused to anonymous callers', not has_function_privilege('anon', 'public.class_reschedule_board(integer)', 'execute'));
    -- ENROLMENT-UNIT-STATUS (owner 2026-12-02): the Qualification / Enrolment unit row shows assessment, days delivered and AVETMISS
    r := public.enrolment_unit_status(ed)->bq;
    perform pg_temp.chk('catch-up-delivery', 'enrolment unit status: assessment, days delivered (not while deferred), AVETMISS code and label',

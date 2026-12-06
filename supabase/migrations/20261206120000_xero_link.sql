@@ -60,6 +60,7 @@ select public.admin_view_attach('hr.xero_pushes');
 create table if not exists hr.xero_employee_links (
   profile_id uuid primary key references hr.staff_profiles(id) on delete cascade,
   xero_employee_id text not null unique check (char_length(xero_employee_id) between 1 and 80),
+  -- rule-policy: technical hr.xero_employee_links.matched_by 2026-12-06 owner (XERO-LINK): how a match was made (manual, e-mail, pay record); a fixed label, no configurable value.
   matched_by text not null default 'manual' check (matched_by in ('manual', 'email', 'pay_record')),
   updated_by uuid, updated_at timestamptz not null default now()
 );

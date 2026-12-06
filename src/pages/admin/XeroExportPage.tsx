@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AdminError, AdminLoading, Badge, Button, Card, ConfirmDialog, PageHeader } from "@/pages/admin/components/ui";
 import PeriodPicker from "@/pages/admin/components/hrms/PeriodPicker";
+import XeroLinkPanel from "@/pages/admin/components/hrms/XeroLinkPanel";
 import { STAFF_TIMESHEETS_PATH, staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
 import { downloadText, myTeam, xeroExport, xeroExports, xeroReadiness, type MyTeam, type XeroExport, type XeroReadiness } from "@/lib/hrmsApi";
 import { PERIOD_STATUS_LABEL, fmtDate, fmtDateTime, fmtRange, hoursLabel } from "@/lib/hrTime";
@@ -60,6 +61,9 @@ export default function XeroExportPage() {
   return (
     <div>
       <PageHeader breadcrumb="HRMS" title="Xero export" description="Approved hours, leave and public holidays per pay period for Xero Payroll AU (pay items Ordinary, Overtime, Public Holiday and each leave type, one line per employee per day). Payroll itself is calculated in Xero." />
+      <XeroLinkPanel />
+      {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
+      <h2 className="mb-2 font-heading text-base font-bold text-foreground-950">CSV export (approved timesheets)</h2>
       {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="xero-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="xero-notice">{notice}</p> : null}
       {team.schedules.length ? (

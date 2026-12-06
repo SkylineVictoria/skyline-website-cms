@@ -305,7 +305,7 @@ export function StaffBookingsPage() {
   return <div className="mx-auto max-w-6xl"><BookingsHub /></div>;
 }
 
-/** Cohort / Intake for a trainer: only the batches they teach (scoped in the database); each unit's class days with Class done. */
+/** Cohort / Intake for a trainer: only the batches they teach (scoped in the database); each unit's class days with Reschedule. */
 export function StaffCohortsPage() {
   // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
   return <HoursDeliveredPage view={{ title: "Cohorts", eyebrow: "Staff Portal",

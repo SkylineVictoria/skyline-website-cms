@@ -2,7 +2,7 @@
 // Built on libphonenumber-js (full metadata, so number types are known). Stored values are E.164 ("+61451957542").
 // Australian numbers are shown nationally ("0451 957 542", "02 9876 5432", "1300 123 456", "13 14 50"); every other
 // country internationally ("+91 98765 43210"). A leading 0 and +61 never appear together: "+61 0451 ..." loses the 0.
-import { parsePhoneNumberFromString, type CountryCode, type PhoneNumber } from "libphonenumber-js/max";
+import { getCountries, getCountryCallingCode, parsePhoneNumberFromString, type CountryCode, type PhoneNumber } from "libphonenumber-js/max";
 
 export type { CountryCode };
 
@@ -125,4 +125,19 @@ export function auMobileNational(input: unknown): string | null {
   const parsed = parse(input, DEFAULT_PHONE_COUNTRY);
   if (!parsed || parsed.country !== "AU" || parsed.getType() !== "MOBILE") return null;
   return `0${parsed.nationalNumber}`;
+}
+
+// PHONE-COUNTRY (owner, 2026-12-06: "put proper country-wise phone number"): the phone field's country picker. A number typed without
+// its code is read and checked as the picked country's; one typed with + / 00 sets the country itself. Stored as E.164 as before
+// (at most 16 characters, inside AVETMISS's 20-character telephone fields).
+/** The country of a number written with its country code ("+91 98765 43210" -> "IN"), or null. */
+export function phoneCountry(input: unknown): CountryCode | null {
+  const text = String(input ?? "").trim();
+  if (!/^(\+|00)/.test(text)) return null;
+  return parse(text, DEFAULT_PHONE_COUNTRY)?.country ?? null;
+}
+
+/** Every country with its calling code, for the picker. */
+export function phoneCountries(): { code: CountryCode; dial: string }[] {
+  return getCountries().map((code) => ({ code, dial: getCountryCallingCode(code) }));
 }

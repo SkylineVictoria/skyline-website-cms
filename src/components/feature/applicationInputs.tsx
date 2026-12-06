@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { hasForbiddenUsiCharacter, normalizeUsi, validateUsi } from "../../../supabase/functions/_shared/validation/identifiers";
-import { PHONE_PLACEHOLDER, formatPhone, normalizePhone, phoneProblem, type PhoneKind } from "../../../supabase/functions/_shared/validation/phone";
+import { COUNTRY_CODE_MESSAGE, DEFAULT_PHONE_COUNTRY, PHONE_PLACEHOLDER, formatPhone, normalizePhone, phoneCountries, phoneCountry, phoneProblem, type CountryCode, type PhoneKind } from "../../../supabase/functions/_shared/validation/phone";
 import { baseFieldClass } from "./applicationFieldHelpers";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
@@ -85,6 +85,24 @@ export function UsiInput({ id, name, value, locked, required, placeholder }: { i
  * re-checked or rewritten until it is edited.
  */
 // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
+// PHONE-COUNTRY (owner, 2026-12-06: "put proper country-wise phone number"): the picker's countries, Australia first, then by name.
+let COUNTRY_LIST: { code: CountryCode; dial: string; name: string; flag: string }[] | null = null;
+function countryList() {
+  if (COUNTRY_LIST) return COUNTRY_LIST;
+  let names: Intl.DisplayNames | null = null;
+  try { names = new Intl.DisplayNames(["en"], { type: "region" }); } catch { names = null; }
+  const flag = (code: string) => code.toUpperCase().replace(/./g, (c) => String.fromCodePoint(127397 + c.charCodeAt(0)));
+  COUNTRY_LIST = phoneCountries().map((c) => ({ ...c, name: names?.of(c.code) ?? c.code, flag: flag(c.code) }))
+    // rule-policy: technical phone-country 2026-12-06 owner (PHONE-COUNTRY): Australia first, then by name; no configurable value.
+    .sort((a, b) => (a.code === DEFAULT_PHONE_COUNTRY ? -1 : b.code === DEFAULT_PHONE_COUNTRY ? 1 : a.name.localeCompare(b.name)));
+  return COUNTRY_LIST;
+}
+
+// PHONE-AU-NO-ZERO (owner, 2026-12-06: "for Australia don't add 0 at the beginning"): the picker already shows +61, so an Australian number
+// is shown without its trunk 0 ("412 345 678", "2 9876 5432"); typing the 0 is still accepted. Other countries stay international.
+// rule-policy: technical phone-au-no-zero 2026-12-06 owner (PHONE-AU-NO-ZERO): display only; the number is stored in E.164 as before. No configurable value.
+const shownPhone = (value: string) => formatPhone(value).replace(/^0(?=\d)/, "");
+
 export function PhoneInput({ id, name, value, locked, required, placeholder = PHONE_PLACEHOLDER, onValueChange, invalid, kind = "any", onChange, testId }: { id: string; name: string; value?: string; locked?: boolean; required?: boolean; placeholder?: string;
   /** Controlled forms (the F04 wizard): the E.164 value after every edit ("" when blank or invalid). */ onValueChange?: (e164: string) => void; /** An error the form shows itself. */ invalid?: boolean;
   /** "mobile" refuses landlines and 1300 / 1800 / 13 numbers (anything that has to receive a text). */ kind?: PhoneKind;
@@ -92,7 +110,17 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
   testId?: string }) {
   const storedRef = useRef<HTMLInputElement>(null);
   const ownChange = useRef(false);
-  const [text, setText] = useState(() => formatPhone(value ?? ""));
+  const [text, setText] = useState(() => shownPhone(value ?? ""));
+  // rule-policy: technical phone-country 2026-12-06 owner (PHONE-COUNTRY): the picked country starts from the saved number, else Australia; no configurable value.
+  const [country, setCountry] = useState<CountryCode>(() => phoneCountry(normalizePhone(value ?? "") ?? value ?? "") ?? DEFAULT_PHONE_COUNTRY);
+  const countries = useMemo(() => countryList(), []);
+  /** The message for a number as read for the picked country. */
+  const problemFor = (typed: string, c: CountryCode) => {
+    const p = phoneProblem(typed, kind, c);
+    const picked = countries.find((x) => x.code === c);
+    // rule-policy: technical phone-country 2026-12-06 owner (PHONE-COUNTRY): the picked country's number checked by libphonenumber; message only, no configurable value.
+    return p === COUNTRY_CODE_MESSAGE && c !== DEFAULT_PHONE_COUNTRY && picked ? `Enter a valid ${kind === "mobile" ? "mobile" : "phone"} number for ${picked.name} (+${picked.dial}).` : p;
+  };
   const [message, setMessage] = useState("");
   const [touched, setTouched] = useState(false);
 
@@ -104,7 +132,7 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
     if (!stored) return;
     const follow = () => {
       if (ownChange.current) return;
-      setText(formatPhone(stored.value));
+      setText(shownPhone(stored.value));
       setMessage("");
     };
     stored.addEventListener("input", follow);
@@ -116,14 +144,21 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
     const stored = storedRef.current;
     if (!onChange || !stored || value === undefined || stored.value === value) return;
     stored.value = value;
-    setText(formatPhone(value));
+    setText(shownPhone(value));
     setMessage("");
   }, [value, onChange]);
 
-  const commit = (typed: string) => {
+  const commit = (typed: string, picked: CountryCode = country) => {
     setText(typed);
-    const e164 = normalizePhone(typed);
-    const problem = phoneProblem(typed, kind);
+    // a number typed with + / 00 sets the country itself
+    const found = phoneCountry(typed);
+    const dialOf = (x: CountryCode) => countries.find((k) => k.code === x)?.dial;
+    // the picked country stays when the typed code is its own (+44: GB and GG; +61: AU, CX, CC)
+    const own = found && dialOf(found) === dialOf(picked) ? picked : found;
+    const c = own ?? picked;
+    if (own && own !== country) setCountry(own);
+    const e164 = normalizePhone(typed, c);
+    const problem = problemFor(typed, c);
     setMessage(problem);
     const next = typed.trim() ? (e164 ?? typed.trim()) : "";
     onValueChange?.(problem || !e164 ? "" : e164);
@@ -138,8 +173,17 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
   };
 
   const shown = touched ? message : "";
+  const pickedCountry = countries.find((x) => x.code === country);
   return (
     <>
+      <div className="flex gap-1.5">
+      {/* // rule-policy: technical phone-country 2026-12-06 owner (PHONE-COUNTRY): the number's country; libphonenumber checks it. No configurable value. */}
+      <select aria-label="Country code" value={country} disabled={locked} data-testid={testId ? `${testId}-country` : undefined}
+        title={pickedCountry ? `${pickedCountry.name} (+${pickedCountry.dial})` : undefined}
+        onChange={(e) => { const c = e.target.value as CountryCode; setCountry(c); if (text.trim() && !/^(\+|00)/.test(text.trim())) { setTouched(true); commit(text, c); } }}
+        className={`${baseFieldClass.replace(/\bw-full\b/, "")} w-[6.5rem] shrink-0 px-2${locked ? lockedClass : ""}`}>
+        {countries.map((c) => <option key={c.code} value={c.code}>{c.code === country ? `${c.flag} +${c.dial}` : `${c.flag} ${c.name} +${c.dial}`}</option>)}
+      </select>
       <input
         id={id}
         data-testid={testId}
@@ -150,16 +194,18 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
         maxLength={40}
         value={text}
         readOnly={locked}
-        placeholder={placeholder}
+        // rule-policy: technical phone-au-no-zero 2026-12-06 owner (PHONE-AU-NO-ZERO): the Australian example without its 0; display only, no configurable value.
+        placeholder={country === DEFAULT_PHONE_COUNTRY ? placeholder.replace(/^0(?=\d)/, "") : "Phone number"}
         aria-invalid={shown || invalid ? true : undefined}
         aria-describedby={shown ? `${id}-error` : undefined}
         onChange={(event) => commit(event.target.value)}
         onBlur={() => {
           setTouched(true);
-          if (text.trim() && !phoneProblem(text, kind)) setText(formatPhone(text));
+          if (text.trim() && !problemFor(text, phoneCountry(text) ?? country)) setText(shownPhone(normalizePhone(text, phoneCountry(text) ?? country) ?? text));
         }}
-        className={`${baseFieldClass}${locked ? lockedClass : ""}`}
+        className={`${baseFieldClass} min-w-0 flex-1${locked ? lockedClass : ""}`}
       />
+      </div>
       {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
       {/* EC-PHONE-AU: a saved national number ("0412 345 678") is kept in its international form, as the form checks it. */}
       <input ref={storedRef} name={name} type="text" tabIndex={-1} aria-hidden="true" required={required && !locked} defaultValue={value ? normalizePhone(value) ?? value : value} className="sr-only" />

@@ -1864,3 +1864,8 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - axcelerate_course_sides: needed = the sides the course's Skyline students are on (unknown always 0); axcelerate_course_sides_apply removes nothing while the course has no student (status wait).
 - axcelerate_import_unit_results_full: a new allocation's assigned dates are the student's aXcelerate unit dates (STARTDATE / FINISHDATE), else the batch's; existing allocations keep theirs.
 - axcelerate_name_side, axcelerate_class_sides, axcelerate_class_side_set stay (unused). Tests: continuous_enrolment.sql axsides. Rollback: re-run the 20261205210000 patches.
+
+## Deactivate a batch with students; units by cycle (BATCH-DEACTIVATE, BATCH-UNIT-CYCLES, 2026-12-06: migration 20261206040000)
+- `batch_deactivate(p_batch, p_reason)` (Admin / RTO Manager, reason required): every student in the batch leaves it as `cohort_remove_member` does (batch row closed with "Batch deactivated: <reason>", allocations to units not yet ended released, home batch cleared; nothing deleted), then `batch_set_active(false)` holds its future classes. Audited `batch_deactivated_students_removed`.
+- `batch_set_active`: only allocations to units ending today or later keep a batch from being deactivated.
+- Cohorts: each batch card has a calendar icon (and "Units by cycle" in its detail) opening a drawer with the batch's units by cycle (`batch_calendar_get`, read only); "Put on hold" is now Deactivate / Activate, with a warning and a reason when students are in it.

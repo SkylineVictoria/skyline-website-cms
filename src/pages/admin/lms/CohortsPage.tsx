@@ -17,6 +17,8 @@ import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
 import CohortStudentSearch, { type SearchBatch } from "@/pages/admin/lms/CohortStudentSearch";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
+import Drawer from "@/components/ui/Drawer";
+import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
@@ -642,9 +644,12 @@ export default function CohortsPage() {
         <span className="text-xs text-foreground-600">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"} · {c.classes ?? 0} classes</span>
         <span className="ml-auto flex flex-wrap gap-1.5">
           {/* // rule-policy: technical batch-on-hold 2026-12-01 owner (BATCH-ON-HOLD): hold / resume a batch nobody is in; the server checks it. */}
-          {canManage && (held || !students) ? <button type="button" disabled={toggling === c.id} onClick={() => void setActive(c, held)} className={act}
-            title={held ? "Put its classes back" : "Its future classes wait and its rooms and trainers are free for other batches"}>
-            <i className={held ? "ri-play-circle-line" : "ri-pause-circle-line"} aria-hidden="true" />{toggling === c.id ? "…" : held ? "Resume classes" : "Put on hold"}</button> : null}
+          <button type="button" className={act} onClick={() => setCyclesOf(c)} title="Units by cycle" data-testid="batch-cycles-open">
+            <i className="ri-calendar-2-line" aria-hidden="true" />Units by cycle</button>
+          {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Deactivate removes the batch's students (with a warning and a reason); the server checks it. */}
+          {canManage ? <button type="button" disabled={toggling === c.id} onClick={() => held ? void setActive(c, true) : askDeactivate(c, students)} className={held ? act : `${act} text-red-700 hover:bg-red-50`}
+            title={held ? "Put its classes back" : students ? "Removes its students from it and frees its rooms and trainers" : "Its future classes wait and its rooms and trainers are free for other batches"}>
+            <i className={held ? "ri-play-circle-line" : "ri-pause-circle-line"} aria-hidden="true" />{toggling === c.id ? "…" : held ? "Activate" : "Deactivate"}</button> : null}
           {canManage && !c.members ? <button type="button" className={`${act} text-red-700 hover:bg-red-50`}
             onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) { leave(); void remove(c); } }}>
             <i className="ri-delete-bin-line" aria-hidden="true" />Remove</button> : null}
@@ -666,6 +671,26 @@ export default function CohortsPage() {
   // BATCH-ACTIVE-BY-STUDENTS (owner 2026-12-02: "a batch is active only when some student comes in; till then inactive"): read, never set by hand.
   const [activity, setActivity] = useState<Record<string, { students: number; runs: number; activeRuns: number }>>({});
   const [toggling, setToggling] = useState("");
+  // BATCH-DEACTIVATE (owner, 2026-12-06): deactivating a batch with students removes them, after a warning and a reason.
+  const [deact, setDeact] = useState<{ c: Cohort; students: number; reason: string; busy: boolean; error: string } | null>(null);
+  // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
+  const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
+  const askDeactivate = (c: Cohort, students: number) => {
+    if (students > 0) { setDeact({ c, students, reason: "", busy: false, error: "" }); return; }
+    if (window.confirm(`Deactivate ${c.name}? Nobody is in it. Its future classes wait and its rooms and trainers are free for other batches.`)) void setActive(c, false);
+  };
+  const deactivate = async () => {
+    if (!deact) return;
+    setDeact({ ...deact, busy: true, error: "" });
+    const { data, error: e } = await supabase.rpc("batch_deactivate", { p_batch: deact.c.id, p_reason: deact.reason.trim() });
+    if (e) { setDeact({ ...deact, busy: false, error: e.message }); return; }
+    const res = data as { removed?: number; held?: number; kept?: number };
+    // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): reports what deactivating did; no configurable value.
+    setNotice(`${deact.c.name} is deactivated: ${res.removed ?? 0} student${res.removed === 1 ? "" : "s"} removed (they wait to be placed in another batch), ${res.held ?? 0} future classes wait${res.kept ? ` (${res.kept} kept: attendance or changes on that day)` : ""}.`);
+    setInactive((m) => ({ ...m, [deact.c.id]: true }));
+    setDeact(null);
+    await load();
+  };
   // PARALLEL-BATCHES (owner, 2026-12-02: "always show Allowed / Filled"): seats per batch (its own, else its room's capacity) and students in it
   const [seats, setSeats] = useState<Record<string, { allowed: number | null; filled: number; seats: number | null; room: number | null }>>({});
   const [seatEdit, setSeatEdit] = useState<{ id: string; value: string } | null>(null);
@@ -705,7 +730,7 @@ export default function CohortsPage() {
     if (e) { setError(e.message); return; }
     const r = data as { held?: number; kept?: number; restored?: number };
     // rule-policy: technical batch-on-hold Reports what deactivating / activating did; classes with attendance or change history stay live.
-    setNotice(active ? `${c.name} is active again: ${r.restored ?? 0} classes back.` : `${c.name} is on hold: ${r.held ?? 0} future classes wait${r.kept ? ` (${r.kept} kept: attendance or changes on that day)` : ""}; their rooms and trainers are free.`);
+    setNotice(active ? `${c.name} is active again: ${r.restored ?? 0} classes back.` : `${c.name} is deactivated: ${r.held ?? 0} future classes wait${r.kept ? ` (${r.kept} kept: attendance or changes on that day)` : ""}; their rooms and trainers are free.`);
     setInactive((m) => ({ ...m, [c.id]: !active }));
     await load();
   };
@@ -714,7 +739,7 @@ export default function CohortsPage() {
     const onHold = !!inactive[c.id];
     const removable = canManage && !c.members; // any batch nobody is in (owner, 2026-11-30); its unused classes go with it
     return <div key={c.id} className={`relative rounded-lg border ${onHold ? "border-dashed opacity-75 " : ""}${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
-      <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full px-3 py-2.5 pr-10 text-left">
+      <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full px-3 py-2.5 pr-16 text-left">
         <div className="flex flex-wrap items-center gap-1.5">
           {c.type === "regular" ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${coe ? "bg-primary-600" : "bg-sky-700"}`}>{coe ? "CoE" : "VoE"}</span>
             : <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[11px] font-bold text-white">{c.unitCode ?? "Unit"}</span>}
@@ -732,10 +757,12 @@ export default function CohortsPage() {
       {removable ? <button type="button" title="Remove" aria-label={`Remove ${c.name}`}
         onClick={() => { if (window.confirm(c.type === "regular" ? `Remove the ${c.courseCode ?? ""} ${coe ? "CoE" : "VoE"} cohort ${c.name}? Nobody is in it; its ${c.classes ?? 0} classes are removed with it.` : `Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) void remove(c); }}
         className="absolute right-2 top-2 rounded-md p-1 text-foreground-500 hover:bg-red-50 hover:text-red-700"><i className="ri-delete-bin-line" aria-hidden="true" /></button> : null}
-      {canManage && (onHold || !c.members) ? <div className="border-t border-background-200 px-3 py-1.5">
-        <button type="button" disabled={toggling === c.id} onClick={() => void setActive(c, onHold)}
-          className={`text-xs font-semibold hover:underline disabled:opacity-50 ${onHold ? "text-green-700" : "text-foreground-600"}`}>
-          {toggling === c.id ? "…" : onHold ? "Resume classes (put them back)" : "Put on hold (free its rooms and trainers)"}</button>
+      <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
+        className={`absolute ${removable ? "right-9" : "right-2"} top-2 rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700`}><i className="ri-calendar-2-line" aria-hidden="true" /></button>
+      {canManage ? <div className="border-t border-background-200 px-3 py-1.5">
+        <button type="button" disabled={toggling === c.id} onClick={() => onHold ? void setActive(c, true) : askDeactivate(c, Math.max(c.members, activity[c.id]?.students ?? 0))}
+          className={`text-xs font-semibold hover:underline disabled:opacity-50 ${onHold ? "text-green-700" : "text-red-700"}`}>
+          {toggling === c.id ? "…" : onHold ? "Activate (put its classes back)" : "Deactivate"}</button>
       </div> : null}
     </div>;
   };
@@ -975,6 +1002,27 @@ export default function CohortsPage() {
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
         {current ? batchPanel(current, true) : null}
       </Modal>
+      {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): warning and required reason before removing students; the server checks it. */}
+      <Modal open={!!deact} width="max-w-md" onClose={() => { if (!deact?.busy) setDeact(null); }} title={deact ? `Deactivate ${deact.c.name}?` : ""}>
+        {deact ? <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void deactivate(); }} data-testid="batch-deactivate-form">
+          <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800"><b>Warning:</b> {deact.students} student{deact.students === 1 ? " is" : "s are"} in this batch.
+            Deactivating removes {deact.students === 1 ? "them" : "every one of them"} from it: they wait to be placed in another batch. Their records, results and history stay.
+            Its future classes wait and its rooms and trainers are free for other batches.</p>
+          <label className="block font-medium" htmlFor="batch-deactivate-reason">Reason (kept with each student's history)</label>
+          {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): warning and required reason before removing students; the server checks it. */}
+          <textarea id="batch-deactivate-reason" className="w-full rounded-md border border-background-300 px-3 py-2" rows={3} maxLength={500} autoFocus
+            value={deact.reason} disabled={deact.busy} onChange={(e) => setDeact({ ...deact, reason: e.target.value, error: "" })} />
+          {deact.error ? <p role="alert" className="text-red-700">{deact.error}</p> : null}
+          <div className="flex justify-end gap-2">
+            <button type="button" className={btn} disabled={deact.busy} onClick={() => setDeact(null)}>Cancel</button>
+            <button type="submit" disabled={deact.busy || !deact.reason.trim()} className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50" data-testid="batch-deactivate-confirm">
+              {deact.busy ? "Deactivating…" : `Deactivate and remove ${deact.students} student${deact.students === 1 ? "" : "s"}`}</button>
+          </div>
+        </form> : null}
+      </Modal>
+      {cyclesOf ? <Drawer title={`${cyclesOf.courseCode ?? ""} · ${cyclesOf.name}: units by cycle`} onClose={() => setCyclesOf(null)} testId="batch-cycles-drawer">
+        <BatchUnitCycles batchId={cyclesOf.id} />
+      </Drawer> : null}
     </div>
   );
 }
@@ -1585,7 +1633,7 @@ function StatusChip({ students, held, ended = false }: { students: number; held:
   // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): the batch status follows its students; fixed, no configurable value.
   // CATCH-UP-ON-THE-FLY (owner, 2026-12-02: "once the student finishes, mark it Finished"): a catch-up batch whose last class is over is Finished.
   const [label, tone, title] = ended ? ["Finished", "bg-sky-100 text-sky-800", "Its last class is over."]
-    : held ? ["On hold", "bg-background-200 text-foreground-700", "Put on hold by hand: its future classes wait."]
+    : held ? ["Deactivated", "bg-background-200 text-foreground-700", "Deactivated by hand: its future classes wait. Activate puts them back."]
     : students > 0 ? ["Active", "bg-green-100 text-green-800", `${students} student${students === 1 ? "" : "s"} in it.`]
     : ["Inactive", "bg-background-100 text-foreground-500 ring-1 ring-background-300", "No students yet: it turns Active when the first student is assigned. Its classes stay booked but trainers do not see them."];
   return <span title={title} className={`inline-block rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;

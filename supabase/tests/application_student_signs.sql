@@ -197,9 +197,10 @@ select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-000000000002',
 reset role;
 select public.portal_wizard_invite_delivered(pg_temp.inv('e5100000-0000-0000-0000-000000000002'), true);
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
-select throws_ok($$select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-000000000002', pg_temp.hash(pg_temp.tok(4)))$$,
-  '22023', 'The configured daily resend limit has been reached', 'resend limit applies (3 a day)');
+-- APPLICATION-INVITE-NO-LIMIT (owner 2026-12-06): no daily limit on sending the application; a 4th send the same day goes.
+select lives_ok($$select public.portal_wizard_invite_begin('e5100000-0000-0000-0000-000000000002', pg_temp.hash(pg_temp.tok(4)))$$, 'no daily resend limit (4th send goes)');
 reset role;
+select public.portal_wizard_invite_delivered(pg_temp.inv('e5100000-0000-0000-0000-000000000002'), false);
 
 -- 8. Adult student signs and submits; the agent sees the diff.
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');

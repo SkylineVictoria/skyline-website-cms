@@ -27,7 +27,8 @@ export default function EmergencyContactFields({ idPrefix, names, values, errors
         <WizardLabel htmlFor={`${idPrefix}${names.phone}`}>Phone number</WizardLabel>
         {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
         <PhoneInput id={`${idPrefix}${names.phone}`} name={names.phone} value={values.phone} required placeholder="0412 345 678" />
-        <FieldError text={errors.phone} />
+        {/* The phone field shows its own message for a wrong number; the screen's message only for an empty one (PHONE-AU-START, no double message). */}
+        <FieldError text={values.phone?.trim() ? undefined : errors.phone} />
       </div>
       <WizardTextField id={`${idPrefix}${names.relationship}`} name={names.relationship} label={`Relationship to ${who}`} value={values.relationship} error={errors.relationship}
         placeholder="e.g. Father" maxLength={EMERGENCY_RELATIONSHIP_MAX} testId={testIdPrefix ? `${testIdPrefix}${names.relationship}` : undefined}

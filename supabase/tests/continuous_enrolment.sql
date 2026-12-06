@@ -2009,6 +2009,16 @@ select case when ok then 'ok ' else 'not ok ' end || k || ' - ' || scenario || '
   from ce_tap order by k;
 select '# ' || scenario || ': ' || name || coalesce(' (' || detail || ')', '') from ce_results where name like 'NOT RUN:%' order by n;
 select '# passed ' || count(*) filter (where ok) || ', failed ' || count(*) filter (where not ok) || ' of ' || count(*) from ce_tap;
+-- BATCH-CHANGE-STUDENT (owner 2026-12-06, 20261206060000): an Admin moves a student to another batch of the same kind, course and calendar.
+do $bc$ declare d text; begin
+ d := pg_get_functiondef('public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure);
+ perform pg_temp.chk('batch-change', 'batch_change_student is security definer and admin only',
+  (select prosecdef from pg_proc where oid = 'public.batch_change_student(uuid,uuid,uuid,text)'::regprocedure) and d like '%if not public.batch_admin() then%');
+ perform pg_temp.chk('batch-change', 'a reason is required', d like '%Give a reason for the change of batch.%');
+ perform pg_temp.chk('batch-change', 'only a batch of the same kind, course and calendar', d like '%A student moves to a batch of the same kind%' and d like '%same course and calendar (CoE / VoE)%');
+ perform pg_temp.chk('batch-change', 'units still to come move to the same unit, same cycle first', d like '%order by (coalesce(n.cycle, 1) = coalesce(a.cycle, 1)) desc%');
+ perform pg_temp.chk('batch-change', 'anon cannot run it', not has_function_privilege('anon', 'public.batch_change_student(uuid,uuid,uuid,text)', 'execute'));
+end $bc$;
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

@@ -18,7 +18,7 @@ import BookingsHub from "@/pages/bookings/BookingsHub";
 import HoursDeliveredPage from "@/pages/admin/lms/HoursDeliveredPage";
 import RescheduleClassesPage from "@/pages/admin/lms/RescheduleClassesPage";
 import PunchCard from "./components/PunchCard";
-import MyTimesheet from "./components/MyTimesheet";
+import MyHoursSummary from "./components/MyHoursSummary";
 import MyLeave from "./components/MyLeave";
 import HolidaysList from "./components/HolidaysList";
 import OptionalHolidays from "./components/OptionalHolidays";
@@ -45,7 +45,7 @@ const DAY = 86_400_000;
 const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
 const CRUMBS: Record<string, string> = {
   // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
-  workspace: "My workspace", timetable: "My classes", cohorts: "Cohorts", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Timesheet", leave: "Leave", documents: "Documents",
+  workspace: "My workspace", timetable: "My classes", cohorts: "Cohorts", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
   profile: "My profile", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
 };
 
@@ -123,7 +123,7 @@ export default function StaffPortalLayout() {
     // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
     { to: "/staff/reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line" },
     { to: "/staff/assessments", label: "Assessments", icon: "ri-edit-box-line" },
-    { to: "/staff/timesheet", label: "Timesheet", icon: "ri-time-line" },
+    { to: "/staff/timesheet", label: "Punch in / out", icon: "ri-time-line" },
     { to: "/staff/leave", label: "Leave & holidays", icon: "ri-sun-line" },
     { to: "/staff/documents", label: "My documents", icon: "ri-folder-3-line" },
     { to: "/staff/bookings", label: "Bookings", icon: "ri-calendar-check-line" },
@@ -185,12 +185,14 @@ export function StaffDashboardPage() {
 }
 
 export function StaffTimesheetPage() {
-  const [punches, setPunches] = useState(0); // bumped after each punch so My timesheet re-reads
+  const [punches, setPunches] = useState(0); // bumped after each punch so the summary re-reads
   return (
     <div className="mx-auto max-w-5xl">
-      <StaffPageTitle title="Timesheet" intro="Punch in and out, and see your hours for the pay period." />
+      {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
+      <StaffPageTitle title="Punch in / out" intro="Punch in when you start and out when you finish. Your days worked come from your punches; your hours from the classes you delivered." />
       <Section title="Punch card"><PunchCard onChange={() => setPunches((n) => n + 1)} /></Section>
-      <Section title="My timesheet"><MyTimesheet refreshKey={punches} /></Section>
+      {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
+      <Section title="My days and hours"><MyHoursSummary refreshKey={punches} /></Section>
     </div>
   );
 }

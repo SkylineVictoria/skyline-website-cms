@@ -230,18 +230,9 @@ export default function ApplicationDetailPage() {
   // BULK-DOCUMENTS (owner 2026-11-28): after "Upload all at once" the application goes on as the one page of cards, for every role.
   const bulkDone = (application?.data?.wizard as { bulkDone?: boolean } | undefined)?.bulkDone === true;
   const toCards = () => { closeWizard(); setWorkspaceKey((key) => key + 1); void load(); };
-  // STUDENT-INVITE-DOCUMENTS (owner 2026-11-28: "sent the student an invite, it opened only the one page with missing documents"): a
-  // student who opens an application their agent sent them, with a required document still missing (passport, English, academic),
-  // gets the documents step first (all at once or one at a time; Find my documents removed 2026-12-06), then the one page of cards.
-  const docsLoaded = useRef(false);
-  const [docsChecked, setDocsChecked] = useState(false);
-  const studentNeedsDocs = role === "student" && handoff?.state === "with_student" && application?.status === "draft" && docsChecked
-    && ["Passport", "Academic"].some((category) => !documents.some((doc) => doc.isCurrent !== false && doc.category === category));
-  useEffect(() => { if (!docsLoaded.current && !loading) { docsLoaded.current = true; setDocsChecked(true); } }, [loading]);
-  useEffect(() => {
-    if (studentNeedsDocs && !bulkDone && !wizardOpen) openWizard();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once the student's documents are known to be missing
-  }, [studentNeedsDocs]);
+  // STUDENT-SIGN-CARDS (owner 2026-12-06, replaces STUDENT-INVITE-DOCUMENTS: "for student sign page should only give cards view"): a
+  // student opening an application their agent sent never gets the wizard, not even with a document missing; the cards show it and
+  // take the upload there.
   const studentBlank = role === "student" && !!application && needsInitialWizard(application) && handoffLoaded && !bulkDone
     && !handoff?.state && !String((application.data?.values as Record<string, unknown> | undefined)?.first_name ?? "").trim();
 
@@ -389,7 +380,7 @@ export default function ApplicationDetailPage() {
                 PDF
               </button>
             ) : null}
-            {!readOnly && (!(role === "student" && handoff?.state) || studentNeedsDocs) ? (
+            {!readOnly && !(role === "student" && handoff?.state) ? (
               <button
                 type="button"
                 onClick={openWizard}
@@ -643,7 +634,7 @@ export default function ApplicationDetailPage() {
         ) : null}
       </div>
 
-      {wizardOpen && (!(role === "student" && handoff?.state) || studentNeedsDocs) ? (
+      {wizardOpen && !(role === "student" && handoff?.state) ? (
         <ApplicationWizard
           applicationId={application.id}
           agencyName={agencyName}

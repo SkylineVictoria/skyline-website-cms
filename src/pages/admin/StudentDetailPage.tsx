@@ -19,6 +19,7 @@ import { AgencyStatusBadge, ApplicationStatusPills } from "@/pages/admin/compone
 import ApplicationsList from "@/pages/admin/components/ApplicationsList";
 import ReAddToIntake from "@/pages/admin/components/ReAddToIntake";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
+import { StudentBatches } from "@/pages/admin/lms/ChangeBatch";
 import DeleteForTesting from "@/pages/admin/components/DeleteForTesting";
 import { ListMessage } from "@/pages/admin/components/ListControls";
 import { getStudent, sendStudentInvitation, studentLoginLabel, type StudentDetail } from "@/pages/admin/lib/businessData";
@@ -168,7 +169,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
       </div> : null}
       <SectionTabs tabs={STUDENT_TABS} active={tab ?? ""} onChange={setTab} />
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
-      {tab === "qualification" ? (enrolmentId ? <EnrolmentDetail key={`${enrolmentId}-${reload}`} id={enrolmentId} row={enrolmentRow} compact onChanged={async () => { setStudyKey((k) => k + 1); }} />
+      {tab === "qualification" ? (enrolmentId ? <><StudentBatches key={`b-${enrolmentId}-${reload}`} enrolmentId={enrolmentId} studentName={student.name} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /><EnrolmentDetail key={`${enrolmentId}-${reload}`} id={enrolmentId} row={enrolmentRow} compact onChanged={async () => { setStudyKey((k) => k + 1); }} /></>
         : <Card className="p-5" data-testid="student-qualifications">
           {quals === null ? <LoadingState variant="panel" rows={2} label="Loading qualifications" /> : <>
           {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}

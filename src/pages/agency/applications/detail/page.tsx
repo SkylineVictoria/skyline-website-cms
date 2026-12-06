@@ -232,7 +232,7 @@ export default function ApplicationDetailPage() {
   const toCards = () => { closeWizard(); setWorkspaceKey((key) => key + 1); void load(); };
   // STUDENT-INVITE-DOCUMENTS (owner 2026-11-28: "sent the student an invite, it opened only the one page with missing documents"): a
   // student who opens an application their agent sent them, with a required document still missing (passport, English, academic),
-  // gets the documents step first (all at once, one at a time, or Find my documents), then the one page of cards.
+  // gets the documents step first (all at once or one at a time; Find my documents removed 2026-12-06), then the one page of cards.
   const docsLoaded = useRef(false);
   const [docsChecked, setDocsChecked] = useState(false);
   const studentNeedsDocs = role === "student" && handoff?.state === "with_student" && application?.status === "draft" && docsChecked

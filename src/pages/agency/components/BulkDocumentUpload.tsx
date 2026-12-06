@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { PendingUpload, WizardDoc, WizardStep } from "@/pages/agency/lib/wizardConfig";
 import { DOCUMENT_ACCEPT } from "../../../../supabase/functions/_shared/validation/person";
-import { canSearchFolders, findDocumentsInFolder, guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
-import { CLOUD_SOURCES, pickFromCloud, type CloudSource } from "@/lib/cloudPickers";
+import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 
 /**
  * BULK-DOCUMENTS (owner 2026-11-28: "upload all docs in one shot, then only the missing ones, then the card view and submit"). The
@@ -22,6 +21,15 @@ export interface BulkStep {
   /** Shown instead of the document when it is met another way (English without a test result). */
   metOtherwise?: string;
 }
+
+// rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the wording of the documents asked for; which are required stays with the wizard steps.
+const UPLOAD_LIST: { id: string; title: string; what: string; icon: string; optional?: boolean }[] = [
+  { id: "passport", title: "Passport", what: "the photo page", icon: "ri-passport-line" },
+  { id: "visa", title: "Visa copy", what: "your visa grant notice or VEVO record, if you hold an Australian visa", icon: "ri-file-shield-2-line" },
+  { id: "english", title: "English test result", what: "IELTS, TOEFL, PTE or another English test", icon: "ri-translate-2" },
+  { id: "academic", title: "Academic documents", what: "degree, Year 12 (12th) or college marksheets and certificates", icon: "ri-graduation-cap-line" },
+  { id: "licence", title: "Australian driving licence", what: "front and back", icon: "ri-roadster-line", optional: true },
+];
 
 /** A file chosen in the bulk upload: scanned to find which document it is, then attached to that document automatically. */
 interface Staged {
@@ -81,31 +89,6 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
     void Promise.all([worker(), worker(), worker()]);
   };
 
-  // DOCUMENT-FINDER: consent first, then a folder (computer) or the photo / file picker (phone, Safari, Firefox).
-  const [finding, setFinding] = useState<"" | "ask" | "searching" | "reading">("");
-  const [looked, setLooked] = useState(0);
-  const [found, setFound] = useState<{ attached: string[]; others: number } | null>(null);
-  const folderSearch = canSearchFolders();
-  const [cloudError, setCloudError] = useState("");
-  // A cloud source: its own window, the student chooses there; those files are scanned like any chosen ones (name check included).
-  const fromCloud = async (source: CloudSource) => {
-    setCloudError(""); setFound(null);
-    try {
-      const files = await pickFromCloud(source, named);
-      setFinding("");
-      if (files.length) stage(files, "pick");
-    } catch (error) { setCloudError(error instanceof Error ? error.message : "That service could not be opened."); }
-  };
-  const find = async () => {
-    if (!folderSearch) { setFinding(""); input.current?.click(); return; }
-    setFinding("searching"); setLooked(0); setFound(null);
-    const files = await findDocumentsInFolder(named, setLooked);
-    if (!files) { setFinding(""); return; }
-    setFinding(files.length ? "reading" : "");
-    if (!files.length) { setFound({ attached: [], others: 0 }); return; }
-    stage(files, "find");
-  };
-
   // Once every file is scanned, the ones that were recognised are attached at once (the passport first: the others are checked against
   // it). Per document the best file goes: the student's name confirmed first, then the newest.
   const scanning = staged.some((item) => item.status === "scanning");
@@ -118,7 +101,6 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
     const byType = new Map<string, Staged[]>();
     for (const item of go) byType.set(item.type, [...(byType.get(item.type) ?? []), item]);
     const passportComing = byType.has("passport");
-    const attached: string[] = [];
     for (const [type, items] of [...byType].sort(([a], [b]) => (a === "passport" ? -1 : b === "passport" ? 1 : 0))) {
       const target = steps.find((s) => s.step.id === type);
       if (!target) continue;
@@ -126,11 +108,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
       // A found document the application already has is left as it is; chosen files always go (a single document keeps the best one).
       const pick = items.every((item) => item.origin === "find") && target.docs.length && !target.step.multiple ? []
         : target.step.multiple ? best.slice(0, items.every((item) => item.origin === "find") ? 5 : best.length) : best.slice(0, 1);
-      if (pick.length) { onUpload(type, pick.map((item) => item.file), passportComing); attached.push(target.step.title); }
-    }
-    if (fromFind) {
-      setFound({ attached, others: staged.filter((item) => item.origin === "find" && item.status === "notMine").length });
-      setFinding("");
+      if (pick.length) onUpload(type, pick.map((item) => item.file), passportComing);
     }
     // What was sent goes; so does everything a search found that is not attached (it was never chosen by the student).
     const sent = new Set(go.map((item) => item.key));
@@ -139,70 +117,36 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   }, [scanning, staged.length, staged.map((item) => item.status + item.type).join()]);
   const drop = (event: DragEvent) => { event.preventDefault(); setDragging(false); stage(event.dataTransfer.files); };
   const titleOf = (id: string) => steps.find((s) => s.step.id === id)?.step.title ?? id;
+  // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the checklist shows once a file is chosen or attached; no configurable value.
+  const started = staged.length > 0 || steps.some((s) => s.docs.length > 0 || s.pending.length > 0);
 
   return (
     <div className="space-y-5" data-testid="bulk-documents">
-      <div>
-        <h2 className="text-lg font-semibold text-foreground-950">Upload all the documents at once</h2>
-        <p className="mt-1 text-sm text-foreground-600">
-          Select every file together: {steps.map((s) => `${s.step.short}${s.required ? "" : " (optional)"}`).join(", ")}. Each file is scanned and attached to the right document for you.
-        </p>
-      </div>
-
-      {/* DOCUMENT-FINDER (owner 2026-11-28): with the student's consent, their documents are looked for and attached. */}
-      <section className="rounded-xl border border-primary-200 bg-primary-50/60 p-4" data-testid="bulk-finder">
-        {finding === "ask" ? (
-          <div className="space-y-3 text-sm" data-testid="bulk-find-consent">
-            <p className="font-semibold text-foreground-950">May we look for your documents?</p>
-            <p className="text-foreground-700">Choose where your documents might be. We only look at what you allow there, find your passport, visa, English result, academic documents and driving licence{named ? <> with the name <strong>{named.firstName} {named.lastName}</strong></> : null}, and attach them. Only the documents we attach are uploaded.</p>
-            <div className="grid gap-2 sm:grid-cols-2" data-testid="bulk-find-sources">
-              <button type="button" onClick={() => void find()} data-testid="bulk-find-allow"
-                className="flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2.5 text-left text-sm font-semibold text-white hover:bg-primary-700">
-                <i className={folderSearch ? "ri-computer-line" : "ri-smartphone-line"} aria-hidden="true" />
-                {folderSearch ? "This computer: choose a folder (Downloads, Documents, iCloud Drive…)" : "My phone: photos and files (also iCloud, Drive, OneDrive)"}</button>
-              {CLOUD_SOURCES.filter((source) => source.ready).map((source) => (
-                <button key={source.id} type="button" onClick={() => void fromCloud(source.id)} data-testid={`bulk-find-${source.id}`}
-                  className="flex items-center gap-2 rounded-md border border-primary-300 bg-white px-4 py-2.5 text-left text-sm font-semibold text-primary-800 hover:bg-primary-50">
-                  <i className={source.icon} aria-hidden="true" /> {source.label}</button>
-              ))}
-            </div>
-            {cloudError ? <p role="alert" className="text-xs text-red-700">{cloudError}</p> : null}
-            <button type="button" onClick={() => setFinding("")} className="text-xs font-semibold text-foreground-600 underline">Not now</button>
-          </div>
-        ) : finding === "searching" || finding === "reading" ? (
-          <p role="status" className="flex items-center gap-2 text-sm text-foreground-800" data-testid="bulk-find-progress">
-            <i className="ri-loader-4-line animate-spin text-primary-600" aria-hidden="true" />
-            {finding === "searching" ? `Looking through your folder… ${looked} files so far` : `Reading the likeliest ${staged.filter((x) => x.origin === "find").length} files to find your documents…`}
-          </p>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-foreground-950">Don't know where your documents are?</p>
-              <p className="text-xs text-foreground-600">We can look for them for you{named ? ` (${named.firstName} ${named.lastName})` : ""} and attach them.</p>
-            </div>
-            <button type="button" disabled={locked} onClick={() => setFinding("ask")} data-testid="bulk-find"
-              className="inline-flex items-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
-              <i className="ri-search-eye-line" aria-hidden="true" /> Find my documents</button>
-          </div>
-        )}
-        {found && finding === "" ? (
-          <p role="status" className="mt-2 text-xs text-foreground-700" data-testid="bulk-find-result">
-            {found.attached.length ? `Found and attached: ${found.attached.join(", ")}.` : "We did not find your documents in that folder."}
-            {found.others ? ` ${found.others} document${found.others === 1 ? "" : "s"} of someone else ${found.others === 1 ? "was" : "were"} left out.` : ""}
-            {" "}Anything still needed is marked below; you can try another folder or add it yourself.
-          </p>
-        ) : null}
-      </section>
-
-      <div onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={drop}
-        className={`flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-8 text-center ${dragging ? "border-primary-500 bg-primary-50" : "border-background-300 bg-background-50"}`}>
-        <i className="ri-upload-cloud-2-line text-3xl text-primary-600" aria-hidden="true" />
-        <p className="text-sm font-medium text-foreground-800">Drop the files here, or</p>
-        <button type="button" disabled={locked} onClick={() => input.current?.click()}
-          className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Choose files</button>
-        <input ref={input} type="file" multiple accept={DOCUMENT_ACCEPT} className="hidden" data-testid="bulk-files"
-          onChange={(e) => { stage(e.target.files); e.target.value = ""; }} />
-        <p className="text-2xs text-foreground-500">PDF, JPG or PNG, up to 10 MB each.</p>
+      {/* BULK-UPLOAD-SIMPLE (owner 2026-12-06: "remove find my documents ... ask user to upload his passport, Aus DL, academic marksheets,
+          English results, visa copy ... only one button; once uploaded open the card view"): what to upload, one button; the checklist
+          and the residency question show once something is uploaded, and the application then goes on to the card view by itself. */}
+      {/* // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): files may also be dropped on the box; no configurable value. */}
+      <div className="rounded-xl border border-background-300 bg-white p-4 sm:p-5" data-testid="bulk-intro"
+        onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={drop}>
+        {/* // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the documents asked for, one upload button; no configurable value. */}
+        <h2 className="text-lg font-semibold text-foreground-950">Upload your documents</h2>
+        <p className="mt-1 text-sm text-foreground-600">Select all your documents together. We read each file and attach it to the right document for you.</p>
+        <ul className="mt-3 space-y-2 text-sm text-foreground-800" data-testid="bulk-needed">
+          {UPLOAD_LIST.filter((item) => item.id !== "visa" || known.has("visa")).map((item) => (
+            <li key={item.id} className="flex gap-2">
+              <i className={`${item.icon} mt-0.5 text-primary-600`} aria-hidden="true" />
+              <span><strong className="font-semibold text-foreground-950">{item.title}</strong>{item.optional ? <span className="text-foreground-500"> (optional)</span> : null}: {item.what}</span>
+            </li>
+          ))}
+        </ul>
+        <div className={`mt-4 rounded-lg border-2 border-dashed p-4 text-center ${dragging ? "border-primary-500 bg-primary-50" : "border-background-300 bg-background-50"}`}>
+          <button type="button" disabled={locked} onClick={() => input.current?.click()} data-testid="bulk-choose"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50 sm:w-auto">
+            <i className="ri-upload-cloud-2-line text-lg" aria-hidden="true" /> {started ? "Upload more documents" : "Upload documents"}</button>
+          <input ref={input} type="file" multiple accept={DOCUMENT_ACCEPT} className="hidden" data-testid="bulk-files"
+            onChange={(e) => { stage(e.target.files); e.target.value = ""; }} />
+          <p className="mt-2 text-2xs text-foreground-500">Clear photos or scans: PDF, JPG or PNG, up to 10 MB each.</p>
+        </div>
       </div>
 
       {staged.some((x) => x.origin === "pick") ? (
@@ -234,7 +178,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
         </section>
       ) : null}
 
-      <section className="space-y-2" data-testid="bulk-checklist">
+      {started ? <section className="space-y-2" data-testid="bulk-checklist">
         <h3 className="text-sm font-semibold text-foreground-900">Documents</h3>
         {steps.map((s) => {
           const reading = s.pending.some((p) => !p.error) || s.docs.some((d) => d.extraction === "queued" || d.extraction === "processing");
@@ -268,13 +212,10 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
             </div>
           );
         })}
-      </section>
+      </section> : null}
 
       {residency ? <section className="rounded-lg border border-background-300 p-3">{residency}</section> : null}
 
-      <p className="text-xs text-foreground-600">
-        Prefer one document at a time? <button type="button" className="font-semibold text-primary-700 underline" onClick={() => onOneByOne()} data-testid="bulk-one-by-one">Switch to the step-by-step upload</button>
-      </p>
     </div>
   );
 }

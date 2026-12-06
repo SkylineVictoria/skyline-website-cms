@@ -166,8 +166,13 @@ export interface LeaveBalances { profileId: string; dailyHours: number; balances
 
 export const myLeave = () => rpc<MyLeave>("hr_leave_my", undefined, "Your leave could not be loaded.");
 export const requestLeave = (input: LeaveRequestInput) => rpc<LeaveRequest>("hr_leave_request", { p_request: input }, "The leave request could not be sent.");
+// LEAVE-CLASS-MOVES (owner 2026-12-06): a trainer's leave request carries a new time for each of their classes on the leave days.
+export const requestLeaveWithClasses = (input: LeaveRequestInput, moves: { sessionId: string; date: string; start: string; roomId: string | null; trainerId: string | null }[]) =>
+  rpc<LeaveRequest & { classesMoved: number }>("hr_leave_request_classes", { p_request: input, p_moves: moves }, "The leave request could not be sent.");
 export const cancelLeave = (id: string, note?: string) => rpc<LeaveRequest>("hr_leave_cancel", { p_id: id, p_note: note ?? null }, "The leave request could not be cancelled.");
-export const decideLeave = (id: string, decision: "approved" | "rejected", note?: string) => rpc<LeaveRequest>("hr_leave_decide", { p_id: id, p_decision: decision, p_note: note ?? null }, "The decision could not be saved.");
+// rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): leave carries a new time per class; approving applies them; no configurable value.
+export const decideLeave = (id: string, decision: "approved" | "rejected", note?: string, moves?: { sessionId: string; date: string; start: string; roomId: string | null; trainerId: string | null }[]) =>
+  rpc<LeaveRequest>("hr_leave_decide", { p_id: id, p_decision: decision, p_note: note ?? null, p_moves: moves ?? null }, "The decision could not be saved.");
 export const listLeave = (filter: { status?: LeaveStatus | null; profileId?: string | null; from?: string | null; to?: string | null } = {}) =>
   rpc<{ scope: "company" | "team"; requests: LeaveRequest[] }>("hr_leave_list", { p_status: filter.status ?? null, p_profile: filter.profileId ?? null, p_from: filter.from ?? null, p_to: filter.to ?? null }, "The leave requests could not be loaded.");
 export const adminAddLeave = (profileId: string, input: LeaveRequestInput) => rpc<LeaveRequest>("hr_admin_leave_add", { p_profile: profileId, p_request: input }, "The leave could not be entered.");

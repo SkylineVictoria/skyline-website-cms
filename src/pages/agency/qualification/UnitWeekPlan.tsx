@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
-type Session = { id: string; date: string; start: string; end: string; type: string; status: string; unitCode: string | null; room: string | null; campus: string | null; trainers: string };
+type Session = { id: string; date: string; start: string; end: string; type: string; status: string; unitCode: string | null; room: string | null; campus: string | null; trainers: string;
+  movedFrom?: { date: string; start: string; end: string; reason: string | null } | null; waiting?: boolean };
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const parse = (s: string) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
@@ -74,7 +75,7 @@ export default function UnitWeekPlan({ code, start, end, batch }: { code: string
             return <span key={day} className={`rounded-md border px-1.5 py-1 text-xs leading-tight ${look}`} title={cs.map((c) => [c.room ? `${c.room}${c.campus ? `, ${c.campus}` : ""}` : "", c.trainers].filter(Boolean).join(" · ")).filter(Boolean).join("\n") || undefined}>
               <b className="block font-semibold">{dayLabel(day)}{now ? " · today" : ""}</b>
               {/* // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value. */}
-              {cs.map((c) => <span key={c.id} className={`block ${c.status === "cancelled" ? "line-through" : ""}`}>{hm(c.start)}–{hm(c.end)}{c.status === "cancelled" ? " · cancelled" : c.type !== "theory" ? ` · ${c.type === "practical" ? "Practical" : c.type === "assessment" ? "Assessment" : c.type}` : ""}</span>)}
+              {cs.map((c) => <span key={c.id} className={`block ${c.status === "cancelled" ? "line-through" : ""}`}>{hm(c.start)}–{hm(c.end)}{c.status === "cancelled" ? (c.waiting ? " · being rescheduled" : " · moved") : c.movedFrom ? <b className="text-amber-800"> · Rescheduled (was {short(c.movedFrom.date)} {hm(c.movedFrom.start)})</b> : c.type !== "theory" ? ` · ${c.type === "practical" ? "Practical" : c.type === "assessment" ? "Assessment" : c.type}` : ""}</span>)}
               {cs[0].room ? <span className="block truncate text-2xs text-foreground-600">{cs[0].room}</span> : null}
             </span>;
           })}

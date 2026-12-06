@@ -1888,3 +1888,8 @@ skyline_private.reserve_student_application_invite and public.portal_guardian_re
 
 ## NO-BATCH-FINISHED (2026-12-06, migration 20261206070000)
 - `students_without_intake()` leaves out a student whose every Qualification is finished (withdrawn, completed, ...), as `intake_enrol_options` already did: such a student is not "no batch" and gets no Add to batch. Students list: a finished Qualification shows its status instead of "no batch".
+
+## LEAVE-CLASS-MOVES + MY-HOURS (2026-12-06, migration 20261206100000)
+- hr.leave_class_moves (leave_id, session_id, proposed_*, final_*, admin_changed, status pending/applied/dropped; RLS on, no grants); trigger leave_class_moves_drop drops pending ones when the leave is rejected / cancelled.
+- public.leave_class_slots(session, from, to, profile default null), public.hr_leave_my_classes(from, to), public.hr_leave_request_classes(request, moves), public.hr_leave_classes(id) (+ move; the requester too), public.hr_leave_decide(id, decision, note, moves) (3-arg form kept, calls it with null).
+- public.portal_my_delivery() (student's units, hours, classes with state and movedFrom); public.class_moved_from(session) (internal); my_class_schedule adds movedFrom / waiting (patched in place, anchor checked).

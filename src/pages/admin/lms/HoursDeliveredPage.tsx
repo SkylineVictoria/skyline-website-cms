@@ -6,7 +6,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, FourColumn, Pick } from "@/pages/admin/lms/FourColumn";
-import { btn, btnPrimary, fmtDate, inputClass } from "@/pages/admin/lms/fourColumnKit";
+import { fmtDate, inputClass } from "@/pages/admin/lms/fourColumnKit";
 
 interface BatchRow { id: string; name: string; type: string; calendar: string | null; start: string | null; end: string | null; units: number; toMark: number }
 interface CourseRow { id: string; code: string; name: string; batches: BatchRow[] }
@@ -14,7 +14,7 @@ interface Numbers { needed: number | null; planned: number; delivered: number; c
 interface UnitRow extends Numbers { id: string; unitId: string; code: string; name: string; start: string | null; end: string | null }
 interface BatchDetail { id: string; name: string; type: string; calendar: string | null; students: number; units: UnitRow[] }
 interface ClassRow { id: string; date: string; start: string; end: string; hours: number; cancelled: boolean; trainer: string | null; done: boolean; auto: boolean;
-  doneBy: string | null; doneAt: string | null; started: boolean; canMark: boolean }
+  doneBy: string | null; doneAt: string | null; started: boolean; canMark: boolean; trainerOff?: string | null }
 interface StudentRow { enrolmentId: string; studentId: string; name: string; enrolmentStatus: string; pause: { kind: string; start: string; back: string | null } | null;
   delivered: number; needed: number | null; missedPaused: number; exempt: boolean; outcome: string | null; officeUse: string | null; assessment: string | null; waiting: boolean }
 interface UnitDetail extends Numbers { id: string; code: string; name: string; start: string | null; end: string | null; ruleFrom: string; canUndo: boolean; classes: ClassRow[]; students: StudentRow[] }
@@ -51,7 +51,6 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
   const [batch, setBatch] = useState<BatchDetail | null>(null);
   const [unit, setUnit] = useState<UnitDetail | null>(null);
   const [tab, setTab] = useState<"classes" | "students">("classes");
-  const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -87,34 +86,16 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
   useEffect(() => { void loadUnit(); }, [loadUnit]);
 
   const reloadAll = async () => { await Promise.all([loadUnit(), loadBatch(), loadOverview()]); };
-  const done = async (c: ClassRow) => {
-    setBusy(c.id); setError(""); setNotice("");
-    const { data, error: e } = await supabase.rpc("class_done", { p_session: c.id });
-    setBusy("");
-    if (e) { setError(e.message); return; }
-    const r = data as { completed?: number };
-    setNotice(`${fmtDate(c.date)} ${c.start}–${c.end}: done (${h(c.hours)}).${r.completed ? ` ${r.completed} student unit${r.completed === 1 ? "" : "s"} completed (hours reached).` : ""}`);
-    await reloadAll();
-  };
-  const undo = async (c: ClassRow) => {
-    const reason = window.prompt(`Undo Class done for ${fmtDate(c.date)} ${c.start}–${c.end}? Give the reason.`);
-    if (!reason?.trim()) return;
-    setBusy(c.id); setError(""); setNotice("");
-    const { error: e } = await supabase.rpc("class_done_undo", { p_session: c.id, p_reason: reason.trim() });
-    setBusy("");
-    if (e) { setError(e.message); return; }
-    setNotice(`${fmtDate(c.date)}: Class done undone.`); await reloadAll();
-  };
-
   const short = unit && unit.needed ? Math.max(0, Number(unit.needed) - Number(unit.planned)) : 0;
   return (
     // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
-    <FourColumn title={view?.title ?? "Hours delivered"} eyebrow={view?.eyebrow} intro={view?.intro ?? "A unit is complete only when SLIT has delivered its RTO hours to the student and the assessment and office use are done. The trainer clicks Class done after each class; the hours come from the timetable. Student attendance does not change the hours; classes while a student is deferred or suspended don't count for them (their catch-up does)."}>
+    <FourColumn title={view?.title ?? "Hours delivered"} eyebrow={view?.eyebrow} intro={view?.intro ?? "A unit is complete only when SLIT has delivered its RTO hours to the student and the assessment and office use are done. Every class counts as delivered once it ends; a class that cannot run is rescheduled, never cancelled. The hours come from the timetable. Student attendance does not change the hours; classes while a student is deferred or suspended don't count for them (their catch-up does)."}>
       <Column n={1} title="Courses">
         <input aria-label="Search courses" placeholder="Search courses" className={`${inputClass} mb-1`} value={search} onChange={(e) => setSearch(e.target.value)} />
         {shownCourses.map((c) => <Pick key={c.id} active={c.id === courseId} onClick={() => { setCourseId(c.id); setNotice(""); setError(""); }}>
           <div className="flex items-center justify-between gap-2"><span className="font-semibold">{c.code}</span>
-            {c.batches.reduce((n, b) => n + b.toMark, 0) ? <span className={`${tag} bg-amber-100 text-amber-900`}>{c.batches.reduce((n, b) => n + b.toMark, 0)} to mark</span> : null}</div>
+            {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value. */}
+            {c.batches.reduce((n, b) => n + b.toMark, 0) ? <span className={`${tag} bg-amber-100 text-amber-900`}>{c.batches.reduce((n, b) => n + b.toMark, 0)} to reschedule</span> : null}</div>
           <div className="truncate text-xs text-foreground-500">{c.name}</div></Pick>)}
         {!loaded ? (error ? null : <LoadingState variant="list" rows={6} label="Loading courses" />) : !shownCourses.length ? <p className="p-2 text-sm text-foreground-500">No batches with classes yet.</p> : null}
       </Column>
@@ -130,7 +111,8 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
         {(batch?.units ?? []).map((u) => <Pick key={u.id} active={u.id === unitId} onClick={() => { setUnitId(u.id); setNotice(""); setError(""); }}>
           <div className="flex items-center justify-between gap-2"><span className="font-semibold">{u.code}</span>
             {u.needed && u.delivered >= u.needed ? <span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
-              : u.toMark ? <span className={`${tag} bg-amber-100 text-amber-900`}>{u.toMark} to mark</span>
+              // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
+              : u.toMark ? <span className={`${tag} bg-amber-100 text-amber-900`}>{u.toMark} to reschedule</span>
               : u.done ? <span className={`${tag} bg-primary-100 text-primary-900`}>Running</span> : <span className={`${tag} bg-background-100 text-foreground-600`}>Not started</span>}</div>
           <div className="my-1"><Bar value={u.delivered} of={u.needed} /></div>
           <div className="text-xs text-foreground-500">{h(u.delivered)} of {u.needed ? h(u.needed) : "— (no RTO hours set)"} · {u.done} of {u.classCount} classes</div></Pick>)}
@@ -155,13 +137,16 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
             {unit.classes.map((c) => <li key={c.id} className={`flex flex-wrap items-center gap-2 px-2 py-2 ${c.cancelled ? "opacity-50" : ""}`}>
               <div className="min-w-[140px] flex-1"><div className="font-semibold">{new Date(`${c.date}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" })}</div>
                 <div className="text-xs text-foreground-500">{c.start}–{c.end} · {h(c.hours)}{c.trainer ? ` · ${c.trainer}` : ""}</div></div>
-              {c.cancelled ? <span className={`${tag} bg-background-100 text-foreground-600`}>Cancelled</span>
-                : c.done ? <span className="flex items-center gap-2"><span className={`${tag} bg-green-100 text-green-800`}>Done</span>
-                    <span className="text-xs text-foreground-500">{c.auto ? "before Class done started" : `${c.doneBy ?? ""}${c.doneAt ? ` · ${new Date(c.doneAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`}</span>
-                    {unit.canUndo && !c.auto ? <button className={btn} disabled={!!busy} onClick={() => void undo(c)}>Undo</button> : null}</span>
-                // CLASS-DELIVERY-UPCOMING (owner, 2026-12-02): an upcoming class can be marked delivered too
-                : c.canMark ? <button className={`${btnPrimary} px-4 py-2 text-sm`} disabled={!!busy} data-testid="class-done" onClick={() => void done(c)}>{busy === c.id ? "Saving…" : c.started ? "Class done" : "Mark delivered"}</button>
-                : <span className={`${tag} bg-amber-100 text-amber-900`}>Not marked (trainer)</span>}
+              {/* CLASS-NEVER-CANCELLED (owner 2026-12-06): no Class done / Mark delivered / Undo; a class is delivered once it ends,
+                  only a class waiting for a new time is not delivered. */}
+              {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value. */}
+              {c.cancelled ? <span className={`${tag} bg-amber-100 text-amber-900`}>Rescheduled · not delivered</span>
+                // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
+                : c.done ? <span className="flex items-center gap-2"><span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
+                    <span className="text-xs text-foreground-500">{c.auto ? "before automatic delivery started" : "when it ended"}</span></span>
+                // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
+                : c.trainerOff ? <span className={`${tag} bg-red-100 text-red-800`} title={c.trainerOff}>Trainer off · to reschedule</span>
+                : <span className={`${tag} bg-background-100 text-foreground-700`}>{c.started ? "In class" : "Upcoming"}</span>}
             </li>)}
             {!unit.classes.length ? <li className="p-3 text-center text-sm text-foreground-500">No classes in this unit batch.</li> : null}
           </ul> : <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
@@ -174,7 +159,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
             </li>; })}
             {!unit.students.length ? <li className="p-3 text-center text-sm text-foreground-500">No students in this unit batch.</li> : null}
           </ul>}
-          {unit.ruleFrom && !Number.isNaN(new Date(unit.ruleFrom).getTime()) ? <p className="text-xs text-foreground-500">Classes before {fmtDate(unit.ruleFrom)} count as delivered (Class done started then).</p> : null}
+          {unit.ruleFrom && !Number.isNaN(new Date(unit.ruleFrom).getTime()) ? <p className="text-xs text-foreground-500">Classes before {fmtDate(unit.ruleFrom)} count as delivered; later ones once they end.</p> : null}
         </div>}
       </Column>
     </FourColumn>

@@ -150,7 +150,8 @@ export function StaffDashboardPage() {
   const cards = [
     { to: "/staff/workspace", icon: "ri-briefcase-4-line", title: "My workspace", text: "Your classes, attendance, marking to do and students' units." },
     { to: "/staff/assessments", icon: "ri-edit-box-line", title: "Assessments", text: "Pending marking, your assessments, unit resources and students." },
-    { to: "/staff/cohorts", icon: "ri-group-2-line", title: "Cohorts", text: "Your batches: mark each class day delivered." },
+    // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
+    { to: "/staff/cohorts", icon: "ri-group-2-line", title: "Cohorts", text: "Your batches: class days and hours delivered." },
     { to: "/staff/leave", icon: "ri-sun-line", title: "Leave & holidays", text: "Apply for leave and see the holidays." },
   ];
   return (
@@ -297,5 +298,5 @@ export function StaffBookingsPage() {
 export function StaffCohortsPage() {
   // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
   return <HoursDeliveredPage view={{ title: "Cohorts", eyebrow: "Staff Portal",
-    intro: "Your batches only. Pick a batch and a unit, then click Class done after each class (or Mark delivered); the hours come from the timetable. A unit completes when its RTO hours are delivered and the assessment and office use are done." }} />;
+    intro: "Your batches only. Pick a batch and a unit to see its class days; every class counts as delivered once it ends, the hours come from the timetable. A unit completes when its RTO hours are delivered and the assessment and office use are done." }} />;
 }

@@ -1,5 +1,5 @@
 // "Class can't run" (CLASS-RESCHEDULE): pick a reason, the system tries the admin's rules for it and suggests a new time
-// (Accept / Next option / Decide later), or staff pick a time themselves. No class is ever just cancelled.
+// (Accept / Next option / Reschedule later), or staff pick a time themselves. No class is ever just cancelled.
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal, Select, TextInput } from "@/pages/admin/components/ui";
@@ -70,8 +70,9 @@ export default function CantRunDialog({ sessionId, onClose, onDone }: { sessionI
     </div>
   ) : (
     <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes only rescheduled, never cancelled; text only, no configurable value. */}
       <Button variant="outline" className="border-amber-300 text-amber-800" disabled={busy || !reason || !!s?.needsReschedule} onClick={() => void run("later")}
-        title={s?.needsReschedule ? "This class is already waiting" : "Put it on Classes to reschedule"}>Decide later</Button>
+        title={s?.needsReschedule ? "This class is already waiting" : "Put it on Classes to reschedule"}>Reschedule later</Button>
       <div className="flex flex-wrap gap-2">
         {sug && sug.candidates.length > 1 ? <Button variant="outline" disabled={busy} onClick={() => setIndex((index + 1) % sug.candidates.length)}>Next option ({index + 1} of {sug.candidates.length})</Button> : null}
         {current ? <Button disabled={busy} onClick={() => void run("apply", current)}>{busy ? "Saving…" : "Accept"}</Button>
@@ -128,7 +129,8 @@ export default function CantRunDialog({ sessionId, onClose, onDone }: { sessionI
               <p className="font-heading text-lg font-bold text-foreground-950">{candidateTitle(current)}</p>
               <p className="text-sm text-foreground-700">{candidateLine(current)}</p>
               {notify ? <p className="mt-1 text-xs text-foreground-600">{sug!.groupSize} students and the trainers will be told.</p> : null}
-            </div> : sug ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">No rule found a time. Pick a time yourself, or Decide later to keep it on Classes to reschedule.</p> : null}
+            {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes only rescheduled, never cancelled; text only, no configurable value. */}
+            </div> : sug ? <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">No rule found a time. Pick a time yourself, or Reschedule later to keep it on Classes to reschedule.</p> : null}
             <button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => setManual(true)}>Pick a time myself</button>
           </>}
         </> : <p className="text-sm text-foreground-600">Only an RTO Manager can reschedule classes.</p>}

@@ -200,7 +200,8 @@ export default function ReschedulingRules() {
           <fieldset disabled={!canEdit} className="rounded-xl border border-background-200 bg-background-50 p-4">
             <legend className="px-1 font-semibold">General rules</legend>
             {([
-              ["Cancel a class without a make-up", <Select key="c" value={rules.general.allowCancel ? "yes" : "no"} onChange={(e) => update((r) => { r.general.allowCancel = e.target.value === "yes"; })}><option value="no">Never allowed</option><option value="yes">Allowed</option></Select>],
+              // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
+              ["Cancel a class", <span key="c" className="text-sm font-semibold text-foreground-700">Never: it is rescheduled</span>],
               ["The intake end date may move", <span key="e" className="text-sm font-semibold text-foreground-700">No, never</span>],
               ["Who can reschedule", <Select key="w" value={rules.general.who} onChange={(e) => update((r) => { r.general.who = e.target.value as Rules["general"]["who"]; })}><option value="rto_manager">RTO Managers</option><option value="rto_manager_and_trainers">RTO Managers and the class's trainers</option></Select>],
               ["When a step finds a time", <Select key="m" value={rules.general.mode} onChange={(e) => update((r) => { r.general.mode = e.target.value as Rules["general"]["mode"]; })}><option value="suggest">Suggest it, staff click Accept</option><option value="apply">Apply it straight away</option></Select>],

@@ -68,3 +68,9 @@ export interface AvetmissUnitRow {
 export interface AvetmissUnitsReport { total: number; counts: Record<string, number>; withProblems: number; exceptions: number; rows: AvetmissUnitRow[] }
 export const avetmissUnitsReport = (filters: { courseId?: string; outcome?: string; search?: string; problemsOnly?: boolean; exceptionsOnly?: boolean; limit?: number }) =>
   rpc<AvetmissUnitsReport>("avetmiss_units_report", { p_filters: filters });
+
+/** AVETMISS-REPORTS (owner 2026-12-06): the NAT files of a collection period, their problems (with the student to open) and row counts. */
+export type AvetmissNatRow = Record<string, unknown>;
+export interface AvetmissReportProblem { nat: string; key: string; problem: string; studentId: string | null; studentName: string | null }
+export interface AvetmissReport { from: string; to: string; release: string; builtAt: string; counts: Record<string, number>; problems: AvetmissReportProblem[]; files: Record<string, AvetmissNatRow[]> }
+export const avetmissReport = (from: string, to: string) => rpc<AvetmissReport>("avetmiss_report", { p_from: from, p_to: to });

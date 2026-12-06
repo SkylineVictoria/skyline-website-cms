@@ -25,6 +25,9 @@ import { alertLabel, listDeferralAlerts, weekExceptionCounts, type DeferralAlert
 import { getQualification, listDeferralRequests, type DeferralRequest, type QualificationDetail } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
+// rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): the current Qualification statuses; no configurable value.
+// NO-BATCH-FINISHED (owner, 2026-12-06): only a current Qualification waits for a batch; a withdrawn or completed one shows its status, no Add to batch.
+const CURRENT_ENROLMENT = ["tentative", "active", "deferred", "suspended"];
 
 // STUDENTS-LIST-BATCHES (owner, 2026-12-03): "No batch" becomes an Assign batch button (the Enrol in batch popup: Regular / PreReq only,
 // CoE or VoE from the student); the Course · intake column becomes Batch (every batch the student is in, + Catch-up opens the catch-up
@@ -402,13 +405,14 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
                   {place?.batches.length ? <div className="mt-0.5 flex max-w-[18rem] flex-wrap gap-1">{place.batches.map((b) => <span key={b.id} title={`${BATCH_KIND[b.type] ?? b.type} · ${b.name}`}
                     className={`max-w-[17rem] truncate rounded border px-1.5 py-px text-[10px] font-semibold ${BATCH_TONE[b.type] ?? "border-background-300 bg-background-100"}`}>{BATCH_KIND[b.type] ?? b.type} · {b.name}</span>)}</div>
-                    : <div className="text-foreground-500">{e ? "no batch" : app ? "from the application" : "no application"}</div>}
+                    // rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): a withdrawn / completed Qualification shows its status, not "no batch"; no configurable value.
+                    : <div className="text-foreground-500">{e ? (CURRENT_ENROLMENT.includes(e.status ?? "") ? "no batch" : `Qualification ${String(e.status ?? "").replace(/_/g, " ")}`) : app ? "from the application" : "no application"}</div>}
                   {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
                   {e && (e.status === "deferred" || e.status === "suspended" || e.pause) ? <button type="button" data-testid="students-rejoin" onClick={(ev) => { ev.stopPropagation(); setRejoinFor(e); }}
                     title={`Bring ${e.studentName ?? "the student"} back: return date, gap check, rejoin the home cohort, catch-up plan`}
                     className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"><i className="ri-login-circle-line" aria-hidden="true" />Rejoin</button>
                     // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value.
-                    : (e && !place?.batches.length) || (lone && !["withdrawn", "rejected", "completed"].includes(app?.status ?? ""))
+                    : (e && CURRENT_ENROLMENT.includes(e.status ?? "") && !place?.batches.length) || (lone && !["withdrawn", "rejected", "completed"].includes(app?.status ?? ""))
                     ? <button type="button" data-testid="students-add-to-batch" onClick={(ev) => { ev.stopPropagation(); setAssignFor(i.studentId); }}
                       className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-user-add-line" aria-hidden="true" />Add to batch</button> : null}
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}

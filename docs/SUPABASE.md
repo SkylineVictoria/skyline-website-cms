@@ -1893,3 +1893,8 @@ skyline_private.reserve_student_application_invite and public.portal_guardian_re
 - hr.leave_class_moves (leave_id, session_id, proposed_*, final_*, admin_changed, status pending/applied/dropped; RLS on, no grants); trigger leave_class_moves_drop drops pending ones when the leave is rejected / cancelled.
 - public.leave_class_slots(session, from, to, profile default null), public.hr_leave_my_classes(from, to), public.hr_leave_request_classes(request, moves), public.hr_leave_classes(id) (+ move; the requester too), public.hr_leave_decide(id, decision, note, moves) (3-arg form kept, calls it with null).
 - public.portal_my_delivery() (student's units, hours, classes with state and movedFrom); public.class_moved_from(session) (internal); my_class_schedule adds movedFrom / waiting (patched in place, anchor checked).
+
+## TRAINER-HOURS (2026-12-06, migration 20261206110000)
+- Read-only: public.hr_trainer_hours(from, to) (HR admin: everyone with classes or punches; a manager: their team), public.hr_trainer_hours_detail(profile, from, to) (hr.require_oversight), public.hr_my_hours(from, to) (hr.require_me). Range up to 93 days. Internal: hr.trainer_sessions, hr.leave_days, hr.trainer_hours_fill / _row (temp tables _th_all / _th_s / _th_c, dropped on commit), hr.trainer_hours_range.
+- Write: public.hr_admin_add_shift(profile, date, in | null, out, reason): punch in + out (or only out on an open shift) as 'correction' events, hr.require_decider, locked periods refused, sequence checked.
+- Menu row staff_trainer_hours (Staff › Trainer hours, sort 35, permission copied from staff_timesheets).

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-06
 
+### BATCH-DEACTIVATE + BATCH-UNIT-CYCLES (owner: "change batch status Active to Deactivate; with a warning it removes the students"; "calendar icon on each batch: unit-wise view, 1st cycle, 2nd cycle, 3rd cycle")
+- Migration 20261206040000 (rolled-back probe on the AUR30620 VoE batch first: 1 student removed with the reason, 1377 future classes held; then applied with its history row): batch_deactivate(batch, reason) removes every student as cohort_remove_member does (nothing deleted) and holds the batch; batch_set_active ignores allocations to units already ended.
+- Cohorts: "Put on hold" is Deactivate / Activate (status Deactivated); with students in it, a red warning and a required reason. Calendar icon on each batch card (and "Units by cycle" in its detail) opens a drawer: units by cycle columns (batch_calendar_get, Admin / RTO Manager).
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; SQL suites NOT RUN (no Docker; continuous_enrolment.sql gained batch-deactivate checks). Highest hosted and local migration 20261206040000. No Edge deploy.
+
 ### AXCELERATE-FIVE-ONLY (owner: "I see importing all; as discussed only 5; say 5 students at a time")
 - The open "0 of 751" run was the Load student list reading (15 of 17 courses read, 751 students found, nobody imported), left open when the page closed. Its banner now says so, with "Finish reading the list" and "Stop it"; Load student list says it imports nobody and students go 5 at a time.
 - No all-students import remains: the Students / Agents "Import from aXcelerate" dialogs offer Import one only (note: many students via Import centre › Students, 5 at a time); the advanced "Import everything" is now "Import everything except students".

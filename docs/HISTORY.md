@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-06
 
+### COE-WEEK-ONE-SET + BATCH-OWN-CALENDAR (owner: "admin can't allow more than 20 h for a CoE batch at all; remove all which is wrong"; "small calendar icon on the batch card"; "custom calendar greyed out: let the admin fix the unit-wise schedule, same view as the master")
+- Migration 20261206050000 (rolled-back probe first, then applied with its history row): BSB80120's CoE week had 5 Mon-Fri sets from old aXcelerate classes (25 rows, 100 h); kept the set matching the CoE batch's classes (5 rows, 20 h), removed 20 weekly class-time rows (no class, student or result touched; the batch keeps its 424 future classes). intake_class_times_coe_cap counts a course's CoE week as one week across batches (an extra class is refused).
+- Cohorts: calendar icon on each batch card (units by cycle drawer); batch detail "Unit calendar" tab for Regular batches: Follow the master / Custom calendar (batch_calendar_choose) with the master-style editor (dates, weeks, order; no drag and drop).
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS; SQL suites NOT RUN (no Docker; continuous_enrolment.sql gained a coe-week-cap check). Highest hosted and local migration 20261206050000.
+
 ### BATCH-STATUS-SELECT tidy (owner: "it's clutter; remove your changes; put the status on the card's top-right")
 - Cohorts batch list: next 3 units, weekly schedule and the separate Status line removed (BatchGlance removed); the card's top-right status is the Active / Deactivated drop-down (Deactivated with students: warning and reason). Batch detail header back to the status badge. Active filter still hides deactivated batches.
 - Frontend only. Checks: type-check, lint, build, offline test:*, business rules PASS.

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-06
 
+### BATCH-STATUS-SELECT + BATCH-GLANCE (owner: "I don't see the Active / Deactivate drop-down; deactivated batches show under Active; show the Enrol in batch detail on the batch")
+- Cohorts batch list (course columns): each batch has a Status drop-down (Active / Deactivated; Deactivated with students opens the warning and reason, batch_deactivate); the batch detail header too. The Active filter hides deactivated and finished batches; All shows them.
+- Each Regular / PreReq batch row shows its next 3 units and weekly schedule (intake_enrol_batches, as Enrol in batch).
+- Frontend only. Checks: type-check, lint, build, offline test:*, business rules PASS; not seen signed in (no CMS login here).
+
 ### BATCH-DEACTIVATE + BATCH-UNIT-CYCLES (owner: "change batch status Active to Deactivate; with a warning it removes the students"; "calendar icon on each batch: unit-wise view, 1st cycle, 2nd cycle, 3rd cycle")
 - Migration 20261206040000 (rolled-back probe on the AUR30620 VoE batch first: 1 student removed with the reason, 1377 future classes held; then applied with its history row): batch_deactivate(batch, reason) removes every student as cohort_remove_member does (nothing deleted) and holds the batch; batch_set_active ignores allocations to units already ended.
 - Cohorts: "Put on hold" is Deactivate / Activate (status Deactivated); with students in it, a red warning and a required reason. Calendar icon on each batch card (and "Units by cycle" in its detail) opens a drawer: units by cycle columns (batch_calendar_get, Admin / RTO Manager).

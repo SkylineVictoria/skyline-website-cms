@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-06
 
+### BATCH-STATUS-SELECT tidy (owner: "it's clutter; remove your changes; put the status on the card's top-right")
+- Cohorts batch list: next 3 units, weekly schedule and the separate Status line removed (BatchGlance removed); the card's top-right status is the Active / Deactivated drop-down (Deactivated with students: warning and reason). Batch detail header back to the status badge. Active filter still hides deactivated batches.
+- Frontend only. Checks: type-check, lint, build, offline test:*, business rules PASS.
+
 ### BATCH-STATUS-SELECT + BATCH-GLANCE (owner: "I don't see the Active / Deactivate drop-down; deactivated batches show under Active; show the Enrol in batch detail on the batch")
 - Cohorts batch list (course columns): each batch has a Status drop-down (Active / Deactivated; Deactivated with students opens the warning and reason, batch_deactivate); the batch detail header too. The Active filter hides deactivated and finished batches; All shows them.
 - Each Regular / PreReq batch row shows its next 3 units and weekly schedule (intake_enrol_batches, as Enrol in batch).

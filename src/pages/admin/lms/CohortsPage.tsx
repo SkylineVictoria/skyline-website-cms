@@ -19,7 +19,6 @@ import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import Drawer from "@/components/ui/Drawer";
 import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
-import BatchGlance from "@/pages/admin/lms/BatchGlance";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
@@ -538,11 +537,15 @@ export default function CohortsPage() {
         {!g ? <div className="p-2">{missing(cal)}</div> : <ul className="p-2">
           {lines.filter((l) => (showAllBatches || !(l.c && (endedCatchUp(l.c) || inactive[l.c.id])))
             && (!batchQuery.trim() || `${l.kind} ${l.c?.name ?? ""} ${l.c?.unitCode ?? ""}`.toLowerCase().includes(batchQuery.trim().toLowerCase()))).map(({ c, kind, follows }, i) => !c ? <li key={kind + i} className="px-3 py-2.5 text-sm text-foreground-500">{kind}: not made yet</li>
-            : <li key={c.id}><button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
+            : <li key={c.id} className="relative">
+            {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): the card's status (top right) is the Active / Deactivated drop-down; the server checks it. */}
+            {canManage && !endedCatchUp(c) ? <span className="absolute right-8 top-2 z-10">{statusSelect(c, studentsOf(c), true)}</span> : null}
+            <button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
-                  <StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>
+                  {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
+                  {canManage && !endedCatchUp(c) ? <span className="w-24 shrink-0" aria-hidden="true" /> : <StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} />}</span>
                 <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
                 {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
                 <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>
@@ -558,9 +561,6 @@ export default function CohortsPage() {
                 <span className="block text-[11px] text-foreground-400" data-testid="batch-follows">{follows === "Its own dates" ? "Its own dates" : ownCal[c.id] ? "Own calendar" : `Follows ${follows}`}</span></span>
               <i className="ri-arrow-right-s-line text-foreground-400" aria-hidden="true" />
             </button>
-            {c.type !== "catch_up" ? <div className="px-3 pb-1"><BatchGlance groupId={g.id} batchId={c.id} version={glanceV} /></div> : null}
-            {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): the status drop-down on the row; the server checks it. */}
-            {canManage ? <div className="ml-3 mb-1 flex items-center gap-1.5 text-[11px] text-foreground-600">Status {statusSelect(c, studentsOf(c), true)}</div> : null}
             {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
             {/* SEATS-ON-ROW (owner, 2026-12-02: "let the user add the seat count here, with a default; when full a new Regular batch can be made"). */}
             {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats edited on the row; the server checks them. No configurable value. */}
@@ -595,7 +595,7 @@ export default function CohortsPage() {
           return <>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               {tag(cal)}<span className="font-semibold text-foreground-950">{l.kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
-              {canManage && !endedCatchUp(c) ? statusSelect(c, studentsOf(c)) : <StatusChip students={studentsOf(c)} held={held} ended={endedCatchUp(c)} />}
+              <StatusChip students={studentsOf(c)} held={held} ended={endedCatchUp(c)} />
               <span className="text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
               {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
               {/* PARALLEL-BATCHES (owner, 2026-12-02): Allowed / Filled, and the batch's seats (blank: its room's capacity) */}
@@ -680,15 +680,13 @@ export default function CohortsPage() {
   const [deact, setDeact] = useState<{ c: Cohort; students: number; reason: string; busy: boolean; error: string } | null>(null);
   // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
   const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
-  // BATCH-GLANCE: re-read the next units and weekly times after a batch changes.
-  const [glanceV, setGlanceV] = useState(0);
   // BATCH-STATUS-SELECT (owner, 2026-12-06: "I don't see the Active / Deactivate drop-down"): the batch status as a drop-down.
   // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Deactivate removes the batch's students (with a warning and a reason); the server checks it.
   const statusSelect = (c: Cohort, students: number, small = false) => <select aria-label={`${c.name} status`} value={inactive[c.id] ? "off" : "on"} disabled={toggling === c.id}
     onClick={(e) => e.stopPropagation()} onChange={(e) => { if (e.target.value === "on") void setActive(c, true); else askDeactivate(c, students); }} data-testid="batch-status-select"
     className={`rounded-md border font-semibold ${small ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-1 text-xs"} ${inactive[c.id] ? "border-background-300 bg-background-100 text-foreground-700" : "border-green-300 bg-green-50 text-green-800"}`}>
     <option value="on">Active</option>
-    <option value="off">Deactivated{!inactive[c.id] && students ? ` (removes ${students} student${students === 1 ? "" : "s"})` : ""}</option>
+    <option value="off">Deactivated</option>
   </select>;
   const askDeactivate = (c: Cohort, students: number) => {
     if (students > 0) { setDeact({ c, students, reason: "", busy: false, error: "" }); return; }
@@ -703,7 +701,7 @@ export default function CohortsPage() {
     // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): reports what deactivating did; no configurable value.
     setNotice(`${deact.c.name} is deactivated: ${res.removed ?? 0} student${res.removed === 1 ? "" : "s"} removed (they wait to be placed in another batch), ${res.held ?? 0} future classes wait${res.kept ? ` (${res.kept} kept: attendance or changes on that day)` : ""}.`);
     setInactive((m) => ({ ...m, [deact.c.id]: true }));
-    setDeact(null); setGlanceV((v) => v + 1);
+    setDeact(null);
     await load();
   };
   // PARALLEL-BATCHES (owner, 2026-12-02: "always show Allowed / Filled"): seats per batch (its own, else its room's capacity) and students in it
@@ -746,7 +744,7 @@ export default function CohortsPage() {
     const r = data as { held?: number; kept?: number; restored?: number };
     // rule-policy: technical batch-on-hold Reports what deactivating / activating did; classes with attendance or change history stay live.
     setNotice(active ? `${c.name} is active again: ${r.restored ?? 0} classes back.` : `${c.name} is deactivated: ${r.held ?? 0} future classes wait${r.kept ? ` (${r.kept} kept: attendance or changes on that day)` : ""}; their rooms and trainers are free.`);
-    setInactive((m) => ({ ...m, [c.id]: !active })); setGlanceV((v) => v + 1);
+    setInactive((m) => ({ ...m, [c.id]: !active }));
     await load();
   };
   const card = (c: Cohort) => {

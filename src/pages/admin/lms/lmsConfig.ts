@@ -49,7 +49,7 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "completion", label: "Completion", route: "/admin/lms/completion", icon: "ri-award-line", dependencies: ["course", "intake"] },
   // UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02): every unit's AVETMISS status and NAT problems.
   { id: "avetmiss-units", label: "AVETMISS units", route: "/admin/lms/avetmiss-units", icon: "ri-file-shield-2-line", dependencies: [] },
-  // CLASS-DELIVERY (owner 2026-12-02): hours SLIT delivered per batch and unit (Class done) against the units' RTO hours.
+  // CLASS-DELIVERY (owner 2026-12-02): hours SLIT delivered per batch and unit against the units' RTO hours (automatic; classes only rescheduled).
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   { id: "hours-delivered", label: "Hours delivered", route: "/admin/lms/hours-delivered", icon: "ri-timer-line", dependencies: [] },
   { id: "reschedule", label: "Reschedule classes", route: "/admin/lms/reschedule", icon: "ri-calendar-event-line", dependencies: [] },

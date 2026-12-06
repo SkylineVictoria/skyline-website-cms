@@ -1,12 +1,13 @@
 // CLASS-DELIVERY (owner, 2026-12-02: "a unit completes only when SLIT has taught the subject for the required days, and the assessment is done";
 // "the teacher just clicks a button and it's done"; the mock-up approved: "make it a vertical view as other pages and give it a link on the
-// menu"). Courses › Batches › Units › the unit's class days (Class done) and its students (hours delivered to each, unit state).
+// menu"). Courses › Batches › Units › the unit's class days (delivered once they end, else Reschedule) and its students (hours delivered to each, unit state).
 // The hours come from the timetable (each class's planned length); nothing is typed. Admin / RTO Manager see every batch, a trainer their own.
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Column, FourColumn, Pick } from "@/pages/admin/lms/FourColumn";
 import { fmtDate, inputClass } from "@/pages/admin/lms/fourColumnKit";
+import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 
 interface BatchRow { id: string; name: string; type: string; calendar: string | null; start: string | null; end: string | null; units: number; toMark: number }
 interface CourseRow { id: string; code: string; name: string; batches: BatchRow[] }
@@ -54,6 +55,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loaded, setLoaded] = useState(false);
+  const [moving, setMoving] = useState("");
 
   const loadOverview = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("delivery_overview");
@@ -86,6 +88,10 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
   useEffect(() => { void loadUnit(); }, [loadUnit]);
 
   const reloadAll = async () => { await Promise.all([loadUnit(), loadBatch(), loadOverview()]); };
+  // rule-policy: technical reschedule-only 2026-12-06 owner (RESCHEDULE-ONLY): no mark delivered; a class not run yet is rescheduled; no configurable value.
+  const reschedLabel = (c: ClassRow) => `Reschedule the class on ${c.date} ${c.start}`;
+  // rule-policy: technical reschedule-only 2026-12-06 owner (RESCHEDULE-ONLY): no mark delivered; a class not run yet is rescheduled; no configurable value.
+  const resched = (c: ClassRow) => <button type="button" data-testid="hours-class-reschedule" onClick={() => { setNotice(""); setMoving(c.id); }} aria-label={reschedLabel(c)} className="inline-flex items-center gap-1 rounded-md border border-primary-500 bg-background-50 px-3 py-1 text-xs font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-calendar-event-line" aria-hidden="true" />Reschedule</button>;
   const short = unit && unit.needed ? Math.max(0, Number(unit.needed) - Number(unit.planned)) : 0;
   return (
     // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
@@ -110,7 +116,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
       <Column n={3} title={batch ? `Units · ${batch.students} student${batch.students === 1 ? "" : "s"}` : "Units"}>
         {(batch?.units ?? []).map((u) => <Pick key={u.id} active={u.id === unitId} onClick={() => { setUnitId(u.id); setNotice(""); setError(""); }}>
           <div className="flex items-center justify-between gap-2"><span className="font-semibold">{u.code}</span>
-            {u.needed && u.delivered >= u.needed ? <span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
+            {u.needed && u.delivered >= u.needed ? <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400" aria-disabled="true"><i className="ri-check-line" aria-hidden="true" />Delivered</span>
               // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
               : u.toMark ? <span className={`${tag} bg-amber-100 text-amber-900`}>{u.toMark} to reschedule</span>
               : u.done ? <span className={`${tag} bg-primary-100 text-primary-900`}>Running</span> : <span className={`${tag} bg-background-100 text-foreground-600`}>Not started</span>}</div>
@@ -142,11 +148,14 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
               {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value. */}
               {c.cancelled ? <span className={`${tag} bg-amber-100 text-amber-900`}>Rescheduled · not delivered</span>
                 // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
-                : c.done ? <span className="flex items-center gap-2"><span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
+                : c.done ? <span className="flex items-center gap-2"><span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400" aria-disabled="true"><i className="ri-check-line" aria-hidden="true" />Delivered</span>
                     <span className="text-xs text-foreground-500">{c.auto ? "before automatic delivery started" : "when it ended"}</span></span>
                 // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
-                : c.trainerOff ? <span className={`${tag} bg-red-100 text-red-800`} title={c.trainerOff}>Trainer off · to reschedule</span>
-                : <span className={`${tag} bg-background-100 text-foreground-700`}>{c.started ? "In class" : "Upcoming"}</span>}
+                // RESCHEDULE-ONLY (owner 2026-12-06: "remove mark delivered everywhere; in admin view only reschedule"): a class that has not run yet,
+                // or whose trainer is off, has one action: Reschedule.
+                : c.trainerOff ? <span className="flex flex-wrap items-center gap-2"><span className={`${tag} bg-red-100 text-red-800`} title={c.trainerOff}>Trainer off</span>{resched(c)}</span>
+                : c.started ? <span className={`${tag} bg-background-100 text-foreground-700`}>In class</span>
+                : resched(c)}
             </li>)}
             {!unit.classes.length ? <li className="p-3 text-center text-sm text-foreground-500">No classes in this unit batch.</li> : null}
           </ul> : <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
@@ -162,6 +171,8 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
           {unit.ruleFrom && !Number.isNaN(new Date(unit.ruleFrom).getTime()) ? <p className="text-xs text-foreground-500">Classes before {fmtDate(unit.ruleFrom)} count as delivered; later ones once they end.</p> : null}
         </div>}
       </Column>
+      {/* // rule-policy: technical reschedule-only 2026-12-06 owner (RESCHEDULE-ONLY): no mark delivered; a class not run yet is rescheduled; no configurable value. */}
+      {moving ? <RescheduleClassDialog sessionId={moving} onClose={() => setMoving("")} onDone={(msg) => { setMoving(""); setNotice(msg); void reloadAll(); }} /> : null}
     </FourColumn>
   );
 }

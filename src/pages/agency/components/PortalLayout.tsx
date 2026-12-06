@@ -26,6 +26,8 @@ const STUDENT_NAV: NavEntry[] = [
   { to: "/agency/fees", label: "My fees", icon: "ri-bill-line" },
   // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
   { to: "/agency/attendance", label: "My attendance", icon: "ri-user-follow-line" },
+  // rule-policy: technical my-hours 2026-12-06 owner (MY-HOURS): menu link to the student's hours and classes; no configurable value.
+  { to: "/agency/hours", label: "My hours & classes", icon: "ri-timer-line" },
   { to: "/agency/learning", label: "My learning", icon: "ri-book-open-line" },
   { to: "/agency/assessments", label: "My assessments", icon: "ri-edit-box-line" },
   { to: "/agency/documents", label: "My documents", icon: "ri-folder-3-line" },

@@ -3,10 +3,7 @@ import { Badge, Button, Card, Field, Modal, Select, TextArea } from "@/pages/adm
 import { cancelLeave, decideLeave, listLeave, type LeaveRequest, type LeaveStatus } from "@/lib/hrmsApi";
 import { LEAVE_STATUS_LABEL, fmtDate, fmtDateTime, hoursLabel } from "@/lib/hrTime";
 import { supabase } from "@/pages/admin/lib/supabase";
-import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
-
-/** A class the trainer teaches on the leave days (CLASS-NEVER-CANCELLED). */
-interface LeaveClass { id: string; date: string; start: string; end: string; unit: string | null; unitName: string | null; batch: string | null }
+import LeaveClassMoves, { type LeaveClass, type LeaveClassMove } from "@/components/timetable/LeaveClassMoves";
 
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
@@ -27,14 +24,16 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
   const [busy, setBusy] = useState(false);
   // CLASS-NEVER-CANCELLED (owner 2026-12-06: "when teacher is off and he has batch, admin first has to approve and reschedule class
   // first"): approving a trainer's leave lists their classes on those days; each is rescheduled here first (the database refuses otherwise).
+  // LEAVE-CLASS-MOVES (owner 2026-12-06): the trainer proposed a new time for each class; the admin checks them, may change any, then approves.
   const [classes, setClasses] = useState<LeaveClass[] | null>(null);
-  const [moving, setMoving] = useState("");
+  const [picks, setPicks] = useState<Record<string, LeaveClassMove>>({});
   const loadClasses = useCallback(async (id: string) => {
     const { data, error: e } = await supabase.rpc("hr_leave_classes", { p_id: id });
     setClasses(e ? [] : (data as LeaveClass[]) ?? []);
   }, []);
   useEffect(() => {
     // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): a trainer's leave is approved after their classes on those days are rescheduled; the database checks it; no configurable value.
+    setPicks({});
     if (dialog?.kind === "approved") { setClasses(null); void loadClasses(dialog.row.id); } else setClasses(null);
   }, [dialog, loadClasses]);
 
@@ -48,7 +47,10 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
     if (!dialog) return;
     setBusy(true); setDialogError("");
     try {
-      if (dialog.kind === "cancelled") await cancelLeave(dialog.row.id, note); else await decideLeave(dialog.row.id, dialog.kind, note);
+      if (dialog.kind === "cancelled") await cancelLeave(dialog.row.id, note);
+      // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): leave carries a new time per class; approving applies them; no configurable value.
+      else await decideLeave(dialog.row.id, dialog.kind, note, dialog.kind === "approved"
+        ? Object.entries(picks).map(([sessionId, m]) => ({ sessionId, date: m.date, start: m.start, roomId: m.roomId, trainerId: m.trainerId })) : undefined);
       setNotice(`${dialog.row.personName}: ${dialog.row.leaveTypeName} ${LEAVE_STATUS_LABEL[dialog.kind].toLowerCase()}.`);
       setDialog(null); setNote("");
       await load();
@@ -98,30 +100,20 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
       ) : null}
       {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): a trainer's leave is approved after their classes on those days are rescheduled; the database checks it; no configurable value. */}
       <Modal open={dialog !== null} title={dialog?.kind === "approved" ? "Approve leave" : dialog?.kind === "rejected" ? "Reject leave" : "Cancel leave"} onClose={() => setDialog(null)}
-        footer={<><Button variant="outline" onClick={() => setDialog(null)}>Back</Button><Button disabled={busy || (dialog?.kind === "approved" && (classes === null || classes.length > 0))} onClick={() => void act()} data-testid="leave-decision-confirm">{dialog?.kind === "approved" ? "Approve" : dialog?.kind === "rejected" ? "Reject" : "Cancel the leave"}</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setDialog(null)}>Back</Button><Button disabled={busy || (dialog?.kind === "approved" && (classes === null || classes.some((c) => !c.move && !picks[c.id])))} onClick={() => void act()} data-testid="leave-decision-confirm">{dialog?.kind === "approved" ? "Approve" : dialog?.kind === "rejected" ? "Reject" : "Cancel the leave"}</Button></>}>
         {dialog ? (
           <div className="space-y-3" data-testid="leave-decision-dialog">
             <p className="text-sm text-foreground-800">{dialog.row.personName}: {dialog.row.leaveTypeName}, {fmtDate(dialog.row.startDate)}{dialog.row.endDate !== dialog.row.startDate ? ` – ${fmtDate(dialog.row.endDate)}` : ""}, {hoursLabel(dialog.row.hours)}.</p>
             {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): a trainer's leave is approved after their classes on those days are rescheduled; the database checks it; no configurable value. */}
             {dialog.kind === "approved" ? (classes === null ? <p className="text-sm text-foreground-600">Checking the trainer&rsquo;s classes on these days…</p>
-              : classes.length ? <section className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3" data-testid="leave-classes">
-                {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): leave waits for the trainer's classes to be rescheduled; the database checks it; no configurable value. */}
-                <p className="text-sm font-semibold text-amber-900">Reschedule {classes.length === 1 ? "this class" : `these ${classes.length} classes`} first. A class is never cancelled.</p>
-                <ul className="divide-y divide-amber-200 text-sm">
-                  {classes.map((c) => <li key={c.id} className="flex flex-wrap items-center gap-2 py-1.5">
-                    <span className="min-w-0 flex-1">{fmtDate(c.date)} {c.start}–{c.end} · {c.unit ?? "Class"}{c.batch ? ` · ${c.batch}` : ""}</span>
-                    {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes only rescheduled, never cancelled; text only, no configurable value. */}
-                    <Button size="sm" variant="outline" onClick={() => setMoving(c.id)} data-testid={`leave-class-reschedule-${c.id}`}>Reschedule</Button>
-                  </li>)}
-                </ul>
-              </section> : null) : null}
+              : <LeaveClassMoves admin classes={classes} from={dialog.row.startDate} to={dialog.row.endDate} profileId={dialog.row.profileId} picks={picks}
+                  onPick={(id, m) => setPicks((x) => ({ ...x, [id]: m }))} />) : null}
+            {dialog.kind === "rejected" ? <p className="text-sm text-foreground-700">The trainer&rsquo;s classes stay at their usual times.</p> : null}
             <Field label="Note (optional)"><TextArea rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="leave-decision-note" /></Field>
             {dialogError ? <p role="alert" className={ALERT} data-testid="leave-decision-error">{dialogError}</p> : null}
           </div>
         ) : null}
       </Modal>
-      {moving ? <RescheduleClassDialog sessionId={moving} onClose={() => setMoving("")}
-        onDone={(msg) => { setMoving(""); setNotice(msg); if (dialog) void loadClasses(dialog.row.id); }} /> : null}
     </div>
   );
 }

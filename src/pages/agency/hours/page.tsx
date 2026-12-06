@@ -8,6 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
 interface Cls { id: string; date: string; start: string; end: string; hours: number; trainer: string | null; room: string | null; online: boolean;
+  // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
   state: "delivered" | "upcoming" | "in_class" | "waiting" | "replaced"; movedFrom: { date: string; start: string; end: string; reason: string | null } | null }
 interface Unit { unitBatchId: string; code: string; name: string; start: string | null; end: string | null; needed: number | null; delivered: number; classes: Cls[] }
 
@@ -22,13 +23,17 @@ function ClassRow({ c }: { c: Cls }) {
       <p className={`font-semibold ${c.state === "delivered" ? "text-foreground-500" : "text-foreground-950"}`}>{day(c.date)} · {c.start}–{c.end}</p>
       {moved ? <p className="text-sm text-amber-900">Moved from <span className="line-through">{day(c.movedFrom!.date)} {c.movedFrom!.start}–{c.movedFrom!.end}</span>
         {c.movedFrom!.reason ? ` · ${c.movedFrom!.reason}` : ""}</p> : null}
+      {/* // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value. */}
       <p className="text-xs text-foreground-600">{[h(c.hours), c.trainer ? `Trainer: ${c.trainer}` : "", c.online ? "Online" : c.room ? `Room: ${c.room}` : ""].filter(Boolean).join(" · ")}</p>
     </div>
+    {/* // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value. */}
     {c.state === "waiting" ? <span className={`${tag} bg-amber-100 text-amber-900`}><i className="ri-time-line" aria-hidden="true" />Being rescheduled · new time to come</span>
       : c.state === "replaced" ? <span className={`${tag} bg-background-100 text-foreground-600`}>Replaced by longer classes</span>
+      // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
       : moved && c.state !== "delivered" ? <span className={`${tag} bg-amber-100 text-amber-900`}><i className="ri-calendar-event-line" aria-hidden="true" />Rescheduled</span>
       : c.state === "delivered" ? <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400"><i className="ri-check-line" aria-hidden="true" />Delivered</span>
       : c.state === "in_class" ? <span className={`${tag} bg-primary-100 text-primary-900`}>In class now</span>
+      // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
       : <span className={`${tag} bg-background-100 text-foreground-700`}>Upcoming</span>}
   </li>;
 }
@@ -47,7 +52,9 @@ export default function MyHoursPage() {
     });
   }, []);
   const changes = useMemo(() => (units ?? []).flatMap((u) => u.classes.filter((c) => (c.movedFrom && c.state !== "delivered" && c.state !== "replaced") || c.state === "waiting").map((c) => ({ u, c }))), [units]);
+  // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
   return <div data-testid="my-hours">
+    {/* // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value. */}
     <PageHeading eyebrow="Study" title="My hours & classes" description="Each unit's hours delivered against its RTO hours, and every class day. A class is never cancelled: when it cannot run it is rescheduled and shows here." />
     {error ? <PortalError message={error} /> : null}
     {units === null ? <PortalLoading label="Loading your classes…" /> : <div className="mt-5 space-y-5">
@@ -69,6 +76,7 @@ export default function MyHoursPage() {
               <p className="font-semibold text-foreground-950">{u.code} · {u.name}</p>
               <span className="text-sm text-foreground-700"><b>{h(u.delivered)}</b> of {u.needed ? h(u.needed) : "—"} delivered</span>
             </div>
+            {/* // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value. */}
             <div className="mt-2 h-2 rounded-full bg-background-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={`${u.code} hours delivered`}>
               <div className="h-2 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></div>
             <p className="mt-1 text-xs text-foreground-500">{u.start ? day(u.start) : "—"} – {u.end ? day(u.end) : "—"} · {u.classes.length} class{u.classes.length === 1 ? "" : "es"}</p>

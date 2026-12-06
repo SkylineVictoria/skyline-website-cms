@@ -41,6 +41,7 @@ function Picker({ c, from, to, profileId, value, onPick }: { c: LeaveClass; from
     const rm = s.rooms.find((r) => r.id === (roomId ?? value?.roomId)) ?? s.rooms[0];
     onPick({ date: s.date, start: s.start, end: s.end, trainerId: tr?.id ?? null, trainer: tr?.name ?? null, roomId: rm?.id ?? null, room: rm?.name ?? null });
   };
+  // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
   if (slots === null) return <p className="text-xs text-foreground-500" role="status">Finding free times…</p>;
   if (error) return <p className="text-xs text-red-700" role="alert">{error}</p>;
   // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): no free time means the admin reschedules it; no configurable value.
@@ -62,6 +63,7 @@ function Picker({ c, from, to, profileId, value, onPick }: { c: LeaveClass; from
 }
 
 /** The classes on the leave days, each with its new time (proposed or picked here). */
+// rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
 export default function LeaveClassMoves({ classes, from, to, profileId, picks, onPick, admin = false }: {
   classes: LeaveClass[]; from: string; to: string; profileId?: string | null; picks: Record<string, LeaveClassMove>;
   onPick: (sessionId: string, m: LeaveClassMove) => void; admin?: boolean;
@@ -72,9 +74,12 @@ export default function LeaveClassMoves({ classes, from, to, profileId, picks, o
   // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): every class on the leave days gets a new time; no configurable value.
   return <section className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3" data-testid="leave-classes" aria-labelledby="leave-classes-h">
     <h4 id="leave-classes-h" className="text-sm font-semibold text-amber-900">
+      {/* // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value. */}
       {admin ? `Classes on these days (${classes.length}): check the new times, change any, then approve.`
+        // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value.
         : `You teach ${classes.length === 1 ? "a class" : `${classes.length} classes`} on these days. Give ${classes.length === 1 ? "it" : "each"} a new time (same hours). ${classes.length === 1 ? "It moves" : "They move"} only when your leave is approved.`}
     </h4>
+    {/* // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): student and trainer class view states; no configurable value. */}
     {left ? <p className="text-xs font-semibold text-amber-900" role="status">{left} still need{left === 1 ? "s" : ""} a new time.</p> : null}
     <ul className="divide-y divide-amber-200 text-sm">
       {classes.map((c) => {

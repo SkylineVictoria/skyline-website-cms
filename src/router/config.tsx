@@ -97,7 +97,7 @@ import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
 import { LegacyCandidateRedirect, LegacyEmployeeRedirect, LegacyStaffDetailRedirect } from "@/pages/admin/staffRoutes";
 import CandidatesPage, { CandidateDetailPage } from "@/pages/admin/CandidatesPage";
-import StaffPortalLayout, { StaffBookingsPage, StaffCohortsPage, StaffDashboardPage, StaffDocumentsPage, StaffLeavePage, StaffProfilePage, StaffTimesheetPage } from "@/pages/staff/StaffPortal";
+import StaffPortalLayout, { StaffBookingsPage, StaffCohortsPage, StaffReschedulePage, StaffDashboardPage, StaffDocumentsPage, StaffLeavePage, StaffProfilePage, StaffTimesheetPage } from "@/pages/staff/StaffPortal";
 import StaffAssessmentsPage from "@/pages/staff/AssessmentsPage";
 import MarkingPage from "@/pages/staff/MarkingPage";
 import AssessmentsPage from "@/pages/admin/assessments/AssessmentsPage";
@@ -193,6 +193,8 @@ const routes: RouteObject[] = [
       { path: "timetable", element: <StaffTimetablePage /> },
       { path: "workspace", element: <StaffWorkspacePage /> },
       { path: "cohorts", element: <StaffCohortsPage /> },
+      // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
+      { path: "reschedule", element: <StaffReschedulePage /> },
       { path: "timesheet", element: <StaffTimesheetPage /> },
       { path: "leave", element: <StaffLeavePage /> },
       { path: "documents", element: <StaffDocumentsPage /> },

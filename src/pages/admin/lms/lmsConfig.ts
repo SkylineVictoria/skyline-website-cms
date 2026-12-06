@@ -3,7 +3,7 @@
  * All references resolve through existing authoritative APIs.
  */
 // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own.
-export type LmsArea = "resource-calendar" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "hours-delivered"
+export type LmsArea = "resource-calendar" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "hours-delivered" | "reschedule"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -52,6 +52,7 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // CLASS-DELIVERY (owner 2026-12-02): hours SLIT delivered per batch and unit (Class done) against the units' RTO hours.
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   { id: "hours-delivered", label: "Hours delivered", route: "/admin/lms/hours-delivered", icon: "ri-timer-line", dependencies: [] },
+  { id: "reschedule", label: "Reschedule classes", route: "/admin/lms/reschedule", icon: "ri-calendar-event-line", dependencies: [] },
   // RESOURCE-CALENDAR (owner 2026-12-03): every class by room, trainer or batch, with what needs fixing.
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): the Resource calendar page; fixed, no configurable value.
   { id: "resource-calendar", label: "Resource calendar", route: "/admin/lms/resource-calendar", icon: "ri-calendar-schedule-line", dependencies: [] },
@@ -134,6 +135,8 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): menu link to Hours delivered; fixed, no configurable value.
   { id: "hours-delivered", label: "Hours delivered", icon: "ri-timer-line", route: "/admin/lms/hours-delivered" },
+  // rule-policy: technical reschedule-board 2026-12-06 owner (RESCHEDULE-BOARD): menu link to Reschedule classes; fixed, no configurable value.
+  { id: "reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line", route: "/admin/lms/reschedule" },
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
   { id: "availability", label: "Availability", icon: "ri-time-line", route: "/admin/bookings?tab=availability" },
   { id: "assessments", label: "Assessments", icon: "ri-file-list-3-line", route: "/admin/lms/assessments", badge: "toMark", links: [

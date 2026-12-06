@@ -16,6 +16,7 @@ import TodayClasses from "@/components/timetable/TodayClasses";
 import TrainerDeliveryDay from "@/components/timetable/TrainerDeliveryDay";
 import BookingsHub from "@/pages/bookings/BookingsHub";
 import HoursDeliveredPage from "@/pages/admin/lms/HoursDeliveredPage";
+import RescheduleClassesPage from "@/pages/admin/lms/RescheduleClassesPage";
 import PunchCard from "./components/PunchCard";
 import MyTimesheet from "./components/MyTimesheet";
 import MyLeave from "./components/MyLeave";
@@ -43,7 +44,8 @@ const ROLE_LABEL: Record<string, string> = { admin: "Admin", trainer: "Trainer" 
 const DAY = 86_400_000;
 const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
 const CRUMBS: Record<string, string> = {
-  workspace: "My workspace", timetable: "My classes", cohorts: "Cohorts", assessments: "Assessments", timesheet: "Timesheet", leave: "Leave", documents: "Documents",
+  // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
+  workspace: "My workspace", timetable: "My classes", cohorts: "Cohorts", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Timesheet", leave: "Leave", documents: "Documents",
   profile: "My profile", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
 };
 
@@ -118,6 +120,8 @@ export default function StaffPortalLayout() {
     { to: "/staff/workspace", label: "My workspace", icon: "ri-briefcase-4-line" },
     { to: "/staff/timetable", label: "My classes", icon: "ri-calendar-2-line" },
     { to: "/staff/cohorts", label: "Cohorts", icon: "ri-group-2-line" },
+    // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
+    { to: "/staff/reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line" },
     { to: "/staff/assessments", label: "Assessments", icon: "ri-edit-box-line" },
     { to: "/staff/timesheet", label: "Timesheet", icon: "ri-time-line" },
     { to: "/staff/leave", label: "Leave & holidays", icon: "ri-sun-line" },
@@ -150,7 +154,9 @@ export function StaffDashboardPage() {
   const cards = [
     { to: "/staff/workspace", icon: "ri-briefcase-4-line", title: "My workspace", text: "Your classes, attendance, marking to do and students' units." },
     { to: "/staff/assessments", icon: "ri-edit-box-line", title: "Assessments", text: "Pending marking, your assessments, unit resources and students." },
-    { to: "/staff/cohorts", icon: "ri-group-2-line", title: "Cohorts", text: "Your batches: mark each class day delivered." },
+    // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
+    { to: "/staff/cohorts", icon: "ri-group-2-line", title: "Cohorts", text: "Your batches: class days and hours delivered." },
+    { to: "/staff/reschedule", icon: "ri-calendar-event-line", title: "Reschedule classes", text: "Give any of your classes a new time; classes are never cancelled." },
     { to: "/staff/leave", icon: "ri-sun-line", title: "Leave & holidays", text: "Apply for leave and see the holidays." },
   ];
   return (
@@ -289,6 +295,12 @@ export function StaffProfilePage() {
   );
 }
 
+/** Reschedule classes (RESCHEDULE-BOARD): the trainer's own classes, scoped in the database. */
+export function StaffReschedulePage() {
+  // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
+  return <RescheduleClassesPage title="Reschedule classes" eyebrow="Staff Portal" />;
+}
+
 export function StaffBookingsPage() {
   return <div className="mx-auto max-w-6xl"><BookingsHub /></div>;
 }
@@ -297,5 +309,5 @@ export function StaffBookingsPage() {
 export function StaffCohortsPage() {
   // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
   return <HoursDeliveredPage view={{ title: "Cohorts", eyebrow: "Staff Portal",
-    intro: "Your batches only. Pick a batch and a unit, then click Class done after each class (or Mark delivered); the hours come from the timetable. A unit completes when its RTO hours are delivered and the assessment and office use are done." }} />;
+    intro: "Your batches only. Pick a batch and a unit to see its class days; every class counts as delivered once it ends, the hours come from the timetable. A unit completes when its RTO hours are delivered and the assessment and office use are done." }} />;
 }

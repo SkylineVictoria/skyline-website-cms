@@ -11,6 +11,7 @@ import LmsCompletionPage from "./LmsCompletionPage";
 import LmsResultsPage from "./LmsResultsPage";
 import AvetmissUnitsReportPage from "./AvetmissUnitsReportPage";
 import HoursDeliveredPage from "./HoursDeliveredPage";
+import RescheduleClassesPage from "./RescheduleClassesPage";
 import ResourceCalendarPage from "./ResourceCalendarPage";
 import LmsUnitBatchesPage from "./LmsUnitBatchesPage";
 import LmsAssessmentsPage from "./LmsAssessmentsPage";
@@ -156,6 +157,7 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "avetmiss-units") return <AvetmissUnitsReportPage />;
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   if (area === "hours-delivered") return <HoursDeliveredPage />;
+  if (area === "reschedule") return <RescheduleClassesPage />;
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): the Resource calendar page; fixed, no configurable value.
   if (area === "resource-calendar") return <ResourceCalendarPage />;
   const actions: Record<string, { label: string; to: string; note: string }[]> = {

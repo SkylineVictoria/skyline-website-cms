@@ -193,7 +193,8 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
       <section>{step(2, "When", !!start)}
         {mode === "once" ? <div className="text-xs font-semibold text-foreground-700" data-testid="reschedule-days">New date <span className="font-normal text-foreground-500">· only days with a free room and trainer{s.unitEnds ? `, up to ${fmt(s.unitEnds.slice(0, 10))} when the unit ends` : ""}</span>
           {!slotsLoaded ? <LoadingState variant="inline" label="Finding free days" className="mt-1" />
-            : !freeDates.length ? <p className="mt-1 rounded-md bg-amber-50 p-2 font-normal text-amber-900">No day before the unit ends has a room and a trainer free for {minutes / 60} h. Use Can&rsquo;t run › Decide later, or free a room or trainer in their hours.</p>
+            // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
+            : !freeDates.length ? <p className="mt-1 rounded-md bg-amber-50 p-2 font-normal text-amber-900">No day before the unit ends has a room and a trainer free for {minutes / 60} h. Use Can&rsquo;t run › Reschedule later, or free a room or trainer in their hours.</p>
             : <><div role="radiogroup" aria-label="New date" className="mt-1 grid grid-cols-3 gap-1 sm:grid-cols-5">{(moreDates ? freeDates : freeDates.slice(0, 15)).map((d) =>
               <button key={d} type="button" role="radio" aria-checked={date === d} onClick={() => pickDay(() => setDate(d))}
                 className={`rounded-md border px-1 py-1.5 text-center font-semibold ${date === d ? "border-primary-500 bg-primary-600 text-white" : "border-background-300 text-foreground-800 hover:border-primary-300"}`}>

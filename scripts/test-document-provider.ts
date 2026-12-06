@@ -630,7 +630,7 @@ test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled stude
  {
   const byClass={...client,getAll:async(p:string,q:Record<string,unknown>={})=>{
    if(p==='/course/instances'){gets.push([p,q]);return q.ID==='C2'?[{INSTANCEID:77},{INSTANCEID:'bad'}]:[];}
-   if(p==='/course/enrolments'&&q.instanceID){gets.push([p,q]);return q.instanceID==='77'?[{CONTACTID:'11'},{CONTACTID:'15'}]:[];}
+   if(p==='/course/enrolments'&&q.instanceID){gets.push([p,q]);return q.instanceID==='77'?[{CONTACTID:'11',GIVENNAME:'Zz',SURNAME:'Eleven',STATUS:'Withdrawn'},{CONTACTID:'15',GIVENNAME:'Aa',SURNAME:'Fifteen',STATUS:'Active'}]:[];}
    if(p==='/course/enrolments'&&q.ID)return[];
    return client.getAll(p,q);}};
   gets.length=0;calls.length=0;
@@ -639,6 +639,12 @@ test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled stude
   assert.deepEqual(rl.cursor.contacts,['11','15'],'the students come from each class of each course');
   assert.ok(gets.filter(g=>g[0]==='/course/instances').every(g=>g[1].public==='false'&&g[1].current==='false'&&g[1].type==='p'));
   assert.deepEqual(gets.filter(g=>g[0]==='/course/enrolments'&&g[1].instanceID).map(g=>g[1].instanceID),['77'],'only numeric class ids are read');
+  // AXCELERATE-STUDENT-ROSTER: "Load students" lists them only (name, aXcelerate status, class); nothing is checked or imported.
+  calls.length=0;gets.length=0;
+  const rr=await runImport({client:{...byClass,getAll:async(p:string,q:Record<string,unknown>={})=>p==='/course/instances'?(q.ID==='C2'?[{INSTANCEID:77,NAME:'BSB80120 VoE G1'}]:[]):byClass.getAll(p,q)},rpc,connection:'c',run:'r',actor:'a',entities:['students'],cursor:{scope:'all',listOnly:true},counts:{},deadline:Date.now()+60000,save:async()=>true});
+  assert.equal(rr.done,true);assert.equal(calls.length,0,'nothing imported');
+  assert.ok(!gets.some(g=>g[0].startsWith('/contact/')),'no student is read or checked');
+  assert.deepEqual(rr.cursor.roster,[{id:'15',name:'Aa Fifteen',status:'Active',course:'BSB80120 VoE G1'},{id:'11',name:'Zz Eleven',status:'Withdrawn',course:'BSB80120 VoE G1'}]);
  }
  // Changed since: lastUpdated windows of at most 90 days, one day of overlap.
  const now=Date.parse('2026-11-28T10:00:00Z');

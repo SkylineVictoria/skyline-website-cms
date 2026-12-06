@@ -75,6 +75,9 @@ export type Cursor = {
   /** AXCELERATE-PRECHECK "Check and import": each student is checked first; a Ready one is imported at once, a Blocked one is left out
    *  (listed with its problems, for the admin to fix or import anyway). */
   checkImport?: boolean;
+  /** AXCELERATE-STUDENT-ROSTER: only list the enrolled students (roster: id, name, aXcelerate status); nothing is checked or written. */
+  listOnly?: boolean;
+  roster?: RosterEntry[];
   since?: string | null;
   studentCourses?: string[];
   studentCourseIndex?: number;
@@ -98,6 +101,8 @@ export type Cursor = {
   breakCourses?: string[];
 };
 type Row = Record<string, unknown>;
+/** One enrolled student as aXcelerate's enrolment list shows them (AXCELERATE-STUDENT-ROSTER). */
+export type RosterEntry = { id: string; name: string; status: string; course: string };
 type Answer = { status: number; data: unknown };
 export type ImportClient = {
   get(path: string, params?: Record<string, unknown>): Promise<Answer>;
@@ -714,7 +719,7 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
   const now = deps.now ?? (() => Date.now());
   const c: Cursor = { locations: {}, trainers: {}, classCourses: [], notes: [], ...deps.cursor };
   // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
-  const stages = c.check ? (['student_list', 'students'] as Stage[]) : stagesFor(deps.entities);
+  const stages = c.listOnly ? (['student_list'] as Stage[]) : c.check ? (['student_list', 'students'] as Stage[]) : stagesFor(deps.entities);
   // AXCELERATE-PRECHECK: class details read once per call of the check.
   const classCache = new Map<string, Row | null>();
   if (!c.stage) c.stage = stages[0] ?? 'done';
@@ -791,12 +796,25 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
         }
         const windows = c.since ? updatedWindows(c.since, now()) : [];
         const seen = new Set(c.contacts ?? []);
+        // AXCELERATE-STUDENT-ROSTER: each student's name, enrolment status and class as the list shows them (an active enrolment wins).
+        const roster = new Map((c.roster ?? []).map((x) => [x.id, x]));
+        // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): an enrolment is not active when withdrawn, cancelled, discontinued, completed, deferred or suspended; no configurable value.
+        const inactive = (st: string) => /(withdraw|cancel|discontinu|complete|defer|suspend)/i.test(st);
+        const remember = (r: Row, inst?: Row) => {
+          const id = text(r, 'CONTACTID');
+          const entry: RosterEntry = { id, name: `${text(r, 'GIVENNAME', 'FIRSTNAME')} ${text(r, 'SURNAME', 'LASTNAME')}`.trim() || text(r, 'NAME', 'CONTACTNAME'),
+          // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): student list, check 5 or 10 at a time, import OK ones; wording and read-only listing, no configurable value.
+            status: text(r, 'STATUS', 'ENROLMENTSTATUS') || 'enrolled', course: text(inst, 'NAME') || text(r, 'INSTANCENAME', 'COURSENAME', 'CODE') };
+          const cur = roster.get(id);
+          if (!cur || (inactive(cur.status) && !inactive(entry.status))) roster.set(id, { ...entry, name: entry.name || cur?.name || '' });
+        };
+        const keepRoster = () => { c.roster = [...roster.values()].sort((a, b) => a.name.localeCompare(b.name)); };
         for (let i = c.studentCourseIndex ?? 0; i < c.studentCourses.length; i++) {
-          if (!timeLeft()) { c.studentCourseIndex = i; c.contacts = [...seen]; await checkpoint(); return { done: false, cancelled: false, cursor: c, counts: deps.counts }; }
+          if (!timeLeft()) { c.studentCourseIndex = i; c.contacts = [...seen]; keepRoster(); await checkpoint(); return { done: false, cancelled: false, cursor: c, counts: deps.counts }; }
           const passes: Record<string, unknown>[] = windows.length ? windows.map(([min, max]) => ({ lastUpdated_min: min, lastUpdated_max: max })) : [{}];
           for (const extra of passes) {
             const rows = await deps.client.getAll('/course/enrolments', { ID: c.studentCourses[i], type: 'p', ...extra }, { sizeParam: 'limit' });
-            for (const r of rows) { const id = text(r, 'CONTACTID'); if (id) seen.add(id); }
+            for (const r of rows) { const id = text(r, 'CONTACTID'); if (id) { seen.add(id); remember(r); } }
           }
           // AXCELERATE-STUDENT-LIST (owner 2026-12-05: the check found no students): aXcelerate lists enrolments per class ("contacts enrolled
           // in an activity instance"); by course alone it answers almost nothing. Every class of the course (current or not, public or not),
@@ -808,10 +826,10 @@ export async function runImport(deps: ImportDeps): Promise<ImportResult> {
               if (!/^[0-9]{1,12}$/.test(instId)) continue;
             // rule-policy: technical axcelerate-student-list 2026-12-05 owner (AXCELERATE-STUDENT-LIST): students listed per aXcelerate class; numeric class ids only; no configurable value.
               const rows = await deps.client.getAll('/course/enrolments', { instanceID: instId, type: 'p' }, { sizeParam: 'limit' }).catch(() => [] as Row[]);
-              for (const r of rows) { const id = text(r, 'CONTACTID'); if (id) seen.add(id); }
+              for (const r of rows) { const id = text(r, 'CONTACTID'); if (id) { seen.add(id); remember(r, inst); } }
             }
           }
-          c.studentCourseIndex = i + 1; c.contacts = [...seen];
+          c.studentCourseIndex = i + 1; c.contacts = [...seen]; keepRoster();
           if (!(await checkpoint())) return { done: false, cancelled: true, cursor: c, counts: deps.counts };
         }
         c.contacts = [...seen];

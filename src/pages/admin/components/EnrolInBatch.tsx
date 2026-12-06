@@ -286,7 +286,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
       <div className="space-y-4 text-sm" data-testid="enrol-in-batch">
         {options === null && !error ? <LoadingState variant="spinner" label="Loading batches" /> : null}
-        {options && !st ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-foreground-700">This student is already in a batch. Change their batches from the Qualification tab.</p> : null}
+        {options && !st ? <p className="rounded-lg border border-background-200 bg-background-100 p-3 text-foreground-700">Nothing to place: this student has no course waiting for a batch. Either they are already in a batch (change it from the Qualification tab or the batch's Students tab), or every Qualification they have is withdrawn or completed.</p> : null}
         {st ? <>
           <div className="rounded-xl border border-background-200 bg-background-50 p-3">
             <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-foreground-500"><i className="ri-lock-line" aria-hidden="true" />Course</p>

@@ -6,6 +6,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-06
 
+- BATCH-TOUCH-DRAG (owner): New batch › Its own calendar opens its unit calendar right under the choice (was at the bottom, below the class times); phone cards get a hold-and-slide handle to reorder units (pointer events; HTML drag does not work on touch), dates worked out again. Frontend only, no migration; highest hosted and local migration 20261206050000. Checks: type-check, lint, build, business rules, AVETMISS, offline tests PASS; phone-size touch drag on mocked data PASS; live admin test NOT RUN.
+
 ### COE-WEEK-ONE-SET + BATCH-OWN-CALENDAR (owner: "admin can't allow more than 20 h for a CoE batch at all; remove all which is wrong"; "small calendar icon on the batch card"; "custom calendar greyed out: let the admin fix the unit-wise schedule, same view as the master")
 - Migration 20261206050000 (rolled-back probe first, then applied with its history row): BSB80120's CoE week had 5 Mon-Fri sets from old aXcelerate classes (25 rows, 100 h); kept the set matching the CoE batch's classes (5 rows, 20 h), removed 20 weekly class-time rows (no class, student or result touched; the batch keeps its 424 future classes). intake_class_times_coe_cap counts a course's CoE week as one week across batches (an extra class is refused).
 - Cohorts: calendar icon on each batch card (units by cycle drawer); batch detail "Unit calendar" tab for Regular batches: Follow the master / Custom calendar (batch_calendar_choose) with the master-style editor (dates, weeks, order; no drag and drop).

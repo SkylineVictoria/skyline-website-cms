@@ -163,6 +163,26 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
     }
     edit(key, (p) => ({ ...p, order: next }));
   };
+  // BATCH-TOUCH-DRAG (owner, 2026-12-06: "its own calendar ... drag and drop" on a phone): HTML drag does not work on touch screens, so
+  // the phone cards move by a handle with pointer events: hold the handle, slide to the unit's new place, let go.
+  const touchHandle = (key: string, r: Row, index: number) => canEdit && !r.started && !r.finished && !busy
+    // rule-policy: technical batch-touch-drag 2026-12-06 owner (BATCH-TOUCH-DRAG): the unit order changed by touch drag; prerequisite rules checked. No configurable value.
+    ? <span role="button" tabIndex={-1} aria-label={`Drag ${r.code} to a new place`} title="Hold and slide to move this unit" data-testid="batch-calendar-touch-handle"
+        className="inline-flex h-9 w-7 shrink-0 cursor-grab touch-none select-none items-center justify-center rounded border border-background-300 bg-background-100 text-foreground-600 active:cursor-grabbing active:border-primary-500 active:text-primary-700"
+        onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag({ key, from: index }); setDropAt(index); }}
+        onPointerMove={(e) => {
+          if (drag?.key !== key) return;
+          const el = document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-unit-index]");
+          if (el && el.getAttribute("data-cycle") === key) setDropAt(Number(el.getAttribute("data-unit-index")));
+          let box: HTMLElement | null = e.currentTarget.parentElement;
+          while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+          box = box ?? (document.scrollingElement as HTMLElement | null);
+          const h = window.innerHeight;
+          if (box && e.clientY < 80) box.scrollBy(0, -12); else if (box && e.clientY > h - 80) box.scrollBy(0, 12);
+        }}
+        onPointerUp={() => { if (drag?.key === key && dropAt !== null) moveTo(key, drag.from, dropAt); setDrag(null); setDropAt(null); }}
+        onPointerCancel={() => { setDrag(null); setDropAt(null); }}><i className="ri-draggable" aria-hidden="true" /></span>
+    : null;
   const placeBox = (key: string, r: Row, index: number, count: number) => canEdit && !r.started
     // rule-policy: technical batch-drag-order 2026-12-03 owner (BATCH-DRAG-ORDER): the unit order changed by a typed place; prerequisite rules checked. No configurable value.
     ? <input type="number" min={1} max={count} key={`${r.unitBatchId}-${index}`} defaultValue={index + 1} disabled={busy}
@@ -228,6 +248,7 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
     {canEdit && cal.rows.length > 1 ? <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs text-primary-900" data-testid="batch-calendar-reorder-hint">
       <i className="ri-drag-move-2-line text-base" aria-hidden="true" /><b>Change the unit order:</b>
+      <span className="sm:hidden">hold the <i className="ri-draggable" aria-hidden="true" /> handle and slide the unit to its place, or</span>
       <span className="hidden sm:inline">drag a row by its <span className="inline-flex h-5 w-4 items-center justify-center rounded border border-background-300 bg-white align-middle"><i className="ri-draggable" aria-hidden="true" /></span> handle and drop it where it should go, or</span>
       <span>type its new number in the # box and press Enter. The dates are worked out again.</span></p> : null}
     {!cal.rows.length ? <p className="py-6 text-center text-sm text-foreground-500">No units in this batch yet.</p> : <>
@@ -247,8 +268,11 @@ export default function BatchCalendarEditor({ batchId, canEdit, onSaved, onDraft
             return <Fragment key={o.id}>
               {before.map((b) => <p key={key + b.id} className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
                 <i className="ri-calendar-close-line mr-1" aria-hidden="true" /><b>{b.label}</b> · term break · {shortDate(b.startDate)} – {shortDate(b.endDate)}</p>)}
-              <div className={`rounded-lg border p-2.5 ${edited ? "border-primary-300 bg-primary-50" : "border-background-200"} ${r.finished ? "opacity-60" : ""}`}>
+              <div data-unit-index={index} data-cycle={key} className={`rounded-lg border p-2.5 ${edited ? "border-primary-300 bg-primary-50" : "border-background-200"} ${r.finished ? "opacity-60" : ""}`
+                + (drag?.key === key && dropAt === index && drag.from !== index ? (drag.from > index ? " border-t-4 border-t-primary-500" : " border-b-4 border-b-primary-500") : "")
+                + (drag?.key === key && drag.from === index ? " opacity-50 ring-2 ring-primary-400" : "")}>
                 <div className="flex items-start gap-2">
+                  {touchHandle(key, r, index)}
                   <span className="mt-0.5 w-5 shrink-0 text-xs tabular-nums text-foreground-500">{r.finished ? "✓" : placeBox(key, r, index, p.order.length)}</span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm"><b>{r.code}</b>{r.started && !r.finished ? <span className="ml-1.5 rounded-full bg-green-100 px-1.5 py-px text-2xs font-semibold text-green-800">Running</span> : null}</p>

@@ -1347,6 +1347,9 @@ do $cw$ declare c text := 'zz-ce-cap'; s0 date; i uuid; iv uuid; b uuid; b2 uuid
  begin update public.intake_class_times set end_time = '14:00' where intake_id = i and weekday = 1; v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('coe-week-cap', 'lengthening a class past 20 h is refused', v_e like 'A CoE week is 20 h at most%', v_e);
+ -- COE-WEEK-ONE-SET (20261206050000): a course's CoE week counts every row, whatever batch it names
+ perform pg_temp.chk('coe-week-cap', 'a course''s CoE week (cohort_week_intake) is counted as one week across batches',
+  pg_get_functiondef('public.intake_class_times_coe_cap()'::regprocedure) like '%cohort_week_intake(g.course_id, g.calendar) = t.intake_id) then null else t.batch_id end%');
  begin insert into public.intake_class_times(intake_id, weekday, slot, start_time, end_time, session_type) select iv, d, 'am', '09:00', '17:00', 'theory' from generate_series(1, 5) d; v_e := 'saved';
  exception when others then v_e := sqlerrm; end;
  perform pg_temp.chk('coe-week-cap', 'a VoE week is not held to the CoE cap', v_e = 'saved', v_e);

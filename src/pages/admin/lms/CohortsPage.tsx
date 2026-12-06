@@ -196,7 +196,7 @@ export default function CohortsPage() {
   };
   // SHRINK-COLUMNS (owner, 2026-12-02: "allow me to shrink all verticals"): Courses, Intakes and Batches fold to a thin strip; remembered.
   // BATCH-DETAIL-TABS (owner, 2026-12-03: "two views with a button: Session weekly timetable and Sessions delivered, not one after the other").
-  const [detailView, setDetailView] = useState<"week" | "delivered">("week");
+  const [detailView, setDetailView] = useState<"week" | "delivered" | "calendar">("week");
   // BATCH-STUDENTS-POPUP (owner, 2026-12-03): the student count on a batch opens its students and their enrolment view.
   const [studentsOf, setStudentsOf] = useState<{ id: string; title: string } | null>(null);
   const [shrunk, setShrunk] = useState<{ courses?: boolean; intakes?: boolean; batches?: boolean }>(() => {
@@ -539,13 +539,18 @@ export default function CohortsPage() {
             && (!batchQuery.trim() || `${l.kind} ${l.c?.name ?? ""} ${l.c?.unitCode ?? ""}`.toLowerCase().includes(batchQuery.trim().toLowerCase()))).map(({ c, kind, follows }, i) => !c ? <li key={kind + i} className="px-3 py-2.5 text-sm text-foreground-500">{kind}: not made yet</li>
             : <li key={c.id} className="relative">
             {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): the card's status (top right) is the Active / Deactivated drop-down; the server checks it. */}
-            {canManage && !endedCatchUp(c) ? <span className="absolute right-8 top-2 z-10">{statusSelect(c, studentsOf(c), true)}</span> : null}
+            <span className="absolute right-8 top-2 z-10 flex items-center gap-1">
+              {/* BATCH-UNIT-CYCLES (owner, 2026-12-06): the small calendar icon opens the batch's units by cycle. */}
+              <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name || kind}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
+                className="rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700"><i className="ri-calendar-2-line" aria-hidden="true" /></button>
+              {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
+              {canManage && !endedCatchUp(c) ? statusSelect(c, studentsOf(c), true) : null}</span>
             <button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
               className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                   {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
-                  {canManage && !endedCatchUp(c) ? <span className="w-24 shrink-0" aria-hidden="true" /> : <StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} />}</span>
+                  {canManage && !endedCatchUp(c) ? <span className="w-32 shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
                 <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
                 {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
                 <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>
@@ -620,13 +625,28 @@ export default function CohortsPage() {
             </div>
             {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
             <div className="mb-3 inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Batch view">
-              {([["week", "ri-calendar-schedule-line", "Session weekly timetable"], ["delivered", "ri-checkbox-circle-line", "Sessions delivered"]] as const).map(([id, icon, label]) =>
+              {([["week", "ri-calendar-schedule-line", "Session weekly timetable"], ["delivered", "ri-checkbox-circle-line", "Sessions delivered"],
+                ...(c.type === "regular" ? [["calendar", "ri-calendar-2-line", "Unit calendar"] as const] : [])] as const).map(([id, icon, label]) =>
                 <button key={id} type="button" role="tab" aria-selected={detailView === id} onClick={() => setDetailView(id)}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold ${detailView === id ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600 hover:text-foreground-900"}`}>
                   <i className={icon} aria-hidden="true" />{label}</button>)}
             </div>
             {/* BATCH-WEEK-EDIT (owner, 2026-12-02): the batch's own week; a Regular batch's can be changed (Edit week). */}
-            {detailView === "week" ? <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} />
+            {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
+            {/* BATCH-OWN-CALENDAR (owner, 2026-12-06: "custom calendar is greyed out; let the admin fix the unit-wise schedule, the same view as
+                the master, but this batch can have its own"): the Regular batch's units by cycle in the master calendar's view; with its own
+                calendar the admin moves units and changes start / end dates (the units after it follow, as on the master). */}
+            {detailView === "calendar" && c.type === "regular" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
+              {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 p-2 text-sm" role="radiogroup" aria-label="Calendar">
+                {([[false, `Follow the master ${cal === "coe" ? "CoE" : "VoE"} calendar`], [true, "Custom calendar for this batch"]] as const).map(([own, label]) =>
+                  <label key={String(own)} className={`flex items-center gap-1.5 rounded-md px-2 py-1 ${!!ownCal[c.id] === own ? "bg-white font-semibold text-primary-800 shadow-sm" : "text-foreground-700"} ${canManage ? "cursor-pointer" : ""}`}>
+                    <input type="radio" name={`cal-${c.id}`} checked={!!ownCal[c.id] === own} disabled={!canManage || calBusy}
+                      onChange={() => void chooseOwn(c, own)} />{label}</label>)}
+              </div>
+              <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
+            </section>
+            : detailView === "week" || (detailView === "calendar" && c.type !== "regular") ? <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} />
             /* CLASS-DELIVERY (owner, 2026-12-02): the batch's classes delivered, day by day, with Punch in. */
             : <section className="rounded-lg border border-background-200 p-3" aria-label="Sessions delivered">
               <BatchDelivery key={`d-${c.id}`} batchId={c.id} /></section>}
@@ -680,6 +700,20 @@ export default function CohortsPage() {
   const [deact, setDeact] = useState<{ c: Cohort; students: number; reason: string; busy: boolean; error: string } | null>(null);
   // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
   const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
+  // BATCH-OWN-CALENDAR (owner, 2026-12-06): switch a Regular batch between the master calendar and its own (custom) calendar.
+  const [calBusy, setCalBusy] = useState(false);
+  const chooseOwn = async (c: Cohort, own: boolean) => {
+    if (!!ownCal[c.id] === own) return;
+    if (!window.confirm(own ? `Give ${c.name} a custom calendar? Its unit dates stay as they are now and no longer move when the master calendar is saved; you change them here.`
+      : `Follow the master calendar again? Units of ${c.name} that have not started take the master's dates and their classes are laid out again; started units keep their dates.`)) return;
+    setCalBusy(true); setError(""); setNotice("");
+    const { error: e } = await supabase.rpc("batch_calendar_choose", { p_batch: c.id, p_own: own });
+    setCalBusy(false);
+    if (e) { setError(e.message); return; }
+    setOwnCal((m) => ({ ...m, [c.id]: own }));
+    setNotice(own ? `${c.name} has a custom calendar: change its unit dates below and save.` : `${c.name} follows the master calendar again.`);
+    await load();
+  };
   // BATCH-STATUS-SELECT (owner, 2026-12-06: "I don't see the Active / Deactivate drop-down"): the batch status as a drop-down.
   // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Deactivate removes the batch's students (with a warning and a reason); the server checks it.
   const statusSelect = (c: Cohort, students: number, small = false) => <select aria-label={`${c.name} status`} value={inactive[c.id] ? "off" : "on"} disabled={toggling === c.id}

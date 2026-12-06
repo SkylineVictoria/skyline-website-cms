@@ -1869,3 +1869,8 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - `batch_deactivate(p_batch, p_reason)` (Admin / RTO Manager, reason required): every student in the batch leaves it as `cohort_remove_member` does (batch row closed with "Batch deactivated: <reason>", allocations to units not yet ended released, home batch cleared; nothing deleted), then `batch_set_active(false)` holds its future classes. Audited `batch_deactivated_students_removed`.
 - `batch_set_active`: only allocations to units ending today or later keep a batch from being deactivated.
 - Cohorts: each batch card has a calendar icon (and "Units by cycle" in its detail) opening a drawer with the batch's units by cycle (`batch_calendar_get`, read only); "Put on hold" is now Deactivate / Activate, with a warning and a reason when students are in it.
+
+## One CoE week per course; batch unit calendar (COE-WEEK-ONE-SET, BATCH-OWN-CALENDAR, 2026-12-06: migration 20261206050000)
+- Clean-up: a course's CoE week (`cohort_week_intake`) over 20 h keeps only the weekly class-time set matching its Regular batch's classes from today on (BSB80120: 25 rows / 100 h from 5 old aXcelerate classes -> 5 rows / 20 h); no class, student or result touched.
+- `intake_class_times_coe_cap`: a course's CoE week counts every row whatever batch it names (other CoE intakes stay per batch).
+- Cohorts: each batch card has a calendar icon (units by cycle drawer); the batch detail gains a "Unit calendar" tab for Regular batches: Follow the master / Custom calendar (`batch_calendar_choose`), with the master-style editor (`BatchCalendarEditor`, editable with a custom calendar).

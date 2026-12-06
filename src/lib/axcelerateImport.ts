@@ -96,7 +96,7 @@ export function useImportAllowed(): boolean {
  * the run is continued. `onProgress` gets the run after every call.
  */
 export async function runAxcelerateImport(start: { entities: ImportEntity[]; mode: 'page' | 'everything'; students?: { scope: 'one'; contactId: string } | { scope: 'all'; changedOnly: boolean } | { scope: 'list'; contactIds: string[] };
-  courses?: { courseId: string }; agents?: { contactId: string }; check?: boolean; checkImport?: boolean } | { retry: string }, onProgress?: (run: ImportRun) => void): Promise<ImportRun> {
+  courses?: { courseId: string }; agents?: { contactId: string }; check?: boolean; checkImport?: boolean; listOnly?: boolean } | { retry: string }, onProgress?: (run: ImportRun) => void): Promise<ImportRun> {
   let answer = await invoke<{ run: ImportRun; error?: string }>('retry' in start ? { action: 'retry', runId: start.retry } : { action: 'start', ...start });
   onProgress?.(answer.run);
   for (let guard = 0; answer.run?.status === 'running' && guard < 200; guard++) {
@@ -112,6 +112,10 @@ export const continueAxcelerateImport = async (runId: string, onProgress?: (run:
   for (let guard = 0; answer.run?.status === 'running' && guard < 200; guard++) { answer = await invoke<{ run: ImportRun }>({ action: 'continue', runId }); onProgress?.(answer.run); }
   return answer.run;
 };
+/** AXCELERATE-STUDENT-ROSTER: one enrolled aXcelerate student as the list shows them. */
+export type RosterEntry = { id: string; name: string; status: string; course: string };
+/** The latest student list and each student's latest check or import result since then. */
+export const axcelerateStudentRoster = () => invoke<{ listedAt: string | null; roster: RosterEntry[]; results: (StudentResult & { at: string })[] }>({ action: 'student_roster' });
 export const surveyAxcelerate = () => invoke<{ survey: Survey }>({ action: 'survey' }).then((r) => r.survey);
 /** aXcelerate contacts matching a name, email or mobile (at least 3 letters), with the Skyline student when already imported. */
 export const searchAxcelerateStudents = (query: string) => invoke<{ results: StudentSearchResult[] }>({ action: 'search_students', query }).then((r) => r.results ?? []);

@@ -12,6 +12,7 @@
 //   continue {runId}                                                                  -> works on a running run (the page calls it until done)
 //   retry    {runId}                                                                  -> a new run for the same entities as a failed / cancelled one
 //   survey   {}                                                                       -> record counts in aXcelerate (read only)
+//   student_roster {}                                                                 -> the latest student list and each student's latest result (read only)
 // Cancel, conflicts, errors, the skipped list and the permission list are database functions the page calls directly.
 // The tokens are read here from Vault with the service role and never returned, logged or put in an answer.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
@@ -153,6 +154,23 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, results: results.map((r) => ({ ...r, studentId: map[r.contactId] ?? null })) });
     }
 
+    if (action === 'student_roster') {
+      // AXCELERATE-STUDENT-ROSTER: the latest student list ("Load students") and each student's latest check or import result since then.
+      // Read only (Skyline's own runs).
+      const { data: list } = await admin.from('axcelerate_import_runs').select('id,started_at,roster:cursor->roster').eq('connection_id', conn.id)
+      // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): student list, check 5 or 10 at a time, import OK ones; wording and read-only listing, no configurable value.
+        .eq('status', 'done').eq('cursor->>listOnly', 'true').order('started_at', { ascending: false }).limit(1).maybeSingle();
+      const since = (list?.started_at as string | undefined) ?? new Date(Date.now() - 30 * 86_400_000).toISOString();
+      // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): the student list and the latest 400 student runs since it; read only, no configurable value.
+      const { data: runs } = await admin.from('axcelerate_import_runs').select('started_at,results:cursor->results').eq('connection_id', conn.id)
+        .contains('entities', ['students']).gte('started_at', since).order('started_at', { ascending: false }).limit(400);
+      const latest: Record<string, unknown> = {};
+      for (const r of runs ?? []) for (const x of (Array.isArray(r.results) ? r.results : []) as { contactId?: string }[]) {
+        if (x?.contactId && !(x.contactId in latest)) latest[x.contactId] = { ...x, at: r.started_at };
+      }
+      return json({ ok: true, listedAt: list?.started_at ?? null, roster: Array.isArray(list?.roster) ? list!.roster : [], results: Object.values(latest) });
+    }
+
     let runId: string | null = null;
     let entities: ImportEntity[] = [];
     let cursor: Cursor = {};
@@ -173,6 +191,7 @@ Deno.serve(async (req: Request) => {
           : { scope: 'all', since: oc.since ?? null, notes: [] };
         if (oc.check) retryStudents.check = true;
         if (oc.checkImport) retryStudents.checkImport = true;
+        if (oc.listOnly) retryStudents.listOnly = true;
       } else {
         const asked = Array.isArray(body.entities) ? body.entities.map(String) : [];
         entities = mode === 'everything' ? [...IMPORT_ENTITIES] : asked.filter((e): e is ImportEntity => (IMPORT_ENTITIES as readonly string[]).includes(e));
@@ -180,7 +199,9 @@ Deno.serve(async (req: Request) => {
       // AXCELERATE-PRECHECK: "Check before import" reads students only and writes nothing.
       const checkOnly = action === 'start' && body.check === true;
       const checkImport = action === 'start' && body.checkImport === true;
-      if (checkOnly || checkImport) entities = ['students'];
+      // AXCELERATE-STUDENT-ROSTER: "Load students" lists the enrolled students (name, status, class) and nothing else.
+      const listOnly = action === 'start' && body.listOnly === true;
+      if (checkOnly || checkImport || listOnly) entities = ['students'];
       if (!entities.length) return json({ error: 'Choose what to import.' }, 400);
       // One course (with its classes) or one agent, from the courses / agents pages.
       const oneCourse = (body.courses as { courseId?: unknown } | undefined)?.courseId;
@@ -207,13 +228,14 @@ Deno.serve(async (req: Request) => {
           if (st?.changedOnly === true) {
             const { data: last } = await admin.from('axcelerate_import_runs').select('started_at').eq('connection_id', conn.id).eq('status', 'done')
               // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
-              .contains('entities', ['students']).eq('cursor->>scope', 'all').is('cursor->check', null).is('cursor->checkImport', null).order('started_at', { ascending: false }).limit(1).maybeSingle();
+              .contains('entities', ['students']).eq('cursor->>scope', 'all').is('cursor->check', null).is('cursor->checkImport', null).is('cursor->listOnly', null).order('started_at', { ascending: false }).limit(1).maybeSingle();
             if (last?.started_at) cursor.since = last.started_at as string;
             else cursor.notes!.push('No earlier import of all students: every enrolled student was imported.');
           }
         }
       }
-      if (checkOnly) cursor.check = true;
+      if (listOnly) cursor = { scope: 'all', since: null, notes: [], listOnly: true };
+      else if (checkOnly) cursor.check = true;
       else if (checkImport) cursor.checkImport = true;
       if (oneCourse !== undefined) cursor.onlyCourse = String(oneCourse);
       if (oneAgent !== undefined) cursor.agentId = String(oneAgent);
@@ -222,9 +244,16 @@ Deno.serve(async (req: Request) => {
       runId = r.data as string;
     } else if (action === 'continue') {
       if (typeof body.runId !== 'string' || !uuid.test(body.runId)) return json({ error: 'Choose the import.' }, 400);
-      const { data: run } = await admin.from('axcelerate_import_runs').select('id,entities,status,cursor,counts,connection_id').eq('id', body.runId).maybeSingle();
+      // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): a stopped run ends before any more students are read; no configurable value.
+      const { data: run } = await admin.from('axcelerate_import_runs').select('id,entities,status,cursor,counts,connection_id,cancel_requested').eq('id', body.runId).maybeSingle();
       if (!run || run.connection_id !== conn.id) return json({ error: 'Import not found.' }, 404);
       if (run.status !== 'running') return json({ ok: true, run });
+      // A stopped run (Stop it) ends here, before any more students are read, checked or imported.
+      if (run.cancel_requested) {
+      // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): a stopped run ends before any more students are read; no configurable value.
+        const stopped = await admin.rpc('axcelerate_run_save', { p_run: run.id, p_cursor: null, p_counts: null, p_status: null, p_error: null });
+        return json({ ok: true, run: stopped.data });
+      }
       runId = run.id; entities = run.entities as ImportEntity[]; cursor = (run.cursor ?? {}) as Cursor; counts = (run.counts ?? {}) as Counts;
     } else {
       return json({ error: 'Unknown action.' }, 400);

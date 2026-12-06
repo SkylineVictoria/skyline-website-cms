@@ -130,6 +130,16 @@ export default function CohortsPage() {
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
     setNb({ type, name: nbDefault(x, type), busy: false, error: "" }); setDraft([]); setPWeek(null); setPProblems([]); setPSeats("10"); setNewBatch(x);
   };
+  // ASSIGN-NEW-BATCH (owner, 2026-12-06: "inside the Assign batch popup allow adding a new batch, so the user doesn't jump screens"): the
+  // New batch window for a course's CoE / VoE side, opened from the batch list or over the Assign batch popup.
+  const newBatchFor = (courseId: string, code: string, cal: "coe" | "voe"): NewBatch | null => {
+    const g = cohortGroups.find((x) => x.courseId === courseId && x.calendar === cal);
+    if (!g) return null;
+    const of = (t: CohortType) => rows.find((r) => r.id === g.batches[t]);
+    const catchUps = (g.catchUps ?? (g.batches.catch_up ? [g.batches.catch_up] : [])).filter((id) => rows.some((r) => r.id === id)).length;
+    return { g, code, cal, canRegular: !of("regular"), showPre: !!hasPrereq[courseId], canPre: !of("prerequisite"), catchUps,
+      regularId: of("regular")?.id, prereqId: of("prerequisite")?.id, end: of("regular")?.end ?? null, parallelCount: (g.parallels ?? []).length };
+  };
   /** The batch of that type the step just made in the intake side gets the typed name. */
   const nameNew = async (group: string, type: string, name: string) => {
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
@@ -879,6 +889,27 @@ export default function CohortsPage() {
       </div> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
       {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
+      {(() => {
+        const code = courses.find((c) => c.id === assignFor)?.code ?? "";
+        // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
+        const list = assignFor ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(assignFor)) : [];
+        return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-3xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
+          {canManage && assignFor ? (() => {
+            const sides = (["coe", "voe"] as const).filter((cal) => cohortGroups.some((x) => x.courseId === assignFor && x.calendar === cal));
+            // rule-policy: technical assign-new-batch 2026-12-06 owner (ASSIGN-NEW-BATCH): a new batch made from the Assign batch popup; the server checks it. No configurable value.
+            return sides.length ? <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-xs" data-testid="assign-new-batch">
+              <span className="text-primary-900">Need another batch (for example, the first one is full)? Make it here, then assign the students.</span>
+              <span className="flex gap-1.5">{sides.map((cal) => <button key={cal} type="button" onClick={() => { const x = newBatchFor(assignFor, code, cal); if (x) openNewBatch(x); }}
+                className="rounded-md border border-primary-300 bg-white px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100" data-testid={`assign-new-batch-${cal}`}>
+                <i className="ri-add-line mr-0.5" aria-hidden="true" />New {cal === "coe" ? "CoE" : "VoE"} batch</button>)}</span>
+            </div> : null;
+          })() : null}
+          {assignError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{assignError}</p> : null}
+          {/* // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): Assign batch from the popup; no configurable value. */}
+          {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts}
+            onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
+        </Modal>;
+      })()}
       <Modal open={!!creating} keepOpen width="max-w-5xl" onClose={() => setCreating(null)}
         title={creating?.type === "regular" ? `New cohort${(() => { const code = courses.find((x) => x.id === creating.course)?.code; return code ? ` · ${code}` : ""; })()}` : creating?.assign ? `Catch-up for ${creating.assign.student} · ${creating.assign.code}` : creating?.group ? `Add a unit to ${creating.group.name} · ${creating.type === "prerequisite" ? "Prerequisite" : "Catch-up"}` : creating?.type === "prerequisite" ? "New prerequisite batch" : "New catch-up batch"}>
         {creating?.type === "regular" ? <NewCohort initialCourse={creating.course} onCreated={async (id, label) => { setCreating(null); setNotice(label); await load(); setSelected(id); }} onCancel={() => setCreating(null)} /> : null}
@@ -985,17 +1016,6 @@ export default function CohortsPage() {
         </div>;
       })()}
       {/* A cohort or batch opens in a dialog too, so the course list stays where it was. */}
-      {(() => {
-        const code = courses.find((c) => c.id === assignFor)?.code ?? "";
-        // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
-        const list = assignFor ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(assignFor)) : [];
-        return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-3xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
-          {assignError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{assignError}</p> : null}
-          {/* // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): Assign batch from the popup; no configurable value. */}
-          {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts}
-            onEnrolled={async (label) => { setAssignError(""); setError(""); setNotice(label); await load(); }} onError={(m) => setAssignError(m)} /> : null}
-        </Modal>;
-      })()}
       <Modal open={!!newBatch} width={isParallel ? "max-w-4xl" : "max-w-md"} onClose={() => { if (!nb.busy) setNewBatch(null); }} title={newBatch ? `New batch · ${newBatch.code} ${newBatch.cal === "coe" ? "CoE" : "VoE"}` : ""}>
         {/* // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value. */}
         {newBatch ? <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void createBatch(); }}>

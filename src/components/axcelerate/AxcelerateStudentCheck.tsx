@@ -118,6 +118,14 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
   };
   const importPicked = () => go(`Importing ${picked.length} students`, { entities: ['students'], mode: 'page', students: { scope: 'list', contactIds: picked } },
     (r) => `Importing students… ${r.cursor?.contactIndex ?? 0} of ${picked.length}`, true);
+  // A list reading left open (the page was closed): finish it from where it stopped; it reads the list only.
+  const resume = async () => {
+    if (!open) return;
+    setError(''); setBusy('Reading the student list from aXcelerate…');
+    try { await continueAxcelerateImport(open.id, (r) => setBusy(`Reading the student list from aXcelerate… ${r.cursor?.contacts?.length ?? 0} students so far`)); }
+    catch (e) { setError(e instanceof Error ? e.message : 'It stopped.'); }
+    await after();
+  };
   const stop = async () => {
     if (!open) return;
     setError(''); setBusy('Stopping the open run…');
@@ -162,15 +170,21 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
 
   return <div className="space-y-3 rounded border border-background-200 p-3" data-testid="axcelerate-student-check">
     {open ? <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-2" role="alert" data-testid="axcelerate-open-run">
-      <p className="font-medium text-amber-900">A student run is still open (started {new Date(open.started_at).toLocaleString()}, {open.cursor?.contactIndex ?? 0} of {open.cursor?.contacts?.length ?? '?'} done). Stop it to use the buttons below. Nothing already imported is undone.</p>
-      <Button size="sm" variant="outline" icon="ri-stop-circle-line" disabled={!!busy} onClick={() => void stop()} data-testid="axcelerate-open-run-stop">Stop it</Button>
+      {open.cursor?.listOnly
+        // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): the list reading imports nothing; students are imported 5 at a time; wording only, no configurable value.
+        ? <p className="font-medium text-amber-900">The student list is still being read from aXcelerate (started {new Date(open.started_at).toLocaleString()}; {open.cursor?.studentCourseIndex ?? 0} of {open.cursor?.studentCourses?.length ?? '?'} courses read, {open.cursor?.contacts?.length ?? 0} students found so far). This only reads the list: nobody is imported. Finish reading it, then check and import 5 students at a time.</p>
+        : <p className="font-medium text-amber-900">A student run is still open (started {new Date(open.started_at).toLocaleString()}, {open.cursor?.contactIndex ?? 0} of {open.cursor?.contacts?.length ?? '?'} students done). Stop it to use the buttons below. Nothing already imported is undone.</p>}
+      <div className="flex flex-wrap gap-2">
+        {open.cursor?.listOnly ? <Button size="sm" variant="primary" icon="ri-play-line" disabled={!!busy} onClick={() => void resume()} data-testid="axcelerate-open-run-finish">Finish reading the list</Button> : null}
+        <Button size="sm" variant="outline" icon="ri-stop-circle-line" disabled={!!busy} onClick={() => void stop()} data-testid="axcelerate-open-run-stop">Stop it</Button>
+      </div>
     </div> : null}
 
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-foreground-700">{roster === null ? 'Reading…' : list.length
         ? <>{list.length} students in aXcelerate{listedAt ? ` (list read ${new Date(listedAt).toLocaleString()})` : ''}</>
         // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): student list, check 5 or 10 at a time, import OK ones; wording and read-only listing, no configurable value.
-        : 'Press Load student list to see who is enrolled in aXcelerate.'}</p>
+        : 'Press Load student list to see who is enrolled in aXcelerate. It only reads the list (nobody is imported); then you check and import 5 students at a time.'}</p>
       <Button size="sm" variant={list.length ? 'outline' : 'primary'} icon="ri-refresh-line" disabled={off} onClick={() => void loadList()} data-testid="axcelerate-roster-load">
         {list.length ? 'Reload list' : 'Load student list'}</Button>
     </div>

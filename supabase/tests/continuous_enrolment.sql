@@ -975,6 +975,14 @@ begin
     not (r->>'admin')::boolean and public.class_reschedule_can(c3)
     and exists (select 1 from jsonb_array_elements(coalesce(r->'needs', '[]') || coalesce(r->'upcoming', '[]')) x where (x->>'id')::uuid = c3), r::text);
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   -- LEAVE-CLASS-MOVES (owner 2026-12-06, 20261206100000): a leave request carries a new time per class; rejecting drops them; students see moves
+   perform pg_temp.chk('catch-up-delivery', 'leave class moves: the functions are refused to anonymous callers',
+    not has_function_privilege('anon', 'public.hr_leave_request_classes(jsonb,jsonb)', 'execute')
+    and not has_function_privilege('anon', 'public.leave_class_slots(uuid,date,date,uuid)', 'execute')
+    and not has_function_privilege('anon', 'public.portal_my_delivery()', 'execute')
+    and not has_function_privilege('authenticated', 'public.class_moved_from(uuid)', 'execute'));
+   perform pg_temp.chk('catch-up-delivery', 'leave class moves: the trainer''s classes on the leave days are listed for the wizard',
+    exists (select 1 from jsonb_array_elements(hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)) x where (x->>'id')::uuid = c3));
    perform pg_temp.chk('catch-up-delivery', 'reschedule board is refused to anonymous callers', not has_function_privilege('anon', 'public.class_reschedule_board(integer)', 'execute'));
    -- ENROLMENT-UNIT-STATUS (owner 2026-12-02): the Qualification / Enrolment unit row shows assessment, days delivered and AVETMISS
    r := public.enrolment_unit_status(ed)->bq;

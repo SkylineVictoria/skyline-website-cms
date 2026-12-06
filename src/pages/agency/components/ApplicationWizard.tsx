@@ -780,9 +780,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     queued.forEach((entry) => bulkPick(entry.stepId, entry.files));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- flushed once the passport is stored
   }, [passportStored]);
+  // BULK-UPLOAD-SIMPLE (owner 2026-12-06): once something was uploaded on the bulk screen and nothing required is missing any more,
+  // the application goes on to the card view by itself (once), where the rest is checked and fixed on one page.
+  const bulkUploadedHere = useRef(false);
+  const bulkAutoContinued = useRef(false);
   const bulkPick = (stepId: string, files: File[], passportComing = false) => {
     const target = WIZARD_STEPS.find((item) => item.id === stepId);
     if (!target || !files.length) return;
+    bulkUploadedHere.current = true;
     if (stepId !== "passport" && !passportStored && (passportUploading || passportComing)) { bulkQueue.current.push({ stepId, files }); return; }
     const existing = target.multiple ? undefined
       : documentsRef.current.find((doc) => doc.category === target.category && !dismissed.has(doc.id) && !isExpiredPassport(doc) && !isWrongDocument(doc));
@@ -1286,8 +1291,15 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const bulkBusy = WIZARD_STEPS.some((item) => stepBusy(item));
   const bulkMissing = bulkSteps.filter((entry) => entry.required && !stepHasDoc(WIZARD_STEPS.find((item) => item.id === entry.step.id)!));
   const bulkBlocked = bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone;
+  const bulkStarted = documents.length > 0 || pending.length > 0;
   // A student confirming what the agent sent gets the same choice when documents are still missing (STUDENT-INVITE-DOCUMENTS).
   const bulkView = ready && docMode === "bulk" && !submittedRef && !sentToStudent && step < DOC_STEPS;
+  useEffect(() => {
+    if (!bulkView || bulkBlocked || savingResidency || !bulkUploadedHere.current || bulkAutoContinued.current) return;
+    bulkAutoContinued.current = true;
+    void continueFromBulk();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the uploaded documents complete the list
+  }, [bulkView, bulkBlocked, savingResidency]);
   const chooseView = ready && docMode === "" && !submittedRef && step === 0 && pending.length === 0 && (documents.length === 0 || confirmMode);
   const wizardStages: WizardStage[] = stageRanges.map((range) => ({ ...range, busy: WIZARD_STEPS.some((item, i) => i >= range.from && i <= range.to && stepBusy(item)) }));
   // While this step's file uploads or is read, the wizard is locked so nothing else can be clicked.
@@ -1544,7 +1556,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         </>
       }
       footerEnd={
-        chooseView ? null : bulkView ? (
+        chooseView ? null : bulkView ? (!bulkStarted ? null :
           <button type="button" onClick={() => void continueFromBulk()} disabled={savingResidency || bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone}
             title={bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : undefined}
             className={primaryClass} data-testid="bulk-continue">

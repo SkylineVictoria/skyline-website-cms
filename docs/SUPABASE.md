@@ -1858,3 +1858,9 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 ## Cancelled Qualifications release their places (QUALIFICATION-CANCEL-RELEASE, 2026-12-06: migration 20261206020000, applied hosted)
 - Trigger qualification_cancel_release (AFTER UPDATE OF status on intake_enrolments): a Qualification that becomes Cancelled (withdrawn), by any path, gets qualification_release_places(enrolment, reason) (service only): active / suspended batch_allocations -> released (released_at, reason), live batch_students archived (batch log 'archived'), one lms_audit_log row qualification_places_released (entity enrolment, before = what was released). lms_unit_students unchanged. The migration released the Cancelled Qualifications that still held places (hosted: SK00000195 4b92174f, 8 + 1), logged as a clean-up.
 - Tests: continuous_enrolment.sql cancel-release (5). Rollback: drop the trigger and the two functions (released rows stay released).
+
+## Side and unit dates from the student (AXCELERATE-SIDE-FROM-STUDENT, 2026-12-06: migration 20261206030000)
+- The student's side (CoE / VoE) comes from their visa (axcelerate_run_calendar / axcelerate_student_calendar: Student Visa = CoE, else VoE): axcelerate_import_class and axcelerate_precheck_student no longer read the aXcelerate class name; nothing waits for "Choose sides" (axcelerate_setup_courses.chooseSides = 0).
+- axcelerate_course_sides: needed = the sides the course's Skyline students are on (unknown always 0); axcelerate_course_sides_apply removes nothing while the course has no student (status wait).
+- axcelerate_import_unit_results_full: a new allocation's assigned dates are the student's aXcelerate unit dates (STARTDATE / FINISHDATE), else the batch's; existing allocations keep theirs.
+- axcelerate_name_side, axcelerate_class_sides, axcelerate_class_side_set stay (unused). Tests: continuous_enrolment.sql axsides. Rollback: re-run the 20261205210000 patches.

@@ -5,6 +5,10 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import SectionCard from "@/components/shared/application-form/SectionCard";
 import { countries } from "@/data/applicationForms";
 import { AU_STATES } from "../../../supabase/functions/_shared/validation/person";
+import { PhoneInput } from "@/components/feature/applicationInputs";
+import { phoneProblem } from "../../../supabase/functions/_shared/validation/phone";
+/** PHONE-COUNTRY (owner, 2026-12-06): the phone answers use the country-wise phone field and are checked before saving. */
+const PHONES: Record<string, { label: string; kind: "any" | "mobile" }> = { mobile: { label: "Mobile", kind: "mobile" }, phone: { label: "Phone", kind: "any" }, ec_phone: { label: "Emergency contact phone", kind: "any" } };
 
 type Details = Record<string, unknown>;
 interface Loaded { details: Details; columns: Record<string, unknown>; profile: Record<string, unknown> | null; photo: string; missing: string[] | null }
@@ -147,6 +151,9 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
     if (!editing) return;
     const changed = Object.fromEntries(Object.entries(editing.values).filter(([k, v]) => v.trim() !== (d[k] === null || d[k] === undefined ? "" : String(d[k])).trim()));
     if (!Object.keys(changed).length) { setEditing(null); return; }
+    // rule-policy: technical phone-country 2026-12-06 owner (PHONE-COUNTRY): a phone answer must be a valid number for its country; no configurable value.
+    const bad = Object.entries(changed).map(([k, v]) => (PHONES[k] && v.trim() ? [PHONES[k].label, phoneProblem(v, PHONES[k].kind)] : null)).filter((x): x is string[] => !!x && !!x[1]);
+    if (bad.length) { setSaveError(bad.map(([l, m]) => `${l}: ${m}`).join(" ")); return; }
     setSaving(true); setSaveError("");
     const { error: e } = await supabase.rpc("student_profile_save", { p_student: data.columns.id, p_values: changed });
     setSaving(false);
@@ -198,6 +205,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
           {CHOICES[k] ? <select value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={INPUT}>
             <option value="">Choose…</option>{(CHOICES[k].includes(editing.values[k] ?? "") || !editing.values[k] ? CHOICES[k] : [editing.values[k], ...CHOICES[k]]).map((o) => <option key={o} value={o}>{o}</option>)}</select>
             // rule-policy: technical student-profile-edit 2026-11-29 owner (STUDENT-PROFILE-EDIT): input type per answer; fixed, no configurable value.
+            : PHONES[k] ? <PhoneInput id={`profile-${k}`} name={k} kind={PHONES[k].kind} value={editing.values[k] ?? ""} onChange={(v) => change(k, v)} />
             : <input type={k === "dob" ? "date" : /email/.test(k) ? "email" : /mobile|phone/.test(k) ? "tel" : "text"} maxLength={200} value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={INPUT} />}
         </label>)}</div>
         {saveError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{saveError}</p> : null}

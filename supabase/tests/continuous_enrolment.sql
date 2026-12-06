@@ -923,16 +923,17 @@ begin
     t = 'waiting_hours' and exists (select 1 from public.unit_delivery_waits where outcome_id = od and released_at is null)
     and coalesce((select outcome_code from public.lms_unit_students where student_id = sd and unit_id = bq limit 1), '') not in ('20', '30'), t);
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
-   r := public.class_done(c1);
-   perform pg_temp.chk('catch-up-delivery', 'the trainer clicks Class done: its planned hours count; still short', (r->>'hours')::numeric = 4 and (r->>'completed')::int = 0
-    and public.delivery_hours(sd, bq) = 4, r::text);
+   -- CLASS-NEVER-CANCELLED (owner 2026-12-06, 20261206090000): no Class done / Undo any more; delivery is automatic
+   begin perform public.class_done(c1); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'Class done is gone: a class counts as delivered automatically', v_e like 'Classes count as delivered automatically%'
+    and public.delivery_hours(sd, bq) = 0, v_e);
    begin perform public.class_done_undo(c1, 'mistake'); v_e := 'none'; exception when others then v_e := sqlerrm; end;
-   perform pg_temp.chk('catch-up-delivery', 'only an Admin or RTO Manager can undo Class done', v_e like 'Only an Admin or RTO Manager%', v_e);
+   perform pg_temp.chk('catch-up-delivery', 'Undo Class done is gone', v_e like 'Classes count as delivered automatically%', v_e);
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
-   perform pg_temp.chk('catch-up-delivery', 'the admin''s popup lists the class whose trainer is off (not the one marked done)',
+   perform pg_temp.chk('catch-up-delivery', 'the admin''s popup lists the classes whose trainer is off (to reschedule)',
     exists (select 1 from jsonb_array_elements(public.classes_trainer_off()) x where (x->>'id')::uuid = c2 and (x->>'past')::boolean)
-    and not exists (select 1 from jsonb_array_elements(public.classes_trainer_off()) x where (x->>'id')::uuid = c1)
-    and (public.delivery_unit(ud)->>'toMark')::int = 1, left(public.classes_trainer_off()::text, 300));
+    and exists (select 1 from jsonb_array_elements(public.classes_trainer_off()) x where (x->>'id')::uuid = c1)
+    and (public.delivery_unit(ud)->>'toMark')::int = 2, left(public.classes_trainer_off()::text, 300));
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
    perform pg_temp.chk('catch-up-delivery', 'a trainer does not get the admin''s popup', public.classes_trainer_off() = '[]'::jsonb);
    delete from public.booking_time_off where staff_id = v_tr;
@@ -953,12 +954,28 @@ begin
    insert into public.enrolment_pauses(enrolment_id, kind, start_date, actual_return, ended_as, reason) values (ed, 'deferral', v_today - 2, v_today - 1, 'returned', 'delivery test');
    perform pg_temp.chk('catch-up-delivery', 'classes while deferred don''t count for the student (catch-up must give them)', public.delivery_hours(sd, bq) = 4, public.delivery_hours(sd, bq)::text);
    perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
-   r := public.class_done_undo(c2, 'marked by mistake');
-   perform pg_temp.chk('catch-up-delivery', 'an Admin undoes Class done with a reason', (select undone_at is not null and undo_reason = 'marked by mistake' from public.class_session_delivery where session_id = c2));
-   -- CLASS-DELIVERY-UPCOMING (owner 2026-12-02): an upcoming class can be marked delivered too
-   r := public.class_done(c3);
-   perform pg_temp.chk('catch-up-delivery', 'an upcoming class can be marked delivered (Admin or its trainer)', (r->>'hours')::numeric = 4
-    and exists (select 1 from public.class_session_delivery where session_id = c3 and undone_at is null), r::text);
+   -- CLASS-NEVER-CANCELLED (owner 2026-12-06): an upcoming class is not delivered and is never cancelled, only rescheduled
+   perform pg_temp.chk('catch-up-delivery', 'an upcoming class is not delivered yet', not public.class_delivered(c3, v_today + 3)
+    and not exists (select 1 from public.class_session_delivery where session_id = c3));
+   begin update public.class_sessions set status = 'cancelled' where id = c3; v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'a class can never be cancelled (only rescheduled)', v_e like 'Classes are never cancelled%', v_e);
+   begin insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
+    values (v_today + 4, '19:30', '23:30', 'theory', bq, 'cancelled', v_tr, ud, ia, kd); v_e := 'none'; exception when others then v_e := sqlerrm; end;
+   perform pg_temp.chk('catch-up-delivery', 'a class cannot be created cancelled either', v_e like 'Classes are never cancelled%', v_e);
+   perform pg_temp.chk('catch-up-delivery', 'leave: the trainer''s classes on the leave days are listed to reschedule first',
+    exists (select 1 from jsonb_array_elements(hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)) x where (x->>'id')::uuid = c3)
+    and jsonb_array_length(hr.leave_trainer_classes(v_tr, v_today + 10, v_today + 11)) = 0, hr.leave_trainer_classes(v_tr, v_today + 3, v_today + 3)::text);
+   -- RESCHEDULE-BOARD (owner 2026-12-06): the Reschedule classes page lists the class (admins every class, a trainer their own); not for anonymous callers
+   r := public.class_reschedule_board(14);
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board: the coming class is listed with a Reschedule action',
+    exists (select 1 from jsonb_array_elements(coalesce(r->'needs', '[]') || coalesce(r->'upcoming', '[]')) x where (x->>'id')::uuid = c3), r::text);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000b1', 'role', 'authenticated')::text, true);
+   r := public.class_reschedule_board(14);
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board: the trainer sees their own class and may reschedule it',
+    not (r->>'admin')::boolean and public.class_reschedule_can(c3)
+    and exists (select 1 from jsonb_array_elements(coalesce(r->'needs', '[]') || coalesce(r->'upcoming', '[]')) x where (x->>'id')::uuid = c3), r::text);
+   perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+   perform pg_temp.chk('catch-up-delivery', 'reschedule board is refused to anonymous callers', not has_function_privilege('anon', 'public.class_reschedule_board(integer)', 'execute'));
    -- ENROLMENT-UNIT-STATUS (owner 2026-12-02): the Qualification / Enrolment unit row shows assessment, days delivered and AVETMISS
    r := public.enrolment_unit_status(ed)->bq;
    perform pg_temp.chk('catch-up-delivery', 'enrolment unit status: assessment, days delivered (not while deferred), AVETMISS code and label',

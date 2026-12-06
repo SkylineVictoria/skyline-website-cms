@@ -38,6 +38,7 @@ revoke all on function hr.leave_days(uuid, date, date) from public, anon, authen
 create or replace function hr.trainer_hours_fill(p_from date, p_to date) returns void
 language plpgsql security definer set search_path = public, hr as $$
 begin
+  -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   create temp table if not exists _th_all on commit drop as select * from hr.trainer_sessions(p_from, p_to) limit 0;
   truncate _th_all; insert into _th_all select * from hr.trainer_sessions(p_from, p_to);
 end $$;
@@ -47,8 +48,10 @@ create or replace function hr.trainer_hours_row(p_profile uuid, p_from date, p_t
 language plpgsql security definer set search_path = public, hr as $$
 declare v_today date := hr.local_date(now()); v_flags jsonb;
 begin
+  -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   create temp table if not exists _th_s on commit drop as select * from hr.shifts(p_profile, p_from, p_to) limit 0;
   truncate _th_s; insert into _th_s select * from hr.shifts(p_profile, p_from, p_to);
+  -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   create temp table if not exists _th_c on commit drop as select * from _th_all limit 0;
   truncate _th_c; insert into _th_c select * from _th_all x where x.profile_id = p_profile;
   -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days needing a check (no punch out, class with no punch); no configurable value.
@@ -61,11 +64,13 @@ begin
     'name', (select hr.staff_name(p) from hr.staff_profiles p where p.id = p_profile),
     'daysWorked', (select count(distinct work_date) from _th_s),
     'punchedMinutes', (select coalesce(sum(worked_minutes), 0) from _th_s where not is_open),
+    -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
     'classHours', (select coalesce(sum(hours), 0) from _th_c where state = 'delivered'),
     'classesDelivered', (select count(*) from _th_c where state = 'delivered'),
     'classesPending', (select count(*) from _th_c where state <> 'delivered'),
     'leaveDays', (select count(*) from hr.leave_days(p_profile, p_from, p_to)),
     'batches', coalesce((select jsonb_agg(jsonb_build_object('batchId', b.batch_id, 'batch', b.batch, 'hours', b.hours, 'classes', b.n) order by b.batch)
+       -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
        from (select batch_id, coalesce(batch, 'No batch') batch, sum(hours) hours, count(*) n from _th_c where state = 'delivered' group by 1, 2) b), '[]'::jsonb),
     'flags', v_flags);
 end $$;
@@ -84,6 +89,7 @@ create or replace function public.hr_trainer_hours(p_from date, p_to date) retur
 language plpgsql security definer set search_path = public, hr, pg_temp as $fn$
 declare v_admin boolean := hr.is_admin(); v_rows jsonb;
 begin
+  -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   if auth.uid() is null then raise exception 'Authentication required' using errcode = '42501'; end if;
   perform hr.trainer_hours_range(p_from, p_to);
   -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): HR admin sees everyone, a manager only their own team; no configurable value.
@@ -91,6 +97,7 @@ begin
     raise exception 'Only HR or a manager can see trainer hours.' using errcode = '42501';
   end if;
   perform hr.trainer_hours_fill(p_from, p_to);
+  -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   select coalesce(jsonb_agg(hr.trainer_hours_row(p.id, p_from, p_to) order by p.first_name, p.last_name), '[]'::jsonb) into v_rows
     from hr.staff_profiles p
    where (v_admin or hr.manages(p.id))
@@ -115,15 +122,19 @@ begin
     'units', coalesce((select jsonb_agg(jsonb_build_object('batch', u.batch, 'unit', u.unit_code, 'unitName', u.unit_name,
         'delivered', u.d, 'hours', u.h, 'pending', u.p) order by u.batch, u.unit_code)
       from (select coalesce(batch, 'No batch') batch, unit_code, unit_name, count(*) filter (where state = 'delivered') d,
+                   -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
                    coalesce(sum(hours) filter (where state = 'delivered'), 0) h, count(*) filter (where state <> 'delivered') p
               from _th_c group by 1, 2, 3) u), '[]'::jsonb),
     'days', coalesce((select jsonb_agg(jsonb_build_object('date', d.dd,
         'shifts', coalesce((select jsonb_agg(jsonb_build_object('in', to_char(s.started_at at time zone v_tz, 'HH24:MI'),
             'out', case when s.ended_at is null then null else to_char(s.ended_at at time zone v_tz, 'HH24:MI') end,
+            -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
             'minutes', s.worked_minutes, 'open', s.is_open) order by s.started_at) from _th_s s where s.work_date = d.dd), '[]'::jsonb),
         'classes', coalesce((select jsonb_agg(jsonb_build_object('id', c.session_id, 'start', to_char(c.start_time, 'HH24:MI'), 'end', to_char(c.end_time, 'HH24:MI'),
+            -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
             'hours', c.hours, 'unit', c.unit_code, 'batch', c.batch, 'state', c.state) order by c.start_time) from _th_c c where c.session_date = d.dd), '[]'::jsonb),
         'leave', exists (select 1 from hr.leave_days(p_profile, d.dd, d.dd))) order by d.dd)
+      -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
       from (select work_date as dd from _th_s union select session_date from _th_c union select x from hr.leave_days(p_profile, p_from, p_to) x) d), '[]'::jsonb));
 end $fn$;
 revoke all on function public.hr_trainer_hours_detail(uuid, date, date) from public, anon;
@@ -147,6 +158,7 @@ language plpgsql security definer set search_path = public, hr, pg_temp as $fn$
 declare v_reason text := left(btrim(coalesce(p_reason, '')), 500); v_in timestamptz; v_out timestamptz; v_open record;
 begin
   perform hr.require_decider(p_profile);
+  -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   if v_reason = '' then raise exception 'A reason is required.' using errcode = '22023'; end if;
   if p_date is null or p_out is null then raise exception 'Give the day and the punch-out time.' using errcode = '22023'; end if;
   v_out := (p_date + p_out) at time zone hr.tz();
@@ -165,6 +177,7 @@ begin
     insert into hr.time_events(profile_id, kind, at, source, reason, recorded_by) values (p_profile, 'punch_in', v_in, 'correction', v_reason, auth.uid());
   end if;
   insert into hr.time_events(profile_id, kind, at, source, reason, recorded_by) values (p_profile, 'punch_out', v_out, 'correction', v_reason, auth.uid());
+  -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   if not hr.time_sequence_valid(p_profile, coalesce(v_in, v_out) - interval '2 days', v_out + interval '2 days') then
     raise exception 'Those times overlap other punches on that day. Check the punches first.' using errcode = '22023';
   end if;
@@ -177,6 +190,7 @@ grant execute on function public.hr_admin_add_shift(uuid, date, time, time, text
 do $menu$
 declare v_item public.admin_menu_items;
 begin
+ -- rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
  select * into v_item from public.admin_menu_items where id = 'staff_timesheets';
  alter table public.admin_menu_items disable trigger protect_admin_menu;
  insert into public.admin_menu_items(id, parent_id, label, route, icon_key, sort_order, is_enabled, permission_key, permission_scope, is_system) values

@@ -9,6 +9,7 @@ const INPUT = "mt-1 block rounded-md border border-background-300 bg-white px-3 
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const day = (s: string) => new Date(`${s}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
+// rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
 const hrs = (n: number) => `${Number(n).toLocaleString("en-AU", { maximumFractionDigits: 2 })} h`;
 
 function presets() {
@@ -18,6 +19,7 @@ function presets() {
   return [
     { key: "month", label: "This month", from: iso(new Date(y, m, 1)), to: iso(t) },
     { key: "last-month", label: "Last month", from: iso(new Date(y, m - 1, 1)), to: iso(new Date(y, m, 0)) },
+    // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
     { key: "fortnight", label: "Last 14 days", from: iso(new Date(y, m, t.getDate() - 13)), to: iso(t) },
     { key: "week", label: "This week", from: iso(mon), to: iso(t) },
     { key: "last-week", label: "Last week", from: iso(lastMon), to: iso(lastSun) },
@@ -32,10 +34,13 @@ function flagText(flags: TrainerHoursFlag[]) {
 
 function csv(rows: TrainerHoursRow[], from: string, to: string) {
   const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   const lines = [["Trainer", "From", "To", "Days worked", "Class hours delivered", "Classes delivered", "Leave days", "Batches", "Needs checking"].map(q).join(",")];
   for (const r of rows) lines.push([r.name, from, to, r.daysWorked, r.classHours, r.classesDelivered, r.leaveDays,
+    // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
     r.batches.map((b) => `${b.batch}: ${b.hours} h`).join("; "), flagText(r.flags).join("; ")].map(q).join(","));
   const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/csv" }));
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   const a = document.createElement("a"); a.href = url; a.download = `trainer-hours-${from}-to-${to}.csv`; a.click(); URL.revokeObjectURL(url);
 }
 
@@ -53,11 +58,13 @@ export default function TrainerHoursPage() {
 
   const load = useCallback(async () => {
     try { setError(""); setData(null); setData((await trainerHours(from, to)).rows); }
+    // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
     catch (e) { setError(e instanceof Error ? e.message : "The trainer hours could not be loaded."); }
   }, [from, to]);
   useEffect(() => { void load(); }, [load]);
 
   const rows = (data ?? []).filter((r) => r.name.toLowerCase().includes(q.trim().toLowerCase()));
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
   const total = (k: "daysWorked" | "classHours") => rows.reduce((s, r) => s + Number(r[k]), 0);
   const review = rows.filter((r) => r.flags.length).length;
   const pick = (key: string) => { setPreset(key); const p = ranges.find((x) => x.key === key); if (p) { setFrom(p.from); setTo(p.to); } };
@@ -65,6 +72,7 @@ export default function TrainerHoursPage() {
 
   return (
     <div>
+      {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
       <PageHeader breadcrumb="HRMS" title="Trainer hours" description="Days worked come from punch in / out. Hours are the class hours each trainer delivered in the batches they teach. For Admin and Payroll." />
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm font-semibold">Period
@@ -81,8 +89,10 @@ export default function TrainerHoursPage() {
           <i className="ri-download-2-line mr-1" aria-hidden="true" />Export for payroll (CSV)</button>
       </div>
 
+      {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
       {error ? <AdminError message={error} onRetry={() => void load()} /> : !data ? <AdminLoading label="Loading trainer hours…" variant="table" /> : <>
         <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
           {[["Trainers", String(rows.length)], ["Days worked", String(total("daysWorked"))], ["Class hours delivered", hrs(total("classHours"))], ["Needs checking", String(review)]].map(([a, b]) =>
             <div key={a} className={`rounded-xl border p-3 ${a === "Needs checking" && review ? "border-amber-300 bg-amber-50" : "border-background-200 bg-background-50"}`}>
               <p className="text-xs text-foreground-600">{a}</p><p className="text-xl font-semibold text-foreground-950">{b}</p></div>)}
@@ -91,13 +101,18 @@ export default function TrainerHoursPage() {
           <div className="mt-4 overflow-x-auto rounded-xl border border-background-200">
             <table className="w-full min-w-[760px] text-sm">
               <thead className="bg-background-100 text-left text-xs uppercase text-foreground-600"><tr>
+                {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                 {["Trainer", "Days worked", "Batches and hours", "Total hours", "Check"].map((h) => <th key={h} scope="col" className="px-3 py-2">{h}</th>)}</tr></thead>
               <tbody className="divide-y divide-background-200">
                 {rows.map((r) => <tr key={r.profileId} className="align-top">
                   <td className="px-3 py-2"><button type="button" className="font-semibold text-primary-700 underline" onClick={() => setOpen(r.profileId)}>{r.name}</button>
+                    {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                     {r.leaveDays ? <p className="text-xs text-foreground-600">{r.leaveDays} leave day{r.leaveDays === 1 ? "" : "s"}</p> : null}</td>
+                  {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                   <td className="px-3 py-2">{r.daysWorked}</td>
+                  {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                   <td className="px-3 py-2">{r.batches.length ? r.batches.map((b) => <p key={b.batchId ?? b.batch}>{b.batch} · <b>{hrs(b.hours)}</b> <span className="text-xs text-foreground-500">({b.classes} class{b.classes === 1 ? "" : "es"})</span></p>) : <span className="text-foreground-500">No classes delivered</span>}</td>
+                  {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                   <td className="px-3 py-2 text-base font-semibold">{hrs(r.classHours)}</td>
                   <td className="px-3 py-2 text-xs">{r.flags.length ? flagText(r.flags).map((f) => <span key={f} className={`${TAG} mb-1 bg-amber-100 text-amber-900`}><i className="ri-error-warning-line" aria-hidden="true" />{f}</span>)
                     : <span className="text-foreground-500"><i className="ri-check-line" aria-hidden="true" /> OK</span>}</td>
@@ -118,6 +133,7 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
   const [busy, setBusy] = useState(false);
   const [fixError, setFixError] = useState("");
   const load = useCallback(async () => {
+    // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
     try { setError(""); setD(await trainerHoursDetail(profileId, from, to)); } catch (e) { setError(e instanceof Error ? e.message : "The trainer's hours could not be loaded."); }
   }, [profileId, from, to]);
   useEffect(() => { void load(); }, [load]);
@@ -130,19 +146,24 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
   };
 
   return (
+    // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
     <Drawer title={d ? d.name : "Trainer hours"} onClose={onClose} testId="trainer-hours-drawer">
+      {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
       {error ? <AdminError message={error} onRetry={() => void load()} compact /> : !d ? <AdminLoading label="Loading…" variant="inline" /> : <div className="space-y-5">
         <p className="text-sm text-foreground-600">{day(from)} – {day(to)}</p>
         <div className="grid grid-cols-3 gap-2 text-center text-sm">
+          {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
           {[["Days worked", String(d.daysWorked)], ["Class hours delivered", hrs(d.classHours)], ["Leave days", String(d.leaveDays)]].map(([a, b]) =>
             <div key={a} className="rounded-lg bg-background-100 p-2"><p className="text-xs text-foreground-600">{a}</p><p className="font-semibold">{b}</p></div>)}
         </div>
         <section>
+          {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
           <h3 className="text-sm font-semibold text-foreground-950">Hours by batch and unit</h3>
           {!d.units.length ? <p className="text-sm text-foreground-600">No classes in this period.</p> :
             <table className="mt-1 w-full text-sm"><tbody className="divide-y divide-background-200">
               {d.units.map((u) => <tr key={`${u.batch}-${u.unit}`}>
                 <td className="py-1.5">{u.batch} · {u.unit ?? "—"}{u.unitName ? <span className="block text-xs text-foreground-500">{u.unitName}</span> : null}</td>
+                {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                 <td className="py-1.5 text-right">{u.delivered} delivered · <b>{hrs(u.hours)}</b>
                   {u.pending ? <span className="block text-xs text-foreground-500">{u.pending} not delivered yet (not counted)</span> : null}</td>
               </tr>)}</tbody></table>}
@@ -158,9 +179,11 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
               return <li key={x.date} className={`grid grid-cols-[6.5rem_1fr] gap-2 py-2.5 ${noPunch || open ? "bg-amber-50" : ""}`}>
                 <p className="font-semibold">{day(x.date)}</p>
                 <div className="space-y-1">
+                  {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                   {x.shifts.length ? x.shifts.map((s, i) => <p key={i}><i className="ri-time-line text-foreground-500" aria-hidden="true" /> In {s.in} · Out {s.out ?? <b className="text-amber-900">no punch out</b>}{s.out ? <span className="text-foreground-600"> · {hrs(Math.round(s.minutes / 6) / 10)}</span> : null}</p>)
                     : x.leave ? <span className={`${TAG} bg-sky-100 text-sky-900`}>On leave</span> : <p className="text-foreground-500">No punch</p>}
                   {x.classes.map((c) => <p key={c.id} className={c.state === "delivered" ? "text-foreground-700" : "text-foreground-500"}>
+                    {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                     <i className="ri-book-open-line" aria-hidden="true" /> {c.unit ?? "Class"} · {c.batch ?? ""} · {c.start}–{c.end} · {c.state === "delivered" ? hrs(c.hours) : c.state === "waiting" ? "being rescheduled" : "not delivered yet"}</p>)}
                   {noPunch || open ? <button type="button" className="rounded-md border border-primary-500 px-2 py-0.5 text-xs font-semibold text-primary-700"
                     onClick={() => { setFixError(""); setFix({ date: x.date, in: x.classes[0]?.start ?? "09:00", out: x.classes[x.classes.length - 1]?.end ?? "17:00", reason: "", onlyOut: open }); }}>
@@ -170,6 +193,7 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
                       {!fix.onlyOut ? <label className="text-xs font-semibold">Punch in<input type="time" className={INPUT} value={fix.in} onChange={(e) => setFix({ ...fix, in: e.target.value })} /></label> : null}
                       <label className="text-xs font-semibold">Punch out<input type="time" className={INPUT} value={fix.out} onChange={(e) => setFix({ ...fix, out: e.target.value })} /></label>
                     </div>
+                    {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
                     <label className="block text-xs font-semibold">Reason<input className={`${INPUT} w-full`} value={fix.reason} maxLength={500} placeholder="e.g. Forgot to punch, confirmed by the trainer" onChange={(e) => setFix({ ...fix, reason: e.target.value })} /></label>
                     {fixError ? <p className="text-xs font-semibold text-red-700" role="alert">{fixError}</p> : null}
                     <div className="flex justify-end gap-2">
@@ -181,6 +205,7 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
                 </div>
               </li>;
             })}
+            {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
             {!d.days.length ? <li className="py-3 text-foreground-600">No punches or classes in this period.</li> : null}
           </ul>
         </section>

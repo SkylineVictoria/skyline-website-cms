@@ -1881,8 +1881,9 @@ begin
   perform pg_temp.chk('delete-cleanup', 'scenario ran', false, sqlerrm);
  end;
 end $del$;
--- AXCELERATE-COURSE-SIDES (20261205210000): a course offers only the sides its running / coming aXcelerate classes with students need (side by
--- the class name, else chosen once); a side not needed and empty in Skyline loses its empty batches and intakes and is not offered.
+-- AXCELERATE-COURSE-SIDES (20261205210000), AXCELERATE-SIDE-FROM-STUDENT (20261206030000): a course offers only the sides its Skyline
+-- students are on (each student's side from their visa; the class name is never read); a side with no student loses its empty batches and
+-- intakes and is not offered; nothing is removed while the course has no student.
 do $axsides$
 declare c text := 'zz-ce-axsides'; v_conn uuid; iC uuid; iV uuid; gV uuid; bV uuid; v jsonb; x jsonb; v_today date := (now() at time zone 'Australia/Melbourne')::date;
 begin
@@ -1900,22 +1901,17 @@ begin
   (v_conn, 'class', 'zz-axs-2', 'public.course_intakes', iV::text, jsonb_build_object('NAME', 'ZZ 2024_VoE', 'PARTICIPANTS', '4', 'FINISHDATE', to_char(v_today - 30, 'YYYY-MM-DD') || ' 00:00')),
   (v_conn, 'class', 'zz-axs-3', 'public.course_intakes', iC::text, jsonb_build_object('NAME', 'ZZ JAN 2026 -G1', 'PARTICIPANTS', '3', 'FINISHDATE', to_char(v_today + 30, 'YYYY-MM-DD') || ' 00:00')),
   (v_conn, 'class', 'zz-axs-4', 'public.course_intakes', iV::text, jsonb_build_object('NAME', 'ZZ VoE- G2', 'PARTICIPANTS', '0'));
- perform pg_temp.chk('axsides', 'the side comes from the class name (VoE / CoE as a word), neither or both -> none',
-   public.axcelerate_name_side('CPC30220 NOV 2025 TO DEC 2026_VoE') = 'voe' and public.axcelerate_name_side('MSF30422 2026_CoE') = 'coe'
-   and public.axcelerate_name_side('BSB80120 - VoE- G1') = 'voe' and public.axcelerate_name_side('BSB80120 - JAN 2026 TO DEC 2026 -G1') is null
-   and public.axcelerate_name_side('Coexist course') is null and public.axcelerate_name_side('CoE and VoE') is null);
+ -- AXCELERATE-SIDE-FROM-STUDENT (20261206030000): the class name is never read; a side is needed when a Skyline student is on it.
  v := public.axcelerate_course_sides(c);
- perform pg_temp.chk('axsides', 'only running / coming classes with students count; one needs its side chosen',
-   jsonb_array_length(v->'classes') = 2 and (v->>'unknown')::integer = 1 and v->'needed' = '["coe"]'::jsonb, v::text);
+ perform pg_temp.chk('axsides', 'only running / coming classes with students are listed; no class needs a side; no side needed without students',
+   jsonb_array_length(v->'classes') = 2 and (v->>'unknown')::integer = 0 and v->'needed' = '[]'::jsonb, v::text);
  v := public.axcelerate_course_sides_apply(c);
- perform pg_temp.chk('axsides', 'nothing is removed while a class still needs its side chosen',
-   v->>'status' = 'choose' and not exists (select 1 from public.course_calendar_sides_off o where o.course_id = c), v::text);
- begin
-  perform public.axcelerate_class_side_set('zz-axs-1', 'voe');
-  perform pg_temp.chk('axsides', 'a class whose name says its side cannot be changed here', false);
- exception when others then perform pg_temp.chk('axsides', 'a class whose name says its side cannot be changed here', sqlerrm like '%already says COE%', sqlerrm);
- end;
- perform public.axcelerate_class_side_set('zz-axs-3', 'coe');
+ perform pg_temp.chk('axsides', 'nothing is removed while the course has no student',
+   v->>'status' = 'wait' and not exists (select 1 from public.course_calendar_sides_off o where o.course_id = c), v::text);
+ insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code)
+  values (pg_temp.mk_student((select id from public.agencies order by created_at limit 1), 'ZZ CE sides student'), iC, c, 'tentative', 'CoE', '01');
+ v := public.axcelerate_course_sides(c);
+ perform pg_temp.chk('axsides', 'a side is needed when a Skyline student is on it', v->'needed' = '["coe"]'::jsonb, v::text);
  insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'voe', 'ZZ CE sides VoE intake', v_today) returning id into gV;
  insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
   values (iV, 'ZZSV', 'ZZ CE sides VoE', c, 'regular', 'voe', gV, 'planned', v_today) returning id into bV;
@@ -1940,16 +1936,20 @@ begin
    exists (select 1 from jsonb_array_elements(v) y where y->>'calendar' = 'voe' and y->>'action' = 'off'), v::text);
  perform pg_temp.chk('axsides', 'intake_onboard skips a side not offered',
    pg_get_functiondef('public.intake_onboard(text, text)'::regprocedure) like '%course_side_offered(p_course, cal)%');
- update public.axcelerate_links set raw = raw || jsonb_build_object('FINISHDATE', to_char(v_today + 200, 'YYYY-MM-DD') || ' 00:00') where axcelerate_id = 'zz-axs-2';
- v := public.axcelerate_course_sides_apply(c);
- perform pg_temp.chk('axsides', 'a side needed again (a coming VoE class with students) is offered again',
-   v->'needed' = '["coe", "voe"]'::jsonb and public.course_side_offered(c, 'voe') and v->'off' = '[]'::jsonb, v::text);
+ perform pg_temp.chk('axsides', 'a side not offered comes back when a student on it is imported',
+   pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure)
+     like '%delete from public.course_calendar_sides_off o where o.course_id = p_course and o.calendar = current_setting(''axcelerate.class_side'', true)%');
  perform set_config('axcelerate.class_side', 'voe', true);
  perform pg_temp.chk('axsides', 'while a student is imported only their class''s side is built, without a request',
    public.axcelerate_course_calendars_chosen('zz-ce-axweeks') = array['voe'] and public.axcelerate_course_setup_allowed('zz-ce-axweeks'));
  perform set_config('axcelerate.class_side', '', true);
- perform pg_temp.chk('axsides', 'a student import stops at a class whose side is not known, with how to fix it',
-   pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure) like '%Choose its side in the Import centre%');
+ perform pg_temp.chk('axsides', 'the import and the check take the student''s side (their visa), never the class name',
+   pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure) like '%coalesce(public.axcelerate_run_calendar(p_run), ''coe'')%'
+   and pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure) not like '%axcelerate_name_side%'
+   and pg_get_functiondef('public.axcelerate_import_class(uuid, uuid, uuid, jsonb, text, jsonb, uuid, uuid)'::regprocedure) not like '%VOE([^A-Z]%'
+   and pg_get_functiondef('public.axcelerate_precheck_student(uuid, uuid, uuid, jsonb, jsonb)'::regprocedure) not like '%axcelerate_name_side%');
+ perform pg_temp.chk('axsides', 'a new unit allocation takes the student''s own aXcelerate unit dates',
+   pg_get_functiondef('public.axcelerate_import_unit_results_full(uuid, uuid, uuid, uuid, jsonb)'::regprocedure) like '%values (i.id, v_unit, e.student_id, i.course_id, v_ps, v_pe, v_batch%');
  perform set_config('request.jwt.claims', '', true);
  perform pg_temp.chk('axsides', 'the new functions are refused to anonymous callers',
    not has_function_privilege('anon', 'public.axcelerate_course_sides_apply(text)', 'execute') and not has_function_privilege('anon', 'public.axcelerate_class_side_set(text, text)', 'execute')

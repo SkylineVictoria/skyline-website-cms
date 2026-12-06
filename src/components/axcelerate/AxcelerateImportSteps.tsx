@@ -5,7 +5,7 @@ import { supabase } from '@/pages/admin/lib/supabase';
 import AxcelerateRecordImport from '@/components/axcelerate/AxcelerateRecordImport';
 import AxcelerateImportButton from '@/components/axcelerate/AxcelerateImportButton';
 import AxcelerateStudentCheck from '@/components/axcelerate/AxcelerateStudentCheck';
-import { builtSides, calendarDone, courseReady, finishCourse, finishCourses, flag, loadSetupCourses, needsFinish, sideName, sideOff, sideReady, SIDES,
+import { builtSides, calendarDone, courseReady, finishCourse, finishCourses, flag, loadSetupCourses, needsFinish, sideName, sideOff, sideReady,
   type Outcome, type SetupCourse, type Side } from '@/lib/axcelerateCourseSetup';
 import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSearchResult, type ImportOverview } from '@/lib/axcelerateImport';
 
@@ -20,7 +20,6 @@ import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSear
 type Row = { ax: CourseSearchResult; sk: SetupCourse | null };
 type Step = { id: string; title: string; summary: string; done: boolean; optional?: boolean; body: ReactNode };
 type Filter = 'all' | 'out' | 'notready' | 'ready';
-type SideClass = { axcelerateId: string; name: string; students: number; finish: string | null; side: Side | null; by: string | null };
 const of = (n: number, total: number | null | undefined) => (total === null || total === undefined ? `${n} in` : `${n} of ${total} in`);
 
 function Mark({ ok, label }: { ok: boolean; label: string }) {
@@ -47,9 +46,10 @@ function SideMarks({ c, side }: { c: SetupCourse; side: Side }) {
 
 /** What removing the unused sides did, in words. */
 function sidesText(label: string, r: { status?: string; unknown?: number; sides?: { calendar: Side; action: string; batches?: number; students?: number }[] }) {
-  // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a side is removed only when no current aXcelerate class needs it and Skyline has no students on it; no configurable value.
-  if (r.status === 'choose') return `${label}: ${r.unknown ?? 'some'} aXcelerate class${r.unknown === 1 ? '' : 'es'} with students do${r.unknown === 1 ? 'es' : ''} not say CoE or VoE; choose their side first (nothing was removed).`;
-  const parts = (r.sides ?? []).map((x) => x.action === 'needed' ? `${sideName(x.calendar)} offered (aXcelerate has students on it)`
+  // rule-policy: technical axcelerate-course-sides 2026-12-05 owner (AXCELERATE-COURSE-SIDES): a side is removed only when Skyline has no students on it (a student's side comes from their visa); no configurable value.
+  // AXCELERATE-SIDE-FROM-STUDENT: a student's side (CoE / VoE) comes from their visa; the class name is never read.
+  if (r.status === 'wait') return `${label}: no students in Skyline yet; each student's side (CoE or VoE) comes from their visa when they are imported (nothing was removed).`;
+  const parts = (r.sides ?? []).map((x) => x.action === 'needed' ? `${sideName(x.calendar)} offered (students on it)`
     : x.action === 'kept' ? `${sideName(x.calendar)} kept (${x.students ?? 0} student${x.students === 1 ? '' : 's'} in Skyline)`
     : x.action === 'removed' ? `${sideName(x.calendar)} not offered${x.batches ? `; ${x.batches} empty batch${x.batches === 1 ? '' : 'es'} removed` : ''}`
     : `${sideName(x.calendar)}: ${x.action}`);
@@ -80,39 +80,11 @@ async function bringCourse(row: Row, say: (t: string) => void): Promise<Outcome[
   return out;
 }
 
-/** The current aXcelerate classes with students of one course whose name says neither side, each with CoE / VoE buttons. */
-function ChooseSides({ c, busy, onChanged }: { c: SetupCourse; busy: boolean; onChanged: () => void }) {
-  const [classes, setClasses] = useState<SideClass[] | null>(null);
-  const [error, setError] = useState('');
-  const load = useCallback(async () => {
-    const { data, error: e } = await supabase.rpc('axcelerate_course_sides', { p_course: c.courseId });
-    if (e) { setError(e.message); setClasses([]); return; }
-    setClasses(((data as { classes?: SideClass[] } | null)?.classes ?? []).filter((x) => !x.side || x.by));
-  }, [c.courseId]);
-  useEffect(() => { void load(); }, [load]);
-  const choose = async (x: SideClass, side: Side) => {
-    setError('');
-    const { error: e } = await supabase.rpc('axcelerate_class_side_set', { p_axcelerate_id: x.axcelerateId, p_calendar: side });
-    if (e) setError(e.message); else { await load(); onChanged(); }
-  };
-  if (!classes) return <p className="text-xs text-foreground-600">Reading the classes…</p>;
-  return <div className="space-y-1 rounded border border-amber-200 bg-amber-50 p-2 text-xs" data-testid="axcelerate-choose-sides">
-    <p className="font-medium text-amber-900">These aXcelerate classes have students but their name says neither CoE nor VoE. Choose each one&rsquo;s side once; its students then go to that side.</p>
-    {classes.map((x) => <div key={x.axcelerateId} className="flex flex-wrap items-center gap-2">
-      <span className="font-medium">{x.name}</span><span className="text-foreground-600">{x.students} student{x.students === 1 ? '' : 's'}{x.finish ? `, ends ${x.finish}` : ''}</span>
-      {SIDES.map((s) => <Button key={s} size="sm" variant={x.side === s ? 'primary' : 'outline'} disabled={busy} onClick={() => void choose(x, s)}>{sideName(s)}</Button>)}
-    </div>)}
-    {!classes.length && <p>Nothing to choose.</p>}
-    {error && <p role="alert" className="text-red-700">{error}</p>}
-  </div>;
-}
-
-function CourseList({ rows, total, loading, busy, onBring, onBringAll, onFinishAll, onChanged }: {
-  rows: Row[]; total: number | null; loading: boolean; busy: string; onBring: (r: Row) => void; onBringAll: (rs: Row[]) => void; onFinishAll: () => void; onChanged: () => void;
+function CourseList({ rows, total, loading, busy, onBring, onBringAll, onFinishAll }: {
+  rows: Row[]; total: number | null; loading: boolean; busy: string; onBring: (r: Row) => void; onBringAll: (rs: Row[]) => void; onFinishAll: () => void;
 }) {
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
-  const [choosing, setChoosing] = useState<string | null>(null);
   const counts = { all: rows.length, out: rows.filter((r) => !r.sk).length, notready: rows.filter((r) => r.sk && !courseReady(r.sk)).length, ready: rows.filter((r) => r.sk && courseReady(r.sk)).length };
   const shown = rows.filter((r) => (filter === 'all' || (filter === 'out' ? !r.sk : filter === 'ready' ? r.sk && courseReady(r.sk) : r.sk && !courseReady(r.sk)))
     && (!q || `${r.ax.code} ${r.ax.name}`.toLowerCase().includes(q.toLowerCase())));
@@ -143,7 +115,6 @@ function CourseList({ rows, total, loading, busy, onBring, onBringAll, onFinishA
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{r.ax.code || '(no code)'}</span><span className="text-foreground-600">{r.ax.name}</span>
             {!c ? <Badge tone="muted">Not in Skyline</Badge> : courseReady(c) ? <Badge tone="success">Ready for students</Badge> : <Badge tone="warn">In, not ready</Badge>}
-            {c && (c.chooseSides ?? 0) > 0 && <Badge tone="warn">{c.chooseSides} class{c.chooseSides === 1 ? '' : 'es'} need a side</Badge>}
           </div>
           {c && <div className="space-y-1">
             <Mark ok={c.units > 0} label={c.units ? `${c.units} unit${c.units === 1 ? '' : 's'}${c.hasPrereq ? ' (has prerequisite units)' : ''}` : 'No units'} />
@@ -155,15 +126,13 @@ function CourseList({ rows, total, loading, busy, onBring, onBringAll, onFinishA
             {c && needsFinish(c) && <Button size="sm" icon="ri-team-line" disabled={!!busy} onClick={() => onBring(r)} data-testid="axcelerate-course-batches">Finish setup</Button>}
             {c && !needsFinish(c) && !courseReady(c) && <Button size="sm" variant="outline" icon="ri-scissors-cut-line" disabled={!!busy} onClick={() => onBring(r)}
               data-testid="axcelerate-course-sides">Check sides</Button>}
-            {c && (c.chooseSides ?? 0) > 0 && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setChoosing(choosing === c.courseId ? null : c.courseId)}>Choose sides</Button>}
             {c && needsFinish(c) && <Link className="text-sm font-medium text-primary-700 hover:underline" to={setup}>Set up batches by hand</Link>}
           </div>
-          {c && choosing === c.courseId && <ChooseSides c={c} busy={!!busy} onChanged={onChanged} />}
         </li>;
       })}
       {!shown.length && <li className="p-3 text-foreground-600">No course here.</li>}
     </ul>
-    <p className="text-xs text-foreground-500">A side (CoE or VoE) is built only when a student on it is imported: the side comes from the aXcelerate class name (it says CoE or VoE), else you choose it once. A side no current aXcelerate class needs and with no students in Skyline is not offered, and its empty batches are removed.</p>
+    <p className="text-xs text-foreground-500">A side (CoE or VoE) is built only when a student on it is imported: each student's side comes from their visa (Student Visa = CoE, any other = VoE), never from the class name, and their unit dates come from aXcelerate. A side with no students in Skyline is not offered, and its empty batches are removed.</p>
   </div>;
 }
 
@@ -319,7 +288,7 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
             <p className="font-medium">{p.what}</p><p className="text-foreground-700">How to fix: {p.fix}</p>
             {p.link && <Link className="font-medium text-primary-700 underline" to={p.link.to}>{p.link.label}</Link>}</li>)}</ul>}</li>)}</ul>}
         <CourseList rows={rows} total={courseTotal} loading={setup === null || (saved && !catalogue && !catalogueError)} busy={busy || (off ? 'off' : '')}
-          onBring={(r) => void bring([r])} onBringAll={(rs) => void bring(rs)} onFinishAll={() => void finishAll()} onChanged={() => void loadSetup()} />
+          onBring={(r) => void bring([r])} onBringAll={(rs) => void bring(rs)} onFinishAll={() => void finishAll()} />
       </div> },
     { id: 'trainers', title: 'Trainers and breaks', optional: true, done: trainerRows.length > 0,
       summary: trainerRows.length ? `${recSummary(trainerRows, null)} (aXcelerate has no trainer list; they come with the classes)` : 'Optional',

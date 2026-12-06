@@ -116,7 +116,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
       <Column n={3} title={batch ? `Units · ${batch.students} student${batch.students === 1 ? "" : "s"}` : "Units"}>
         {(batch?.units ?? []).map((u) => <Pick key={u.id} active={u.id === unitId} onClick={() => { setUnitId(u.id); setNotice(""); setError(""); }}>
           <div className="flex items-center justify-between gap-2"><span className="font-semibold">{u.code}</span>
-            {u.needed && u.delivered >= u.needed ? <span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
+            {u.needed && u.delivered >= u.needed ? <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400" aria-disabled="true"><i className="ri-check-line" aria-hidden="true" />Delivered</span>
               // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
               : u.toMark ? <span className={`${tag} bg-amber-100 text-amber-900`}>{u.toMark} to reschedule</span>
               : u.done ? <span className={`${tag} bg-primary-100 text-primary-900`}>Running</span> : <span className={`${tag} bg-background-100 text-foreground-600`}>Not started</span>}</div>
@@ -148,7 +148,7 @@ export default function HoursDeliveredPage({ view }: { view?: { title: string; e
               {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value. */}
               {c.cancelled ? <span className={`${tag} bg-amber-100 text-amber-900`}>Rescheduled · not delivered</span>
                 // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
-                : c.done ? <span className="flex items-center gap-2"><span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
+                : c.done ? <span className="flex items-center gap-2"><span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400" aria-disabled="true"><i className="ri-check-line" aria-hidden="true" />Delivered</span>
                     <span className="text-xs text-foreground-500">{c.auto ? "before automatic delivery started" : "when it ended"}</span></span>
                 // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
                 // RESCHEDULE-ONLY (owner 2026-12-06: "remove mark delivered everywhere; in admin view only reschedule"): a class that has not run yet,

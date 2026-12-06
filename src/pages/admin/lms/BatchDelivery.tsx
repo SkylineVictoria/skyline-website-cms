@@ -56,7 +56,7 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
     <ul className="space-y-2">{units.map((u) => <li key={u.id} className={`rounded-lg border ${open === u.id ? "border-primary-400" : "border-background-200"}`}>
       <button type="button" onClick={() => setOpen(open === u.id ? "" : u.id)} aria-expanded={open === u.id} className="block w-full p-3 text-left">
         <div className="flex items-center justify-between gap-2"><span className="font-semibold">{u.code} <span className="font-normal text-foreground-600">{u.name}</span></span>
-          {u.needed && u.delivered >= u.needed ? <span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
+          {u.needed && u.delivered >= u.needed ? <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400" aria-disabled="true"><i className="ri-check-line" aria-hidden="true" />Delivered</span>
             : u.toMark ? <span className={`${tag} bg-red-100 text-red-800`}>{u.toMark} to reschedule</span>
             : u.done ? <span className={`${tag} bg-primary-100 text-primary-900`}>Running</span> : <span className={`${tag} bg-background-100 text-foreground-600`}>Not started</span>}</div>
         <div className="my-1.5"><Bar value={u.delivered} of={u.needed} /></div>
@@ -69,7 +69,7 @@ export default function BatchDelivery({ batchId }: { batchId: string }) {
             <div className="text-xs text-foreground-500">{c.start}–{c.end} · {h(c.hours)}{c.trainer ? ` · ${c.trainer}` : ""}</div></div>
           {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value. */}
           {c.cancelled ? <span className={`${tag} bg-amber-100 text-amber-900`}>Rescheduled · not delivered</span>
-            : c.done ? <span className="flex flex-wrap items-center gap-2"><span className={`${tag} bg-green-100 text-green-800`}>Delivered</span>
+            : c.done ? <span className="flex flex-wrap items-center gap-2"><span className="inline-flex items-center gap-1 text-xs font-medium text-foreground-400" aria-disabled="true"><i className="ri-check-line" aria-hidden="true" />Delivered</span>
                 <span className="text-xs text-foreground-500">{c.auto ? "before automatic delivery started" : !c.doneBy ? "when it ended" : `${c.doneBy}${c.doneAt ? ` · ${new Date(c.doneAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}`}</span>
 </span>
             // CLASS-DELIVERY-AUTOMATIC (owner, 2026-12-03: "No need punch in punch out. If the trainer is off completely the class needs to get

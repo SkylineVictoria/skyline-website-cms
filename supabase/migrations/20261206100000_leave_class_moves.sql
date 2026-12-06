@@ -34,6 +34,7 @@ create table if not exists hr.leave_class_moves (
 );
 alter table hr.leave_class_moves enable row level security;
 revoke all on hr.leave_class_moves from public, anon, authenticated;
+select public.admin_view_attach('hr.leave_class_moves');
 
 -- rejected or cancelled leave: the proposals are dropped, the classes stay where they were
 create or replace function hr.leave_class_moves_drop() returns trigger

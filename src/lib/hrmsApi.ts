@@ -223,3 +223,33 @@ export function downloadText(filename: string, text: string, type = "text/csv;ch
   document.body.appendChild(a); a.click(); a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/* ------------------------------------------------------------------ trainer hours (TRAINER-HOURS) */
+// rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+export interface TrainerHoursFlag { date: string; kind: "no_punch_out" | "class_no_punch" }
+export interface TrainerHoursRow {
+  profileId: string; name: string; daysWorked: number; punchedMinutes: number; classHours: number; classesDelivered: number; classesPending: number;
+  leaveDays: number; batches: { batchId: string | null; batch: string; hours: number; classes: number }[]; flags: TrainerHoursFlag[];
+}
+export interface TrainerHoursDay {
+  date: string; leave: boolean;
+  shifts: { in: string; out: string | null; minutes: number; open: boolean }[];
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+  classes: { id: string; start: string; end: string; hours: number; unit: string | null; batch: string | null; state: "delivered" | "upcoming" | "waiting" }[];
+}
+export interface TrainerHoursDetail extends TrainerHoursRow {
+  from: string; to: string; timezone: string;
+  units: { batch: string; unit: string | null; unitName: string | null; delivered: number; hours: number; pending: number }[];
+  days: TrainerHoursDay[];
+}
+export const trainerHours = (from: string, to: string) =>
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+  rpc<{ from: string; to: string; timezone: string; rows: TrainerHoursRow[] }>("hr_trainer_hours", { p_from: from, p_to: to }, "The trainer hours could not be loaded.");
+export const trainerHoursDetail = (profileId: string, from: string, to: string) =>
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+  rpc<TrainerHoursDetail>("hr_trainer_hours_detail", { p_profile: profileId, p_from: from, p_to: to }, "The trainer's hours could not be loaded.");
+// rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+export const myHours = (from: string, to: string) => rpc<TrainerHoursRow>("hr_my_hours", { p_from: from, p_to: to }, "Your hours could not be loaded.");
+export const addShift = (profileId: string, date: string, punchIn: string | null, punchOut: string, reason: string) =>
+  // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+  rpc<TrainerHoursDetail>("hr_admin_add_shift", { p_profile: profileId, p_date: date, p_in: punchIn, p_out: punchOut, p_reason: reason }, "The punch could not be added.");

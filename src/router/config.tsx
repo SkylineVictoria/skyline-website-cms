@@ -117,6 +117,7 @@ import JobsPage from "@/pages/admin/JobsPage";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import OldCoursePage from "@/pages/admin/OldCoursePage";
 import TimesheetsPage from "@/pages/admin/TimesheetsPage";
+import TrainerHoursPage from "@/pages/admin/TrainerHoursPage";
 import LeaveAdminPage from "@/pages/admin/LeaveAdminPage";
 import PaySchedulesPage from "@/pages/admin/PaySchedulesPage";
 import LocationsPage from "@/pages/admin/LocationsPage";
@@ -344,6 +345,8 @@ const routes: RouteObject[] = [
           { path: "assessments/:id", element: <RequireAdmin><AssessmentsPage /></RequireAdmin> },
           // HRMS (time & attendance, leave, pay schedules, public holidays, Xero export).
           { path: "staff/timesheets", element: <RequireAdmin><TimesheetsPage /></RequireAdmin> },
+          // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
+          { path: "staff/trainer-hours", element: <RequireAdmin><TrainerHoursPage /></RequireAdmin> },
           { path: "staff/leave", element: <RequireAdmin><LeaveAdminPage /></RequireAdmin> },
           { path: "staff/pay-schedules", element: <RequireAdmin><PaySchedulesPage /></RequireAdmin> },
           { path: "staff/locations", element: <RequireAdmin><LocationsPage /></RequireAdmin> },

@@ -18,6 +18,7 @@ import CohortStudentSearch, { type SearchBatch } from "@/pages/admin/lms/CohortS
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import Drawer from "@/components/ui/Drawer";
+import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
 import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 
@@ -1200,64 +1201,6 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
     })}</ul>
     {fill ? <EnrolInBatch studentId={fill.studentId} open onClose={() => { setFill(null); void onEnrolled(""); }} onDone={() => undefined} /> : null}
   </section>;
-}
-
-// BATCH-CHANGE-STUDENT (owner, 2026-12-06: "allow admin to change his regular, prereq and catch-up batch in case the student wants custom timing,
-// anytime"): the other active batches of the same kind, course and calendar, with their class times and seats; a reason is required. The
-// units still to come move to the new batch; finished units and results stay.
-interface ChangeOption { id: string; name: string; type: string; ownCalendar: boolean; filled: number; allowed: number | null; start: string | null; end: string | null; week: string | null }
-function ChangeBatch({ from, student, onClose, onDone }: { from: Cohort; student: { enrolmentId: string; name: string }; onClose: () => void; onDone: (message: string) => Promise<void> }) {
-  const [opts, setOpts] = useState<ChangeOption[] | null>(null);
-  const [pick, setPick] = useState("");
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    void supabase.rpc("batch_change_options", { p_batch: from.id }).then(({ data, error: e }) => {
-      if (e) { setError(e.message); setOpts([]); return; }
-      setOpts((data ?? []) as ChangeOption[]);
-    });
-  }, [from.id]);
-  const kind = from.type === "regular" ? "Regular" : from.type === "prerequisite" ? "PreReq" : "Catch-up";
-  const save = async () => {
-    if (!pick || !reason.trim() || busy) return;
-    setBusy(true); setError("");
-    // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): the student's batch changed to another of the same kind, with a reason; the server checks it.
-    const { data, error: e } = await supabase.rpc("batch_change_student", { p_enrolment: student.enrolmentId, p_from: from.id, p_to: pick, p_reason: reason.trim() });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    const r = data as { to: string; units: number };
-    await onDone(`${student.name} moved to ${r.to}: ${r.units} unit${r.units === 1 ? "" : "s"} still to come moved with them.`);
-  };
-  return <Modal open width="max-w-lg" onClose={() => { if (!busy) onClose(); }} title={`Change ${kind} batch · ${student.name}`}>
-      {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): what moves and what stays; the server checks it. No configurable value. */}
-    <form className="space-y-3 text-sm" data-testid="batch-change-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <p className="text-foreground-700">Now in <b>{from.name}</b>. Pick another {kind} batch of {from.courseCode ?? "this course"} {from.calendar ? from.calendar.toUpperCase() : ""}: the units still to come move with the student; finished units and results stay.</p>
-      {!opts ? <LoadingState variant="panel" rows={3} label="Loading the batches" /> : !opts.length ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">
-        There is no other active {kind} batch for this course and calendar. Make one with <b>+ Batch</b> (Another {kind} batch, its own times), then change the batch here.</p>
-        : <fieldset className="space-y-1.5"><legend className="mb-1 font-semibold text-foreground-900">New batch</legend>
-          {opts.map((o) => {
-            const full = o.allowed !== null && o.filled >= o.allowed;
-            return <label key={o.id} className={`flex items-start gap-2 rounded-lg border p-2 ${pick === o.id ? "border-primary-400 bg-primary-50" : "border-background-200"} ${full ? "opacity-60" : "cursor-pointer"}`}>
-              <input type="radio" name="change-batch" className="mt-1" disabled={busy || full} checked={pick === o.id} onChange={() => setPick(o.id)} />
-              <span className="min-w-0"><b>{o.name}</b>{o.ownCalendar ? <span className="ml-1.5 rounded-full bg-background-200 px-1.5 py-px text-2xs font-semibold">Own calendar</span> : null}
-                <span className="block text-xs text-foreground-600">{o.week ?? "The intake's class times"}{o.start ? ` · ${fmt(o.start)} – ${fmt(o.end)}` : ""}</span>
-                {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}
-                <span className={`block text-xs ${full ? "font-semibold text-red-700" : "text-foreground-500"}`}>{o.filled} of {o.allowed ?? "—"} seats taken{full ? " · full" : ""}</span></span>
-            </label>;
-          })}</fieldset>}
-      <label className="block font-semibold text-foreground-900" htmlFor="change-batch-reason">Reason (kept with the student's history)</label>
-      {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): seats shown and reason asked; the server checks them. No configurable value. */}
-      <textarea id="change-batch-reason" rows={2} maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder="For example: the student asked for evening classes"
-        className="w-full rounded-md border border-background-300 px-3 py-2" />
-      {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-red-700">{error}</p> : null}
-      <div className="flex justify-end gap-2">
-        <button type="button" disabled={busy} onClick={onClose} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 font-semibold">Cancel</button>
-        <button type="submit" disabled={busy || !pick || !reason.trim()} data-testid="batch-change-save"
-          className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Moving…" : "Change batch"}</button>
-      </div>
-    </form>
-  </Modal>;
 }
 
 function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated, onCancel }: { type: CohortType; initialCourse?: string; group?: CohortGroup; assign?: AssignTarget; batchId?: string; onCreated: (label: string) => void; onCancel: () => void }) {

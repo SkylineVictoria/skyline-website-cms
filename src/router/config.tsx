@@ -347,7 +347,9 @@ const routes: RouteObject[] = [
           { path: "staff/timesheets", element: <RequireAdmin><TimesheetsPage /></RequireAdmin> },
           // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
           { path: "staff/trainer-hours", element: <RequireAdmin><TrainerHoursPage /></RequireAdmin> },
-          { path: "staff/leave", element: <RequireAdmin><LeaveAdminPage /></RequireAdmin> },
+          // LEAVE-AU (owner 2026-12-06: "allow all to insert and approve leaves"): every CMS user; the database decides what each may do.
+          // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
+          { path: "staff/leave", element: <LeaveAdminPage /> },
           { path: "staff/pay-schedules", element: <RequireAdmin><PaySchedulesPage /></RequireAdmin> },
           { path: "staff/locations", element: <RequireAdmin><LocationsPage /></RequireAdmin> },
           { path: "staff/holidays", element: <RequireAdmin><PublicHolidaysPage /></RequireAdmin> },

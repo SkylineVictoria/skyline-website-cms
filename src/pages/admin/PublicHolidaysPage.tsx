@@ -132,7 +132,8 @@ export default function PublicHolidaysPage() {
         </Card>
       )}
       {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
-      <OptionalRules rules={rules} loadError={rulesError} onSaved={(r) => { setRules((prev) => (prev ?? []).map((x) => (x.year === r.year ? { ...x, ...r, isSet: true } : x))); setNotice(`Optional holidays for ${r.year}: ${r.allowance} per employee, ${r.isPaid ? "paid" : "unpaid"}.`); }} />
+      {/* LEAVE-AU (owner 2026-12-06): optional holidays (Diwali, Eid ...) are not an Australian practice; shown only while some exist. */}
+      {(rules ?? []).some((r) => (r.optionalHolidays ?? 0) > 0) ? <OptionalRules rules={rules} loadError={rulesError} onSaved={(r) => { setRules((prev) => (prev ?? []).map((x) => (x.year === r.year ? { ...x, ...r, isSet: true } : x))); setNotice(`Optional holidays for ${r.year}: ${r.allowance} per employee, ${r.isPaid ? "paid" : "unpaid"}.`); }} /> : null}
       <Modal open={editing !== null} title="Edit holiday" onClose={() => setEditing(null)}
         footer={<><Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy === "save"} onClick={() => void save()} data-testid="holiday-save">Save</Button></>}>
         {editing ? (
@@ -203,7 +204,7 @@ function OptionalRules({ rules, loadError, onSaved }: { rules: OptionalRule[] | 
 /** Add several holidays before saving: each a single day or a range (one row per day), public or optional. */
 function AddHolidaysDialog({ year, onClose, onDone }: { year: number; onClose: () => void; onDone: (message: string, year?: number) => void }) {
   let nextKey = 1;
-  const blank = (overrides: Partial<NewEntry> = {}): NewEntry => ({ key: nextKey++, name: "", startDate: "", endDate: "", isOptional: true, note: "", ...overrides });
+  const blank = (overrides: Partial<NewEntry> = {}): NewEntry => ({ key: nextKey++, name: "", startDate: "", endDate: "", isOptional: false, note: "", ...overrides });
   const [entries, setEntries] = useState<NewEntry[]>([blank()]);
   const [status, setStatus] = useState<"review" | "confirmed">("confirmed");
   const [error, setError] = useState("");
@@ -244,7 +245,7 @@ function AddHolidaysDialog({ year, onClose, onDone }: { year: number; onClose: (
                 <Field label="Name" required><TextInput value={e.name} maxLength={120} placeholder="Diwali" onChange={(ev) => patch(e.key, { name: ev.target.value })} data-testid={`holiday-add-name-${i}`} /></Field>
                 <Field label="First day" required><TextInput type="date" value={e.startDate} onChange={(ev) => patch(e.key, { startDate: ev.target.value, ...(e.endDate && e.endDate < ev.target.value ? { endDate: "" } : {}) })} data-testid={`holiday-add-start-${i}`} /></Field>
                 <Field label="Last day (blank = one day)"><TextInput type="date" value={e.endDate} min={e.startDate || undefined} onChange={(ev) => patch(e.key, { endDate: ev.target.value })} data-testid={`holiday-add-end-${i}`} /></Field>
-                <Field label="Type"><Select value={e.isOptional ? "optional" : "public"} onChange={(ev) => patch(e.key, { isOptional: ev.target.value === "optional" })} data-testid={`holiday-add-type-${i}`}><option value="optional">Optional (employee chooses)</option><option value="public">Public (everyone)</option></Select></Field>
+                <Field label="Type"><Select value={e.isOptional ? "optional" : "public"} onChange={(ev) => patch(e.key, { isOptional: ev.target.value === "optional" })} data-testid={`holiday-add-type-${i}`}><option value="public">Public (everyone)</option><option value="optional">Optional (employee chooses)</option></Select></Field>
               </div>
               <div className="mt-2 flex flex-wrap items-end gap-3">
                 <div className="grow"><Field label="Note"><TextInput value={e.note} maxLength={500} onChange={(ev) => patch(e.key, { note: ev.target.value })} /></Field></div>

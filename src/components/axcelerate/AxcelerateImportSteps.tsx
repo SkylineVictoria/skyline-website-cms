@@ -337,7 +337,7 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
     { id: 'students', title: 'Students', done: (linked.student ?? 0) > 0 && (studentTotal === null || (linked.student ?? 0) >= studentTotal),
       // rule-policy: technical axcelerate-setup-steps 2026-12-05 owner (AXCELERATE-SETUP-STEPS): import progress and X-of-Y counts shown on the Import centre steps; read only, no configurable value.
       summary: studentTotal === null ? `${linked.student ?? 0} in (run the check to count aXcelerate's enrolled students)` : of(linked.student ?? 0, studentTotal),
-      body: <div className="space-y-3"><p>Load the student list, check 5 or 10 students at a time, then import the ones that are OK. Each student&rsquo;s agent and agency come with them.</p>
+      body: <div className="space-y-3"><p>Load the student list, check 5 students at a time, then import the ones that are OK. Each student&rsquo;s agent and agency come with them.</p>
         <AxcelerateStudentCheck runs={data?.runs} disabled={off || (!!running && !running.entities.includes('students'))} onDone={done} />
         <div className="flex flex-wrap gap-2 border-t border-background-200 pt-3">
           <AxcelerateRecordImport kind="students" label="Import one student" onDone={done} />

@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-06
 
+### AXCELERATE-SIDE-FROM-STUDENT (owner: "don't decide CoE or VoE on the class name; decide on the calendar coming with the student")
+- Migration 20261206030000 (applied to hosted with its history row; rolled-back probe passed first): the aXcelerate class name is never read for CoE / VoE. A student's side comes from their visa (Student Visa = CoE, else VoE) in import_class and precheck; Courses lists the sides its Skyline students are on, removes nothing while a course has no student (status "wait"), and has no "Choose sides" step.
+- New unit allocations take the student's own aXcelerate unit dates as their planned dates (the batch's only when aXcelerate sends none). Already imported students are unchanged.
+- Commits: 9d60ea49 (migration, continuous_enrolment.sql, SUPABASE.md, AVETMISS.md AVM-IMP-08), 638bf466 (Import centre Courses step; also removed a stray node_modules link committed in 9d60ea49). No Edge deploy needed.
+- Checks: type-check, lint, build, offline test:*, business rules, AVETMISS gate PASS. Lab and SQL suites NOT RUN (no Docker here). Highest hosted and local migration 20261206030000.
+
 ### AXCELERATE-STUDENT-TABLE (owner: "student import is greyed out"; "a table view, 5 students at a time with a check box, last column Ready to import, Import selected; Next brings 5 more; never more than 5 selected") - RELEASED 2026-12-06
 - Cause of the grey-out: check run 53bf5cc2 (checkImport, 38 of 1117 students) still running, so the Students step was disabled; a full check takes about 25 s a student.
 - Edge (commit A 93b13cdb): start with listOnly = "Load student list" (per-class enrolment list kept as the run's roster: id, name, aXcelerate status, class; no contact reads, nothing checked or written); new read-only action student_roster (latest list + each student's latest result since it); continue on a run with Stop requested ends it as cancelled before reading more students; changed-only ignores list runs. axcelerate-import 18 by MCP from clean main 93b13cdb (live 17 = recorded 17); deployed files = main, OPTIONS 200, POST 401. test-document-provider 35 pass.

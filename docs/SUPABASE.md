@@ -1879,5 +1879,8 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - `batch_change_options(p_batch)` (admin): the other active, not held batches of the same kind, course and calendar with units ahead: name, own calendar, seats filled / allowed, dates, class times.
 - `batch_change_student(p_enrolment, p_from, p_to, p_reason)` (admin, reason required): Regular -> Regular, PreReq -> PreReq, Catch-up -> Catch-up only; refused when the new batch does not run a unit the student still has. Memberships move (old rows archived "Moved to ...", home cohort follows), then every allocation not ended moves to the same unit (same cycle first) via batch_move_student. Seats, CoE 20 h and one-batch-per-kind are checked by the existing triggers. Audit `batch_student_changed`. Screen: batch Students tab › Change batch.
 
+## APPLICATION-INVITE-NO-LIMIT (2026-12-06, migration 20261206080000)
+skyline_private.reserve_student_application_invite and public.portal_guardian_request_begin no longer cap sends per day (owner: send as often as needed). The admissions.application_invite_resend_limit setting is still read and range-checked with the other invitation settings but caps nothing. The 2-minute one-at-a-time lease stays.
+
 ## NO-BATCH-FINISHED (2026-12-06, migration 20261206070000)
 - `students_without_intake()` leaves out a student whose every Qualification is finished (withdrawn, completed, ...), as `intake_enrol_options` already did: such a student is not "no batch" and gets no Add to batch. Students list: a finished Qualification shows its status instead of "no batch".

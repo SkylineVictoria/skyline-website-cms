@@ -74,9 +74,10 @@ export default function AxcelerateImportCentre() {
             </div>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" icon="ri-search-eye-line" disabled={busy || !conn?.saved} onClick={() => void act(async () => setSurvey(await surveyAxcelerate()), 'Survey finished.')} data-testid="axcelerate-survey">Run survey</Button>
-              <AxcelerateImportButton entities={ALL_ENTITIES} mode="everything" label="Import everything" size="sm" onDone={() => void load()} />
+              {/* // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): students are imported 5 at a time, never all at once; no configurable value. */}
+              <AxcelerateImportButton entities={ALL_ENTITIES.filter((e) => e !== 'students')} mode="everything" label="Import everything except students" size="sm" onDone={() => void load()} />
             </div>
-            <p className="text-foreground-600">Import everything runs every step in one go without the student check. Use the steps above unless you know every course is ready.</p>
+            <p className="text-foreground-600">Import everything except students runs the setup steps (campuses, courses, trainers, classes, breaks, agents) in one go. Students are never imported all at once: use the Students step above, 5 at a time.</p>
             {survey && <div className="rounded border border-background-200 p-3" data-testid="axcelerate-survey-result">
               <p className="font-medium">In aXcelerate ({when(survey.at)}):</p>
               <ul className="mt-1 list-disc pl-5">

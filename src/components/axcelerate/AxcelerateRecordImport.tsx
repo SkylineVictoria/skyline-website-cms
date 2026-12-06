@@ -165,7 +165,12 @@ export default function AxcelerateRecordImport({ kind, label, onDone, startOpen,
   const allowed = useImportAllowed();
   const [open, setOpenState] = useState(!!startOpen);
   const setOpen = (v: boolean) => { setOpenState(v); if (!v) onClose?.(); };
-  const [step, setStep] = useState<'choose' | 'one' | 'all'>(cfg.one ? 'choose' : 'all');
+  // AXCELERATE-STUDENT-TABLE (owner 2026-12-06: "only 5 at a time"): students (and agents, who come with their students) are never imported all at once
+  // here; many students go through Import centre › Students, 5 at a time.
+  // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): students are imported 5 at a time, never all at once; no configurable value.
+  const fiveOnly = kind === 'students' || kind === 'agents';
+  const firstStep: 'choose' | 'one' | 'all' = fiveOnly ? 'one' : cfg.one ? 'choose' : 'all';
+  const [step, setStep] = useState<'choose' | 'one' | 'all'>(firstStep);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -193,7 +198,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone, startOpen,
   }, [query, step, kind, cfg.one]);
 
   if (!allowed) return null;
-  const reset = () => { setStep(cfg.one ? 'choose' : 'all'); setQuery(''); setHits(null); setRuns({}); setError(''); setBusy(null); };
+  const reset = () => { setStep(firstStep); setQuery(''); setHits(null); setRuns({}); setError(''); setBusy(null); };
   const working = busy !== null;
   const start = async (key: string, req: Parameters<typeof runAxcelerateImport>[0]) => {
     setBusy(key); setError('');
@@ -213,7 +218,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone, startOpen,
     {startOpen ? null : <Button variant="outline" icon="ri-download-cloud-2-line" onClick={() => { reset(); setOpen(true); }} data-testid={`axcelerate-import-${kind}`}>{label ?? 'Import from aXcelerate'}</Button>}
     <Modal closable={!working} open={open} title={cfg.title} width="max-w-2xl" keepOpen={working} onClose={() => { if (!working) setOpen(false); }}
       footer={<>
-        {cfg.one && step !== 'choose' && <Button variant="outline" disabled={working} onClick={reset}>Back</Button>}
+        {cfg.one && !fiveOnly && step !== 'choose' && <Button variant="outline" disabled={working} onClick={reset}>Back</Button>}
         <Button variant="outline" disabled={working} onClick={() => setOpen(false)}>Close</Button>
         {step === 'all' && allRun?.status !== 'done' && <Button disabled={working} onClick={() => void importAll()} data-testid="axcelerate-import-all-start">
           {busy === 'all' ? 'Importing…' : cfg.all.button}</Button>}
@@ -237,6 +242,7 @@ export default function AxcelerateRecordImport({ kind, label, onDone, startOpen,
           <input id={`axcelerate-search-${kind}`} className="w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={query} autoFocus autoComplete="off"
             onChange={(e) => setQuery(e.target.value)} aria-describedby={`axcelerate-search-${kind}-hint`} maxLength={100} data-testid="axcelerate-search" />
           <p id={`axcelerate-search-${kind}-hint`} className="text-xs text-foreground-600">{cfg.one.hint}</p>
+          {fiveOnly && <p className="text-xs text-foreground-600" data-testid="axcelerate-five-note">For many students, use Import centre › Students: they are checked and imported 5 at a time.</p>}
           {error && <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>}
           {searching && <p className="text-sm text-foreground-600" role="status">Searching aXcelerate…</p>}
           {hits && !searching && !hits.length && !error && <p className="text-sm text-foreground-600">Nothing in aXcelerate matches “{query.trim()}”.</p>}

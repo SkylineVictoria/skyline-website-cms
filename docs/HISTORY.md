@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-06
 
+### AXCELERATE-FIVE-ONLY (owner: "I see importing all; as discussed only 5; say 5 students at a time")
+- The open "0 of 751" run was the Load student list reading (15 of 17 courses read, 751 students found, nobody imported), left open when the page closed. Its banner now says so, with "Finish reading the list" and "Stop it"; Load student list says it imports nobody and students go 5 at a time.
+- No all-students import remains: the Students / Agents "Import from aXcelerate" dialogs offer Import one only (note: many students via Import centre › Students, 5 at a time); the advanced "Import everything" is now "Import everything except students".
+- Frontend only (no migration, no Edge deploy). Checks: type-check, lint, build, business rules, offline test:* PASS; test:e2e NOT RUN (needs the lab).
+
 ### AXCELERATE-SIDE-FROM-STUDENT (owner: "don't decide CoE or VoE on the class name; decide on the calendar coming with the student")
 - Migration 20261206030000 (applied to hosted with its history row; rolled-back probe passed first): the aXcelerate class name is never read for CoE / VoE. A student's side comes from their visa (Student Visa = CoE, else VoE) in import_class and precheck; Courses lists the sides its Skyline students are on, removes nothing while a course has no student (status "wait"), and has no "Choose sides" step.
 - New unit allocations take the student's own aXcelerate unit dates as their planned dates (the batch's only when aXcelerate sends none). Already imported students are unchanged.

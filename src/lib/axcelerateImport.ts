@@ -39,7 +39,7 @@ export type ImportRun = {
   id: string; mode: 'page' | 'everything' | 'nightly'; entities: string[]; status: 'running' | 'done' | 'failed' | 'cancelled';
   counts: Record<string, Record<string, number>>;
   // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): check-before-import outcomes (ready / blocked / skipped) and aXcelerate answer handling; no configurable value.
-  cursor: { stage?: string; notes?: string[]; scope?: 'one' | 'all' | 'list'; check?: boolean; checkImport?: boolean; results?: StudentResult[]; contacts?: string[]; contactIndex?: number; agentResult?: StudentResult['agent'] };
+  cursor: { stage?: string; notes?: string[]; scope?: 'one' | 'all' | 'list'; check?: boolean; checkImport?: boolean; results?: StudentResult[]; contacts?: string[]; contactIndex?: number; listOnly?: boolean; studentCourses?: string[]; studentCourseIndex?: number; agentResult?: StudentResult['agent'] };
   started_at: string; finished_at: string | null;
   last_error: string | null; startedByName?: string | null; openErrors?: number; cancel_requested?: boolean;
 };

@@ -128,6 +128,8 @@ function nationalDigits(typed: string, c: CountryCode): string {
   return all.replace(/^0/, "");
 }
 const AU_LENGTH_MESSAGE = "Australian numbers have 9 digits after +61, e.g. 412 345 678.";
+// rule-policy: technical phone-au-start 2026-12-06 owner (PHONE-AU-START): libphonenumber decides validity; this only says how Australian numbers start.
+const AU_START_MESSAGE = "This is not an Australian number: mobiles start with 4 (412 345 678), landlines with 2, 3, 7 or 8. For another country, choose it in the list first.";
 
 export function PhoneInput({ id, name, value, locked, required, placeholder = PHONE_PLACEHOLDER, onValueChange, invalid, kind = "any", onChange, testId }: { id: string; name: string; value?: string; locked?: boolean; required?: boolean; placeholder?: string;
   /** Controlled forms (the F04 wizard): the E.164 value after every edit ("" when blank or invalid). */ onValueChange?: (e164: string) => void; /** An error the form shows itself. */ invalid?: boolean;
@@ -144,6 +146,8 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
   const problemFor = (typed: string, c: CountryCode) => {
     if (c === DEFAULT_PHONE_COUNTRY && typed.trim() && nationalDigits(typed, c).length !== AU_DIGITS) return AU_LENGTH_MESSAGE;
     const p = phoneProblem(typed, kind, c);
+    // PHONE-AU-START (owner 2026-12-06: "963556663" said "include the country code"): 9 digits that are not an Australian number say why.
+    if (c === DEFAULT_PHONE_COUNTRY && p === COUNTRY_CODE_MESSAGE) return AU_START_MESSAGE;
     const picked = countries.find((x) => x.code === c);
     // rule-policy: technical phone-country 2026-12-06 owner (PHONE-COUNTRY): the picked country's number checked by libphonenumber; message only, no configurable value.
     return p === COUNTRY_CODE_MESSAGE && c !== DEFAULT_PHONE_COUNTRY && picked ? `Enter a valid ${kind === "mobile" ? "mobile" : "phone"} number for ${picked.name} (+${picked.dial}).` : p;

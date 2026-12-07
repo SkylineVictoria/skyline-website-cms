@@ -2,12 +2,14 @@ import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { avetmissReport, type AvetmissReport, type AvetmissNatRow } from "@/pages/admin/lib/officeUse";
+import { natText } from "@/lib/avetmissNatText";
 
 /**
  * AVETMISS-REPORTS (owner 2026-12-06: "create AVETMISS reports in our SLIT which are needed now we have all data"): the NAT files of a
  * collection year (AVETMISS release 8.0, Total VET Activity), built by the database from what Skyline and the aXcelerate import hold.
  * Shows whether each file is ready, every problem with the record to open, a preview of each file and CSV downloads. Read-only.
- * The fixed-width NAT text files for NCVER's validation software follow once the release 8.0 layouts are confirmed.
+ * AVETMISS-NAT-TEXT (owner 2026-12-07): "Download NAT files" gives the fixed-width NAT00010-00130 text files (release 8.0 layout) for
+ * NCVER's AVETMISS Validation Software, zipped; values longer than their field are listed after the download.
  */
 // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): the NAT file names and descriptions of AVETMISS release 8.0; no value of its own.
 const FILES: [string, string][] = [
@@ -54,6 +56,7 @@ export default function AvetmissReportsPage() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState("NAT00120");
   const [problemFilter, setProblemFilter] = useState("");
+  const [cut, setCut] = useState<string[] | null>(null);
 
   const build = useCallback((f: string, t: string) => {
     setBusy(true); setError("");
@@ -85,6 +88,21 @@ export default function AvetmissReportsPage() {
     save(`AVETMISS_${stamp}.zip`, zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer, "application/zip");
   };
 
+  const downloadText = async () => {
+    if (!data) return;
+    const { zipSync, strToU8 } = await import("fflate");
+    const entries: Record<string, Uint8Array> = {};
+    const all: string[] = [];
+    for (const [nat] of FILES) {
+      const file = natText(nat, data.files[nat] ?? [], data.extra ?? { clients: {}, completed: {} });
+      entries[file.name] = strToU8(file.text);
+      all.push(...file.cut);
+    }
+    const zipped = zipSync(entries);
+    save(`NAT_${stamp}.zip`, zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer, "application/zip");
+    setCut(all);
+  };
+
   // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): the years offered (this year and the three before); no configurable value.
   const years = [0, 1, 2, 3].map((n) => String(thisYear - n));
   const ready = data && data.problems.length === 0;
@@ -112,8 +130,15 @@ export default function AvetmissReportsPage() {
       <button type="button" className="rounded-lg border border-background-300 bg-white px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50" disabled={!data || busy} onClick={downloadAll}>
         <i className="ri-download-2-line mr-1" />Download all (CSV)
       </button>
+      <button type="button" data-testid="avetmiss-nat-text" className="rounded-lg border border-primary-300 bg-white px-4 py-2 text-sm font-semibold text-primary-800 hover:bg-primary-50 disabled:opacity-50" disabled={!data || busy}
+        title={ready ? "Fixed-width NAT files for NCVER's AVETMISS Validation Software" : "Fix the problems first: the files download, but NCVER's validation will reject them"} onClick={() => void downloadText()}>
+        <i className="ri-file-text-line mr-1" />Download NAT files (.txt)
+      </button>
     </div>
 
+    {cut ? <p role="status" className={`rounded-lg border px-3 py-2 text-sm ${cut.length ? "border-amber-200 bg-amber-50 text-amber-900" : "border-green-200 bg-green-50 text-green-800"}`}>
+      {cut.length ? <>NAT files downloaded. {cut.length} value{cut.length === 1 ? " was" : "s were"} longer than the field and cut to fit: {cut.slice(0, 8).join("; ")}{cut.length > 8 ? "; …" : ""}</> : "NAT files downloaded (fixed-width, AVETMISS release 8.0). Load them into NCVER's AVETMISS Validation Software to validate and submit."}
+    </p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     {!data ? (error ? null : <LoadingState variant="table" rows={6} columns={4} label="Building the AVETMISS files" />) : <>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -171,7 +196,7 @@ export default function AvetmissReportsPage() {
             <tbody>{rows.slice(0, 500).map((r, i) => <tr key={i} className="border-t border-background-100">{cols.map((c) => <td key={c} className="whitespace-nowrap p-2">{show(r[c])}</td>)}</tr>)}</tbody>
           </table>{rows.length > 500 ? <p className="p-2 text-xs text-foreground-500">Showing the first 500 of {rows.length} rows; the CSV has them all.</p> : null}</div>}
       </section>
-      <p className="text-xs text-foreground-500">Built {new Date(data.builtAt).toLocaleString("en-AU")} for {data.from} to {data.to}. The fixed-width NAT text files for NCVER&rsquo;s AVETMISS Validation Software are added once the release 8.0 field layouts are confirmed.</p>
+      <p className="text-xs text-foreground-500">Built {new Date(data.builtAt).toLocaleString("en-AU")} for {data.from} to {data.to}. &ldquo;Download NAT files (.txt)&rdquo; gives the fixed-width files for NCVER&rsquo;s AVETMISS Validation Software (release 8.0 layout).</p>
     </>}
   </div>;
 }

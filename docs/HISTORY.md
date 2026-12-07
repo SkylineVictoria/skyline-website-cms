@@ -213,6 +213,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### REGULAR-DEACTIVATE-MOVES (owner: "if a student is sitting in a Regular batch, don't allow deactivating it; if you still want to, the students must be assigned to a new batch")
+- (frontend) Cohorts › batch status Deactivated on a Regular batch with students: the popup lists the other active Regular batches of the course and calendar (batch_change_options, seats shown; too few free seats cannot be picked) and needs one plus a reason; it moves every student with batch_change_student (units still to come move, finished ones stay) and calls batch_deactivate only when all moved; otherwise the batch stays active and the error lists what failed. No other Regular batch: "Make one with + Batch first". PreReq / Catch-up batches unchanged (remove with warning).
+- Not changed: batch_deactivate itself still removes students when called directly (a database guard needs a migration and approval). AUR30620 CoE batch was deactivated before this with 1 student removed; that student still waits to be placed.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### TWO-CYCLES-FIX (owner: "the current cycle is always the Dates column and the Next column the next cycle; the student moves between these 2 only, no further")
 - (frontend) fd1f9871 took a unit's first placement as its current cycle; students re-placed by the intake or a prerequisite move (e.g. a CPC30220 student) then showed "In the next cycle" on units never moved. Now the current cycle is where the unit is, except a unit Change… moved forward (its placement "… from the enrolment calendar" replaced an earlier run at the same moment): that one shows "In the next cycle" with its current cycle and can only go back. PREVIOUS-CYCLE (aebb558f) removed: no run before the current one is offered.
 - Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.

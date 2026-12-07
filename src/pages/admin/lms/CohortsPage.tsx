@@ -709,6 +709,11 @@ export default function CohortsPage() {
   const [toggling, setToggling] = useState("");
   // BATCH-DEACTIVATE (owner, 2026-12-06): deactivating a batch with students removes them, after a warning and a reason.
   const [deact, setDeact] = useState<{ c: Cohort; students: number; reason: string; busy: boolean; error: string } | null>(null);
+  // REGULAR-DEACTIVATE-MOVES (owner, 2026-12-07: "if a student is sitting in a Regular batch, don't allow deactivating it; if you still want to,
+  // the students must be assigned to a new batch"): the other Regular batches the students can go to (batch_change_options) and the one picked.
+  // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value.
+  const [moveTo, setMoveTo] = useState<{ id: string; name: string; filled: number; allowed: number | null; week: string | null }[] | null>(null);
+  const [movePick, setMovePick] = useState("");
   // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
   const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
   // BATCH-OWN-CALENDAR (owner, 2026-12-06): switch a Regular batch between the master calendar and its own (custom) calendar.
@@ -734,17 +739,46 @@ export default function CohortsPage() {
     <option value="off">Deactivated</option>
   </select>;
   const askDeactivate = (c: Cohort, students: number) => {
-    if (students > 0) { setDeact({ c, students, reason: "", busy: false, error: "" }); return; }
+    if (students > 0) {
+      setDeact({ c, students, reason: "", busy: false, error: "" }); setMoveTo(null); setMovePick("");
+      // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value.
+      if (c.type === "regular") void supabase.rpc("batch_change_options", { p_batch: c.id }).then(({ data }) => setMoveTo((data ?? []) as NonNullable<typeof moveTo>));
+      return;
+    }
     if (window.confirm(`Deactivate ${c.name}? Nobody is in it. Its future classes wait and its rooms and trainers are free for other batches.`)) void setActive(c, false);
   };
   const deactivate = async () => {
     if (!deact) return;
     setDeact({ ...deact, busy: true, error: "" });
+    // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value.
+    let moved = 0;
+    if (deact.c.type === "regular") {
+      const target = (moveTo ?? []).find((o) => o.id === movePick);
+      if (!target) { setDeact({ ...deact, busy: false, error: "Pick the Regular batch the students move to." }); return; }
+      const { data: units } = await supabase.from("intake_batch_units").select("id").eq("batch_id", deact.c.id);
+      const unitIds = ((units ?? []) as { id: string }[]).map((u) => u.id);
+      // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value.
+      const { data: al } = unitIds.length ? await supabase.from("batch_allocations").select("enrolment_id").in("batch_id", unitIds).in("allocation_status", ["active", "suspended"]) : { data: [] };
+      const enrolments = [...new Set(((al ?? []) as { enrolment_id: string }[]).map((a) => a.enrolment_id))];
+      const failed: string[] = [];
+      for (const enrolment of enrolments) {
+        // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value.
+        const { error: me } = await supabase.rpc("batch_change_student", { p_enrolment: enrolment, p_from: deact.c.id, p_to: target.id, p_reason: `Batch ${deact.c.name} deactivated: ${deact.reason.trim()}` });
+        if (me) failed.push(me.message); else moved++;
+      }
+      if (failed.length) {
+        // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value.
+        setDeact({ ...deact, busy: false, error: `${moved} of ${enrolments.length} students moved to ${target.name}; ${failed.length} could not be moved (${[...new Set(failed)].join("; ")}). The batch stays active until every student is in another batch.` });
+        await load();
+        return;
+      }
+    }
     const { data, error: e } = await supabase.rpc("batch_deactivate", { p_batch: deact.c.id, p_reason: deact.reason.trim() });
     if (e) { setDeact({ ...deact, busy: false, error: e.message }); return; }
     const res = data as { removed?: number; held?: number; kept?: number };
     // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): reports what deactivating did; no configurable value.
-    setNotice(`${deact.c.name} is deactivated: ${res.removed ?? 0} student${res.removed === 1 ? "" : "s"} removed (they wait to be placed in another batch), ${res.held ?? 0} future classes wait${res.kept ? ` (${res.kept} kept: attendance or changes on that day)` : ""}.`);
+    setNotice(moved ? `${deact.c.name} is deactivated: ${moved} student${moved === 1 ? "" : "s"} moved to ${(moveTo ?? []).find((o) => o.id === movePick)?.name ?? "the new batch"}, ${res.held ?? 0} future classes wait${res.kept ? ` (${res.kept} kept: attendance or changes on that day)` : ""}.`
+      : `${deact.c.name} is deactivated: ${res.removed ?? 0} student${res.removed === 1 ? "" : "s"} removed (they wait to be placed in another batch), ${res.held ?? 0} future classes wait${res.kept ? ` (${res.kept} kept: attendance or changes on that day)` : ""}.`);
     setInactive((m) => ({ ...m, [deact.c.id]: true }));
     setDeact(null);
     await load();
@@ -1073,9 +1107,24 @@ export default function CohortsPage() {
       {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): warning and required reason before removing students; the server checks it. */}
       <Modal open={!!deact} width="max-w-md" onClose={() => { if (!deact?.busy) setDeact(null); }} title={deact ? `Deactivate ${deact.c.name}?` : ""}>
         {deact ? <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void deactivate(); }} data-testid="batch-deactivate-form">
-          <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800"><b>Warning:</b> {deact.students} student{deact.students === 1 ? " is" : "s are"} in this batch.
+          {/* // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value. */}
+          {deact.c.type === "regular" ? <>
+            <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800"><b>{deact.students} student{deact.students === 1 ? " is" : "s are"} in this Regular batch.</b> It
+              can only be deactivated once {deact.students === 1 ? "the student is" : "every student is"} in another Regular batch: pick it below. The units still to come move with
+              them; finished units, results and history stay. Then its future classes wait and its rooms and trainers are free.</p>
+            {moveTo === null ? <p className="text-foreground-500">Loading the other Regular batches…</p> : !moveTo.length
+              ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">There is no other active Regular batch for this course and calendar. Make one with <b>+ Batch</b> first, then deactivate this one.</p>
+              : <fieldset className="space-y-1.5" data-testid="batch-deactivate-move-to"><legend className="mb-1 font-semibold text-foreground-900">Move the students to</legend>
+                {moveTo.map((o) => { const free = o.allowed === null ? null : o.allowed - o.filled; const short = free !== null && free < deact.students;
+                  return <label key={o.id} className={`flex items-start gap-2 rounded-lg border p-2 ${movePick === o.id ? "border-primary-400 bg-primary-50" : "border-background-200"} ${short ? "opacity-60" : "cursor-pointer"}`}>
+                    <input type="radio" name="deactivate-move-to" className="mt-1" disabled={deact.busy || short} checked={movePick === o.id} onChange={() => setMovePick(o.id)} />
+                    <span><b>{o.name}</b><span className="block text-xs text-foreground-600">{o.week ?? "The intake's class times"}</span>
+                      {/* // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value. */}
+                      <span className={`block text-xs ${short ? "font-semibold text-red-700" : "text-foreground-500"}`}>{o.filled} of {o.allowed ?? "—"} seats taken{short ? ` · not enough seats for ${deact.students}` : ""}</span></span>
+                  </label>; })}</fieldset>}
+          </> : <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800"><b>Warning:</b> {deact.students} student{deact.students === 1 ? " is" : "s are"} in this batch.
             Deactivating removes {deact.students === 1 ? "them" : "every one of them"} from it: they wait to be placed in another batch. Their records, results and history stay.
-            Its future classes wait and its rooms and trainers are free for other batches.</p>
+            Its future classes wait and its rooms and trainers are free for other batches.</p>}
           <label className="block font-medium" htmlFor="batch-deactivate-reason">Reason (kept with each student's history)</label>
           {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): warning and required reason before removing students; the server checks it. */}
           <textarea id="batch-deactivate-reason" className="w-full rounded-md border border-background-300 px-3 py-2" rows={3} maxLength={500} autoFocus
@@ -1083,8 +1132,9 @@ export default function CohortsPage() {
           {deact.error ? <p role="alert" className="text-red-700">{deact.error}</p> : null}
           <div className="flex justify-end gap-2">
             <button type="button" className={btn} disabled={deact.busy} onClick={() => setDeact(null)}>Cancel</button>
-            <button type="submit" disabled={deact.busy || !deact.reason.trim()} className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50" data-testid="batch-deactivate-confirm">
-              {deact.busy ? "Deactivating…" : `Deactivate and remove ${deact.students} student${deact.students === 1 ? "" : "s"}`}</button>
+            {/* // rule-policy: technical regular-deactivate-moves 2026-12-07 owner (REGULAR-DEACTIVATE-MOVES): a Regular batch with students is deactivated only after every student is moved to another Regular batch; the server checks each move. No configurable value. */}
+            <button type="submit" disabled={deact.busy || !deact.reason.trim() || (deact.c.type === "regular" && !movePick)} className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50" data-testid="batch-deactivate-confirm">
+              {deact.busy ? "Deactivating…" : deact.c.type === "regular" ? `Move ${deact.students} student${deact.students === 1 ? "" : "s"} and deactivate` : `Deactivate and remove ${deact.students} student${deact.students === 1 ? "" : "s"}`}</button>
           </div>
         </form> : null}
       </Modal>

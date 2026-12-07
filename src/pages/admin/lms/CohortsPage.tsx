@@ -532,11 +532,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     const grid = shrunk.intakes ? (shrunk.batches ? "lg:grid-cols-[40px_40px_minmax(0,1fr)]" : "lg:grid-cols-[40px_minmax(200px,250px)_minmax(0,1fr)]")
       : shrunk.batches ? "lg:grid-cols-[128px_40px_minmax(0,1fr)]" : "lg:grid-cols-[128px_minmax(200px,250px)_minmax(0,1fr)]";
     const hasRegular = !!(g && batchOf(g, "regular")), hasPre = !!(g && batchOf(g, "prerequisite"));
-    // COHORTS-DRAWER-BATCH-ONLY (owner, 2026-12-07: "showing clutter, fix it"): in the Students list's batch drawer only the batch's detail shows;
-    // no course, CoE / VoE or batch columns.
-    // rule-policy: technical cohorts-drawer-batch-only 2026-12-07 owner (COHORTS-DRAWER-BATCH-ONLY): the Students list's batch drawer shows only the clicked batch's detail; layout only, no configurable value.
-    return <div data-testid="cohort-group" className={`grid gap-3 ${locked ? "" : grid} lg:items-start`}>
-      {locked ? null : shrunk.intakes ? strip(`${code} · ${name}`, () => shrink("intakes", false)) : <div className={col}>
+    return <div data-testid="cohort-group" className={`grid gap-3 ${grid} lg:items-start`}>
+      {shrunk.intakes ? strip(`${code} · ${name}`, () => shrink("intakes", false)) : <div className={col}>
         <div className={head}><span>CoE / VoE</span>{foldBtn("intakes")}</div>
         <ul className="p-1.5">{(["coe", "voe"] as const).map((side) => {
           const x = side === "coe" ? coe : voe;
@@ -554,7 +551,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
             onClick={() => { if (window.confirm(`Remove ${code} CoE and VoE with their batches? Nobody is in them; their classes are removed with them.`)) void removeAll(); }}><i className="ri-delete-bin-line mr-1" aria-hidden="true" />Remove CoE and VoE</button> : null}
         </div> : null}
       </div>}
-      {locked ? null : shrunk.batches ? strip(`${name} batches`, () => shrink("batches", false)) : <div className={col}>
+      {shrunk.batches ? strip(`${name} batches`, () => shrink("batches", false)) : <div className={col}>
         <div className={head}><span className="flex items-center gap-1.5">{tag(cal)} Batches</span>
           <span className="flex items-center gap-1">
             {canManage && g ? <button type="button" onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length,
@@ -847,8 +844,6 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
 
   return (
     <div className="mx-auto max-w-[1400px] space-y-5 pb-12">
-      {/* // rule-policy: technical cohorts-drawer-batch-only 2026-12-07 owner (COHORTS-DRAWER-BATCH-ONLY): the Students list's batch drawer shows only the clicked batch's detail; layout only, no configurable value. */}
-      {locked ? null : <>
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Learning Management</p>
           <h1 className="mt-1 font-heading text-3xl font-bold text-foreground-950">Cohorts</h1>
@@ -903,7 +898,6 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
           setShowAllBatches(true); setBatchQuery(""); setSelected(b.id);
           window.setTimeout(() => document.querySelector('[data-testid="cohort-group"]')?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
         }} />
-      </>}
       {error && loadState !== "failed" ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       {stillMissing ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -971,9 +965,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
         const toAssign = toAssignOf(g.id);
         // rule-policy: technical course-columns 2026-12-02 owner (COURSE-COLUMNS): layout widths only; no configurable value.
         // rule-policy: technical shrink-columns 2026-12-02 owner (SHRINK-COLUMNS): column widths only; no configurable value.
-        // rule-policy: technical cohorts-drawer-batch-only 2026-12-07 owner (COHORTS-DRAWER-BATCH-ONLY): the Students list's batch drawer shows only the clicked batch's detail; layout only, no configurable value.
-        return <div className={`grid gap-4 ${locked ? "" : shrunk.courses ? "lg:grid-cols-[40px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)]"} lg:items-start`}>
-          {locked ? null : shrunk.courses ? strip(`Courses · ${g.code}`, () => shrink("courses", false)) : <aside className="rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4" aria-label="Courses">
+        return <div className={`grid gap-4 ${shrunk.courses ? "lg:grid-cols-[40px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)]"} lg:items-start`}>
+          {shrunk.courses ? strip(`Courses · ${g.code}`, () => shrink("courses", false)) : <aside className="rounded-xl border border-background-200 bg-background-50 shadow-sm lg:sticky lg:top-4" aria-label="Courses">
             <div className="space-y-2 border-b border-background-200 p-3">
               <p className="flex items-center justify-between text-sm font-semibold text-foreground-950"><span>Courses <span className="font-normal text-foreground-500">({visible.length})</span></span>{foldBtn("courses")}</p>
               <input type="search" value={courseQuery} onChange={(e) => setCourseQuery(e.target.value)} placeholder="Search courses…" aria-label="Search courses"

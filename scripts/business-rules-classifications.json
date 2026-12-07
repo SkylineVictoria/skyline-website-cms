@@ -3127,5 +3127,13 @@
       "58641a07311568e918954c525130bb5642fa8efeb57fb4edc4e5c156ee5047a0",
       "06e182a227e6bf8ab96c7458eddf070e94e2ced38c5fd81abecfa0d2064e81bf"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "cohorts-drawer-whole-view",
+    "reason": "COHORTS-DRAWER-WHOLE-VIEW (owner 2026-12-07): the Students list batch drawer spans the screen (Drawer width full) and shows the whole Cohorts view, locked to the clicked batch; layout only, no configurable value.",
+    "fingerprints": [
+      "615afcc3d2503d38299a9bdc450e154a61f57a0b4f2c53a947cc469ab3fa7cd5"
+    ]
   }
 ]

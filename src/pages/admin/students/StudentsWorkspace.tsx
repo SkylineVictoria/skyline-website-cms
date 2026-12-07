@@ -533,7 +533,10 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
       </div>
 
       {/* // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value. */}
-      {batchOpen ? <Drawer title={batchOpen.name} onClose={() => setBatchOpen(null)} testId="students-batch-drawer">
+      {/* COHORTS-DRAWER-WHOLE-VIEW (owner, 2026-12-07: "open whole page view; you can extend the drawer but make the whole view visible"): the drawer
+          spans the screen and shows the whole Cohorts view (courses, CoE / VoE, batches, detail), locked to the clicked batch (COHORTS-DRAWER-LOCKED). */}
+      {/* // rule-policy: technical cohorts-drawer-whole-view 2026-12-07 owner (COHORTS-DRAWER-WHOLE-VIEW): a full-width drawer with the whole Cohorts view; layout only, no configurable value. */}
+      {batchOpen ? <Drawer title={batchOpen.name} onClose={() => setBatchOpen(null)} width="full" testId="students-batch-drawer">
         <Suspense fallback={<LoadingState variant="panel" rows={4} label="Loading the batch" />}><CohortsPage focusBatch={batchOpen.id} /></Suspense>
       </Drawer> : null}
       {statusFor ? (() => {

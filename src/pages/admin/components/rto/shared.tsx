@@ -101,7 +101,8 @@ export function FeesEditor({ items, onSave, readOnly, busy, saveLabel = "Save fe
           {readOnly ? <span /> : <Button variant="ghost" size="sm" aria-label="Remove fee" icon="ri-delete-bin-line" onClick={() => setRows((list) => list.filter((_, x) => x !== i))} />}
         </div>
       ))}
-      {overLimit ? <p role="alert" className="rounded-md border border-accent-200 bg-accent-50 px-3 py-2 text-sm text-accent-900"><i className="ri-error-warning-line mr-1" aria-hidden="true" />Above the {money(depositLimitCents())} pre-paid limit stated in the offer letter; the student must elect to pay more.</p> : null}
+      {/* // rule-policy: technical offer-autofill 2026-12-07 owner (OFFER-AUTOFILL): no pay-more answer, only the orientation date is entered, course / fee values come from LMS; fixed, no configurable value. */}
+      {overLimit ? <p role="alert" className="rounded-md border border-accent-200 bg-accent-50 px-3 py-2 text-sm text-accent-900"><i className="ri-error-warning-line mr-1" aria-hidden="true" />Above the {money(depositLimitCents())} pre-paid limit; the student pays exactly this initial deposit through Stripe after signing the offer letter.</p> : null}
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-background-200 pt-3">
         {readOnly ? <span /> : <Button variant="outline" size="sm" icon="ri-add-line" onClick={() => setRows((list) => [...list, nextLine()])}>Add line</Button>}
         <div className="text-right">

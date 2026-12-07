@@ -49,7 +49,7 @@ export const DEFAULT_FEE_CENTS: Partial<Record<FeeType, number>> = {
   get material() { return Math.round(Number((feeSuggestions() as Record<string, unknown>).material ?? 1250) * 100); },
   get initial_deposit() { return Math.round(Number(feeSuggestions().initialDeposit) * 100); },
 };
-/** The pre-paid limit the offer letter states; a larger deposit needs the student's election to pay more. */
+/** The pre-paid limit (Business Rules finance.course_fee_deposit_cap); a larger deposit is flagged on the course fees (the student pays exactly the deposit). */
 export const depositLimitCents = () => Math.round(ruleNumber("finance.course_fee_deposit_cap", 1500) * 100);
 /** GST (Business Rules finance.gst_rate_percent, 10 today): exclusive adds the rate to the line; inclusive already contains rate / (100 + rate);
  *  GST-free adds nothing (same rule as the database, course_fee_item_gst_cents). */

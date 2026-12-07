@@ -56,6 +56,10 @@ export async function applicationCourses(applicationId: string): Promise<Applica
   return (data ?? []).map((r) => ({ id: String(r.id), courseId: String(r.course_id ?? ""), title: String(r.course_title ?? ""), discountPercent: Number(r.discount_percent ?? 0) || 0 }));
 }
 /** A discount on one course of an application (CMS / SLIT admins); the letter's fee variables then subtract it. */
+/** OFFER-AUTOFILL: the application's offer conditions ({{offer.conditions}}; "" prints Nil), read and set by staff (audited). */
+export const loadOfferConditions = (applicationId: string) => rpc<string>("portal_offer_conditions", { p_application: applicationId });
+export const saveOfferConditions = (applicationId: string, conditions: string) =>
+  rpc<string>("portal_offer_conditions_set", { p_application: applicationId, p_conditions: conditions });
 export const setCourseDiscount = (applicationCourseId: string, percent: number) =>
   rpc<{ id: string; discount_percent: number }>("application_course_discount_set", { p_course: applicationCourseId, p_percent: percent });
 /** Template editor, "Test with application" (CMS admins). */

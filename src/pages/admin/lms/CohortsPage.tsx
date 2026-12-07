@@ -59,7 +59,7 @@ interface EnrolOptions { canDirect: boolean; students: EnrolStudent[]; sides: En
 interface PlanUnit { unitId: string; code: string; name: string; start: string; end: string; cycle: number | null; classDays: number | null; prerequisites: string[]; holidays: { label: string }[] }
 interface Plan { units: PlanUnit[]; missingUnits: { code: string }[]; warnings: string[]; roomClashes: { date: string; unit: string | null }[]; start: string | null; end: string | null }
 interface DetailUnit { batchId: string; unitId: string; code: string; name: string; start: string; end: string; sessions: number; status: string; trainer: string | null; current: boolean; done: boolean; fromMaster: boolean; prerequisites: string[]; holidays: string[] }
-interface DetailStudent { enrolmentId: string; name: string; role: "home" | "add_on" | "guest"; unitId: string | null; status: string; onBreak: boolean; units: Record<string, string> }
+interface DetailStudent { enrolmentId: string; name: string; role: "home" | "add_on" | "guest"; unitId: string | null; status: string; onBreak: boolean; waitingPrereq?: boolean; units: Record<string, string> }
 interface Detail { units: DetailUnit[]; students: DetailStudent[]; candidates: { enrolmentId: string; name: string; homeCohort: string | null }[] }
 
 const TYPES: { id: CohortType; label: string }[] = [{ id: "regular", label: "Regular" }, { id: "prerequisite", label: "Prerequisite" }, { id: "catch_up", label: "Catch-up" }];
@@ -1674,10 +1674,18 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
         {canManage && cohort.type === "catch_up" && onAddUnit ? <li><button type="button" className={btnPrimary} onClick={onAddUnit}>+ Add a unit (dates and weekly classes)</button></li> : null}
       </ol> : <div className="space-y-3">
         {/* Students only (owner, 2026-11-30): unit progress (CT / RPL, in progress, NYC, ...) is shown in Qualification / Enrolment. */}
+        {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): waiting students join when the PreReq is Competent (automatic on the result; this button checks again); the server checks it. No configurable value. */}
+        {canManage && d.students.some((s) => s.waitingPrereq) ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="prereq-waiting-note">
+          <span>{d.students.filter((s) => s.waitingPrereq).length} student(s) wait for their PreReq: they hold no seat and join a Regular batch with a free seat once every PreReq unit is Competent.</span>
+          <button type="button" disabled={busy} className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
+            onClick={() => void run((x) => { const r = (x ?? {}) as { released?: number; waiting?: number }; return `${r.released ?? 0} student(s) joined their Regular batch; ${r.waiting ?? 0} still waiting (PreReq not finished or no free seat).`; }, () => supabase.rpc("prereq_hold_release"))}>Check PreReq now</button>
+        </div> : null}
         <ul className="divide-y divide-background-200 rounded-lg border border-background-200">
           {d.students.map((s) => <li key={s.enrolmentId} className="flex items-center justify-between gap-3 px-3 py-2">
             <span><span className="font-semibold text-foreground-900">{s.name}</span>
-              <span className="ml-2 text-xs text-foreground-500">{s.role === "home" ? "Home cohort" : `${s.role === "add_on" ? "Add-on" : "Guest"}${s.unitId ? ` · ${d.units.find((u) => u.unitId === s.unitId)?.code ?? ""}` : ""}`}</span></span>
+              <span className="ml-2 text-xs text-foreground-500">{s.role === "home" ? "Home cohort" : `${s.role === "add_on" ? "Add-on" : "Guest"}${s.unitId ? ` · ${d.units.find((u) => u.unitId === s.unitId)?.code ?? ""}` : ""}`}</span>
+              {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a student waiting for the PreReq holds no seat and joins the Regular batch once Competent; wording only, no configurable value. */}
+              {s.waitingPrereq ? <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900" data-testid="waiting-prereq" title="Holds no seat yet: joins this batch (or another Regular batch with a free seat) once every PreReq unit is Competent">Waiting for PreReq</span> : null}</span>
             {canManage ? <span className="flex shrink-0 items-center gap-3">
             {/* // rule-policy: technical batch-change-student 2026-12-06 owner (BATCH-CHANGE-STUDENT): the student's batch changed to another of the same kind, with a reason; the server checks it. */}
             <button type="button" disabled={busy} className="text-xs font-semibold text-primary-700 hover:underline" data-testid="batch-change-open"

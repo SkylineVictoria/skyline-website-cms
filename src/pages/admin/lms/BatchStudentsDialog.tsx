@@ -8,7 +8,7 @@ import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 
-interface Member { enrolmentId: string; name: string; role: string; status: string; onBreak: boolean }
+interface Member { enrolmentId: string; name: string; role: string; status: string; onBreak: boolean; waitingPrereq?: boolean }
 // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): who is in the batch, as cohort_detail sends it; layout only, no configurable value.
 const ROLE: Record<string, string> = { home: "Home batch", add_on: "Unit place", guest: "Guest" };
 
@@ -50,7 +50,7 @@ export default function BatchStudentsDialog({ batchId, title, onClose }: { batch
           : <ul>{members.map((m) => <li key={m.enrolmentId}><button type="button" aria-current={m.enrolmentId === picked ? "true" : undefined} onClick={() => setPicked(m.enrolmentId)}
               className={`mb-1 w-full rounded-lg border-l-4 px-2.5 py-2 text-left ${m.enrolmentId === picked ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
               <span className="block text-sm font-semibold text-foreground-950">{m.name}</span>
-              <span className="block text-[11px] text-foreground-500">{ROLE[m.role] ?? m.role}{m.onBreak ? " · on a break" : ""}</span></button></li>)}</ul>}
+              <span className="block text-[11px] text-foreground-500">{ROLE[m.role] ?? m.role}{m.onBreak ? " · on a break" : ""}{m.waitingPrereq ? " · waiting for PreReq" : ""}</span></button></li>)}</ul>}
       </aside>
       <section className="min-w-0">
         {current ? <>

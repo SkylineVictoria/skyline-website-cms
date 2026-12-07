@@ -910,7 +910,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const setAnswer = (name: string, value: string) => {
     touchedRef.current.add(name);
     // A new course clears the intake: intakes belong to one course.
-    setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "", prereq_join_date: "" } : {}),
+    setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "", prereq_join_date: "", preferred_batch_id: "" } : {}),
       // OSHC changed to No: the own-cover confirmation is ticked (owner 2026-11-25).
       ...(name === "oshc_require" && value === "No" ? { oshc_self_confirm: "Yes" } : {}) }));
     if (name === "course") {
@@ -1246,6 +1246,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       values.intake_join_date = filled("intake_join_date");
       // JOIN-FROM-BATCHES: the PreReq batch start chosen first (the database checks it and that the start date comes after it).
       values.prereq_join_date = filled("prereq_join_date");
+      // BATCH-FULL-PREREQ-HOLD 3: the Regular batch picked when more than one runs from the start (staff take the seat at Enrol in batch).
+      values.preferred_batch_id = filled("preferred_batch_id");
     }
     setAnswerErrors(errors);
     if (Object.values(errors).some(Boolean)) return false;

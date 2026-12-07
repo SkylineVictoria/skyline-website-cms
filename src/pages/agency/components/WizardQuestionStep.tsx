@@ -120,7 +120,8 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
             <Label htmlFor="wizard-preferred_intake">Start date</Label>
             <IntakeSelect id="wizard-preferred_intake" courseId={answers.course ? courseIdOf(answers.course) : null} value={intakeKey(answers.intake_id, answers.preferred_intake, answers.intake_join_date)} error={errors.preferred_intake}
               className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad}
-              prereqValue={answers.prereq_join_date ?? ""} onPrereq={(date) => onChange("prereq_join_date", date)} />
+              prereqValue={answers.prereq_join_date ?? ""} onPrereq={(date) => onChange("prereq_join_date", date)}
+              batchValue={answers.preferred_batch_id ?? ""} onBatch={(batchId) => onChange("preferred_batch_id", batchId)} />
             <FieldError text={errors.preferred_intake} />
           </div>
         </div>

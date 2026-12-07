@@ -99,11 +99,49 @@ const LOAD_LABEL = { coe: "CoE", voe: "VoE" } as const;
  * chosen entry (or null); `onLoaded` the list, so the parent can block the step when it is empty. An RTO Manager (`canAdd`) also gets
  * "+ Add new intake…" at the foot of the list and in the no-intakes message (`onAdd`); `reloadToken` re-reads the list after one is added.
  */
+/** BATCH-FULL-PREREQ-HOLD 3 (owner, 2026-12-07: "when there are more than 1 regular batches give option to student or agent to select batch based on
+ * free slots"): a Regular batch running from the chosen start (course_batch_choices), with its weekly times and seats left. */
+interface BatchChoice { id: string; name: string; first: boolean; seatsLeft: number | null; week: { weekday: number; start: string; end: string }[] }
+const SHORT_DAY = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const weekLine = (w: BatchChoice["week"]) => [...new Set(w.map((x) => x.weekday))].sort((a, b) => a - b)
+  .map((d) => `${SHORT_DAY[d] ?? d} ${[...new Set(w.filter((x) => x.weekday === d).map((x) => `${x.start}–${x.end}`))].join(", ")}`).join(" · ");
+
+function BatchPick({ id, courseId, load, join, value, onPick, disabled }: { id: string; courseId: string; load: "coe" | "voe"; join: string; value: string; onPick: (id: string) => void; disabled?: boolean }) {
+  const [list, setList] = useState<BatchChoice[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setList(null);
+    void supabase.rpc("course_batch_choices", { p_course: courseId, p_load: load, p_join: join }).then(({ data, error: e }) => { if (live) setList(e ? [] : ((data ?? []) as BatchChoice[])); });
+    return () => { live = false; };
+  }, [courseId, load, join]);
+  // a choice saved for another start, or a batch now full, is cleared
+  useEffect(() => {
+    if (!list || !value) return;
+    const b = list.find((x) => x.id === value);
+    if (!b || b.seatsLeft === 0) onPick("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the list or the choice changes
+  }, [list, value]);
+  // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): the batch is asked only when more than one Regular batch runs from the start; a full one can't be picked; staff confirm the seat at Enrol in batch. No configurable value.
+  if (!list || list.length < 2) return null;
+  return <fieldset className="mt-2 rounded-lg border border-background-200 p-2.5" data-testid="intake-batch-choice">
+    <legend className="px-1 text-xs font-medium text-foreground-700">Class group <span className="font-normal text-foreground-500">(more than one runs from this date: pick the timetable that suits you)</span></legend>
+    <div className="grid gap-1.5">{list.map((b) => {
+      const isFull = b.seatsLeft === 0;
+      return <label key={b.id} className={`flex items-start gap-2 rounded-md border-2 px-2.5 py-2 text-sm ${value === b.id ? "border-primary-500 bg-primary-50" : "border-background-200"} ${isFull || disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:border-primary-200"}`}>
+        <input type="radio" name={`${id}-batch`} checked={value === b.id} disabled={isFull || disabled} onChange={() => onPick(b.id)} className="mt-1 accent-primary-600" />
+        <span className="min-w-0 flex-1"><b className="block text-foreground-950">{b.name}</b><span className="block text-xs text-foreground-600">{weekLine(b.week)}</span></span>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${isFull ? "bg-red-100 text-red-800" : "bg-green-100 text-green-800"}`}>{isFull ? "Full" : b.seatsLeft === null ? "Seats free" : `${b.seatsLeft} seat${b.seatsLeft === 1 ? "" : "s"} left`}</span>
+      </label>;
+    })}</div>
+    <p className="mt-1.5 text-[11px] text-foreground-500">Admissions confirm the seat when you are enrolled. With PreReq units, you start the class group once they are completed.</p>
+  </fieldset>;
+}
+
 /** A PreReq batch run the student can start with (course_prereq_options). */
 interface PrereqRun { studyLoad: "coe" | "voe"; date: string; end: string; units: string }
 
 // rule-policy: technical prereq-two-months 2026-12-01 owner (JOIN-FROM-BATCHES): the PreReq start is asked before the start date; no configurable value.
-export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, error, disabled, className, canAdd = false, onAdd, reloadToken = 0, defaultLoad, onlyLoad, prereqValue, onPrereq }: {
+export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, error, disabled, className, canAdd = false, onAdd, reloadToken = 0, defaultLoad, onlyLoad, prereqValue, onPrereq, batchValue = "", onBatch }: {
   id: string; courseId: string | null; value: string; onChange: (intake: OpenIntake | null) => void;
   onLoaded?: (intakes: OpenIntake[]) => void; error?: string; disabled?: boolean; className: string;
   canAdd?: boolean; onAdd?: () => void; reloadToken?: number;
@@ -113,6 +151,8 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   onlyLoad?: "coe" | "voe";
   /** JOIN-FROM-BATCHES (owner 2026-12-01): the chosen PreReq batch start ("" for none) and its setter; with a PreReq batch it is chosen first. */
   prereqValue?: string; onPrereq?: (date: string) => void;
+  /** BATCH-FULL-PREREQ-HOLD 3: the Regular batch picked ("" for none) and its setter; asked only when more than one runs from the start. */
+  batchValue?: string; onBatch?: (batchId: string) => void;
 }) {
   const [prereqRuns, setPrereqRuns] = useState<PrereqRun[]>([]);
   useEffect(() => {
@@ -224,6 +264,7 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
         })()}
         {addable ? <option value={ADD_INTAKE_VALUE} data-testid="intake-add-option">+ Add new intake…</option> : null}
       </SearchableSelect>}
+      {onBatch && courseId && calendarMode && selected && load && (selected.joinDate ?? selected.startDate) ? <BatchPick id={id} courseId={courseId} load={load} join={(selected.joinDate ?? selected.startDate) as string} value={batchValue} onPick={onBatch} disabled={disabled} /> : null}
       <p id={`${id}-help`} className={`mt-1 text-xs ${none || state.failed ? "text-primary-700" : "text-foreground-500"}`} role={none || state.failed ? "alert" : undefined} data-testid="intake-help">
         {help}
         {none && addable ? <> <button type="button" onClick={onAdd} className="font-semibold text-primary-700 underline underline-offset-2" data-testid="intake-add-button">Add new intake</button></> : null}

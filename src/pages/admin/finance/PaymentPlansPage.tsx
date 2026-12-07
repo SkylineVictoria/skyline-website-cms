@@ -8,13 +8,14 @@ import { Badge, Button, Field, Modal, PageHeader, Select, TextArea, TextInput } 
 import { Drawer } from "@/pages/admin/components/rto/shared";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { supabase } from "@/pages/admin/lib/supabase";
+import CourseInstalments from "@/pages/admin/finance/CourseInstalments";
 import { formatMoney } from "@/lib/signingApi";
 import {
   AUDIT_LABEL, NOTICE_LABEL, PLAN_STATUS, SCHEDULE_LABEL, STAGE, downloadReport, planAdmin, sendForSigning, studentSignTemplates,
   type EnrolmentPick, type Instalment, type Plan, type PlanRow, type PlanSchedule, type PlanTemplate, type ReportRow, type SchedulePreview, type Wording,
 } from "@/lib/paymentPlans";
 
-type Tab = "plans" | "urgent" | "library" | "report" | "wording";
+type Tab = "plans" | "urgent" | "courses" | "library" | "report" | "wording";
 const money = (cents: number) => formatMoney(cents, "AUD");
 const day = (value: string | null | undefined) => (value ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "—");
 const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "—");
@@ -44,7 +45,7 @@ export default function PaymentPlansPage() {
       setReload((n) => n + 1);
     } catch (e) { toast.push(errorText(e, "The check could not run."), "error"); }
   };
-  const tabs: [Tab, string][] = [["plans", "Student plans"], ["urgent", "Urgent review"], ["library", "Plan library"], ["report", "Daily report"], ["wording", "Notice wording"]];
+  const tabs: [Tab, string][] = [["plans", "Student plans"], ["urgent", "Urgent review"], ["courses", "Course instalments"], ["library", "Plan library"], ["report", "Daily report"], ["wording", "Notice wording"]];
   return <div className="space-y-5" data-testid="payment-plans">
     <PageHeader title="Payment plans"
       description="Plans assigned to students, each instalment's invoice, reminders and warnings (shown on the student's portal dashboard), holds, arrangements and waivers. Runs every morning; part payments are not accepted."
@@ -58,6 +59,7 @@ export default function PaymentPlansPage() {
     </div>
     {tab === "plans" ? <PlansList key={`p${reload}`} onOpen={setOpen} />
       : tab === "urgent" ? <PlansList key={`u${reload}`} onOpen={setOpen} stage="urgent_review" />
+      : tab === "courses" ? <CourseInstalments onOpen={setOpen} />
       : tab === "library" ? <Library />
       : tab === "report" ? <DailyReport key={`r${reload}`} />
       : <WordingList />}
@@ -330,7 +332,7 @@ function Library() {
   const [rows, setRows] = useState<PlanTemplate[] | null>(null); const [error, setError] = useState(""); const [edit, setEdit] = useState<PlanTemplate | "new" | null>(null);
   const load = useCallback(() => { planAdmin<PlanTemplate[]>("templates").then((r) => { setRows(r); setError(""); }).catch((e) => setError(errorText(e, "The plan library could not be loaded."))); }, []);
   useEffect(() => { load(); }, [load]);
-  const scheduleText = (t: PlanTemplate) => t.schedule === "upfront" ? "Upfront in full" : `${t.instalments} instalments, every ${t.intervalCount} ${t.schedule === "weeks" ? "week(s)" : "month(s)"}`;
+  const scheduleText = (t: PlanTemplate) => t.schedule === "custom" ? `${t.instalments} course instalment${t.instalments === 1 ? "" : "s"} (custom steps)` : t.schedule === "upfront" ? "Upfront in full" : `${t.instalments} instalments, every ${t.intervalCount} ${t.schedule === "weeks" ? "week(s)" : "month(s)"}`;
   return <div className="space-y-3">
     <div className="flex justify-end"><Button icon="ri-add-line" onClick={() => setEdit("new")} data-testid="plans-library-new">New plan</Button></div>
     {error ? <p role="alert" className="rounded border border-red-300 p-3 text-red-700">{error}</p> : null}
@@ -343,7 +345,7 @@ function Library() {
         {rows.map((t) => <tr key={t.id} className="border-t border-background-200">
           <td className="px-3 py-2 font-semibold">{t.name}{!t.active ? <span className="ml-2"><Badge>Archived</Badge></span> : null}</td><td className="px-3 py-2">{scheduleText(t)}</td>
           <td className="px-3 py-2">{t.courseIds.length ? `${t.courseIds.length} course(s)` : "All courses"}</td><td className="px-3 py-2">{t.agreementTemplateName ?? "None"}</td>
-          <td className="px-3 py-2">{t.students}</td><td className="px-3 py-2 text-right"><Button size="sm" variant="ghost" onClick={() => setEdit(t)}>Edit</Button></td></tr>)}
+          <td className="px-3 py-2">{t.students}</td><td className="px-3 py-2 text-right">{t.schedule === "custom" ? <span className="text-xs text-foreground-500">Edit in Course instalments</span> : <Button size="sm" variant="ghost" onClick={() => setEdit(t)}>Edit</Button>}</td></tr>)}
       </tbody></table></div> : null}
     <TemplateEditor value={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />
   </div>;
@@ -378,7 +380,7 @@ function TemplateEditor({ value, onClose, onSaved }: { value: PlanTemplate | "ne
     <div className="space-y-4">
       <Field label="Plan name" required><TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="4 × quarterly" /></Field>
       <Field label="Schedule" required><Select value={schedule} onChange={(e) => setSchedule(e.target.value as PlanSchedule)}>
-        {Object.entries(SCHEDULE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+        {Object.entries(SCHEDULE_LABEL).filter(([k]) => k !== "custom").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
       {schedule !== "upfront" ? <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Number of instalments" required><TextInput type="number" min={1} max={60} value={instalments} onChange={(e) => setInstalments(e.target.value)} /></Field>
         <Field label={schedule === "weeks" ? "Every how many weeks" : "Every how many months"} required hint="Counted from the commencement date (instalment 1 is due on it)."><TextInput type="number" min={1} max={52} value={intervalCount} onChange={(e) => setIntervalCount(e.target.value)} /></Field>

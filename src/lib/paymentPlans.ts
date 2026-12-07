@@ -4,12 +4,14 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { paymentsAction, signingAction, signingAdmin, type SigningContext } from "@/lib/signingApi";
 import type { Invoice } from "@/pages/admin/lib/invoices";
 
-export type PlanSchedule = "upfront" | "weeks" | "months";
+export type PlanSchedule = "upfront" | "weeks" | "months" | "custom";
+// COURSE-INSTALMENTS (owner, 2026-12-07): a custom plan's steps, due relative to the course start.
+export interface PlanStep { label: string; kind: "amount" | "percent" | "rest"; value?: string; offset: string; unit: "days" | "weeks" | "months" }
 export type PlanStatus = "awaiting_signature" | "active" | "completed" | "cancelled";
 export type InstalmentStage = "scheduled" | "issued" | "warning_1" | "warning_2" | "final" | "urgent_review" | "paid" | "closed";
 export type NoticeKind = "invoice" | "reminder_3d" | "reminder_1d" | "warning_1" | "warning_2" | "final" | "paid";
 
-export interface PlanTemplate { id: string; name: string; courseIds: string[]; instalments: number; schedule: PlanSchedule; intervalCount: number | null;
+export interface PlanTemplate { id: string; name: string; courseIds: string[]; instalments: number; schedule: PlanSchedule; intervalCount: number | null; steps?: PlanStep[] | null;
   agreementTemplateId: string | null; agreementTemplateName: string | null; notes: string | null; active: boolean; students: number }
 export interface PlanInvoiceItem { id: string; description: string; feeType: string; totalCents: number; addedOn: string | null; waived: boolean; waiveReason: string | null }
 export type PlanInvoice = Omit<Invoice, "items"> & { items: PlanInvoiceItem[] };
@@ -40,7 +42,7 @@ export const STAGE: Record<InstalmentStage, { label: string; tone: "muted" | "pr
 export const PLAN_STATUS: Record<PlanStatus, string> = { awaiting_signature: "Waiting for the signed agreement", active: "Active", completed: "Completed", cancelled: "Cancelled" };
 export const NOTICE_LABEL: Record<NoticeKind, string> = { invoice: "New invoice", reminder_3d: "Reminder before the due date", reminder_1d: "Reminder: due tomorrow",
   warning_1: "First warning", warning_2: "Second warning", final: "Notice of intention to cancel", paid: "Payment received" };
-export const SCHEDULE_LABEL: Record<PlanSchedule, string> = { upfront: "Upfront in full", weeks: "Every N weeks", months: "Every N months" };
+export const SCHEDULE_LABEL: Record<PlanSchedule, string> = { upfront: "Upfront in full", weeks: "Every N weeks", months: "Every N months", custom: "Course instalments (custom steps)" };
 export const AUDIT_LABEL: Record<string, string> = { assigned: "Plan assigned", agreement_sent: "Agreement sent to sign", agreement_signed: "Agreement signed",
   invoice_issued: "Invoice issued", warning_1: "First warning, late fee line added", warning_2: "Second warning, late fee line added",
   final: "Final warning (notice of intention to cancel), late fee line added", urgent_review: "Moved to the RTO Manager's urgent review", paid: "Paid in full",

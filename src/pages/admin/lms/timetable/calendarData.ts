@@ -1,5 +1,6 @@
 // Data for LMS > Timetable views (migration 20261119061533_admin_class_calendar; Admins and RTO Managers).
 import { supabase } from "@/pages/admin/lib/supabase";
+import { tentativeIds } from "@/pages/admin/lib/tentative";
 
 export interface CalClass {
   id: string; date: string; start: string; end: string; type: string; status: string;
@@ -9,6 +10,8 @@ export interface CalClass {
   students: number; attendance: string | null;
   /** A class of the course's Prerequisite class (late joiners' prerequisite units), with its students listed. */
   prerequisite?: boolean; studentList?: { id: string; name: string; email: string | null }[];
+  /** SOFT-HOLD-UI: a class of an empty CoE / VoE batch (holds no room or trainer), from resource_calendar. */
+  tentative?: boolean;
 }
 export interface CalFilter { courseId?: string; intakeId?: string; batchId?: string; staffId?: string; roomId?: string; studentId?: string }
 export interface CalPeople {
@@ -28,8 +31,11 @@ async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 }
 export async function loadCalendar(from: string, to: string, filter: CalFilter = {}) {
   const p = { p_from: from, p_to: to, p_filter: Object.fromEntries(Object.entries(filter).filter(([, v]) => v)) };
-  const [main, pre] = await Promise.all([call<CalClass[]>("admin_class_calendar", p), call<CalClass[]>("admin_prereq_sessions", p).catch(() => [] as CalClass[])]);
-  return [...main, ...pre].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  // SOFT-HOLD-UI (owner, 2026-12-07): admin_class_calendar has no soft flag; resource_calendar's `tentative` marks the same classes by id.
+  // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): display of the database's soft flag; no configurable value.
+  const [main, pre, soft] = await Promise.all([call<CalClass[]>("admin_class_calendar", p), call<CalClass[]>("admin_prereq_sessions", p).catch(() => [] as CalClass[]),
+    tentativeIds(from, to).catch(() => new Set<string>())]);
+  return [...main.map((c) => (soft.has(c.id) ? { ...c, tentative: true } : c)), ...pre].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
 }
 export const loadPeople = () => call<CalPeople>("admin_calendar_people", {});
 export const loadClassStudents = (id: string) => call<ClassStudent[]>("admin_class_session_students", { p_session: id });
@@ -44,5 +50,6 @@ const hash = (s: string) => [...s].reduce((h, ch) => (h * 31 + ch.charCodeAt(0))
 export const courseColour = (courseId: string) => PALETTE[hash(courseId) % PALETTE.length];
 
 /** Two classes of the same trainer (or room) on the same day whose times overlap. */
-export const overlaps = (a: CalClass, b: CalClass) => a.id !== b.id && a.date === b.date && a.start < b.end && b.start < a.end;
+// SOFT-HOLD-UI: a tentative class holds no room or trainer, so it never clashes.
+export const overlaps = (a: CalClass, b: CalClass) => a.id !== b.id && !a.tentative && !b.tentative && a.date === b.date && a.start < b.end && b.start < a.end;
 export const trainerNames = (c: CalClass) => (c.trainers.length ? c.trainers.map((t) => t.name).join(", ") : "No trainer");

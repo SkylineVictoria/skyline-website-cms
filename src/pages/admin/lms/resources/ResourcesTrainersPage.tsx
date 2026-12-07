@@ -59,13 +59,14 @@ export default function ResourcesTrainersPage() {
   const shown = trainers.filter((t) => (status === "all" || statusOf(t.id) === status) && (!q || t.name.toLowerCase().includes(q) || (t.email ?? "").toLowerCase().includes(q)));
   const count = (s: Exclude<Status, "all">) => trainers.filter((t) => statusOf(t.id) === s).length;
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-  const teachHours = classes.reduce((s, c) => s + classHours(c) * (c.trainers.length ? 1 : 0), 0);
+  // SOFT-HOLD-UI: tentative classes hold no trainer time.
+  const teachHours = classes.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c) * (c.trainers.length ? 1 : 0), 0);
   const noTrainer = classes.filter((c) => !c.trainers.length).length;
   const current = trainers.find((t) => t.id === open?.id) ?? null;
 
   const card = (t: BookingTrainer) => {
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-    const list = byTrainer.get(t.id) ?? [], used = list.reduce((s, c) => s + classHours(c), 0), cap = openH(t.id);
+    const list = byTrainer.get(t.id) ?? [], used = list.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c), 0), cap = openH(t.id);
     const off = offNow(t.id), live = teachingNow(t.id), next = nextClass(t.id), later = nextOff(t.id);
     const st = statusOf(t.id);
     const pill = off ? ["bg-rose-50 text-rose-800 ring-rose-200", "Off today"] : live ? ["bg-primary-50 text-primary-800 ring-primary-200", "Teaching now"]

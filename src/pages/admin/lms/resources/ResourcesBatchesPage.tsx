@@ -11,7 +11,8 @@ import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
 import CohortsPage from "@/pages/admin/lms/CohortsPage";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { daysBetween, rto, shortDate, todayIso } from "@/pages/admin/lib/rto";
+import { addDays, daysBetween, rto, shortDate, todayIso } from "@/pages/admin/lib/rto";
+import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, field, ghostBtn, label, primaryBtn, surface } from "./kit";
 
 interface Batch {
@@ -45,6 +46,18 @@ export default function ResourcesBatchesPage() {
   const [open, setOpen] = useState<{ id: string; tab: "week" | "delivered" | "settings" } | null>(null);
   const [students, setStudents] = useState<Batch | null>(null);
   const [cohorts, setCohorts] = useState(false);
+  // SOFT-HOLD-UI (owner, 2026-12-07): Tentative while every coming class of the batch is soft (no students: room and trainer not held), Booked once
+  // confirmed; read from the classes of the next 93 days (resource_calendar). Batches with no coming class show neither.
+  // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): the batch badge follows the database's soft flag; no configurable value.
+  const [hold, setHold] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const from = todayIso();
+    void loadRcClasses(from, addDays(from, 92)).then((list) => {
+      const m: Record<string, boolean> = {};
+      for (const c of list) if (c.cohortId) m[c.cohortId] = (m[c.cohortId] ?? true) && !!c.tentative;
+      setHold(m);
+    }).catch(() => undefined);
+  }, []);
 
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("cohorts_overview");
@@ -85,7 +98,8 @@ export default function ResourcesBatchesPage() {
       <span className={`absolute inset-y-0 left-0 w-1.5 ${KIND[k].bar}`} aria-hidden="true" />
       <span className="min-w-[14rem] flex-1">
         <span className="flex items-center gap-2"><b className="truncate text-foreground-950">{b.name}</b>
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${KIND[k].chip}`}>{KIND[k].label}</span></span>
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${KIND[k].chip}`}>{KIND[k].label}</span>
+          {b.id in hold ? <HoldBadge tentative={hold[b.id]} /> : null}</span>
         <span className="block truncate text-xs text-foreground-500">{b.courseCode ?? "No course"} · {b.courseName ?? ""}</span>
       </span>
       <span className="w-56 space-y-1">

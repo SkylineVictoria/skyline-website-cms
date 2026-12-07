@@ -1,4 +1,7 @@
 import LoadingState from "@/components/ui/LoadingState";
+// rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes hold no room or trainer, so they count as free. No configurable value.
+import { withoutTentative } from "@/pages/admin/lib/tentative";
+import { todayIso as softToday } from "@/pages/admin/lib/rto";
 import QuickCalendarsSetup from "@/pages/admin/lms/QuickCalendarsSetup";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
@@ -272,7 +275,8 @@ export default function LmsCoursesPage() {
     const roomName = (id: string) => rooms.flatMap((l) => l.rooms).find((r) => r.id === id)?.name ?? "The room";
     const trainerName = (id: string) => staff.find((s) => s.id === id)?.name ?? "The trainer";
     const day = (wd: number) => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][wd - 1];
-    const b = (busy ?? { rooms: {}, trainers: {} }) as { rooms: Record<string, { weekday: number; start: string; end: string; day: string }[]>; trainers: Record<string, { weekday: number; start: string; end: string; day: string }[]> };
+    // SOFT-HOLD-UI: times taken only by tentative classes (empty CoE / VoE batches) count as free.
+    const b = await withoutTentative((busy ?? { rooms: {}, trainers: {} }) as { rooms: Record<string, { weekday: number; start: string; end: string; day: string }[]>; trainers: Record<string, { weekday: number; start: string; end: string; day: string }[]> }, startDate || softToday());
     const out = new Set<string>();
     slots.forEach((s, i) => {
       const over = (w: { weekday: number; start: string; end: string }) => w.weekday === s.weekday && toM(w.start) < toM(s.end) && toM(s.start) < toM(w.end);

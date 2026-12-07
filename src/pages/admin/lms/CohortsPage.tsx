@@ -18,6 +18,7 @@ import CohortStudentSearch, { type SearchBatch } from "@/pages/admin/lms/CohortS
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import Drawer from "@/components/ui/Drawer";
+import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
 import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
 import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
@@ -597,7 +598,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                   {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
                   {canManage && !endedCatchUp(c) ? <span className="w-[104px] shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
-                <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
+                <span className="flex items-center gap-1.5 text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}{c.id in hold ? <HoldBadge tentative={hold[c.id]} /> : null}</span>
                 {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
                 <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>
                   {/* // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the student count opens the batch's students; layout only, no configurable value. */}
@@ -781,6 +782,18 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   // PARALLEL-BATCHES (owner, 2026-12-02: "always show Allowed / Filled"): seats per batch (its own, else its room's capacity) and students in it
   const [seats, setSeats] = useState<Record<string, { allowed: number | null; filled: number; seats: number | null; room: number | null }>>({});
   const [seatEdit, setSeatEdit] = useState<{ id: string; value: string } | null>(null);
+  // SOFT-HOLD-UI (owner, 2026-12-07): Tentative while every coming class of a batch is soft (no students: room and trainer not held), Booked
+  // once confirmed (classes of the next 93 days, resource_calendar); a batch with no coming class shows neither.
+  // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): the batch badge follows the database's soft flag; no configurable value.
+  const [hold, setHold] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    const from = new Date().toISOString().slice(0, 10), d = new Date(); d.setDate(d.getDate() + 92);
+    void loadRcClasses(from, d.toISOString().slice(0, 10)).then((list) => {
+      const m: Record<string, boolean> = {};
+      for (const x of list) if (x.cohortId) m[x.cohortId] = (m[x.cohortId] ?? true) && !!x.tentative;
+      setHold(m);
+    }).catch(() => undefined);
+  }, []);
   const loadSeats = useCallback(async (ids: string[]) => {
     if (!ids.length) { setSeats({}); return; }
     const { data } = await supabase.rpc("batch_seats", { p_batches: ids });

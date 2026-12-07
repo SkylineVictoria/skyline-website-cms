@@ -1,4 +1,5 @@
 import LoadingState from "@/components/ui/LoadingState";
+import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag, tentativeIds } from "@/pages/admin/lib/tentative";
 import { useEffect, useMemo, useState } from "react";
 import { addDays, generateClassSessions, listBreaks, loadClassSessions, resetClassSessions, shortDate, type AcademicBreak, type ClassSession } from "@/pages/admin/lib/rto";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
@@ -23,6 +24,7 @@ export default function BatchCourseCalendar({ batchId, courseId, intakeStart, in
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<ClassSession | null>(null);
+  const [tentative, setTentative] = useState(false);
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState("");
   const [resetting, setResetting] = useState(false);
@@ -63,6 +65,13 @@ export default function BatchCourseCalendar({ batchId, courseId, intakeStart, in
       // Timing saved before classes were generated automatically: generate them once.
       if (!list.length && hasSlots && canManage && !removed) { await generateClassSessions(batchId).catch(() => null); list = await read(); }
       if (live) setRows(list);
+      // SOFT-HOLD-UI (owner, 2026-12-07): the batch's classes are soft together (no students yet); read through resource_calendar for the
+      // week of its next class (rto_class_sessions_list has no soft flag). Unknown (no access, no class ahead): shown as booked.
+      // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): display of the database's soft flag; no configurable value.
+      const today = new Date().toISOString().slice(0, 10);
+      const next = list.find((x) => x.status === "scheduled" && x.date >= today);
+      const soft = next ? await tentativeIds(next.date, addDays(next.date, 6)).catch(() => new Set<string>()) : new Set<string>();
+      if (live) setTentative(!!next && soft.has(next.id));
     })().catch(e => { if (live) setError(e instanceof Error ? e.message : "Unable to load the classes."); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -110,6 +119,7 @@ export default function BatchCourseCalendar({ batchId, courseId, intakeStart, in
       <div className="flex flex-wrap gap-3 text-xs text-foreground-600">
         {(["theory", "practical", "assessment"] as const).map(t => <span key={t} className="inline-flex items-center gap-1 capitalize"><span className={`inline-block h-3 w-3 rounded ring-1 ${tone[t]}`} />{t}</span>)}
         <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded bg-background-200" />Term break</span>
+        {tentative ? <span className="inline-flex items-center gap-1" data-testid="batch-calendar-tentative"><TentativeTag />{TENTATIVE_TIP}</span> : null}
       </div>
       {months.map(m => {
         const first = parse(m);
@@ -127,10 +137,10 @@ export default function BatchCourseCalendar({ batchId, courseId, intakeStart, in
               return <div key={d} className={`min-h-24 border-b border-r border-background-200 p-1 ${brk ? "bg-background-200/70" : outside ? "bg-background-100/40" : ""}`}>
                 <div className="flex items-center justify-between"><span className={`font-semibold ${outside ? "text-foreground-300" : "text-foreground-700"}`}>{Number(d.slice(8))}</span>
                   {brk && <span className="truncate pl-1 text-[10px] text-foreground-500" title={brk.label}>{brk.label}</span>}</div>
-                <div className="mt-1 space-y-1">{(byDate.get(d) ?? []).map(s => <button type="button" key={s.id} title={`${s.unitCode ?? ""} ${s.unitName ?? ""}${canManage ? " · click to change" : ""}`}
+                <div className="mt-1 space-y-1">{(byDate.get(d) ?? []).map(s => <button type="button" key={s.id} title={`${s.unitCode ?? ""} ${s.unitName ?? ""}${canManage ? " · click to change" : ""}${tentative ? `\nTentative: ${TENTATIVE_TIP}` : ""}`}
                   disabled={!canManage} onClick={() => { setNotice(""); setEditing(s); }}
-                  className={`block w-full rounded border-l-4 px-1.5 py-1 text-left text-[11px] leading-tight ${tone[s.type] ?? ""} ${canManage ? "cursor-pointer hover:brightness-95" : "cursor-default"} ${s.status === "cancelled" ? "opacity-60 ring-1 ring-amber-400" : ""}`}>
-                  <span className="flex items-baseline justify-between gap-1"><strong className="text-foreground-950">{s.unitCode ?? ""}</strong><span className="shrink-0 text-foreground-600">{s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}</span></span>
+                  className={`block w-full rounded border-l-4 px-1.5 py-1 text-left text-[11px] leading-tight ${tone[s.type] ?? ""} ${canManage ? "cursor-pointer hover:brightness-95" : "cursor-default"} ${s.status === "cancelled" ? "opacity-60 ring-1 ring-amber-400" : ""} ${tentative && s.status !== "cancelled" ? `border border-current ${TENTATIVE_BOX}` : ""}`}>
+                  <span className="flex items-baseline justify-between gap-1"><strong className="flex items-center gap-1 text-foreground-950">{s.unitCode ?? ""}{tentative && s.status !== "cancelled" ? <TentativeTag /> : null}</strong><span className="shrink-0 text-foreground-600">{s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}</span></span>
                   <span className="block truncate text-foreground-700">{s.room ?? "No room"} · <span className={s.trainers ? "" : "font-semibold text-red-700"}>{s.trainers || "No trainer"}</span></span>
                   {s.status === "cancelled" ? <span className="block text-[10px] font-semibold text-amber-800">Not running · click for details</span> : s.manual && <span className="block text-[10px] font-semibold text-primary-700">Changed</span>}
                 </button>)}</div>

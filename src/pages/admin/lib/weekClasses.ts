@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { roomAvailability, trainerAvailability, type AvailabilityRow, type RoomUse } from "@/lib/bookingApi";
 import { onRules, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
+import { addDays, rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
+import { holdKey, loadHoldKeys, type HoldKeys } from "@/pages/admin/lib/tentative";
 
 /** A class planned elsewhere (another batch's week not booked yet): its room and trainer are taken at that time. */
 export type Reserved = { weekday: number; start: string; end: string; roomId: string; trainerId: string };
@@ -61,6 +62,17 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
     void supabase.rpc("rto_busy_windows_from", { p_start: from }).then(({ data }) => { if (live) setBusyWin((data as typeof busyWin) ?? { trainers: {}, rooms: {} }); });
     return () => { live = false; };
   }, [from]);
+  // SOFT-HOLD-UI (owner, 2026-12-07): a tentative class (an empty CoE / VoE batch) holds no room or trainer: it is free here, shown as
+  // "pencilled in", never blocking. Its times are read for the year ahead (resource_calendar); a time with any booked class stays busy.
+  // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes count as free; the database confirms the room when a student is placed. No configurable value.
+  const [holds, setHolds] = useState<HoldKeys>({ hard: new Set(), soft: new Set() });
+  useEffect(() => {
+    if (!from) { setHolds({ hard: new Set(), soft: new Set() }); return; }
+    let live = true;
+    const last = addDays(from, 364), stop = to && to < last ? to : last;
+    void loadHoldKeys(from, stop).then((h) => { if (live) setHolds(h); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [from, to]);
   const end = to || from;
   const inRange = (u: RoomUse) => (!u.endDate || u.endDate >= from) && u.startDate <= end;
   const isOwn = (key: "roomId" | "trainerId", id: string, wd: number, a: string, b: string) =>
@@ -69,8 +81,13 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   const overlapsUse = (uses: RoomUse[], wd: number, s: number, e: number, mine: (a: string, b: string) => boolean = () => false) =>
     uses.some((u) => u.weekday === wd % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s && inRange(u) && !mine(u.startTime, u.endTime));
   // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): the batch's own booked classes are not counted as busy while its week is changed; no configurable value.
-  const overlapsBusy = (list: BusyWindow[] | undefined, wd: number, s: number, e: number, mine: (a: string, b: string) => boolean = () => false) =>
-    (list ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= end && !mine(b.start, b.end));
+  const overlapsBusy = (list: BusyWindow[] | undefined, wd: number, s: number, e: number, mine: (a: string, b: string) => boolean = () => false, kind?: "room" | "trainer", id?: string) =>
+    (list ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= end && !mine(b.start, b.end)
+      && !(kind && id && holds.soft.has(holdKey(kind, id, b.weekday, b.start, b.end))));
+  /** A tentative class sits there (free, "pencilled in"). */
+  const pencilled = (kind: "room" | "trainer", id: string, wd: number, s: number, e: number) =>
+    ((kind === "room" ? busyWin?.rooms[id] : busyWin?.trainers[id]) ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= end
+      && holds.soft.has(holdKey(kind, id, b.weekday, b.start, b.end)));
   const covers = (rows: AvailabilityRow[], wd: number, s: number, e: number) => rows.some((r) => r.weekday === wd % 7 && toMin(r.start) <= s && toMin(r.end) >= e);
   /** Open and not booked elsewhere (Bookings, other cohorts' weeks, classes on these dates), whatever this week holds. */
   const heldBy = (key: "roomId" | "trainerId", id: string, wd: number, s: number, e: number) =>
@@ -87,7 +104,7 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
     // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): own classes are not busy; no configurable value.
     const mine = (a: string, b: string) => isOwn("roomId", id, wd, a, b);
     if (h && overlapsUse(h.uses, wd, s, e, mine)) return false;
-    return !overlapsBusy(busyWin?.rooms[id], wd, s, e, mine);
+    return !overlapsBusy(busyWin?.rooms[id], wd, s, e, mine, "room", id);
   };
   const trainerOpen = (id: string, wd: number, s: number, e: number) => {
     if (heldBy("trainerId", id, wd, s, e)) return false;
@@ -97,7 +114,7 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
     // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): own classes are not busy; no configurable value.
     const mine = (a: string, b: string) => isOwn("trainerId", id, wd, a, b);
     if (h && overlapsUse(h.uses, wd, s, e, mine)) return false;
-    return !overlapsBusy(busyWin?.trainers[id], wd, s, e, mine);
+    return !overlapsBusy(busyWin?.trainers[id], wd, s, e, mine, "trainer", id);
   };
   const roomFree = (id: string, i: number, wd: number, s: number, e: number) =>
     !week.some((o, k) => k !== i && o.roomId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s) && roomOpen(id, wd, s, e);
@@ -118,7 +135,7 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   // Every room's and trainer's Bookings and the other cohorts' weeks are read: auto-fill waits for them.
   // rule-policy: technical auto-week Auto-fill picks a week of classes from what Bookings show as free.
   const loaded = busyWin !== null && rooms.length > 0 && staff.length > 0 && rooms.every((r) => roomHours[r.id]) && staff.every((s) => trainerHours[s.id]);
-  return { rooms, staff, roomFree, trainerFree, roomOpen, trainerOpen, startTimes, endTimes, loaded };
+  return { rooms, staff, roomFree, trainerFree, roomOpen, trainerOpen, startTimes, endTimes, loaded, pencilled };
 }
 
 /** What stops the week from being saved: times, overlaps, and each class's room and trainer picked and free. */

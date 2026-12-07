@@ -19,13 +19,14 @@ import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import LoadingState from "@/components/ui/LoadingState";
+import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
 
 type Kind = "coe" | "voe" | "prereq" | "catch_up";
 interface Cls {
   id: string; date: string; start: string; end: string; type: string; status: string; kind: Kind;
   batch: string; cohortId: string | null; cohortName: string | null; courseId?: string; courseCode: string; courseName: string;
   unitCode: string | null; unitName: string | null; roomId: string | null; room: string | null; campus: string | null;
-  trainers: { id: string; name: string }[]; students: number; capacity: number | null; attendance: string | null; needsReschedule: boolean; prerequisite?: boolean;
+  trainers: { id: string; name: string }[]; students: number; capacity: number | null; attendance: string | null; needsReschedule: boolean; prerequisite?: boolean; tentative?: boolean;
   studentList?: { id: string; name: string; email: string | null }[];
 }
 type View = "rooms" | "trainers" | "batches";
@@ -53,7 +54,9 @@ const dayLabel = (iso: string, long = false) => new Date(`${iso}T00:00:00Z`).toL
 const isoDow = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`).getUTCDay(); return d; };
 const monthStart = (iso: string) => `${iso.slice(0, 7)}-01`;
 const monthEnd = (iso: string) => { const d = new Date(`${monthStart(iso)}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.toISOString().slice(0, 10); };
-const overlap = (a: Cls, b: Cls) => a.id !== b.id && a.date === b.date && a.start < b.end && b.start < a.end;
+// SOFT-HOLD-UI: a tentative class holds no room or trainer, so it never clashes.
+// rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes are not clashes; no configurable value.
+const overlap = (a: Cls, b: Cls) => a.id !== b.id && !a.tentative && !b.tentative && a.date === b.date && a.start < b.end && b.start < a.end;
 const live = (c: Cls) => c.status !== "cancelled";
 const realId = (c: Cls) => !c.prerequisite && !c.id.startsWith("prereq:");
 const btn = "inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50";
@@ -73,6 +76,8 @@ export default function ResourceCalendarPage() {
   const [kinds, setKinds] = useState<Record<Kind, boolean>>({ coe: true, voe: true, prereq: true, catch_up: true });
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [showFree, setShowFree] = useState(true);
+  // SOFT-HOLD-UI (owner, 2026-12-07): "Show tentative classes" (on by default).
+  const [showTentative, setShowTentative] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [freeSlot, setFreeSlot] = useState<{ row: string; date: string; period: number } | null>(null);
   const [dialog, setDialog] = useState<null | { kind: "reschedule" | "cant_run" | "register"; cls: Cls }>(null);
@@ -111,7 +116,7 @@ export default function ResourceCalendarPage() {
   const all = useMemo(() => (classes ?? []).filter(live), [classes]);
   const courses = useMemo(() => [...new Map(all.map((c) => [c.courseCode, c.courseName])).entries()].sort(), [all]);
   const roomCampus = useMemo(() => new Map(locations.flatMap((l) => l.rooms.map((r) => [r.id, l.name] as const))), [locations]);
-  const shown = all.filter((c) => kinds[c.kind] && (!course || c.courseCode === course) && (!location || roomCampus.get(c.roomId ?? "") === location));
+  const shown = all.filter((c) => kinds[c.kind] && (showTentative || !c.tentative) && (!course || c.courseCode === course) && (!location || roomCampus.get(c.roomId ?? "") === location));
 
   // Needs attention
   const problems = useMemo(() => {
@@ -166,11 +171,12 @@ export default function ResourceCalendarPage() {
 
   // Summary
   const sessions = shown.length;
-  const roomHours = shown.filter((c) => c.roomId).reduce((n, c) => n + hrs(c), 0);
+  const roomHours = shown.filter((c) => c.roomId && !c.tentative).reduce((n, c) => n + hrs(c), 0);
   const roomCount = locations.reduce((n, l) => n + l.rooms.filter((r) => r.isActive && (!location || l.name === location)).length, 0);
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): room use counted over a 7am-10pm teaching day (lms.class_suggestion_hours' default); display only.
   const roomUse = roomCount ? Math.round((roomHours / (roomCount * days.length * 15)) * 100) : 0;
-  const trainerHours = shown.reduce((n, c) => n + hrs(c) * Math.max(1, c.trainers.length), 0);
+  const trainerHours = shown.filter((c) => !c.tentative).reduce((n, c) => n + hrs(c) * Math.max(1, c.trainers.length), 0);
+  const tentativeCount = all.filter((c) => c.tentative).length;
   const clashes = problems.filter((p) => p.tone === "red").length;
   const noTrainer = problems.filter((p) => p.title === "No trainer").length;
   const waiting = problems.filter((p) => p.fix === "cant_run").length;
@@ -197,9 +203,9 @@ export default function ResourceCalendarPage() {
   const box = (c: Cls) => {
     const bad = problems.some((p) => p.cls.id === c.id && p.tone === "red"), warn = problemIds.has(c.id);
     return <button key={c.id} type="button" onClick={() => pick(selected === c.id ? null : c.id)} data-testid="rc-class"
-      title={`${c.unitCode ?? ""} ${c.courseCode} ${c.cohortName ?? c.batch} · ${clock(c.start)}–${clock(c.end)} · ${c.room ?? "No room"} · ${c.trainers.map((t) => t.name).join(", ") || "No trainer"}`}
-      className={`relative block w-full rounded border border-l-4 px-1.5 py-0.5 text-left text-[10px] leading-tight ${KIND[c.kind].tone} ${bad ? "ring-2 ring-red-500" : ""} ${selected === c.id ? "outline outline-2 outline-primary-500" : ""}`}>
-      <b className="block truncate">{c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}</b>
+      title={`${c.unitCode ?? ""} ${c.courseCode} ${c.cohortName ?? c.batch} · ${clock(c.start)}–${clock(c.end)} · ${c.room ?? "No room"} · ${c.trainers.map((t) => t.name).join(", ") || "No trainer"}${c.tentative ? `\nTentative: ${TENTATIVE_TIP}` : ""}`}
+      className={`relative block w-full rounded border border-l-4 px-1.5 py-0.5 text-left text-[10px] leading-tight ${KIND[c.kind].tone} ${c.tentative ? TENTATIVE_BOX : ""} ${bad ? "ring-2 ring-red-500" : ""} ${selected === c.id ? "outline outline-2 outline-primary-500" : ""}`} data-tentative={c.tentative ? "true" : undefined}>
+      <b className="flex items-center gap-1"><span className="min-w-0 truncate">{c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}</span>{c.tentative ? <TentativeTag /> : null}</b>
       <span className="block truncate opacity-80">{clock(c.start)}–{clock(c.end)} · {view === "trainers" ? c.room ?? "No room" : c.trainers.map((t) => t.name.split(" ")[0]).join(", ") || "No trainer"}</span>
       {warn ? <span className={`absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full text-[9px] font-bold text-white ${bad ? "bg-red-600" : "bg-amber-500"}`}>!</span> : null}
     </button>;
@@ -258,6 +264,8 @@ export default function ResourceCalendarPage() {
         className={`rounded-full border px-2.5 py-0.5 font-semibold ${kinds[k] ? KIND[k].chip : "border-background-300 bg-white text-foreground-400 line-through"}`}>{KIND[k].label}</button>)}
       <label className="ml-auto inline-flex items-center gap-1"><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
       <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showFree} onChange={(e) => setShowFree(e.target.checked)} /> Show free slots</label>
+      {/* // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes can be hidden; on by default. No configurable value. */}
+      <label className="inline-flex items-center gap-1" title={TENTATIVE_TIP}><input type="checkbox" checked={showTentative} onChange={(e) => setShowTentative(e.target.checked)} data-testid="rc-show-tentative" /> Show tentative classes{tentativeCount ? ` (${tentativeCount})` : ""}</label>
     </div>
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice} <button type="button" className="ml-2 text-xs underline" onClick={() => setNotice("")}>Close</button></p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
@@ -347,7 +355,8 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
   const row = (k: string, v: React.ReactNode) => <><dt className="text-foreground-500">{k}</dt><dd className="min-w-0 text-foreground-950">{v}</dd></>;
   return <div className="rounded-xl border-2 border-primary-300 bg-white" data-testid="rc-panel">
     <div className="flex items-start justify-between gap-2 border-b border-background-200 px-3 py-2">
-      <div className="min-w-0"><p className="text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}</p>
+      <div className="min-w-0"><p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}{c.tentative ? <TentativeTag className="text-foreground-600" /> : null}</p>
+        {c.tentative ? <p className="mt-0.5 text-xs text-foreground-600" data-testid="rc-panel-tentative">{TENTATIVE_TIP}</p> : null}
         <p className="font-semibold text-foreground-950">{c.unitCode ?? c.courseCode} · {dayLabel(c.date)} · {clock(c.start)}–{clock(c.end)}</p>
         <p className="truncate text-xs text-foreground-500">{c.courseCode} · {c.cohortName ?? c.batch} · {hrs(c)} h</p></div>
       <button type="button" aria-label="Close" onClick={onClose} className="text-foreground-400 hover:text-foreground-700"><i className="ri-close-line text-lg" /></button>
@@ -419,7 +428,7 @@ function MonthGrid({ days, rows, visible, inRow, problemIds, onDay, rowButton }:
         <td className="sticky left-0 z-10 truncate bg-white px-2 py-1 text-xs font-semibold text-foreground-900">{rowButton(r)}</td>
         {days.map((d) => { const list = visible.filter((c) => c.date === d && inRow(r.id, c)); const bad = list.some((c) => problemIds.has(c.id));
           return <td key={d} className="border-l border-background-100 p-0.5 text-center">{list.length ? <button type="button" onClick={() => onDay(d)} title={`${list.length} class${list.length === 1 ? "" : "es"}`}
-            className={`flex w-full flex-wrap justify-center gap-0.5 rounded py-0.5 ${bad ? "ring-1 ring-red-400" : ""}`}>{list.slice(0, 3).map((c) => <span key={c.id} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip}`} />)}{list.length > 3 ? <span>+{list.length - 3}</span> : null}</button> : null}</td>; })}
+            className={`flex w-full flex-wrap justify-center gap-0.5 rounded py-0.5 ${bad ? "ring-1 ring-red-400" : ""}`}>{list.slice(0, 3).map((c) => <span key={c.id} title={c.tentative ? `Tentative: ${TENTATIVE_TIP}` : undefined} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip} ${c.tentative ? TENTATIVE_BOX : ""}`} />)}{list.length > 3 ? <span>+{list.length - 3}</span> : null}</button> : null}</td>; })}
       </tr>)])}</tbody>
   </table>;
 }

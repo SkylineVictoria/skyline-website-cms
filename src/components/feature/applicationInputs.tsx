@@ -14,7 +14,9 @@ export function YearSelect({ id, name, value, locked, required }: { id: string; 
     const latest = new Date().getFullYear();
     return Array.from({ length: latest - OLDEST_YEAR + 1 }, (_, index) => String(latest - index));
   }, []);
-  const saved = (value ?? "").trim();
+  // YEAR-ONLY (owner, 2026-12-07: "you can't pick month and year, only year should be allowed"): a date or range read from a document
+  // (2022-10-12, 2005–2009) shows and saves as its year (the last one); anything without a year is left blank.
+  const saved = ((value ?? "").match(/\b(?:19|20)\d{2}\b/g) ?? []).pop() ?? "";
   return (
     <SearchableSelect id={id} name={name} required={required && !locked} disabled={locked} defaultValue={saved} className={`${baseFieldClass}${locked ? lockedClass : ""}`}>
       <option value="">Select year</option>

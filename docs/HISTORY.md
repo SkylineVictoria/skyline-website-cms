@@ -215,6 +215,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### STUDENTS-DEFAULT-IN-PROGRESS (owner: "this should be the default selection")
+- 06e8634b ENROL-ACTIVATE-OR-CREATE pushed after the other session's PAYMENT-PLANS / STUDENTS-BATCH-LINK (owner approved), Vercel READY.
+- (frontend) Students list opens on the In progress tab (no status in the address); All is ?status=all.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### ENROL-ACTIVATE-OR-CREATE (owner: "allow me to activate; since the batch doesn't exist, the user must create the batch first, and once it's selected the student gets placed")
 - 116a49d3 SAME-KIND-TRANSFER pushed, Vercel READY.
 - (frontend) Enrol in batch: a disabled batch has "Activate this batch" (batch_set_active; held classes come back when rooms and trainers are free, else the clash shows as a toast and under the form); once active it is picked and the student can be placed. When no active Regular batch has a free seat: "Create a Regular batch" opens Cohorts (?newBatch=<course>&cal=<coe|voe>) with that course's New batch window, and "Refresh batches" reloads the dialog to pick it. Read-only check: AUR30620 CoE batch has 550 held classes and no room / trainer clash.

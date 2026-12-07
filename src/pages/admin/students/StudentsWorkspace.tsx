@@ -133,7 +133,10 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const request = useRef(0);
   const actions = useStudentActions(() => setReload((n) => n + 1));
 
-  const tab = (TABS.find((t) => t.id === params.get("status"))?.id ?? "all") as StatusTab;
+  // STUDENTS-DEFAULT-IN-PROGRESS (owner, 2026-12-07: "In progress should be the default selection"): no status in the address = In progress;
+  // All is ?status=all.
+  // rule-policy: technical students-default-in-progress 2026-12-07 owner (STUDENTS-DEFAULT-IN-PROGRESS): the Students list opens on In progress; All is one click; no configurable value.
+  const tab = (TABS.find((t) => t.id === params.get("status"))?.id ?? "active") as StatusTab;
   const search = params.get("q") ?? "";
   const attention = params.has("attention");
   const lonely = params.has("nointake");
@@ -314,7 +317,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     <div className="space-y-4" onClick={() => { setMenuFor(""); setMoveMenu(null); }}>
       <section className="space-y-3 rounded-xl border border-background-200 bg-background-50 p-3 shadow-sm">
         <div className="flex flex-wrap gap-1" role="tablist" aria-label="Status">
-          {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-testid={`students-tab-${t.id}`} onClick={() => setParam("status", t.id === "all" ? "" : t.id)}
+          {/* // rule-policy: technical students-default-in-progress 2026-12-07 owner (STUDENTS-DEFAULT-IN-PROGRESS): the Students list opens on In progress; All is one click; no configurable value. */}
+          {TABS.map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} data-testid={`students-tab-${t.id}`} onClick={() => setParam("status", t.id === "active" ? "" : t.id)}
             className={`rounded-full px-3 py-1.5 text-sm font-semibold ${tab === t.id ? "bg-foreground-900 text-white" : "text-foreground-700 hover:bg-background-100"}`}>
             {t.label} <span className="tabular-nums opacity-70">{items ? counts[t.id] : "–"}</span></button>)}
         </div>

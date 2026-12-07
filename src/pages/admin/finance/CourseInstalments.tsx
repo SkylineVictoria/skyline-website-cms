@@ -11,6 +11,7 @@ import { Badge, Button, Field, Modal, Select, TextArea, TextInput } from "@/page
 import { useToast } from "@/pages/admin/components/toastContext";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { formatMoney } from "@/lib/signingApi";
+import { DEFAULT_INPUT, SCENARIOS, dueBeforeStart, type CourseFees, type ScenarioInput } from "@/lib/courseInstalmentScenarios";
 import { PLAN_STATUS, planAdmin, sendForSigning, studentSignTemplates, type Plan, type PlanStatus, type PlanStep, type SchedulePreview } from "@/lib/paymentPlans";
 
 interface CoursePlan { id: string; name: string; schedule: string; instalments: number; intervalCount: number | null; steps: PlanStep[] | null;
@@ -111,7 +112,7 @@ export default function CourseInstalments({ onOpen }: { onOpen: (planId: string)
           </tbody></table></div>
       </section>
     </> : null}
-    {edit && courseId ? <StepsEditor courseId={courseId} value={edit} sampleTotal={data?.fees?.totalCents ?? 0} onClose={() => setEdit(null)}
+    {edit && courseId ? <StepsEditor courseId={courseId} value={edit} fees={data?.fees ?? null} onClose={() => setEdit(null)}
       onSaved={() => { setEdit(null); push("Instalment plan saved.", "success"); load(); }} /> : null}
     {assignFor && data ? <AssignCoursePlan student={assignFor} plans={own.filter((p) => p.active)} totalCents={data.fees?.totalCents ?? 0} onClose={() => setAssignFor(null)}
       onDone={(msg) => { setAssignFor(null); push(msg, "success"); load(); }} /> : null}
@@ -119,7 +120,7 @@ export default function CourseInstalments({ onOpen }: { onOpen: (planId: string)
 }
 
 const BLANK: PlanStep = { label: "", kind: "amount", value: "", offset: "0", unit: "weeks" };
-function StepsEditor({ courseId, value, sampleTotal, onClose, onSaved }: { courseId: string; value: CoursePlan | "new"; sampleTotal: number; onClose: () => void; onSaved: () => void }) {
+function StepsEditor({ courseId, value, fees, onClose, onSaved }: { courseId: string; value: CoursePlan | "new"; fees: CourseFees | null; onClose: () => void; onSaved: () => void }) {
   const existing = value === "new" ? null : value;
   const [name, setName] = useState(existing?.name ?? "");
   const [steps, setSteps] = useState<PlanStep[]>(existing?.steps?.length ? existing.steps.map((s) => ({ ...s, value: s.value ?? "", offset: String(s.offset ?? "0") }))
@@ -131,7 +132,7 @@ function StepsEditor({ courseId, value, sampleTotal, onClose, onSaved }: { cours
   const set = (i: number, patch: Partial<PlanStep>) => setSteps((all) => all.map((s, k) => (k === i ? { ...s, ...patch } : s)));
   const move = (i: number, by: number) => setSteps((all) => { const n = [...all]; const [x] = n.splice(i, 1); n.splice(i + by, 0, x); return n; });
   const rests = steps.filter((s) => s.kind === "rest").length;
-  const sample = sampleTotal > 0 ? sampleTotal : 1000000;
+  const sample = fees?.totalCents && fees.totalCents > 0 ? fees.totalCents : 1000000;
   const preview = useMemo(() => (rests === 1 ? layOut(steps, sample, today()) : []), [steps, sample, rests]);
   const save = async () => {
     setBusy(true); setError("");
@@ -145,6 +146,7 @@ function StepsEditor({ courseId, value, sampleTotal, onClose, onSaved }: { cours
   return <Modal open keepOpen title={existing ? `Edit ${existing.name}` : "New instalment plan"} onClose={onClose} width="max-w-4xl" footer={<div className="flex justify-end gap-2">
     <Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !name.trim() || rests !== 1} onClick={() => void save()} data-testid="course-instalments-save">{busy ? "Saving…" : "Save plan"}</Button></div>}>
     <div className="space-y-4 text-sm">
+      <ScenarioPicker fees={fees} startOpen={!existing} onUse={(n, st) => { setName(n); setSteps(st); }} />
       <Field label="Plan name" required><TextInput value={name} onChange={(e) => setName(e.target.value)} placeholder="Deposit + 3 instalments" /></Field>
       <div className="space-y-2">
         <p className="font-semibold text-foreground-900">Instalments, in order</p>
@@ -171,6 +173,7 @@ function StepsEditor({ courseId, value, sampleTotal, onClose, onSaved }: { cours
       {preview.length ? <div className="rounded bg-primary-50 p-3">
         <p className="mb-1 font-semibold">Example: {money(sample)} starting {day(today())}</p>
         <ul className="space-y-0.5">{preview.map((p, i) => <li key={i} className={p.amountCents <= 0 ? "text-red-700" : ""}>{i + 1}. {p.label || "—"}: {money(p.amountCents)} · due {day(p.dueDate)}</li>)}</ul>
+        {dueBeforeStart(preview, today()) * 2 > sample ? <p className="mt-1 rounded bg-amber-50 p-2 text-xs text-amber-900">More than half of the total is due before the course starts. For international students (ESOS), a provider may receive at most 50% of the tuition fees before the start of a course longer than 24 weeks, unless the student chooses to pay more.</p> : null}
         <p className="mt-1 text-xs text-foreground-600">Each invoice is issued 15 days before its due date; reminders, warnings and late fees follow the payment plan rules.</p>
       </div> : null}
       <Field label="Payment plan agreement (Signing template)" hint="Sent to the student to sign when the plan is set up; invoices start once it is signed. Leave empty for no agreement.">
@@ -181,6 +184,35 @@ function StepsEditor({ courseId, value, sampleTotal, onClose, onSaved }: { cours
       {error ? <p role="alert" className="text-red-700">{error}</p> : null}
     </div>
   </Modal>;
+}
+
+const PARAM_LABEL: Record<string, string> = { deposit: "Deposit ($)", count: "How many instalments", every: "Every", lead: "Weeks before the start (first payment)", length: "Course length (months)" };
+/** COURSE-INSTALMENT-SCENARIOS: choose one of the common ways SLIT collects a course fee; it fills the steps below (still editable). */
+function ScenarioPicker({ fees, startOpen, onUse }: { fees: CourseFees | null; startOpen: boolean; onUse: (name: string, steps: PlanStep[]) => void }) {
+  const [open, setOpen] = useState(startOpen); const [id, setId] = useState(SCENARIOS[0].id);
+  const [input, setInput] = useState<ScenarioInput>(() => ({ ...DEFAULT_INPUT(fees), ...SCENARIOS[0].defaults }));
+  const sc = SCENARIOS.find((x) => x.id === id) ?? SCENARIOS[0];
+  const groups = [...new Set(SCENARIOS.map((x) => x.group))];
+  const pick = (next: string) => { const n = SCENARIOS.find((x) => x.id === next); setId(next); setInput({ ...DEFAULT_INPUT(fees), ...n?.defaults }); };
+  const num = (k: "count" | "every" | "lead" | "length") => <TextInput type="number" min={k === "lead" ? 0 : 1} value={String(input[k])}
+    onChange={(e) => setInput((v) => ({ ...v, [k]: Math.max(Number(e.target.value || 0), k === "lead" ? 0 : 1) }))} />;
+  if (!open) return <Button size="sm" variant="outline" icon="ri-magic-line" onClick={() => setOpen(true)}>Start from a common way of collecting</Button>;
+  return <div className="space-y-3 rounded-lg border border-primary-200 bg-primary-50 p-3" data-testid="course-instalments-scenarios">
+    <div className="flex items-center justify-between"><p className="font-semibold text-foreground-900">Start from a common way of collecting</p>
+      <button type="button" className="text-xs text-foreground-600 hover:underline" onClick={() => setOpen(false)}>Hide</button></div>
+    <Field label="How SLIT collects the money"><Select value={id} onChange={(e) => pick(e.target.value)} data-testid="course-instalments-scenario">
+      {groups.map((g) => <optgroup key={g} label={g}>{SCENARIOS.filter((x) => x.group === g).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>)}</Select></Field>
+    <p className="text-xs text-foreground-700">{sc.hint}</p>
+    {sc.params.length ? <div className="grid gap-3 sm:grid-cols-3">
+      {sc.params.includes("deposit") ? <Field label={PARAM_LABEL.deposit}><TextInput inputMode="decimal" value={input.deposit} onChange={(e) => setInput((v) => ({ ...v, deposit: e.target.value }))} /></Field> : null}
+      {sc.params.includes("count") ? <Field label={PARAM_LABEL.count}>{num("count")}</Field> : null}
+      {sc.params.includes("every") ? <Field label={sc.params.includes("unit") ? PARAM_LABEL.every : "Weeks per study period"}><div className="flex gap-2">{num("every")}
+        {sc.params.includes("unit") ? <Select value={input.unit} onChange={(e) => setInput((v) => ({ ...v, unit: e.target.value as "weeks" | "months" }))}><option value="weeks">week(s)</option><option value="months">month(s)</option></Select> : null}</div></Field> : null}
+      {sc.params.includes("lead") ? <Field label={PARAM_LABEL.lead}>{num("lead")}</Field> : null}
+      {sc.params.includes("length") ? <Field label={PARAM_LABEL.length}>{num("length")}</Field> : null}
+    </div> : null}
+    <div className="flex justify-end"><Button size="sm" onClick={() => { const r = sc.build(input, fees); onUse(r.name, r.steps); setOpen(false); }} data-testid="course-instalments-scenario-use">Use these steps</Button></div>
+  </div>;
 }
 
 function AssignCoursePlan({ student, plans, totalCents, onClose, onDone }: { student: CourseStudent; plans: CoursePlan[]; totalCents: number; onClose: () => void; onDone: (msg: string) => void }) {

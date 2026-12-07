@@ -211,6 +211,15 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Students list: a box "Imported from aXcelerate, no batch (N)" (staff with the aXcelerate import permission) lists every imported student without a batch as an "Add to batch · <name> (course)" link; it opens Enrol in batch over the list. An imported student is added directly whatever their (draft) application; the database rules (Admin / RTO Manager, CoE 20 h) are unchanged. The row's own Add to batch also shows for them. Frontend only, no migration (hosted and local 20261205090000).
 - Checks: type-check, build, lint, business rules, offline tests 11/11. Not run: lab e2e (no imported students in the lab). Students already in a batch (Hemil: one cycle) are unchanged.
 
+## 2026-12-07
+
+### DRAWER-CLOSE-BUTTON + DRAWER-CLOSE-FIX + SIGN-KEEP + SUBMIT-ERROR-LINK + PRIOR-EDUCATION-LIST + YEAR-ONLY (owner: "let me cancel this drawer", "check all drawers and insert a cancel button", "close is not working", "Add the prior qualification should take you to that field; ticks and signature shouldn't be lost", "only year should be allowed"; approved releases)
+- b4342acb + a190b44f (frontend, Vercel READY): every side drawer (shared Drawer, Student, Assessment, rto drawers, side popups, Take action drawers, application steps, trainer attendance) has a "✕ Close" button on the right of its header.
+- abe5176c (frontend): the record drawer's Close button and dimmed screen passed the click event to close(), which took it as a message for the screen and failed to store it in history; the drawer stayed open (Esc worked). Drawer calls onClose() with no arguments; recordDrawer ignores an event.
+- 0aae83ac (frontend, Vercel READY): the sign page keeps the declaration ticks and the drawn signature after visiting a step (DeclarationTicks / SignaturePad take the kept values); a submit error of avetmiss_application_problem links to its field; the one-page application form has the prior qualifications list (PriorEducationInput, saved as prior_education) under "prior education" = Yes; YearSelect shows and saves the year only (2022-10-12 -> 2022).
+- Cause seen on SLIT-2026-0242: the student's profile (enrollment_students.details) has prior_ed = Yes with no prior_education and no student_prior_education rows; application_values merges the profile over the answers, so submit refused "Add the prior qualification(s)" and the form had no list to fix it. Not checked: whether answering "No" on the form updates the profile.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN. AVETMISS register (docs/compliance/AVETMISS.md) not yet updated for the form's new prior education entry point. Owner's working folder not updated (other session's uncommitted work there).
+
 ## 2026-12-04
 
 ### IMPORTED-UNIT-STATUS 2 (owner: "I refreshed import ... not a single person has finished any unit ... we can't miss any status")

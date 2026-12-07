@@ -35,7 +35,8 @@ export default function CoeVoePanel({ registrationId, applicationId, application
   }, [applicationId]);
   useEffect(() => { void load(); }, [load]);
 
-  const issued = Boolean(doc?.issuedAt) || applicationStatus === "coe_issued" || applicationStatus === "enrolled";
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  const issued = Boolean(doc?.issuedAt) || ["coe_issued", "awaiting_induction", "enrolled"].includes(applicationStatus);
   const blockers = issueBlockers({ applicationStatus, registrationState, hasDocument: Boolean(doc), issued });
 
   const upload = async (file: File | undefined) => {

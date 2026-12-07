@@ -28,6 +28,7 @@ import { alertLabel, listDeferralAlerts, weekExceptionCounts, type DeferralAlert
 import { getQualification, listDeferralRequests, type DeferralRequest, type QualificationDetail } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
+import { moveKey } from "@/lib/applicationStatuses";
 // rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): the current Qualification statuses; no configurable value.
 // NO-BATCH-FINISHED (owner, 2026-12-06): only a current Qualification waits for a batch; a withdrawn or completed one shows its status, no Add to batch.
 const CURRENT_ENROLMENT = ["tentative", "active", "deferred", "suspended"];
@@ -540,7 +541,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value.
         return <Modal open title={`Change the Enrollment Form status of ${statusFor.name || statusFor.email}`} width="max-w-md" onClose={() => setStatusFor(null)}>
           <p className="mb-2 text-sm text-foreground-700">{app ? `${[app.course, app.reference].filter(Boolean).join(" · ")} is ${actions.statusLabel(app.status)}.` : ""}</p>
-          <div className="space-y-1">{app ? actions.movesFrom(app.status).map((a) => <button key={a.action} type="button" className={`${btn} block w-full text-left`}
+          {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
+          <div className="space-y-1">{app ? actions.movesFrom(app.status).map((a) => <button key={moveKey(a)} type="button" className={`${btn} block w-full text-left`}
             onClick={() => { actions.pickStatus(statusFor, a.to ?? ""); setStatusFor(null); }}>{a.to === "active" ? "Active (choose intake)" : actions.statusLabel(a.to ?? "")}</button>) : null}</div>
         </Modal>;
       })() : null}

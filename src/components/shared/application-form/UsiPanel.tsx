@@ -81,13 +81,24 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   const permitted = !!state?.consentAt;
   const isStaff = state?.role === "staff";
   const canAct = !readOnly && !!state && state.role !== "viewer";
+  // USI-FIND-FIX (owner 2026-12-07: "the panel must always say why Find can't run"): the first reason Find is off, never a silent button.
+  // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
+  const findBlocked = !svc ? (svcError ? "The USI service status could not be read. Try again later." : "Checking the USI service…")
+    : !registryOpen ? (svc.reason || (svc.testMode ? "USI checks are in test mode and this is not a TEST application." : "The USI service cannot be used for this application."))
+    : !isStaff ? "SLIT staff search the USI Registry when they review the application."
+    : !state?.canVerify ? "Only an Admin or RTO Manager can search the USI Registry (not in Switch view)."
+    : !permitted ? "Tick the student's permission above first."
+    : !state?.canLocate ? "The USI Registry cannot be searched for this application."
+    : "";
 
   const run = async <T,>(kind: typeof busy, fn: () => Promise<T>): Promise<T | null> => {
     setBusy(kind); setNote(null);
     try { await beforeCall?.(); return await fn(); }
     catch (e) {
       const err = e as UsiCallError;
-      setNote({ tone: err.code === "rate_limited" ? "warn" : "bad", text: err.message || "That could not be done.", items: Array.isArray(err.body?.missing) ? err.body.missing as string[] : undefined });
+      const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
+      // rule-policy: technical usi-find-fix 2026-12-07 owner (USI-FIND-FIX): the USI panel says why Find cannot run and lists missing fields by name; wording only, no configurable value.
+      setNote({ tone: err.code === "rate_limited" ? "warn" : "bad", text: missing?.length ? "Add these to the application first, then try again:" : err.message || "That could not be done.", items: missing });
       if (err.body?.problems && typeof err.body.problems === "object") setDocErrors(err.body.problems as Record<string, string>);
       if (Array.isArray(err.body?.errors) && err.body.errors.length) setNote({ tone: "bad", text: "The USI Registry did not create the USI.", items: (err.body.errors as { code: string; message: string }[]).map((x) => `${x.message} (USI ${x.code})`) });
       if (Array.isArray(err.body?.missing) && (err.body.missing as string[]).includes("the country of birth")) { setNeedCountry(true); if (!countries) void usiCountries().then(setCountries, () => undefined); }
@@ -204,6 +215,9 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
           <p className="font-semibold">USI checks are in test mode, results are not real.</p>
           <p className="mt-0.5">{registryOpen ? "This is a TEST application: Verify, Find and Create use the USI test environment." : "Verify, Find and Create are switched off for this application because it is not a TEST application."}</p>
         </div>
+      ) : svc && !registryOpen && isStaff ? (
+        // rule-policy: technical usi-find-fix 2026-12-07 owner (USI-FIND-FIX): the USI panel says why Find cannot run and lists missing fields by name; wording only, no configurable value.
+        <p role="status" className={`rounded-md border p-2.5 text-xs ${TONE.warn}`} data-testid="usi-service-blocked">Verify and Find are off: {svc.reason || "the USI service cannot be used for this application."}</p>
       ) : null}
 
       {forThisUsi && state?.verifiedAt && state.status !== "stale" ? (
@@ -251,9 +265,11 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
           {path === "locate" ? (
             <div className="space-y-1">
               <p className="text-xs text-foreground-600">Skyline searches the USI Registry with the student's name, date of birth, gender, town or city of birth and email from this application.</p>
-              <button type="button" className={PRIMARY} disabled={!permitted || !!busy || !state?.canLocate || !registryOpen} onClick={locate} data-testid="usi-locate">
+              <button type="button" className={PRIMARY} disabled={!!busy || !!findBlocked} onClick={locate} data-testid="usi-locate">
                 <i className={busy === "locate" ? "ri-loader-4-line animate-spin" : "ri-search-line"} aria-hidden="true" />{busy === "locate" ? "Searching…" : "Find the USI"}
               </button>
+              {/* // rule-policy: technical usi-find-fix 2026-12-07 owner (USI-FIND-FIX): the USI panel says why Find cannot run and lists missing fields by name; wording only, no configurable value. */}
+              {findBlocked ? <p className="text-xs text-amber-900" role="status" data-testid="usi-locate-blocked">{findBlocked}</p> : null}
             </div>
           ) : null}
 

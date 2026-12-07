@@ -900,18 +900,19 @@ test("status flow: Submitted → Issue offer letter → accepted → Issue CoE /
   await coe.getByTestId("coe-number").fill(`COE${tag}`);
   await coe.locator("#coe-upload").setInputFiles({ name: "CoE.pdf", mimeType: "application/pdf", buffer: PDF });
   await expect(coe.getByTestId("coe-recipient")).toContainText(agent.email);
-  await expect(coe.getByTestId("coe-enrols")).toContainText("makes the application Enrolled");
+  await expect(coe.getByTestId("coe-enrols")).toContainText("makes the application Awaiting induction");
+  await expect(coe.getByTestId("coe-missing")).toHaveCount(0);
   await coe.getByTestId("coe-confirm").click();
-  // 4. QUALIFICATION-BRIEF (owner 2026-11-27): recording the CoE / VoE makes the application Enrolled in the same step (enrolment date =
-  // the issue date); there is no separate "Mark as enrolled"; then only Withdraw is left.
-  await expect.poll(statusOf).toBe("enrolled");
-  await expect(row(name).getByTestId("status-badge")).toHaveText(wfStatusLabel("enrolled"));
+  // 4. QUALIFICATION-BRIEF (owner 2026-11-27) / AWAITING-INDUCTION (owner 2026-12-07): recording the CoE / VoE makes the application Awaiting
+  // induction in the same step (enrolment date = the issue date); there is no "Mark as enrolled"; then only Withdraw is left.
+  await expect.poll(statusOf).toBe("awaiting_induction");
+  await expect(row(name).getByTestId("status-badge")).toHaveText(wfStatusLabel("awaiting_induction"));
   expect(sql(`select kind || '|' || document_number || '|' || (issued_at is not null)::text from public.enrollment_coe_documents where application_id = '${id}'`)).toBe(`coe|COE${tag}|true`);
   expect(sql(`select (h.payload->>'enrolment_date') = d.issue_date::text from public.enrollment_application_status_history h join public.enrollment_coe_documents d on d.application_id = h.application_id
-    where h.application_id = '${id}' and h.new_status = 'enrolled'`)).toBe("t");
+    where h.application_id = '${id}' and h.new_status = 'awaiting_induction'`)).toBe("t");
   await expect(row(name).getByTestId("primary-action")).toHaveCount(0);
   await row(name).getByTestId("take-action").click();
-  expect((await page.getByTestId("take-action-menu").getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(wfMenu("enrolled").menu);
+  expect((await page.getByTestId("take-action-menu").getByRole("menuitem").allInnerTexts()).map((t) => t.trim())).toEqual(wfMenu("awaiting_induction").menu);
   await page.keyboard.press("Escape");
   await shot(page, "status-flow-enrolled");
 

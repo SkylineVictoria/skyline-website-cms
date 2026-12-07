@@ -87,6 +87,34 @@ export function getAllowedActions(workflow: Workflow, status: string, roles: rea
     .filter((x) => x.from === status && !x.automatic && (roles === null || x.roles === null || x.roles.some((role) => roles.includes(role))))
     .sort((a, b) => Number(b.primary) - Number(a.primary) || Number(a.tone === "danger") - Number(b.tone === "danger") || a.sort - b.sort || a.action.localeCompare(b.action));
 }
+/**
+ * STATUS-DIALOGS (owner 2026-12-07): the statuses only a dialog sets, and the kind of action whose dialog sets them. Picking one of
+ * them anywhere (Take action › Change status to, the Students lists) opens that dialog (Issue offer letter, Issue CoE / VoE); the
+ * status changes only when the dialog completes. The database refuses a manual move into them (check
+ * application_status_transitions_dialog_statuses and change_application_status).
+ */
+// rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): which status each dialog sets; no configurable value.
+export const STATUS_DIALOG_KIND: Readonly<Record<string, "offer_letter" | "coe">> = { offer_issued: "offer_letter", coe_issued: "coe", awaiting_induction: "coe" };
+/** The action opens a dialog (Issue offer letter or Issue CoE / VoE). */
+// rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
+export const isDialogAction = (action: StatusAction | null | undefined) => action?.kind === "offer_letter" || action?.kind === "coe";
+/**
+ * Every "Change status to" choice from `status`, in status order: each dialog status whose dialog the user may open from here (the
+ * dialog's action, `to` = the status picked) and the manual "Set to" moves to the other statuses. One list for every status picker.
+ */
+export function statusMoves(workflow: Workflow, status: string, roles: readonly string[] | null = workflow.roles): StatusAction[] {
+  const allowed = getAllowedActions(workflow, status, roles);
+  const dialogs = Object.entries(STATUS_DIALOG_KIND).flatMap(([to, kind]) => {
+    const action = allowed.find((a) => a.kind === kind);
+    return action && to !== status ? [{ ...action, to }] : [];
+  });
+  // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
+  const manual = allowed.filter((a) => a.action.startsWith("set_") && a.to && !(a.to in STATUS_DIALOG_KIND));
+  return [...dialogs, ...manual].sort((a, b) => statusInfo(workflow, a.to ?? "").sort - statusInfo(workflow, b.to ?? "").sort);
+}
+/** A stable key for one status choice (two choices may share the Issue CoE / VoE action). */
+// rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
+export const moveKey = (action: StatusAction) => `${action.action}:${action.to ?? ""}`;
 /** The reasons for moving to `status` ("Other" last). */
 export const reasonsFor = (workflow: Workflow, status: string | null) =>
   workflow.reasons.filter((r) => r.status === status).sort((a, b) => Number(a.other) - Number(b.other));

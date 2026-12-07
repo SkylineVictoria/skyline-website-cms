@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { copyApplicationDocumentsToQualifications } from "@/lib/qualification";
 import { createPortal } from "react-dom";
 import ActionDrawer from "./ActionDrawer";
+import OfferLetterDrawer, { type OfferApplication } from "./OfferLetterDrawer";
 import SegmentedControl from "@/components/shared/application-form/SegmentedControl";
 import { DocumentRow, Dropzone, RowAction } from "@/components/shared/application-form/DocumentUpload";
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import { reasonsFor, statusInfo, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { letterValues, toBase64 } from "@/lib/offerLetters";
-import { changeApplicationStatus, issueCoeVoe, offerLetterRecipient, type OfferRecipient } from "@/pages/agency/lib/portalApplications";
+import { changeApplicationStatus, issueCoeVoe, issueCoeVoeCheck, offerLetterRecipient, type CoeIssueCheck, type OfferRecipient } from "@/pages/agency/lib/portalApplications";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { ruleNumber } from "@/lib/businessRules";
@@ -163,7 +166,9 @@ export function EnrolDialog({ application, action, onClose, onDone }: { applicat
 
 /**
  * Issue CoE / VoE (right-side drawer): CoE or VoE, its number, the issue date, the PDF, an optional note and who is told; Confirm stores
- * the document and moves the application to CoE / VoE issued (issue_coe_voe; the registration must be verified, as before).
+ * the document and moves the application to CoE / VoE issued and on to Awaiting induction (issue_coe_voe). COE-RECORDS-REGISTRATION
+ * (owner 2026-12-07): what is still missing is listed before Issue is pressed (issue_coe_voe_check), each with a link that opens the
+ * record in a drawer over this one; with no verified registration the issue records it (the number and the PDF are its evidence).
  */
 export function CoeVoeDrawer({ application, action, onClose, onDone }: { application: DialogApplication; action: StatusAction; onClose: () => void; onDone: (result: StatusResult) => void }) {
   const [kind, setKind] = useState<"coe" | "voe">("coe");
@@ -177,6 +182,19 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
   const [error, setError] = useState("");
   const cc = useCcDefault(application.id);
   const [ccOn, setCcOn] = useState(true);
+  const [check, setCheck] = useState<CoeIssueCheck | null>(null);
+  const [checkError, setCheckError] = useState("");
+  const { pathname } = useLocation();
+  const recordPath = `${pathname.startsWith("/agency") ? "/agency" : "/admin"}/applications/${application.id}`;
+  const loadCheck = useCallback(() => {
+    void issueCoeVoeCheck(application.id).then((c) => { setCheck(c); setCheckError(""); },
+      (e: Error) => { setCheck(null); setCheckError(e.message || "What the CoE / VoE still needs could not be read."); });
+  }, [application.id]);
+  useEffect(() => { loadCheck(); }, [loadCheck]);
+  // COE-DOMESTIC-GUARD (owner 2026-12-07): a domestic student (citizen / NZ / PR) gets a VoE, never a CoE.
+  useEffect(() => { if (check?.domestic) setKind("voe"); }, [check?.domestic]);
+  // A record opened from the list below and closed again: read what is still missing again.
+  useRecordDrawerClosed(loadCheck);
   useEffect(() => { void offerLetterRecipient(application.id).then(setRecipient, () => setRecipient(null)); }, [application.id]);
   const pick = (files: FileList | null) => {
     const picked = files?.[0];
@@ -186,7 +204,10 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
     if (picked.size > coeMaxMib() * 1024 * 1024) { setError(`The PDF must be ${coeMaxMib()} MB or smaller.`); return; }
     setFile(picked);
   };
-  const ready = Boolean(number.trim() && issueDate && file) && !busy;
+  const missing = check ? check.items.filter((i) => !i.ok) : [];
+  const numberBad = Boolean(check?.numberPattern && number.trim() && !new RegExp(check.numberPattern).test(number.trim().toUpperCase()));
+  const coeRefused = Boolean(check?.domestic && kind === "coe");
+  const ready = Boolean(number.trim() && issueDate && file && check?.ready) && !numberBad && !coeRefused && !busy;
   const confirm = async () => {
     if (!ready || !file) return;
     setBusy(true); setError("");
@@ -194,10 +215,10 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
       const result = await issueCoeVoe({ applicationId: application.id, kind, number: number.trim(), issueDate, fileName: file.name.replace(/[^A-Za-z0-9 ._()-]+/g, " ").trim() || "CoE.pdf",
         contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())), note: note.trim(), notify });
       if (ccOn && notify) await sendCc(application.id, "coe_voe_issued", cc);
-      // QUALIFICATION-BRIEF (owner 2026-11-27): recording the CoE / VoE makes the application Enrolled and creates its Qualification:
-      // the application's files are copied onto it here, as "Mark as enrolled" did
+      // QUALIFICATION-BRIEF (owner 2026-11-27) / AWAITING-INDUCTION (owner 2026-12-07): recording the CoE / VoE makes the application
+      // Awaiting induction and creates its Qualification: the application's files are copied onto it here
       // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
-      if (result.status === "enrolled") await copyApplicationDocumentsToQualifications(application.id).catch(() => undefined);
+      if (result.status === "awaiting_induction" || result.status === "enrolled") await copyApplicationDocumentsToQualifications(application.id).catch(() => undefined);
       onDone({ status: result.status ?? action.to ?? "", label: result.label ?? action.label });
     } catch (e) { setError(e instanceof Error ? e.message : "The CoE / VoE could not be issued."); setBusy(false); }
   };
@@ -211,13 +232,29 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
         </button></>}>
       <div className="space-y-4">
         {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
-        <p className="rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-700" data-testid="coe-enrols">Recording the {kind === "coe" ? "CoE" : "VoE"} makes the application Enrolled and creates the student&apos;s Qualification, placed in its intake (when that is not possible, a &ldquo;Place student manually&rdquo; task is raised).</p>
+        <p className="rounded-lg bg-background-100 px-3 py-2 text-xs text-foreground-700" data-testid="coe-enrols">Recording the {kind === "coe" ? "CoE" : "VoE"} makes the application Awaiting induction and creates the student&apos;s Qualification, placed in its intake (when that is not possible, a &ldquo;Place student manually&rdquo; task is raised). The application becomes Active when the Qualification starts.</p>
+        {checkError ? <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert" data-testid="coe-check-error">{checkError}</p> : null}
+        {!check && !checkError ? <p className="text-xs text-foreground-500" data-testid="coe-check-loading">Checking what the {kind === "coe" ? "CoE" : "VoE"} needs…</p> : null}
+        {missing.length ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5" data-testid="coe-missing">
+            <p className="text-sm font-medium text-amber-900">Before the {kind === "coe" ? "CoE" : "VoE"} can be issued:</p>
+            <ul className="mt-1 space-y-1 text-sm text-amber-900">{missing.map((i) => (
+              <li key={i.key} data-testid={`coe-missing-${i.key}`}><i className="ri-error-warning-line mr-1" aria-hidden="true" />{i.detail}
+                {i.key !== "issued" ? <> &middot; <Link to={recordPath} className="font-medium text-primary-700 underline">Open the application</Link></> : null}</li>))}</ul>
+          </div>
+        ) : null}
+        {check ? <p className="text-xs text-foreground-600" data-testid="coe-registration">{check.registrationNote}</p> : null}
+        {check?.domestic ? <p className={`rounded-lg px-3 py-2 text-sm ${coeRefused ? "bg-red-50 text-red-700" : "bg-background-100 text-foreground-700"}`} role={coeRefused ? "alert" : undefined} data-testid="coe-domestic">
+          A CoE is only for international students: this student is recorded as {check.residencyNote || "domestic"} (from the passport). Issue a VoE instead.</p> : null}
         <SegmentedControl<"coe" | "voe"> label="Document" value={kind} onChange={setKind} testId="coe-kind"
           options={[{ value: "coe", label: "CoE", icon: "ri-award-line" }, { value: "voe", label: "VoE", icon: "ri-file-shield-2-line" }]} />
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="coe-number" className={`${FORM_LABEL} mb-1 block`}>{kind === "coe" ? "CoE" : "VoE"} number <span className="text-red-600" aria-hidden="true">*</span></label>
-            <input id="coe-number" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} data-testid="coe-number" className={INPUT} />
+            {/* // rule-policy: technical coe-records-registration 2026-12-07 owner (COE-RECORDS-REGISTRATION): the CoE number format the registration stores and the pre-check; no configurable value. */}
+            <input id="coe-number" value={number} maxLength={40} onChange={(e) => setNumber(e.target.value)} data-testid="coe-number" className={INPUT}
+              aria-invalid={numberBad} aria-describedby={numberBad ? "coe-number-error" : undefined} />
+            {numberBad ? <p id="coe-number-error" className="mt-1 text-xs text-red-700" data-testid="coe-number-error">Use 6-20 letters, digits or hyphens (it becomes the registration&apos;s CoE number).</p> : null}
           </div>
           <div>
             <label htmlFor="coe-date" className={`${FORM_LABEL} mb-1 block`}>Issue date <span className="text-red-600" aria-hidden="true">*</span></label>
@@ -241,4 +278,20 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
       </div>
     </ActionDrawer>
   );
+}
+
+/**
+ * STATUS-DIALOGS (owner 2026-12-07): the dialog of a status that only a dialog sets (applicationStatuses STATUS_DIALOG_KIND), for the
+ * pickers outside Take action (the Students lists): Issue offer letter or Issue CoE / VoE, the same drawers Take action opens. The status
+ * changes only when the drawer completes; closing it leaves the status as it was.
+ */
+export function StatusActionDialog({ application, action, onClose, onDone }: { application: OfferApplication; action: StatusAction; onClose: () => void; onDone: (result: StatusResult) => void }) {
+  const workflow = useApplicationStatuses();
+  if (action.kind === "offer_letter") {
+    return <OfferLetterDrawer application={application} onClose={onClose}
+      // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
+      onSent={() => onDone({ status: "offer_issued", label: statusInfo(workflow, "offer_issued").label })} />;
+  }
+  if (action.kind === "coe") return <CoeVoeDrawer application={application} action={action} onClose={onClose} onDone={onDone} />;
+  return null;
 }

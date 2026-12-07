@@ -3,7 +3,7 @@
  * All references resolve through existing authoritative APIs.
  */
 // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own.
-export type LmsArea = "resource-calendar" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "hours-delivered" | "reschedule"
+export type LmsArea = "resource-calendar" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "avetmiss-reports" | "hours-delivered" | "reschedule"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -49,6 +49,9 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "completion", label: "Completion", route: "/admin/lms/completion", icon: "ri-award-line", dependencies: ["course", "intake"] },
   // UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02): every unit's AVETMISS status and NAT problems.
   { id: "avetmiss-units", label: "AVETMISS units", route: "/admin/lms/avetmiss-units", icon: "ri-file-shield-2-line", dependencies: [] },
+  // AVETMISS-REPORTS (owner 2026-12-06): the NAT files for a collection year, their checks and downloads.
+  // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): the AVETMISS reports page; fixed, no configurable value.
+  { id: "avetmiss-reports", label: "AVETMISS reports", route: "/admin/lms/avetmiss-reports", icon: "ri-government-line", dependencies: [] },
   // CLASS-DELIVERY (owner 2026-12-02): hours SLIT delivered per batch and unit against the units' RTO hours (automatic; classes only rescheduled).
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   { id: "hours-delivered", label: "Hours delivered", route: "/admin/lms/hours-delivered", icon: "ri-timer-line", dependencies: [] },
@@ -144,6 +147,8 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/results", label: "Results" },
   ] },
   { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion", links: [
+    // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): menu link to AVETMISS reports; fixed, no configurable value.
+    { route: "/admin/lms/avetmiss-reports", label: "AVETMISS reports" },
     { route: "/admin/lms/avetmiss-units", label: "AVETMISS units" },
     { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
     // BOOKINGS-IN-REPORTS (owner, 2026-12-01): Bookings (room and trainer availability, meetings) sits under Reports.

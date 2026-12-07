@@ -21,7 +21,6 @@ import PunchCard from "./components/PunchCard";
 import MyHoursSummary from "./components/MyHoursSummary";
 import MyLeave from "./components/MyLeave";
 import HolidaysList from "./components/HolidaysList";
-import OptionalHolidays from "./components/OptionalHolidays";
 import StaffHomePage from "./StaffHomePage";
 
 /**
@@ -203,7 +202,8 @@ export function StaffLeavePage() {
       <StaffPageTitle title="Leave & holidays" />
       <Section title="Leave"><MyLeave /></Section>
       <Section title="Public holidays (Victoria)"><HolidaysList /></Section>
-      <Section title="Optional holidays"><OptionalHolidays /></Section>
+      {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
+      {/* LEAVE-AU (owner 2026-12-06): optional holidays (Diwali, Eid ...) are not used in Australia; hidden, data kept. */}
     </div>
   );
 }

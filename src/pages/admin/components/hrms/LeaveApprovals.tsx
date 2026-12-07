@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, Field, Modal, Select, TextArea } from "@/pages/admin/components/ui";
-import { cancelLeave, decideLeave, listLeave, type LeaveRequest, type LeaveStatus } from "@/lib/hrmsApi";
+import { cancelLeave, decideLeave, leaveEvidenceUrl, listLeave, type LeaveRequest, type LeaveStatus } from "@/lib/hrmsApi";
 import { LEAVE_STATUS_LABEL, fmtDate, fmtDateTime, hoursLabel } from "@/lib/hrTime";
 import { supabase } from "@/pages/admin/lib/supabase";
 import LeaveClassMoves, { type LeaveClass, type LeaveClassMove } from "@/components/timetable/LeaveClassMoves";
@@ -81,7 +81,7 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
                   <td className="px-3 py-2">{r.leaveTypeName}{r.isPaid ? "" : <span className="block text-xs text-foreground-500">unpaid</span>}</td>
                   <td className="px-3 py-2">{fmtDate(r.startDate)}{r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""}<span className="block text-xs text-foreground-500">{r.days.length} day{r.days.length === 1 ? "" : "s"} · requested {fmtDateTime(r.createdAt)}</span></td>
                   <td className="px-3 py-2 text-right">{hoursLabel(r.hours)}</td>
-                  <td className="px-3 py-2 text-foreground-700">{r.note}{r.decisionNote ? <span className="block text-xs text-foreground-500">Decision: {r.decisionNote}</span> : null}</td>
+                  <td className="px-3 py-2 text-foreground-700">{r.note}{r.evidencePath ? <button type="button" className="block text-xs text-primary-700 underline" onClick={() => void leaveEvidenceUrl(r.evidencePath as string).then((u) => window.open(u, "_blank", "noopener")).catch(() => undefined)} data-testid={`leave-evidence-${r.id}`}><i className="ri-attachment-2" /> Evidence</button> : null}{r.decisionNote ? <span className="block text-xs text-foreground-500">Decision: {r.decisionNote}</span> : null}</td>
                   <td className="px-3 py-2"><LeaveStatusBadge status={r.status} /></td>
                   <td className="px-3 py-2">
                     <span className="flex flex-wrap gap-1">

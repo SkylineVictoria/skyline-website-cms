@@ -10,6 +10,7 @@ import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
 import LmsResultsPage from "./LmsResultsPage";
 import AvetmissUnitsReportPage from "./AvetmissUnitsReportPage";
+import AvetmissReportsPage from "./AvetmissReportsPage";
 import HoursDeliveredPage from "./HoursDeliveredPage";
 import RescheduleClassesPage from "./RescheduleClassesPage";
 import ResourceCalendarPage from "./ResourceCalendarPage";
@@ -155,6 +156,7 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "completion") return <LmsCompletionPage />;
   if (area === "results") return <LmsResultsPage />;
   if (area === "avetmiss-units") return <AvetmissUnitsReportPage />;
+  if (area === "avetmiss-reports") return <AvetmissReportsPage />;
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   if (area === "hours-delivered") return <HoursDeliveredPage />;
   if (area === "reschedule") return <RescheduleClassesPage />;

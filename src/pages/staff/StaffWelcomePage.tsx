@@ -185,7 +185,7 @@ function InviteWelcome() {
         {phase === "done" && (
           <>
             <h1 className="font-heading text-2xl font-bold text-foreground-950">You are all set</h1>
-            <p className="mt-2 text-sm text-foreground-600">Your staff account is active. Taking you to the Staff Portal…</p>
+            <p className="mt-2 text-sm text-foreground-600">Your staff account is active. Taking you to your portal…</p>
           </>
         )}
         <p className="mt-6 text-center text-xs"><Link to="/login" className="font-medium text-primary-700">Sign in</Link></p>

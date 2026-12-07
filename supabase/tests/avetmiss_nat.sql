@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(23);
+select plan(31);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -59,5 +59,56 @@ select ok(pg_temp.probs(pg_temp.with120('actual_end', to_jsonb((public.course_in
 select ok((select count(*) from public.avetmiss_codes where code_set = 'outcome' and code in ('0', '42', '61') and is_active) = 3
   and (select not is_active from public.avetmiss_codes where code_set = 'outcome' and code = '90'), 'outcome list: 61, not-reported 0 / 42, deprecated 90');
 select ok(position('not in (''0'', ''42'')' in pg_get_functiondef('public.avetmiss_nat_build(date,date)'::regprocedure)) > 0, 'NAT00120 leaves out units with a not-reported status (0, 42)');
+
+-- NAT-TEST-EXCLUDE (owner 2026-12-07): TEST enrolments are never reported, by explicit flags only (the enrolment's application is TEST,
+-- or, with no application linked, the student is TEST); a real student is unchanged; a student with TEST and real applications keeps the
+-- real enrolments and is flagged. Fixture rows are written with triggers off (replica), then the flags and the build run normally.
+set local session_replication_role = replica;
+insert into public.agencies(id, code) values ('7e000000-0000-0000-0000-000000000001', 'ZZNAT');
+insert into public.cms_courses(id, slug, code, name) values ('zz-nat-c', 'zz-nat-c', 'ZZNAT1', 'ZZ NAT course');
+insert into public.cms_course_units(id, course_id, code, name) values ('zz-nat-u', 'zz-nat-c', 'ZZNATU1', 'ZZ NAT unit');
+insert into public.course_intakes(id, course_id, start_date) values ('7a000000-0000-0000-0000-000000000001', 'zz-nat-c', '2026-01-05'),
+  ('7a000000-0000-0000-0000-000000000002', 'zz-nat-c', '2026-01-05');
+insert into public.enrollment_students(id, agency_id, student_number, full_name) values
+  ('7b000000-0000-0000-0000-00000000000a', '7e000000-0000-0000-0000-000000000001', 'ZZNATT1', 'ZZ Test'),
+  ('7b000000-0000-0000-0000-00000000000b', '7e000000-0000-0000-0000-000000000001', 'ZZNATR1', 'ZZ Real'),
+  ('7b000000-0000-0000-0000-00000000000c', '7e000000-0000-0000-0000-000000000001', 'ZZNATM1', 'ZZ Mixed');
+insert into public.enrollment_applications(id, agency_id, student_id, status, is_test) values
+  ('7c000000-0000-0000-0000-00000000000a', '7e000000-0000-0000-0000-000000000001', '7b000000-0000-0000-0000-00000000000a', 'awaiting_induction', true),
+  ('7c000000-0000-0000-0000-00000000000b', '7e000000-0000-0000-0000-000000000001', '7b000000-0000-0000-0000-00000000000b', 'awaiting_induction', false),
+  ('7c000000-0000-0000-0000-0000000000c1', '7e000000-0000-0000-0000-000000000001', '7b000000-0000-0000-0000-00000000000c', 'awaiting_induction', false),
+  ('7c000000-0000-0000-0000-0000000000c2', '7e000000-0000-0000-0000-000000000001', '7b000000-0000-0000-0000-00000000000c', 'awaiting_induction', true);
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, application_id, status, enrolment_type) values
+  ('7d000000-0000-0000-0000-00000000000a', '7a000000-0000-0000-0000-000000000001', '7b000000-0000-0000-0000-00000000000a', 'zz-nat-c', '7c000000-0000-0000-0000-00000000000a', 'active', 'CoE'),
+  ('7d000000-0000-0000-0000-00000000000b', '7a000000-0000-0000-0000-000000000001', '7b000000-0000-0000-0000-00000000000b', 'zz-nat-c', '7c000000-0000-0000-0000-00000000000b', 'active', 'CoE'),
+  ('7d000000-0000-0000-0000-0000000000c1', '7a000000-0000-0000-0000-000000000001', '7b000000-0000-0000-0000-00000000000c', 'zz-nat-c', '7c000000-0000-0000-0000-0000000000c1', 'active', 'CoE'),
+  ('7d000000-0000-0000-0000-0000000000c2', '7a000000-0000-0000-0000-000000000002', '7b000000-0000-0000-0000-00000000000c', 'zz-nat-c', '7c000000-0000-0000-0000-0000000000c2', 'active', 'CoE');
+insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, qualification_id, assigned_start_date, assigned_end_date) values
+  ('7a000000-0000-0000-0000-000000000001', 'zz-nat-u', '7b000000-0000-0000-0000-00000000000a', 'zz-nat-c', '7d000000-0000-0000-0000-00000000000a', '2026-03-02', '2026-03-27'),
+  ('7a000000-0000-0000-0000-000000000002', 'zz-nat-u', '7b000000-0000-0000-0000-00000000000a', 'zz-nat-c', null, '2026-03-02', '2026-03-27'),
+  ('7a000000-0000-0000-0000-000000000001', 'zz-nat-u', '7b000000-0000-0000-0000-00000000000b', 'zz-nat-c', '7d000000-0000-0000-0000-00000000000b', '2026-03-02', '2026-03-27'),
+  ('7a000000-0000-0000-0000-000000000001', 'zz-nat-u', '7b000000-0000-0000-0000-00000000000c', 'zz-nat-c', '7d000000-0000-0000-0000-0000000000c1', '2026-03-02', '2026-03-27'),
+  ('7a000000-0000-0000-0000-000000000002', 'zz-nat-u', '7b000000-0000-0000-0000-00000000000c', 'zz-nat-c', '7d000000-0000-0000-0000-0000000000c2', '2026-03-02', '2026-03-27');
+set local session_replication_role = origin;
+select public.student_test_sync(id) from public.enrollment_students where student_number in ('ZZNATT1', 'ZZNATR1', 'ZZNATM1');
+create temp table zz_nat as select public.avetmiss_nat_build('2026-01-01', '2026-12-31') j;
+create function pg_temp.nat_rows(f text, c text) returns integer language sql as $$
+  select count(*)::int from zz_nat, jsonb_array_elements(zz_nat.j -> f) x where x->>'client_id' = c $$;
+select is((select is_test from public.enrollment_students where student_number = 'ZZNATT1') || '/' || (select is_test from public.enrollment_students where student_number = 'ZZNATM1'),
+  'true/false', 'the student flag follows the applications: all TEST -> TEST; TEST and real -> not TEST');
+select is(pg_temp.nat_rows('NAT00080', 'ZZNATT1') + pg_temp.nat_rows('NAT00085', 'ZZNATT1') + pg_temp.nat_rows('NAT00120', 'ZZNATT1'), 0,
+  'a TEST student is in no NAT file (enrolment of a TEST application, and a unit row without an application through the student flag)');
+select is(pg_temp.nat_rows('NAT00080', 'ZZNATR1') || '/' || pg_temp.nat_rows('NAT00120', 'ZZNATR1'), '1/1', 'a real student is reported unchanged (client and activity)');
+select is(pg_temp.nat_rows('NAT00080', 'ZZNATM1') || '/' || pg_temp.nat_rows('NAT00120', 'ZZNATM1'), '1/1',
+  'a student with TEST and real applications keeps the real enrolment''s activity only');
+select ok(pg_temp.probs((select j from zz_nat)) like '%NAT00080: client has both TEST and real applications%', 'avetmiss_nat_problems flags the mixed student');
+select ok(not exists (select 1 from public.avetmiss_nat_problems((select j from zz_nat)) p where p.record_key in ('ZZNATT1', 'ZZNATR1') and p.problem like '%TEST and real%'),
+  'neither the TEST nor the real student is flagged as mixed');
+select throws_ok($$update public.enrollment_students set is_test = false where student_number = 'ZZNATT1'$$, '42501', null,
+  'only an Admin or RTO Manager changes the TEST flag');
+select set_config('student.test_sync', 'on', true);
+select throws_ok($$update public.enrollment_students set is_test = true where student_number = 'ZZNATM1'$$,
+  '23514', 'This student has a real (not TEST) application, so they cannot be marked TEST.', 'a student with a real application is never marked TEST');
+select set_config('student.test_sync', '', true);
 select * from finish();
 rollback;

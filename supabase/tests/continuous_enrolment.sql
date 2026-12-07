@@ -7,6 +7,15 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run on the hosted project.'; end if; end $hosted_guard$;
 create temp table ce_results (n serial, scenario text, name text, ok boolean, detail text);
 create function pg_temp.chk(p_scn text, p_name text, p_ok boolean, p_detail text default null) returns void language sql as $$ insert into ce_results(scenario, name, ok, detail) values (p_scn, p_name, coalesce(p_ok, false), p_detail) $$;
+-- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
+-- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
+create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
+  insert into public.application_usi(application_id, usi, status, environment)
+  select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
+   where s.id = new.student_id and nullif(btrim(s.details->>'usi_number'), '') is not null
+  on conflict (application_id) do nothing;
+  return null; end $fx$;
+create trigger zz_fx_usi_valid after insert on public.enrollment_applications for each row execute function pg_temp.fx_usi_valid();
 
 create function pg_temp.mk_student(p_agency uuid, p_name text) returns uuid language plpgsql as $$
 declare v uuid;
@@ -434,6 +443,9 @@ begin
   perform set_config('rto.carry_over_planning', 'on', true);
   ev := (res->>'enrolmentId')::uuid;
   perform pg_temp.chk('intake-enrol', 'enrolled and placed: home in the Regular batch', (select home_cohort_id from public.intake_enrolments where id = ev) = rv, res::text);
+  -- ENROL-LINKS-APPLICATION (owner 2026-12-07): the Qualification stores the application it comes from
+  perform pg_temp.chk('intake-enrol', 'the Qualification stores the student''s application for the course',
+   (select application_id from public.intake_enrolments where id = ev) = (select a.id from public.enrollment_applications a where a.student_id = sv), res::text);
   perform pg_temp.chk('intake-enrol', 'the prerequisite unit is placed from the chosen PreReq start',
    (select string_agg(u.start_date::text, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active' and a.unit_id = bp) = (base + 45)::text,
    (select string_agg(a.unit_id || '@' || u.start_date, ',') from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = ev and a.allocation_status = 'active'));
@@ -990,9 +1002,16 @@ begin
     r->>'assessment' = 'Competent · office use done' and (r->>'deliveredDays')::int = 1 and (r->>'deliveredHours')::numeric = 4 and r->>'avetmiss' = '20' and r->>'avetmissLabel' is not null, r::text);
    -- UNIT-STATUS-CODES (owner 2026-12-02): N.R. (0) / W-INF (42) are kept but not reported: left out of NAT00120, no activity details needed
    select count(*) into n from jsonb_array_elements(public.avetmiss_nat_build(v_today - 60, v_today + 60)->'NAT00120') x where x->>'subject_id' = 'ZZBQ';
-   update public.lms_unit_students set outcome_code = '0', actual_end_date = null where student_id = sd and unit_id = bq;
+   -- QUALIFICATION-CANCEL-OUTCOMES (owner 2026-12-07): a new N.R. (0) is refused; W-INF (42) is still kept but not reported
+   begin
+    update public.lms_unit_students set outcome_code = '0', actual_end_date = null where student_id = sd and unit_id = bq;
+    perform pg_temp.chk('catch-up-delivery', 'a new outcome 0 (not reported) is refused', false, 'accepted');
+   exception when check_violation then
+    perform pg_temp.chk('catch-up-delivery', 'a new outcome 0 (not reported) is refused', true);
+   end;
+   update public.lms_unit_students set outcome_code = '42', actual_end_date = null where student_id = sd and unit_id = bq;
    select count(*) into n2 from jsonb_array_elements(public.avetmiss_nat_build(v_today - 60, v_today + 60)->'NAT00120') x where x->>'subject_id' = 'ZZBQ';
-   perform pg_temp.chk('catch-up-delivery', 'a unit set to N.R. (0) is kept but left out of the NAT unit file', n2 = n - 1 and n >= 1, n::text || ' -> ' || n2::text);
+   perform pg_temp.chk('catch-up-delivery', 'a unit set to W-INF (42) is kept but left out of the NAT unit file', n2 = n - 1 and n >= 1, n::text || ' -> ' || n2::text);
    -- UNIT-STATUS-AUTO (owner 2026-12-02): the unit status follows delivery and the enrolment; a hand-set status is left alone
    declare s2 uuid; e2x uuid; v_t jsonb; ub uuid; begin
     update public.unit_delivery_settings set active_from = now() - interval '30 days';
@@ -1016,9 +1035,9 @@ begin
     perform set_config('qualification.effective_on', to_char(v_today, 'YYYY-MM-DD'), true);
     update public.intake_enrolments set status = 'withdrawn', withdrawn_on = v_today where id = e2x;
     perform set_config('qualification.system', '', true);
-    perform pg_temp.chk('unit-status-auto', 'Cancelled: a started unit becomes W (40) ending on the cancellation date; an unstarted one N.R. (0)',
+    perform pg_temp.chk('unit-status-auto', 'Cancelled: every unfinished unit becomes W (40) ending on the cancellation date, started or not (QUALIFICATION-CANCEL-OUTCOMES, never 0)',
      (select outcome_code || '|' || actual_end_date::text from public.lms_unit_students where student_id = s2 and unit_id = bq) = '40|' || v_today::text
-     and (select outcome_code from public.lms_unit_students where student_id = s2 and unit_id = 'zz-ce-bz') = '0',
+     and (select outcome_code || '|' || actual_end_date::text from public.lms_unit_students where student_id = s2 and unit_id = 'zz-ce-bz') = '40|' || v_today::text,
      (select string_agg(unit_id || '=' || coalesce(outcome_code, '-'), ',') from public.lms_unit_students where student_id = s2));
     perform pg_temp.chk('unit-status-auto', 'every automatic change is logged (source auto)',
      (select count(*) from public.unit_status_changes where student_id = s2 and source = 'auto') >= 3);

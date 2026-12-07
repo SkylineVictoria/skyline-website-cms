@@ -20,7 +20,8 @@ import { mergeEnrolmentRows, TASK_FILTERS, type Row as EnrolmentRow } from "@/pa
 import { canInvite, draftsOnly, mainApplication, studentDisabled, useStudentActions } from "./useStudentActions";
 import StudentPanel from "@/pages/admin/students/StudentPanel";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
-import { NewCatchUpDialog, ReturnWizard } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
+import { ReturnWizard } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
+import CatchUpDaysDialog from "@/pages/admin/lms/CatchUpDaysDialog";
 import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { ChangeStatusDialog, DeferralDialog } from "@/pages/admin/components/QualificationRecord";
 import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
@@ -131,8 +132,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const [catchUpDue, setCatchUpDue] = useState<Map<string, { unitId: string; code: string; name: string; batch: string | null }[]>>(new Map());
   // CATCH-UP-POPUP (owner, 2026-12-07: "it should open a popup to assign the catch-up batch"): the catch-up popup opens right over the list.
   // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
-  const [catchUpFor, setCatchUpFor] = useState<{ enrolmentId: string; groupId: string; units: { unitId: string; code: string; name: string }[] } | null>(null);
-  const openCatchUp = async (enrolmentId: string, due: { unitId: string; code: string; name: string }[]) => {
+  const [catchUpFor, setCatchUpFor] = useState<{ enrolmentId: string; groupId: string; studentId: string; coe: boolean; units: { unitId: string; code: string; name: string }[] } | null>(null);
+  const openCatchUp = async (enrolmentId: string, studentId: string, coe: boolean, due: { unitId: string; code: string; name: string }[]) => {
     const { data, error: failure } = await supabase.rpc("enrolment_full_calendar", { p_enrolment: enrolmentId });
     if (failure) { push(failure.message, "error"); return; }
     const cal = data as { intake?: { id: string } | null; units?: { unitId: string; state: string; batchType?: string | null }[] } | null;
@@ -140,7 +141,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     const open = new Set((cal.units ?? []).filter((u) => u.state !== "finished" && u.batchType !== "catch_up").map((u) => u.unitId));
     const units = due.filter((u) => open.has(u.unitId));
     if (!units.length) { push("Every unit missed during the deferral is already finished or in a catch-up batch.", "error"); return; }
-    setCatchUpFor({ enrolmentId, groupId: cal.intake.id, units });
+    setCatchUpFor({ enrolmentId, groupId: cal.intake.id, studentId, coe, units });
   };
   const [returnOn, setReturnOn] = useState<string | null>(null);
   const [exCounts, setExCounts] = useState<Record<string, number>>({});
@@ -466,7 +467,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     if (!e || !["tentative", "active"].includes(e.status ?? "")) return null;
                     const inCatchUp = new Set((place?.batches ?? []).filter((b) => b.type === "catch_up").map((b) => b.name));
                     const todo = (catchUpDue.get(e.id) ?? []).filter((u) => !u.batch || !inCatchUp.has(u.batch));
-                    return todo.length ? <button type="button" data-testid="students-assign-catch-up" onClick={(ev) => { ev.stopPropagation(); void openCatchUp(e.id, todo); }}
+                    return todo.length ? <button type="button" data-testid="students-assign-catch-up" onClick={(ev) => { ev.stopPropagation(); void openCatchUp(e.id, e.studentId, e.type === "CoE", todo); }}
                       title={`Missed during the deferral: ${todo.map((u) => u.code).join(", ")}`}
                       className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"><i className="ri-calendar-schedule-line" aria-hidden="true" />Assign catch-up batch ({todo.length} unit{todo.length === 1 ? "" : "s"})</button> : null;
                   })()}</td>
@@ -605,8 +606,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         prev={panelAt > 0 ? panelOrder[panelAt - 1] : null} next={panelAt >= 0 && panelAt < panelOrder.length - 1 ? panelOrder[panelAt + 1] : null}
         onPick={(sid) => openStudent(sid)} onClose={closeStudent} /> : null}
       {/* // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value. */}
-      {catchUpFor ? <NewCatchUpDialog enrolmentId={catchUpFor.enrolmentId} groupId={catchUpFor.groupId} units={catchUpFor.units} initial={catchUpFor.units.map((u) => u.unitId)}
-        single={catchUpFor.units.length === 1} onClose={() => setCatchUpFor(null)} onDone={(msg) => { setCatchUpFor(null); push(msg, "success"); setReload((n) => n + 1); }} /> : null}
+      {catchUpFor ? <CatchUpDaysDialog enrolmentId={catchUpFor.enrolmentId} groupId={catchUpFor.groupId} studentId={catchUpFor.studentId} coe={catchUpFor.coe} units={catchUpFor.units}
+        onClose={() => setCatchUpFor(null)} onDone={(msg) => { setCatchUpFor(null); push(msg, "success"); setReload((n) => n + 1); }} /> : null}
       {alertFor ? <DeferralAlertDialog alert={alertFor} onClose={() => setAlertFor(null)} onDone={(msg) => { setAlertFor(null); push(msg, "success"); setReload((n) => n + 1); }}
         onResume={(on) => { const row = (enrolments ?? []).find((x) => x.id === alertFor.enrolmentId) ?? null; setAlertFor(null); setReturnOn(on); setRejoinFor(row); }} /> : null}
       {deferring ? <DeferralDialog q={deferring.q} decision={deferring.decision} onClose={() => setDeferring(null)} onDone={(msg) => { setDeferring(null); push(msg); setReload((n) => n + 1); }} /> : null}

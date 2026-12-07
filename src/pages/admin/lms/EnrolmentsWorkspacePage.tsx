@@ -27,6 +27,7 @@ export type { Row } from "@/pages/admin/lms/enrolmentRows";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
 import CatchUpDaysPlanner, { type CatchUpDay, type WeekException } from "@/pages/admin/lms/CatchUpDaysPlanner";
+import CatchUpDaysDialog from "@/pages/admin/lms/CatchUpDaysDialog";
 import { toMin, useWeekAvailability, weekHours, weekProblems, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import { ruleNumber } from "@/lib/businessRules";
 import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
@@ -1062,7 +1063,7 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       </div>
       {/* // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value. */}
       {!ro && cal.intake && remaining.some((u) => cuEligible(u.unitId)) ? <button type="button" onClick={() => setNewCatchUp(true)} className="ml-auto rounded-md border border-primary-300 bg-white px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-50">
-        <i className="ri-add-line" aria-hidden="true" /> New catch-up batch…</button> : null}
+        <i className="ri-add-line" aria-hidden="true" /> Catch-up for the missed hours…</button> : null}
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
       {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
@@ -1189,10 +1190,11 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         })()}
       </div> : <p className="px-3 py-2 text-xs text-foreground-600">No class of a remaining unit falls in the pause.</p>}
     </div> : null}
-    {consolidating && cal.intake && missed ? <NewCatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} initial={consolidating}
+    {/* // rule-policy: technical catch-up-one-screen 2026-12-07 owner (CATCH-UP-ONE-SCREEN): catch-up classes booked day by day by the Admin; no configurable value. */}
+    {consolidating && cal.intake && missed && studentId ? <CatchUpDaysDialog enrolmentId={enrolmentId} groupId={cal.intake.id} studentId={studentId} coe={cal.calendar === "coe"}
       units={missed.units.filter((m) => consolidating.includes(m.unitId)).map((m) => ({ unitId: m.unitId, code: m.code, name: m.name }))}
       onClose={() => setConsolidating(null)} onDone={(msg) => { setConsolidating(null); onChanged(msg); }} /> : null}
-    {(newCatchUp || ncPick) && cal.intake ? <NewCatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} initial={ncPick ?? undefined} single={ncSingle}
+    {(newCatchUp || ncPick) && cal.intake && studentId ? <CatchUpDaysDialog enrolmentId={enrolmentId} groupId={cal.intake.id} studentId={studentId} coe={cal.calendar === "coe"}
       // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value.
       units={remaining.filter((u) => (u.batchType !== "catch_up" || ncPick?.includes(u.unitId)) && cuEligible(u.unitId)).map((u) => ({ unitId: u.unitId, code: u.code, name: u.name }))}
       onClose={() => { setNewCatchUp(false); setNcPick(null); setNcSingle(false); }} onDone={(msg) => { setNewCatchUp(false); setNcPick(null); setNcSingle(false); onChanged(msg); }} /> : null}

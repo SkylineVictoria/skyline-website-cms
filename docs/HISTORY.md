@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-07
+- WEEK-NO-HOURS-NO-ADD (owner: "dont allow admin to click on add if hrs are not there"): in a batch week being edited, the + boxes are off (greyed, with the reason) when the CoE week already has its 20 h; shortening or removing a session turns them back on. WeekClassesTable gains noAdd. Frontend only.
 - COHORTS-DRAWER-COURSE-LOCKED (owner: "maintain this view but dont allow admin to click any other course other than current course and selected CoE/VoE"): in the Students list batch drawer the other courses and the other CoE / VoE side are greyed out; the batches of the side stay clickable. Frontend only.
 - COHORTS-COMPACT-STATUS (owner: "decrease size and also drawer size too"): the batch list status drop-down is a fixed 76px (10px text), so the batch name is no longer covered; the Students list batch drawer is 90vw up to 1360px (was 98vw). Frontend only.
 - COHORTS-DRAWER-OPEN (owner: "dont deactivate all let it be open plz"; replaces COHORTS-DRAWER-LOCKED): the Students list batch drawer opens on the clicked batch (its course and CoE / VoE), and every other course, side and batch stays clickable. Frontend only.

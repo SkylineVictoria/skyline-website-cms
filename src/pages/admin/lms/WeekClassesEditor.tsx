@@ -24,12 +24,13 @@ const PERIODS = [{ key: "morning", label: "Morning", from: 0, start: "09:00" }, 
 const periodOf = (w: WeekRow) => { const m = w.start ? toMin(w.start) : 0; return m >= PERIODS[2].from ? 2 : m >= PERIODS[1].from ? 1 : 0; };
 const clock = (t: string) => { if (!t) return "—"; const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 
-export default function WeekClassesTable({ week, onChange, av, disabled = false, autoFit = true, fitKey = "", hideDay = false, readOnly = false, labels, onOpen }: { week: WeekRow[]; onChange: (next: WeekRow[]) => void; av: WeekAvailability; disabled?: boolean; autoFit?: boolean;
+export default function WeekClassesTable({ week, onChange, av, disabled = false, autoFit = true, fitKey = "", hideDay = false, readOnly = false, labels, onOpen, noAdd = "" }: { week: WeekRow[]; onChange: (next: WeekRow[]) => void; av: WeekAvailability; disabled?: boolean; autoFit?: boolean;
   /** Shown only (SESSION-WEEK-GRID): a box opens its details; nothing is changed or added. */ readOnly?: boolean;
   /** Names to show when the lists of rooms and trainers are not loaded (a saved week). */ labels?: (i: number) => SessionLabel;
   /** Called when a box is opened. */ onOpen?: (i: number) => void;
   /** Changes when the dates change (e.g. the start date): the sessions are picked again. */ fitKey?: string;
-  /** One date's sessions (MASTER-DAY-CLASSES): every row is on that day, so the Day column is not shown. */ hideDay?: boolean }) {
+  /** One date's sessions (MASTER-DAY-CLASSES): every row is on that day, so the Day column is not shown. */ hideDay?: boolean;
+  /** WEEK-NO-HOURS-NO-ADD: why no session can be added (e.g. the CoE week has no hours left); the + boxes are then off. */ noAdd?: string }) {
   // rule-policy: technical session-auto-fit 2026-12-03 owner (SESSION-AUTO-FIT): the first free start, the same length where it fits, a free room and trainer; no configurable value.
   const fitRow = (i: number, r: WeekRow): WeekRow => {
     if (!av.loaded) return r;
@@ -157,6 +158,10 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
       {editable && !items.length && !av.loaded ? <div className="h-9 animate-pulse rounded-md bg-background-100" aria-label="Reading Bookings" /> : null}
       {editable && !items.length && av.loaded && !freeStarts(day, p).length ? <div aria-disabled="true" data-testid="week-slot-unavailable" title="No time, room and trainer free then (Bookings)"
         className="flex min-h-[3.25rem] w-full cursor-not-allowed items-center justify-center rounded-md bg-background-100 text-[11px] text-foreground-400">Not free</div>
+      // WEEK-NO-HOURS-NO-ADD (owner, 2026-12-07: "don't allow the admin to click on add if hours are not there"): with no hours left, + is off.
+      // rule-policy: technical week-no-hours-no-add 2026-12-07 owner (WEEK-NO-HOURS-NO-ADD): + is off when the week has no hours left; the cap itself is COE-WEEK-CAP; no configurable value.
+      : editable && !items.length && noAdd ? <div aria-disabled="true" data-testid="week-slot-no-hours" title={noAdd}
+        className="flex min-h-[3.25rem] w-full cursor-not-allowed items-center justify-center rounded-md border border-dashed border-background-200 bg-background-100 text-lg text-foreground-300">+</div>
       : editable && !items.length ? <button type="button" onClick={() => add(day, p)} aria-label={`Add a session on ${WEEK_DAYS[day - 1]} ${PERIODS[p].label.toLowerCase()}`}
         className="flex min-h-[3.25rem] w-full items-center justify-center rounded-md border border-dashed border-background-300 text-lg text-foreground-400 hover:border-primary-400 hover:text-primary-600">+</button> : null}
     </div>;

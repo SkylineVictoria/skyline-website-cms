@@ -3143,5 +3143,13 @@
     "fingerprints": [
       "bebc5db932d31a7b6ec6694849fae2688ea6cc6044b910b5f17e2f936bcedf80"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "week-no-hours-no-add",
+    "reason": "WEEK-NO-HOURS-NO-ADD (owner 2026-12-07): the + boxes of the batch week are off when the CoE week has no hours left; the cap is COE-WEEK-CAP (lms.coe_weekly_study_hours), checked again by the database. No configurable value.",
+    "fingerprints": [
+      "77a52ccda887ec5f6052fd704198bf24bd358318aefaba4b468709a9c0aae9ec"
+    ]
   }
 ]

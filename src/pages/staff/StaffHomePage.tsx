@@ -75,7 +75,7 @@ export default function StaffHomePage() {
         {me === null ? <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-none">There is no staff record for this login.</p> : null}
         {me && me.status !== "active" && !preActive ? (
           <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-status">
-            {name || me.profile.email}: <strong>{STAFF_STATUS_LABEL[me.status]}</strong>. The Staff Portal opens once your staff account is active.
+            {name || me.profile.email}: <strong>{STAFF_STATUS_LABEL[me.status]}</strong>. Your Staff / Trainer Portal opens once your staff account is active.
           </p>
         ) : null}
         {me && preActive ? (

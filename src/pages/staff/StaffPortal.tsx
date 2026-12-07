@@ -17,6 +17,7 @@ import TrainerDeliveryDay from "@/components/timetable/TrainerDeliveryDay";
 import BookingsHub from "@/pages/bookings/BookingsHub";
 import HoursDeliveredPage from "@/pages/admin/lms/HoursDeliveredPage";
 import RescheduleClassesPage from "@/pages/admin/lms/RescheduleClassesPage";
+import TrainerMyUnits from "@/pages/admin/lms/TrainerMyUnits";
 import PunchCard from "./components/PunchCard";
 import MyHoursSummary from "./components/MyHoursSummary";
 import MyLeave from "./components/MyLeave";
@@ -44,7 +45,7 @@ const DAY = 86_400_000;
 const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
 const CRUMBS: Record<string, string> = {
   // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
-  workspace: "My workspace", timetable: "My classes", cohorts: "Cohorts", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
+  workspace: "Trainer workspace", units: "My units", timetable: "My classes", cohorts: "Cohorts", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
   profile: "My profile", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
 };
 
@@ -84,6 +85,11 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
     </div>
   );
 }
+// TRAINER-PORTAL (owner 2026-12-07: "change name of staff to trainer and manage that workspace like trainer"): a trainer's portal is
+// the Trainer Portal, its menu ordered around teaching (workspace, classes, units with their resources and assessments, marking,
+// cohorts, rescheduling) before the HR pages. Other staff keep the Staff Portal name. The addresses stay /staff/... (links kept).
+// rule-policy: technical trainer-portal 2026-12-07 owner (TRAINER-PORTAL): portal name by the staff role; no configurable value.
+const portalName = (me: MyStaff) => (me.role === "trainer" ? "Trainer Portal" : "Staff Portal");
 const fullName = (me: MyStaff) => [me.profile.first_name, me.profile.middle_name, me.profile.last_name].filter(Boolean).join(" ");
 
 /** The layout of /staff: loads the signed-in person's staff record once; active staff get the menu, everyone else the pre-active page. */
@@ -114,14 +120,18 @@ export default function StaffPortalLayout() {
 
   const manager = !!team && (team.isManager || team.isAdmin);
   const pending = team ? team.pendingLeave + (team.pendingOptional ?? 0) : 0;
+  const trainer = me.role === "trainer";
+  const portal = portalName(me);
   const nav: NavEntry[] = [
     { to: "/staff", label: "Home", icon: "ri-home-5-line", end: true },
-    { to: "/staff/workspace", label: "My workspace", icon: "ri-briefcase-4-line" },
+    { to: "/staff/workspace", label: "Trainer workspace", icon: "ri-briefcase-4-line" },
     { to: "/staff/timetable", label: "My classes", icon: "ri-calendar-2-line" },
+    // rule-policy: technical trainer-unit-resources 2026-12-07 owner (TRAINER-UNIT-RESOURCES): My units (resources and assessments) for trainers; no configurable value.
+    ...(trainer ? [{ to: "/staff/units", label: "My units", icon: "ri-folder-open-line" }] : []),
+    { to: "/staff/assessments", label: "Assessments & marking", icon: "ri-edit-box-line" },
     { to: "/staff/cohorts", label: "Cohorts", icon: "ri-group-2-line" },
     // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
     { to: "/staff/reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line" },
-    { to: "/staff/assessments", label: "Assessments", icon: "ri-edit-box-line" },
     { to: "/staff/timesheet", label: "Punch in / out", icon: "ri-time-line" },
     { to: "/staff/leave", label: "Leave & holidays", icon: "ri-sun-line" },
     { to: "/staff/documents", label: "My documents", icon: "ri-folder-3-line" },
@@ -133,10 +143,10 @@ export default function StaffPortalLayout() {
     { to: "/staff/profile", label: "My profile", icon: "ri-user-3-line" },
   ];
   const parts = location.pathname.replace(/^\/staff\/?/, "").split("/").filter(Boolean);
-  const crumbs = [{ label: "Staff Portal", to: "/staff" }, ...parts.map((part, i) => ({ label: CRUMBS[part] ?? part, to: `/staff/${parts.slice(0, i + 1).join("/")}` }))];
+  const crumbs = [{ label: portal, to: "/staff" }, ...parts.map((part, i) => ({ label: CRUMBS[part] ?? part, to: `/staff/${parts.slice(0, i + 1).join("/")}` }))];
   const roleLabel = me.role ? ROLE_LABEL[me.role] ?? me.role : "Staff";
   return (
-    <WorkspaceShell portalLabel="Staff Portal" workspaceName={me.employment?.jobTitle || "Staff Portal"} roleLabel={roleLabel}
+    <WorkspaceShell portalLabel={portal} workspaceName={me.employment?.jobTitle || portal} roleLabel={roleLabel}
       roleSuffix={me.employment?.department ? <span className="text-foreground-400">&middot; {me.employment.department}</span> : null}
       nav={nav} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
       notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut}>
@@ -151,7 +161,8 @@ export function StaffDashboardPage() {
   const { me, team } = useStaff();
   const pending = team ? team.pendingLeave + (team.pendingOptional ?? 0) : 0;
   const cards = [
-    { to: "/staff/workspace", icon: "ri-briefcase-4-line", title: "My workspace", text: "Your classes, attendance, marking to do and students' units." },
+    { to: "/staff/workspace", icon: "ri-briefcase-4-line", title: "Trainer workspace", text: "Your classes, attendance, marking to do and students' units." },
+    ...(me.role === "trainer" ? [{ to: "/staff/units", icon: "ri-folder-open-line", title: "My units", text: "Upload and manage resources and assessment files for the units you teach." }] : []),
     { to: "/staff/assessments", icon: "ri-edit-box-line", title: "Assessments", text: "Pending marking, your assessments, unit resources and students." },
     // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): classes delivered once they end, only rescheduled, never cancelled; text only, no configurable value.
     { to: "/staff/cohorts", icon: "ri-group-2-line", title: "Cohorts", text: "Your batches: class days and hours delivered." },
@@ -300,7 +311,17 @@ export function StaffProfilePage() {
 /** Reschedule classes (RESCHEDULE-BOARD): the trainer's own classes, scoped in the database. */
 export function StaffReschedulePage() {
   // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
-  return <RescheduleClassesPage title="Reschedule classes" eyebrow="Staff Portal" />;
+  const { me } = useStaff();
+  return <RescheduleClassesPage title="Reschedule classes" eyebrow={portalName(me)} />;
+}
+
+/** My units (TRAINER-UNIT-RESOURCES): the units this trainer teaches; each opens in a drawer to upload, move, show / hide and delete
+ *  its resources and assessment files, as in the Admin view. */
+export function StaffUnitsPage() {
+  return <div className="mx-auto max-w-6xl">
+    <StaffPageTitle title="My units" intro="The units you teach. Open a unit to add files into the right folder (Learning Materials, Assessments, Self-Assessment, Assessor Resources), show them to students, move or delete them." />
+    <TrainerMyUnits title="Units you teach" />
+  </div>;
 }
 
 export function StaffBookingsPage() {
@@ -310,6 +331,7 @@ export function StaffBookingsPage() {
 /** Cohort / Intake for a trainer: only the batches they teach (scoped in the database); each unit's class days with Reschedule. */
 export function StaffCohortsPage() {
   // rule-policy: technical staff-portal 2026-12-02 owner (STAFF-PORTAL): Cohort / Intake for trainers, their own batches only (scoped in the database); text shown only, no configurable value.
-  return <HoursDeliveredPage view={{ title: "Cohorts", eyebrow: "Staff Portal",
+  const { me } = useStaff();
+  return <HoursDeliveredPage view={{ title: "Cohorts", eyebrow: portalName(me),
     intro: "Your batches only. Pick a batch and a unit to see its class days; every class counts as delivered once it ends, the hours come from the timetable. A unit completes when its RTO hours are delivered and the assessment and office use are done." }} />;
 }

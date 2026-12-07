@@ -88,7 +88,7 @@ test("an active employee sees the new My HR sections and punches in, takes a bre
   await openMyHr(page, employee.email);
   await expect(page.getByTestId("my-hr-timesheet")).toBeVisible();
   // the Staff Portal menu: every page, and no team pages for someone with no reports
-  for (const name of ["Home", "My workspace", "My classes", "Assessments", "Timesheet", "Leave & holidays", "My documents", "Bookings", "My profile"]) await expect(page.getByRole("link", { name, exact: true }).first()).toBeVisible();
+  for (const name of ["Home", "Trainer workspace", "My classes", "Assessments & marking", "Timesheet", "Leave & holidays", "My documents", "Bookings", "My profile"]) await expect(page.getByRole("link", { name, exact: true }).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Team timesheets" })).toHaveCount(0);
   await page.getByRole("link", { name: "Leave & holidays", exact: true }).first().click();
   for (const id of ["my-hr-leave", "my-hr-holidays"]) await expect(page.getByTestId(id)).toBeVisible();

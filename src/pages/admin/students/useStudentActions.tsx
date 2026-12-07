@@ -10,17 +10,10 @@ import ActivateInIntakeDialog from "@/components/shared/application-status/Activ
 import { isDialogAction, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { StatusActionDialog } from "@/components/shared/application-status/StatusDialogs";
 import { changeApplicationStatus } from "@/pages/agency/lib/portalApplications";
-import { deleteStudentEverything, studentDeletePreview, studentLinks, ENROLMENT_LABEL, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus,
+import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studentLinks, ENROLMENT_LABEL, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus,
   type StudentRow } from "@/pages/admin/lib/businessData";
 
-const LINK_LABELS: Record<string, string> = {
-  intake_enrolments: "Qualifications", lms_intake_students: "intake places", lms_unit_students: "unit enrolments and results",
-  lms_attendance_marks: "attendance marks", batch_students: "class batch places", course_completions: "certificates",
-  enrollment_student_disabilities: "disability records", enrollment_student_prior_education: "prior education records",
-  student_office365_accounts: "Microsoft 365 mailbox records", comm_conversations: "conversations", sign_requests: "signing requests",
-  rto_placement_overrides: "placement changes", asm_attempts: "assessment attempts", portal_invitations: "portal invitations",
-};
-const linkLabel = (table: string) => LINK_LABELS[table] ?? table.replace(/_/g, " ");
+const linkLabel = studentLinkLabel;
 
 export const studentDisabled = (row: StudentRow) => (row.status ?? "Active") === "Inactive";
 export const draftsOnly = (row: StudentRow) => Boolean(row.applicationRows?.length && row.applicationRows.every((app) => app.status === "draft"));

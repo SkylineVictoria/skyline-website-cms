@@ -3287,5 +3287,16 @@
       "f48890c825d9358bf8d74b9cddb5220a2c21311bea97163e588a282d3422eb6f",
       "f785af4ebcc96ecc58fed008ff708ce020d6022f0ffa2366f8a62be0c9857595"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "student-delete-registration",
+    "reason": "STUDENT-DELETE-REGISTRATION (owner 2026-12-07): the delete confirmation's table labels move from two components into businessData (one list) and name the tables the delete now lists (CoE registration evidence / history, inductions, unit places); labels only, no configurable value.",
+    "fingerprints": [
+      "24ccac250f2eb9e09d6a3cc704f7252139ffa5bed1790ecadaa6be9d16123e03",
+      "90c198de19d83e35d2be51293b90566afc90a36e3a9882ee16529d743d20ab09",
+      "4fe1ac7c75b9d3ffcaafd3cfea6f9857722576655d2096f41d17bf5a9f9a85fb",
+      "e90df884684f8ff8e2ed7938d0a016fb869691ad5964f307630c72bf7944cb0a"
+    ]
   }
 ]

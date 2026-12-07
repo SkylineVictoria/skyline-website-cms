@@ -8,7 +8,7 @@ import { ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
 import { ListMessage, Pager, SearchBox, StatusTabs } from "@/pages/admin/components/ListControls";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { deleteStudentEverything, studentDeletePreview, studentLinks, ENROLMENT_LABEL, ENROLMENT_ORDER, listStudents, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus, type EnrolmentStage, type PortalAccess, type StudentCounts, type StudentRow } from "@/pages/admin/lib/businessData";
+import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studentLinks, ENROLMENT_LABEL, ENROLMENT_ORDER, listStudents, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus, type EnrolmentStage, type PortalAccess, type StudentCounts, type StudentRow } from "@/pages/admin/lib/businessData";
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
 import { StatusBadge } from "@/pages/agency/components/PortalUI";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
@@ -26,15 +26,7 @@ type SortKey = "student" | "business" | "agent" | "applications" | "studentStatu
 const text = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
 const studentStatusOf = (row: StudentRow) => row.status ?? "Active";
 const inactiveBusiness = (row: StudentRow) => Boolean(row.businessStatus) && row.businessStatus !== "Active";
-/** Plain names for the tables a student can be linked to (delete confirmation). */
-const LINK_LABELS: Record<string, string> = {
-  intake_enrolments: "Qualifications", lms_intake_students: "intake places", lms_unit_students: "unit enrolments and results",
-  lms_attendance_marks: "attendance marks", batch_students: "class batch places", course_completions: "certificates",
-  enrollment_student_disabilities: "disability records", enrollment_student_prior_education: "prior education records",
-  student_office365_accounts: "Microsoft 365 mailbox records", comm_conversations: "conversations", sign_requests: "signing requests",
-  rto_placement_overrides: "placement changes", asm_attempts: "assessment attempts", portal_invitations: "portal invitations",
-};
-const linkLabel = (table: string) => LINK_LABELS[table] ?? table.replace(/_/g, " ");
+const linkLabel = studentLinkLabel;
 const ENROLMENT_TONE: Record<string, string> = {
   enrolled: "border-emerald-200 bg-emerald-50 text-emerald-800", deposit_paid: "border-teal-200 bg-teal-50 text-teal-800", offer_accepted: "border-sky-200 bg-sky-50 text-sky-800",
   offer_issued: "border-violet-200 bg-violet-50 text-violet-800", applicant: "border-amber-200 bg-amber-50 text-amber-900", withdrawn: "border-background-300 bg-background-100 text-foreground-600",

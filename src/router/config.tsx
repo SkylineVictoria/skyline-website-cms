@@ -93,6 +93,7 @@ import TemplatesPage from "@/pages/admin/TemplatesPage";
 import AdminSigningPage from "@/pages/admin/SigningPage";
 import FinancePaymentsPage from "@/pages/admin/finance/PaymentsPage";
 import FinanceInvoicesPage from "@/pages/admin/finance/InvoicesPage";
+import FinancePaymentPlansPage from "@/pages/admin/finance/PaymentPlansPage";
 import SigningPage from "@/pages/SigningPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
@@ -358,6 +359,8 @@ const routes: RouteObject[] = [
           { path: "staff/templates", element: <RequireAdmin><TemplatesPage /></RequireAdmin> },
           { path: "finance/payments", element: <FinancePaymentsPage /> },
           { path: "finance/invoices", element: <FinanceInvoicesPage /> },
+          // PAYMENT-PLANS (owner 2026-12-07): Finance › Payment plans (admins).
+          { path: "finance/payment-plans", element: <RequireAdmin><FinancePaymentPlansPage /></RequireAdmin> },
           { path: "signing", element: <RequireAdmin><AdminSigningPage /></RequireAdmin> },
           { path: "signing/:view", element: <RequireAdmin><AdminSigningPage /></RequireAdmin> },
           { path: "staff/jobs", element: <Navigate to="/admin/jobs" replace /> },

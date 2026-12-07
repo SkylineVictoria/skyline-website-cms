@@ -39,6 +39,7 @@ const routes = new Set([
   '/admin/qualifications', // QUALIFICATION (Admissions › Qualifications)
   '/admin/finance/payments', // Finance group (admin_menu_items 'finance' / 'finance_payments')
   '/admin/finance/invoices', // AXCELERATE-FEES (admin_menu_items 'finance_invoices')
+  '/admin/finance/payment-plans', // PAYMENT-PLANS (admin_menu_items 'finance_payment_plans')
   '/admin/integrations/axcelerate', // AXCELERATE-SETUP-STEPS (admin_menu_items 'axcelerate_import')
 ]);
 

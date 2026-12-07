@@ -5,6 +5,7 @@ import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { discardDrafts, unsavedDraftKeys } from "@/lib/assessment/autosave";
 import { ROLE_LABELS } from "@/pages/agency/lib/portalData";
 import WorkspaceShell, { type NavEntry } from "@/pages/agency/components/WorkspaceShell";
+import { PaymentNoticeBanner } from "@/components/finance/PaymentNotices";
 
 // Agency roles get a short list: the workspace holds the business profile, agents and candidates.
 // Profile, sign-out and notifications live in the header; "Add candidate" lives in the workspace.
@@ -145,6 +146,8 @@ export default function PortalLayout() {
       crumbs={crumbs}
       onSignOut={() => void handleSignOut()}
     >
+      {/* PAYMENT-PLANS (owner 2026-12-07): payment notices on the portal instead of emails. */}
+      {isStudent ? <PaymentNoticeBanner /> : null}
       <Outlet key={scopeEpoch} />
       <RecordDrawer area="agency" />
       {unsavedAsk ? <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-labelledby="signout-unsaved-title" data-testid="signout-unsaved">

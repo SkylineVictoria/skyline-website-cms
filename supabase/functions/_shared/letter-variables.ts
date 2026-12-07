@@ -258,7 +258,7 @@ export function formatTyped(variable: Pick<LetterVariable, "format">, input: str
 
 export type ManualMode = "letter" | "source" | "blank";
 /** A detail staff filled by hand for one letter. */
-export interface ManualFill { key: string; value: string; mode: ManualMode }
+export interface ManualFill { key: string; value: string; mode: ManualMode; /** The date as entered (yyyy-mm-dd), for the orientation date. */ raw?: string }
 
 /** A picture variable's height modifier: |h42 ... |h200 (points). */
 export const PICTURE_HEIGHT = /^h(\d{2,3})$/;
@@ -314,6 +314,32 @@ export function missingDetails(html: string, registry: readonly LetterVariable[]
     const value = values[key];
     return !value || value.missing ? [{ key, variable, value, label: courseLabel(variable, key) }] : [];
   });
+}
+
+/* ------------------------------------------------------------------ OFFER-AUTOFILL (owner, 2026-12-07) */
+/** The one detail staff enter on an offer letter (also course.orientation#n inside a course block). */
+export const isOrientationKey = (key: string) => baseKey(key) === "course.orientation";
+/**
+ * A missing detail that keeps Send disabled: every course / intake / fee value the letter prints, and every required one. An optional
+ * detail the source does not have (e.g. middle name) prints blank. The same rule as portal_offer_letter_issue_template.
+ */
+export function offerDetailBlocks(detail: Pick<MissingDetail, "key" | "variable">): boolean {
+  const { key, variable } = detail;
+  // rule-policy: technical offer-autofill 2026-12-07 owner (OFFER-AUTOFILL): no pay-more answer, only the orientation date is entered, course / fee values come from LMS; fixed, no configurable value.
+  return variable.required || ["course", "intake", "fee"].includes(variable.sourceKind) || /^(course|fees)\./.test(baseKey(key));
+}
+/**
+ * The orientation date check (dates as yyyy-mm-dd; today in the institution's time zone): required, not in the past, strictly before the
+ * first course start date. Returns the message shown under the field, or "" when the date is fine. The database checks it again.
+ */
+export function orientationError(iso: string, today: string, firstStart: string | null | undefined, dateFormat = "DD/MM/YYYY"): string {
+  const value = String(iso ?? "").trim();
+  if (!value) return "Enter the orientation date.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) return "Enter the orientation date as a date.";
+  if (value < today) return `The orientation date cannot be in the past (today is ${formatTyped({ format: "date" }, today, dateFormat)}).`;
+  const start = String(firstStart ?? "").slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(start) && value >= start) return `The orientation date must be before the course start date (${formatTyped({ format: "date" }, start, dateFormat)}).`;
+  return "";
 }
 
 /** What still blocks Send: required details without a value, and optional ones neither filled nor ticked to leave blank. */

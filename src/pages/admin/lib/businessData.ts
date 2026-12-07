@@ -224,7 +224,7 @@ export const updateStudent = (id: string, input: {
 /** Plain names for the tables a student delete touches (delete confirmation). STUDENT-DELETE-REGISTRATION (20261207260000): the list
  * follows every link of the delete, so the records reached through applications and Qualifications are named too. */
 const STUDENT_LINK_LABELS: Record<string, string> = {
-  intake_enrolments: "Qualifications", lms_intake_students: "intake places", lms_unit_students: "unit enrolments and results",
+  intake_enrolments: "Qualifications", enrollment_offer_conditions: "offer conditions", lms_intake_students: "intake places", lms_unit_students: "unit enrolments and results",
   lms_attendance_marks: "attendance marks", batch_students: "class batch places", course_completions: "certificates",
   enrollment_student_disabilities: "disability records", enrollment_student_prior_education: "prior education records",
   student_office365_accounts: "Microsoft 365 mailbox records", comm_conversations: "conversations", sign_requests: "signing requests",

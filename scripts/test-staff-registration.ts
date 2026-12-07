@@ -4654,6 +4654,26 @@ const LETTER_REGISTRY: LetterVariableT[] = (() => {
 })();
 const LOGO = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/template-assets/default/0b8f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4.png";
 
+test("OFFER-AUTOFILL: the orientation date is required, not in the past and strictly before the start; course / fee and required values block Send, optional ones print blank", () => {
+  const { orientationError, offerDetailBlocks, isOrientationKey } = letterVars;
+  const today = "2026-12-07", start = "2026-12-19";
+  assert.match(orientationError("", today, start), /Enter the orientation date/);
+  assert.match(orientationError("2026-13-45", today, start), /as a date/);
+  assert.match(orientationError("2026-12-06", today, start), /cannot be in the past \(today is 07\/12\/2026\)/);
+  assert.equal(orientationError("2026-12-07", today, start), "", "today is allowed");
+  assert.equal(orientationError("2026-12-18", today, start), "", "the day before the start is allowed");
+  assert.match(orientationError("2026-12-19", today, start), /must be before the course start date \(19\/12\/2026\)/);
+  assert.match(orientationError("2027-01-05", today, start), /must be before the course start date/);
+  assert.match(orientationError("2026-12-19", today, start, "D Month YYYY"), /\(19 December 2026\)/);
+  assert.equal(orientationError("2027-01-05", today, null), "", "without a start date only the past is checked");
+  assert.ok(isOrientationKey("course.orientation") && isOrientationKey("course.orientation#1") && !isOrientationKey("course.start_date"));
+  const v = (key: string) => LETTER_REGISTRY.find((r) => r.key === key)!;
+  for (const key of ["course.cricos", "course.duration", "fees.deposit", "fees.material", "course.start_date"]) assert.ok(offerDetailBlocks({ key, variable: v(key) }), `${key} blocks`);
+  assert.ok(offerDetailBlocks({ key: "fees.material#1", variable: v("fees.material") }), "the second course's fee blocks too");
+  assert.equal(offerDetailBlocks({ key: "student.middle_name", variable: v("student.middle_name") }), false, "an optional student detail prints blank");
+  assert.equal(offerDetailBlocks({ key: "agent.phone", variable: v("agent.phone") }), false, "an optional agent detail prints blank");
+});
+
 test("offer letter HTML: pictures in template-assets keep their size, other pictures go; Word cell borders, padding, rowspan and line spacing are kept", () => {
   const clean = richHtml.sanitizeRichHtml(`<p style="text-align:center"><img src="${LOGO}" width="160" height="48" alt="SLIT"></p><img src="https://evil.example/a.png"><img src="file:///C:/Users/x/image001.png">`
     + `<img src="http://127.0.0.1:54321/storage/v1/object/public/template-assets/default/0b8f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c5.jpg">`

@@ -216,6 +216,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### STUDENTS-BATCH-DRAWER-NO-POPUP (owner: "don't open this popup in the drawer by default, without the user clicking")
+- 39c196ba STUDENTS-BATCH-DRAWER pushed, Vercel READY.
+- (frontend) The batch drawer shows the batch's course and intake with the batch's card highlighted; the batch window opens only when the user clicks it.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### STUDENTS-BATCH-DRAWER (owner: "don't open a new page, only a drawer")
 - 02e7797b STUDENTS-DEFAULT-IN-PROGRESS pushed, Vercel READY.
 - (frontend) A batch chip on the Students list (STUDENTS-BATCH-LINK, f8976555, opened Cohorts as a page) opens the Cohorts screen in a wide drawer over the list, on that batch (CohortsPage focusBatch, loaded lazily); Close returns to the list as it was.

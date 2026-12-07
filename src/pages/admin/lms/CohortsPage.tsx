@@ -271,7 +271,11 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a link straight to a batch; no configurable value.
     const want = focus.current ?? new URLSearchParams(window.location.search).get("batch");
     const hit = want ? ((data ?? []) as Cohort[]).find((r) => r.id === want) : undefined;
-    if (hit) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! })); setSelected(hit.id); }
+    if (hit) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! }));
+      // STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open this popup in the drawer by default, without the user clicking"): in the drawer the
+      // batch's course and intake are shown; its window opens only when the batch is clicked.
+      // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value.
+      if (!focus.current) setSelected(hit.id); }
     const list = (g.data ?? []) as CohortGroup[];
     setCohortGroups(list);
     setLoadState("done");
@@ -849,7 +853,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     const coe = c.calendar === "coe";
     const onHold = !!inactive[c.id];
     const removable = canManage && !c.members; // any batch nobody is in (owner, 2026-11-30); its unused classes go with it
-    return <div key={c.id} className={`relative rounded-lg border ${onHold ? "border-dashed opacity-75 " : ""}${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
+    return <div key={c.id} className={`relative rounded-lg border ${onHold ? "border-dashed opacity-75 " : ""}${c.id === selected || c.id === focus.current ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
       <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full px-3 py-2.5 pr-16 text-left">
         <div className="flex flex-wrap items-center gap-1.5">
           {c.type === "regular" ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${coe ? "bg-primary-600" : "bg-sky-700"}`}>{coe ? "CoE" : "VoE"}</span>

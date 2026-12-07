@@ -975,7 +975,8 @@ export const issueCoeVoe = (input: { applicationId: string; kind: "coe" | "voe";
 /** What Issue CoE / VoE still needs, before it is pressed (issue_coe_voe_check): each item with ok and why. */
 export interface CoeIssueCheck {
   ready: boolean;
-  items: { key: string; ok: boolean; label: string; detail: string }[];
+  /** link "usi": the item is fixed on the application's USI panel (a verified USI); otherwise on the application. */
+  items: { key: string; ok: boolean; label: string; detail: string; link?: string }[];
   registration: { id?: string; state: string; coeNumber?: string | null };
   /** Set while no registration is verified: the number becomes the registration's CoE number and must match it. */
   numberPattern: string | null;
@@ -985,6 +986,14 @@ export interface CoeIssueCheck {
   residencyNote?: string | null;
 }
 export const issueCoeVoeCheck = (applicationId: string) => rpcOrThrow<CoeIssueCheck>("issue_coe_voe_check", { p_application: applicationId });
+/** What Record induction returns: the application's new status and each Qualification it started (or left to start on its start date). */
+export interface InductionResult { status: string; label: string; qualifications: { id: string; status: string; startsOn: string | null }[] }
+/**
+ * Record induction (AWAITING-INDUCTION, owner 2026-12-07): the induction date (not in the future) and an optional note. The Qualification
+ * starts on the later of the induction date and its start date and the application becomes Active (application_record_induction).
+ */
+export const recordInduction = (input: { applicationId: string; inductedOn: string; note: string }) =>
+  rpcOrThrow<InductionResult>("application_record_induction", { p_application: input.applicationId, p_inducted_on: input.inductedOn, p_note: input.note });
 
 /* --------------------------------------------------------------- Agents */
 

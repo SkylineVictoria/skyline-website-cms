@@ -12,7 +12,8 @@ export interface StatusDefinition {
   value: string; label: string; sort: number; tone: StatusTone; hint: string; editable: boolean; legacy: boolean;
   /** #rrggbb from the settings page. */ color: string; final: boolean; active: boolean;
 }
-export type ActionKind = "status" | "enrol" | "offer_letter" | "coe" | "reminder" | "resend_offer" | "accept_offer" | "resubmit" | "submit";
+// rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): the kinds of action the status rules name (Record induction added); no configurable value.
+export type ActionKind = "status" | "enrol" | "offer_letter" | "coe" | "induction" | "reminder" | "resend_offer" | "accept_offer" | "resubmit" | "submit";
 export interface StatusAction {
   from: string; action: string; to: string | null; actor: "staff" | "applicant"; label: string; kind: ActionKind;
   note: "none" | "optional" | "required"; tone: "neutral" | "primary" | "danger"; sort: number;
@@ -95,12 +96,48 @@ export function getAllowedActions(workflow: Workflow, status: string, roles: rea
  */
 // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): which status each dialog sets; no configurable value.
 export const STATUS_DIALOG_KIND: Readonly<Record<string, "offer_letter" | "coe">> = { offer_issued: "offer_letter", coe_issued: "coe", awaiting_induction: "coe" };
-/** The action opens a dialog (Issue offer letter or Issue CoE / VoE). */
+/**
+ * AWAITING-INDUCTION (owner 2026-12-07): moves out of one status that only a dialog makes, by the status they leave (from -> to -> kind).
+ * Awaiting induction -> Active is Record induction: the Qualification starts on the later of the induction date and its start date and
+ * the application becomes Active (application_record_induction); the database refuses a direct set to Active from there.
+ */
+// rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): Awaiting induction moves to Active only through Record induction; status keys only, no configurable value.
+export const STATUS_DIALOG_FROM: Readonly<Record<string, Readonly<Record<string, "induction">>>> = { awaiting_induction: { active: "induction" } };
+/**
+ * Statuses staff never pick: Offer accepted is set when the student or agent accepts the offer (portal_set_application_status refuses a
+ * staff move to it). Still shown as a current status, in filters and badges; only left out of the "move to" choices.
+ */
+// rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): Offer accepted is set only by the student or agent accepting the offer, never picked by staff; status keys only, no configurable value.
+export const STAFF_UNPICKABLE_STATUSES: ReadonlySet<string> = new Set(["offer_accepted"]);
+/** Staff may pick a move to this status (false for the statuses only the applicant's own action sets). */
+export const staffMayPick = (to: string | null | undefined) => !to || !STAFF_UNPICKABLE_STATUSES.has(to);
+/** The roles that are the applicant's side (student, agent, business admin); every other role is staff. */
+// rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): the applicant-side role names of application_status_transitions.allowed_roles; no configurable value.
+const APPLICANT_ROLES: ReadonlySet<string> = new Set(["student", "agent", "agency_admin"]);
+/** The signed-in user is staff (unknown roles: treated as staff here, the database checks again). */
+const isStaffCaller = (roles: readonly string[] | null) => roles === null || roles.some((role) => !APPLICANT_ROLES.has(role));
+/** The action opens a dialog (Issue offer letter, Issue CoE / VoE or Record induction). */
 // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
-export const isDialogAction = (action: StatusAction | null | undefined) => action?.kind === "offer_letter" || action?.kind === "coe";
+export const isDialogAction = (action: StatusAction | null | undefined) => action?.kind === "offer_letter" || action?.kind === "coe" || action?.kind === "induction";
+/**
+ * The dialog moves out of `status` for staff (STATUS_DIALOG_FROM): the workflow's own action of that kind when it has one, else Record
+ * induction built here, so it is offered even when the status rules have no Awaiting induction -> Active transition.
+ */
+export function dialogMovesFrom(workflow: Workflow, status: string, roles: readonly string[] | null = workflow.roles): StatusAction[] {
+  const moves = STATUS_DIALOG_FROM[status];
+  if (!moves || !isStaffCaller(roles)) return [];
+  const allowed = getAllowedActions(workflow, status, roles);
+  return Object.entries(moves).map(([to, kind]) => {
+    const own = allowed.find((a) => a.kind === kind);
+    // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): Awaiting induction moves to Active only through Record induction; status keys only, no configurable value.
+    return own ? { ...own, to } : { from: status, action: "record_induction", to, actor: "staff", label: "Record induction", kind, note: "optional", tone: "primary",
+      sort: 0, primary: true, automatic: false, requiresReason: false, roles: null, icon: "ri-user-follow-line" } satisfies StatusAction;
+  });
+}
 /**
  * Every "Change status to" choice from `status`, in status order: each dialog status whose dialog the user may open from here (the
- * dialog's action, `to` = the status picked) and the manual "Set to" moves to the other statuses. One list for every status picker.
+ * dialog's action, `to` = the status picked), the dialog moves out of this status (Record induction) and the manual "Set to" moves to
+ * the other statuses, never to a status staff may not pick (Offer accepted). One list for every status picker.
  */
 export function statusMoves(workflow: Workflow, status: string, roles: readonly string[] | null = workflow.roles): StatusAction[] {
   const allowed = getAllowedActions(workflow, status, roles);
@@ -108,9 +145,10 @@ export function statusMoves(workflow: Workflow, status: string, roles: readonly 
     const action = allowed.find((a) => a.kind === kind);
     return action && to !== status ? [{ ...action, to }] : [];
   });
+  const fromDialogs = dialogMovesFrom(workflow, status, roles);
   // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
-  const manual = allowed.filter((a) => a.action.startsWith("set_") && a.to && !(a.to in STATUS_DIALOG_KIND));
-  return [...dialogs, ...manual].sort((a, b) => statusInfo(workflow, a.to ?? "").sort - statusInfo(workflow, b.to ?? "").sort);
+  const manual = allowed.filter((a) => a.action.startsWith("set_") && a.to && !(a.to in STATUS_DIALOG_KIND) && staffMayPick(a.to) && !fromDialogs.some((d) => d.to === a.to));
+  return [...dialogs, ...fromDialogs, ...manual].sort((a, b) => statusInfo(workflow, a.to ?? "").sort - statusInfo(workflow, b.to ?? "").sort);
 }
 /** A stable key for one status choice (two choices may share the Issue CoE / VoE action). */
 // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.

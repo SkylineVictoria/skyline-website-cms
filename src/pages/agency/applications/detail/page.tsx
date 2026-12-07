@@ -114,6 +114,8 @@ export default function ApplicationDetailPage() {
     next.delete("wizard");
     setSearchParams(next, { replace: true });
   }, [id, searchParams, setSearchParams]);
+  // ?edit=course opens the course step; ?focus=usi (Issue CoE / VoE › Open the USI panel) opens the step with the USI panel in view.
+  const initialEdit = searchParams.get("edit") === "course" ? "courses_of_interest" : searchParams.get("focus") === "usi" ? "usi_number" : undefined;
   const [workspaceKey, setWorkspaceKey] = useState(0);
   // DOCUMENT-CARRY: once per opened draft, copy the student's documents from their earlier application if any are still waiting.
   const [carryKey, setCarryKey] = useState(0);
@@ -489,7 +491,7 @@ export default function ApplicationDetailPage() {
               onePage
               onReviewDone={reviewOpen ? finishReview : undefined}
               startOnSign={!reviewOpen && signAfterReview}
-              initialEdit={searchParams.get("edit") === "course" ? "courses_of_interest" : undefined}
+              initialEdit={initialEdit}
               sentToStudent={handoff?.state === "with_student"}
               auditAccess={isSlit}
               reviewBar={isSlit ? (issues: number) => <ReviewIssuesReporter count={issues} onCount={setReviewIssues} /> : undefined}
@@ -515,7 +517,7 @@ export default function ApplicationDetailPage() {
             onePage
             onReviewDone={reviewOpen ? finishReview : undefined}
             startOnSign={!reviewOpen && signAfterReview}
-            initialEdit={searchParams.get("edit") === "course" ? "courses_of_interest" : undefined}
+            initialEdit={initialEdit}
             sentToStudent={handoff?.state === "with_student"}
             auditAccess={isSlit}
             reviewBar={isSlit ? (issues: number) => <ReviewIssuesReporter count={issues} onCount={setReviewIssues} /> : undefined}

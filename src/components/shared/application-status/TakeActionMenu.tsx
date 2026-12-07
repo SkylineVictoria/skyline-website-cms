@@ -3,12 +3,12 @@ import { createPortal } from "react-dom";
 import { ConfirmDialog } from "./ActionDrawer";
 import OfferLetterDrawer, { type OfferApplication } from "./OfferLetterDrawer";
 import { FinalBadge, StatusConfigError } from "./StatusBadge";
-import { CoeVoeDrawer, EnrolDialog, ReasonDialog, type StatusResult } from "./StatusDialogs";
+import { CoeVoeDrawer, EnrolDialog, ReasonDialog, RecordInductionDrawer, type StatusResult } from "./StatusDialogs";
 import EnrolMailboxDialog from "./EnrolMailboxDialog";
 import ActivateInIntakeDialog from "./ActivateInIntakeDialog";
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import type { ToastAction } from "@/components/shared/application-form/useToast";
-import { getAllowedActions, isDialogAction, moveKey, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { dialogMovesFrom, getAllowedActions, isDialogAction, moveKey, staffMayPick, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { changeApplicationStatus, revertApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
@@ -53,7 +53,11 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const menuRef = useRef<HTMLDivElement>(null);
   // QUALIFICATION (owner 2026-11-27): an application becomes Active by itself when its Qualification moves to In Progress, so no
   // action moves it to Active by hand (the database refuses it too: application_active_guard).
-  const actions = getAllowedActions(workflow, application.status).filter((a) => a.to !== "active");
+  // AWAITING-INDUCTION (owner 2026-12-07): the one way to Active from Awaiting induction is Record induction (dialogMovesFrom), offered
+  // first. STATUS-DIALOGS: Offer accepted is never a staff choice (the student or agent accepts the offer).
+  // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): Offer accepted is set only by the student or agent accepting the offer, never picked by staff; status keys only, no configurable value.
+  const actions = [...dialogMovesFrom(workflow, application.status),
+    ...getAllowedActions(workflow, application.status).filter((a) => a.to !== "active" && a.kind !== "induction" && staffMayPick(a.to))];
   const primary = variant === "row" ? actions.find((a) => a.primary) : undefined;
   // "Set to <status>" moves (20261123151517, Admins): any status by hand, listed apart under "Change status to". STATUS-DIALOGS
   // (owner 2026-12-07): the statuses with a dialog are listed there too and open it (statusMoves, the one shared mapping).
@@ -62,7 +66,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const listed = (primary ? actions.filter((a) => a !== primary) : actions).filter((a) => !isManual(a));
   // Only for those who may move statuses by hand (Admins): others keep the dialog actions above, without a second entry.
   // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
-  const manual = actions.some(isManual) ? statusMoves(workflow, application.status).filter((a) => a.to !== "active") : [];
+  const manual = actions.some(isManual) ? statusMoves(workflow, application.status).filter((a) => a.to !== "active" || a.kind === "induction") : [];
   const [mailbox, setMailbox] = useState(false);
   const dialogApp = { id: application.id, reference: application.reference, studentName: application.studentName };
 
@@ -238,12 +242,14 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
       ) : null}
       {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
       {active?.kind === "coe" ? <CoeVoeDrawer application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); if (result.status === "awaiting_induction" || result.status === "enrolled") setMailbox(true); }} /> : null}
+      {active?.kind === "induction" ? <RecordInductionDrawer application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
       {active && active.kind === "status" && active.requiresReason ? <ReasonDialog application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
       {isEnrol(active) && active ? <EnrolDialog application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); setMailbox(true); }} /> : null}
       {mailbox ? <EnrolMailboxDialog applicationId={application.id} studentId={application.studentId} studentName={application.studentName} reference={application.reference}
         onClose={() => setMailbox(false)} /> : null}
       {isActivate(active) && active ? <ActivateInIntakeDialog application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
-      {active && !["offer_letter", "coe"].includes(active.kind) && !(active.kind === "status" && active.requiresReason) && !isEnrol(active) && !isActivate(active) ? (
+      {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
+      {active && !isDialogAction(active) && !(active.kind === "status" && active.requiresReason) && !isEnrol(active) && !isActivate(active) ? (
         <ConfirmDialog title={`${active.label}?`} confirmLabel={active.label} tone={active.tone === "danger" ? "danger" : "primary"} busy={busy} onClose={close} onConfirm={() => void runSimple()}
           body={active.kind === "resend_offer" ? "The same offer letter is emailed again, with a new link for the student to review and sign it. Earlier links stop working." : active.kind === "reminder" ? "The student or agent is emailed what this application still needs."
             : active.to ? `${application.studentName || "The application"} moves to ${statusInfo(workflow, active.to).label}.` : undefined}>

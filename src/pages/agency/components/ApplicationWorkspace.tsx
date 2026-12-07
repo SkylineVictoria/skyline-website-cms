@@ -1367,10 +1367,19 @@ export default function ApplicationWorkspace({
   const ready = hydrated && (attachmentsLoaded || Boolean(documentMessage));
   const initialEditDone = useRef(false);
   useEffect(() => {
-    if (!ready || !one || !initialEdit || initialEditDone.current || readOnly) return;
+    // ?focus=usi (Issue CoE / VoE › Open the USI panel) only brings the USI panel into view, so it opens on a read-only application too.
+    if (!ready || !one || !initialEdit || initialEditDone.current || (readOnly && initialEdit !== "usi_number")) return;
     initialEditDone.current = true;
     const index = sections.findIndex((section) => section.fields.some((field) => field.name === initialEdit));
     if (index >= 0) openSectionRef.current(index, initialEdit);
+    if (index >= 0 && initialEdit === "usi_number") {
+      // The panel renders after its step opens: look for it for a few seconds, then scroll it to the middle of the view.
+      let tries = 0;
+      const timer = window.setInterval(() => {
+        const panel = formRef.current?.querySelector<HTMLElement>('[data-testid="usi-panel"], [data-testid="usi-panel-error"]');
+        if (panel || ++tries > 20) { window.clearInterval(timer); panel?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      }, 300);
+    }
   }, [ready, one, initialEdit, readOnly, sections]);
   useEffect(() => { if (ready) stageOpenedRef.current(); }, [stage, ready]);
   const startOnSignDone = useRef(false);

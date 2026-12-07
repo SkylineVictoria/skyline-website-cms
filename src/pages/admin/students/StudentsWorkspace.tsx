@@ -546,7 +546,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
           <p className="mb-2 text-sm text-foreground-700">{app ? `${[app.course, app.reference].filter(Boolean).join(" · ")} is ${actions.statusLabel(app.status)}.` : ""}</p>
           {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
           <div className="space-y-1">{app ? actions.movesFrom(app.status).map((a) => <button key={moveKey(a)} type="button" className={`${btn} block w-full text-left`}
-            onClick={() => { actions.pickStatus(statusFor, a.to ?? ""); setStatusFor(null); }}>{a.to === "active" ? "Active (choose intake)" : actions.statusLabel(a.to ?? "")}</button>) : null}</div>
+            onClick={() => { actions.pickStatus(statusFor, a.to ?? ""); setStatusFor(null); }}>{a.kind === "induction" ? "Active (record induction)" : a.to === "active" ? "Active (choose intake)" : actions.statusLabel(a.to ?? "")}</button>) : null}</div>
         </Modal>;
       })() : null}
       {actions.dialogs}

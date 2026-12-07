@@ -80,7 +80,10 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   const forThisUsi = !!state?.usi && state.usi === current;
   const permitted = !!state?.consentAt;
   const isStaff = state?.role === "staff";
-  const canAct = !readOnly && !!state && state.role !== "viewer";
+  // USI-LOCKED-STAFF (owner 2026-12-07): an Admin / RTO Manager can still Verify and Find on a locked form; the server writes the result
+  // (application_usi, and a found USI into the student's details), so nothing goes through the form. Create stays with editable forms.
+  const staffOnLocked = readOnly && isStaff && !!state?.canVerify;
+  const canAct = (!readOnly || staffOnLocked) && !!state && state.role !== "viewer";
   // USI-FIND-FIX (owner 2026-12-07: "the panel must always say why Find can't run"): the first reason Find is off, never a silent button.
   // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
   const findBlocked = !svc ? (svcError ? "The USI service status could not be read. Try again later." : "Checking the USI service…")
@@ -247,11 +250,12 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
       {canAct && state?.canConsent ? (
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
           <button type="button" className="cursor-pointer font-medium text-primary-700 hover:underline" onClick={() => setPath(path === "locate" ? "" : "locate")} aria-expanded={path === "locate"} data-testid="usi-dont-know">I don't know my USI</button>
-          <button type="button" className="cursor-pointer font-medium text-primary-700 hover:underline" onClick={() => path === "create" ? setPath("") : openCreate()} aria-expanded={path === "create"} data-testid="usi-dont-have">I don't have a USI</button>
+          {readOnly ? null : <button type="button" className="cursor-pointer font-medium text-primary-700 hover:underline" onClick={() => path === "create" ? setPath("") : openCreate()} aria-expanded={path === "create"} data-testid="usi-dont-have">I don't have a USI</button>}
         </div>
       ) : null}
+      {staffOnLocked ? <p className="text-xs text-foreground-500" data-testid="usi-locked-staff">The form is locked. Verify and Find still work: the result is saved on the server.</p> : null}
 
-      {canAct && path ? (
+      {canAct && (path === "locate" || (path === "create" && !readOnly)) ? (
         <div className="space-y-3 rounded-md border border-background-200 bg-background-100/60 p-3">
           <label className="flex items-start gap-2 text-xs text-foreground-800">
             <input type="checkbox" className="mt-0.5" checked={permitted} disabled={busy === "consent"} onChange={(e) => setPermission(e.target.checked)} data-testid="usi-consent" />

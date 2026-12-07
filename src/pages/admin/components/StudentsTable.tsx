@@ -337,7 +337,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                               </> : <>
                                 {app ? <option value={app.status}>{busyId === row.id ? "Saving…" : statusInfo(workflow, app.status).label}</option> : <option value="">No submitted application</option>}
                                 {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
-                                {moves.map((a) => <option key={moveKey(a)} value={a.to ?? ""}>{a.to === "active" ? "Active (choose intake)" : statusInfo(workflow, a.to ?? "").label}</option>)}
+                                {moves.map((a) => <option key={moveKey(a)} value={a.to ?? ""}>{a.kind === "induction" ? "Active (record induction)" : a.to === "active" ? "Active (choose intake)" : statusInfo(workflow, a.to ?? "").label}</option>)}
                                 <option value="__inactive">Inactive (switch off student)</option>
                               </>}
                             </SearchableSelect>

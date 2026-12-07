@@ -213,6 +213,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### TWO-CYCLES-FIX (owner: "the current cycle is always the Dates column and the Next column the next cycle; the student moves between these 2 only, no further")
+- (frontend) fd1f9871 took a unit's first placement as its current cycle; students re-placed by the intake or a prerequisite move (e.g. a CPC30220 student) then showed "In the next cycle" on units never moved. Now the current cycle is where the unit is, except a unit Change… moved forward (its placement "… from the enrolment calendar" replaced an earlier run at the same moment): that one shows "In the next cycle" with its current cycle and can only go back. PREVIOUS-CYCLE (aebb558f) removed: no run before the current one is offered.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### ENROLLMENT-FORM-NAME + STATUS-FORWARD-ONLY (owner: "change the name of Application to Enrollment Form, and its status can't go back once you move further"; approved release)
 - aebb558f PREVIOUS-CYCLE: Vercel READY.
 - (frontend) Students list: the Application column, filter, menu, popup and empty states say "Enrollment Form". The status drop-down, the Change status popup and the save (useStudentActions, and StudentsTable on the Business / Agent pages) offer only moves to a later status in the Manage Rules order (sort): draft 10, submitted 20, action required 30, offer issued 40, offer accepted 50, active 71, rejected 80, withdrawn 90; earlier ones show "not from here". Rejected / withdrawn can no longer be reopened from the list.

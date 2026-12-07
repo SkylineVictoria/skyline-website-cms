@@ -53,7 +53,7 @@ type MenuGroup = { id: string; label: string; icon: string; items: Slot[]; divid
 const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
     "/admin/applications", "/admin/agents", "/admin/businesses", "/agency/registrations"] },
-  { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices"] },
+  { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/invoices", "/admin/finance/payment-plans"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }, "/admin/signing/templates"] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
     "/admin/communication", email, "/admin/notifications", "/admin/tickets"] },

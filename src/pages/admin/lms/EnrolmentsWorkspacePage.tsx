@@ -750,7 +750,8 @@ export function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single 
   const until = (() => { const d = new Date(`${start}T00:00:00`); d.setDate(d.getDate() + Math.max(weeks, 1) * 7 + 42); return d.toISOString().slice(0, 10); })();
   const av = useWeekAvailability(week, start, until);
   const problems = weekProblems(week, av);
-  const ready = chosen.length > 0 && week.length > 0 && problems.length === 0 && !!start;
+  // rule-policy: technical catch-up-after-return 2026-12-07 owner (CATCH-UP-WHERE-AND-RETURN): no start before the student is back (the earliest the server gives); no configurable value.
+  const ready = chosen.length > 0 && week.length > 0 && problems.length === 0 && !!start && !!earliest && start >= earliest;
   const make = async () => {
     if (!ready) return;
     setBusy(true); setError("");
@@ -775,7 +776,7 @@ export function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single 
             <span><b>{u.code}</b> {u.name}<span className="block text-foreground-500">{hours[u.unitId] === undefined ? "…" : hrs(hours[u.unitId])}</span></span></label>)}</div></fieldset>}
       <div className="flex flex-wrap items-end gap-4">
         <label className="text-xs font-semibold text-foreground-800">Starts
-          <input type="date" value={start} min={earliest || tomorrow} onChange={(e) => setStart(e.target.value)} className="mt-0.5 block rounded-md border border-background-300 px-2 py-1 text-sm" /></label>
+          <input type="date" value={start} min={earliest || tomorrow} onChange={(e) => setStart(earliest && e.target.value < earliest ? earliest : e.target.value)} className="mt-0.5 block rounded-md border border-background-300 px-2 py-1 text-sm" /></label>
         {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
         <p className="text-xs text-foreground-700"><b>{hrs(total)}</b> to teach · <b>{hrs(perWeek)}</b> a week{weeks ? <> · about <b>{weeks}</b> week{weeks === 1 ? "" : "s"}</> : null}</p>
       </div>

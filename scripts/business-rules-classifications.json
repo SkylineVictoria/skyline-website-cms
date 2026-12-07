@@ -3090,5 +3090,24 @@
       "934ba48ca412cf9fce23a4f17bfee359271f6c515f485da6bf9ae970568368f5",
       "d5e8ea140a1ced8fa1ffdfcec3b3f33c22819ead79a5ffb112a2165aa16e93e3"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "enrol-default-batch",
+    "reason": "ENROL-DEFAULT-BATCH (owner 2026-12-07): Enrol in batch picks the first ready Regular batch (active, a free seat, a weekly timetable), lists the others with a calendar icon opening a drawer (timetable, next units, students from cohort_detail), refuses to activate a Regular batch without a timetable with a plain message, stops the Activate spinner after 30 s, and hides the master-calendar starts until a ready batch is picked. Presentation over existing server checks; no configurable value.",
+    "fingerprints": [
+      "5b91da9afc9dc15b8c61d06b1d2b13c0dcd7c581298de8576ca025486eb7c5f3",
+      "67ef482751586947907f62d011612bfbf99651c6e32f135b8589963723bdf670",
+      "5b1a561a4afe8cdae3f8f00d3733642c53ef4f08704e969b1165ea882c58ae8d",
+      "9afb2a4cf4725039f3212f32201b80a521350be2bde9228f5ca42a126fc32c30",
+      "d5625041cc88cfb6ca4a3e2c23570a089a591ba5baa3d3da8085f68d2ec047af",
+      "78836d0b2dcefb4dae1493d1d617efcb8f02bbca8e775ae10ec72a26f4c6199b",
+      "7a37c02702bc1789b5fd6aea1869cdd923e152004cc9ea9792019b54b2cb5c50",
+      "40eab962202174a0ada18936293471cdf4851bbf6690b610b767e092163f3e38",
+      "70ef3d16c6711b8787009ab7eb87347156c595079fdddb3f835ef8f4d6b284de",
+      "1f003b4eaf1c5d65d878c62b4cfdd6f5da5ad22e0576cb90c5dc748441228d2c",
+      "6cc27602be63f71594f797a893fbdff84820177a5e2802d487e5d6547a820caf",
+      "9091f64b415a470c65953026853d6b7a33cb28dd6143524c49d3b99af8d44bfb"
+    ]
   }
 ]

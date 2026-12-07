@@ -3,7 +3,8 @@
 // ends; a Catch-up batch can't be picked here"). The student page's enrol dialog, on the same data and call as the Cohorts "Assign batch"
 // popup (intake_enrol_options / intake_enrol_student): the student's calendar (CoE / VoE) is known, the course comes from their
 // application or aXcelerate qualification, and only Regular / PreReq batch starts are offered.
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Drawer } from "@/pages/admin/components/rto/shared";
 import { ToastContext } from "@/pages/admin/components/toastContext";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -41,67 +42,124 @@ const weekText = (w: BatchSession[]) => {
   return days.map((d) => `${WD[d] ?? d} ${[...new Set(w.filter((x) => x.weekday === d).map((x) => `${x.startTime}–${x.endTime}`))].join(", ")}`);
 };
 
-function BatchCards({ kind, batches, picked, onPick, disabled, onToggle, toggling }: { kind: "Regular" | "PreReq"; batches: PickBatch[]; picked: string;
-  onPick: (id: string) => void; disabled: boolean; onToggle: (b: PickBatch, active: boolean) => void; toggling: string }) {
-  // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value.
+// ENROL-DEFAULT-BATCH (owner, 2026-12-07: "on Activate it should not run in a circle; tell the user no Regular batch with a timetable was
+// found; if one is found select it by default; with more than one show them with a small calendar icon to see its schedule and students,
+// in a drawer, not a popup; a disabled batch can't show the master calendar"): only an active Regular batch with a free seat and a weekly
+// timetable is ready to take the student; the first ready one is picked; the others wait under "Not ready" with Activate.
+// rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
+const hasWeek = (b: PickBatch) => b.week.length > 0;
+// rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
+const ready = (b: PickBatch, needWeek: boolean) => b.active && !full(b) && (!needWeek || hasWeek(b));
+// rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
+const notReady = (b: PickBatch, needWeek: boolean) => (!b.active ? "Disabled" : full(b) ? "Full" : needWeek && !hasWeek(b) ? "No timetable" : "");
+type Note = { id: string; text: string; tone: "error" | "info" };
+
+function BatchPicker({ kind, batches, picked, onPick, disabled, onActivate, toggling, onView, note }: { kind: "Regular" | "PreReq"; batches: PickBatch[]; picked: string;
+  onPick: (id: string) => void; disabled: boolean; onActivate: (b: PickBatch) => void; toggling: string; onView: (b: PickBatch) => void; note: Note | null }) {
+  const needWeek = kind === "Regular";
   if (!batches.length) return <p className="text-xs text-foreground-500">This intake has no {kind} batch.</p>;
-  return <div className="grid gap-2" data-testid={`enrol-batches-${kind.toLowerCase()}`}>{batches.map((b) => {
-    // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value.
-    const can = b.active && !full(b);
+  const ok = batches.filter((b) => ready(b, needWeek));
+  const rest = batches.filter((b) => !ready(b, needWeek));
+  const row = (b: PickBatch) => {
+    // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
+    const can = ready(b, needWeek);
     const on = picked === b.id;
-    const rooms = [...new Set(b.week.map((x) => x.room).filter(Boolean))];
-    // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value.
-    return <div key={b.id} className={`rounded-lg border-2 p-3 transition ${on ? "border-primary-500 bg-primary-50" : can ? "border-background-200" : "border-background-200 bg-background-100 opacity-80"}`}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        {/* // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value. */}
-        <label className={`flex min-w-0 flex-1 items-start gap-2 ${can && !disabled ? "cursor-pointer" : "cursor-not-allowed"}`}>
-          {/* // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value. */}
-          <input type="radio" name={`enrol-batch-${kind}`} checked={on} disabled={!can || disabled} onChange={() => onPick(b.id)} className="mt-1 accent-primary-600" />
+    const why = notReady(b, needWeek);
+    return <div key={b.id}>
+      <div className={`flex items-center gap-2 rounded-lg border-2 px-3 py-2 transition ${on ? "border-primary-500 bg-primary-50" : can ? "border-background-200 hover:border-primary-200" : "border-background-200 bg-background-100"}`}>
+        <label className={`flex min-w-0 flex-1 items-center gap-2 ${can && !disabled ? "cursor-pointer" : "cursor-not-allowed"}`}>
+          {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value. */}
+          <input type="radio" name={`enrol-batch-${kind}`} checked={on} disabled={!can || disabled} onChange={() => onPick(b.id)} className="accent-primary-600" />
           <span className="min-w-0">
-            <b className="block text-sm text-foreground-950">{b.name}</b>
-            <span className="block text-xs text-foreground-600">{b.code}{b.parallel ? " · second batch" : ""}{b.start ? ` · ${short(b.start)}${b.end ? ` – ${short(b.end)}` : ""}` : ""}{b.room ? ` · ${b.room}` : rooms.length ? ` · ${rooms.join(", ")}` : ""}</span>
+            <b className="block truncate text-sm text-foreground-950">{b.name}</b>
+            <span className="block truncate text-xs text-foreground-600" title={hasWeek(b) ? weekText(b.week).join(" · ") : undefined}>{b.code}{b.parallel ? " · second batch" : ""}{b.start ? ` · ${short(b.start)}${b.end ? ` – ${short(b.end)}` : ""}` : ""}{hasWeek(b) ? ` · ${weekText(b.week).join(" · ")}` : ""}</span>
           </span>
         </label>
-        <div className="flex items-center gap-2">
-          {/* // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value. */}
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${full(b) ? "bg-red-100 text-red-800" : "bg-background-200 text-foreground-800"}`} title="Students in this batch / seats">
-            <i className="ri-group-line mr-1" aria-hidden="true" />{b.filled}{b.allowed !== null ? ` / ${b.allowed}` : ""} student{b.filled === 1 ? "" : "s"}</span>
-          {/* // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value. */}
-          <select aria-label={`${b.name} status`} value={b.active ? "active" : "disabled"} disabled={disabled || toggling === b.id}
-            onChange={(e) => onToggle(b, e.target.value === "active")} data-testid="enrol-batch-status"
-            className={`rounded-md border px-2 py-1 text-xs font-semibold ${b.active ? "border-green-300 bg-green-50 text-green-800" : "border-background-300 bg-background-100 text-foreground-700"}`}>
-            <option value="active">Active</option>
-            <option value="disabled" disabled={b.active && b.filled > 0}>Disabled{b.active && b.filled > 0 ? " (has students)" : ""}</option>
-          </select>
-        </div>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${full(b) ? "bg-red-100 text-red-800" : "bg-background-200 text-foreground-800"}`} title="Students in this batch / seats">
+          <i className="ri-group-line mr-1" aria-hidden="true" />{b.filled}{b.allowed !== null ? ` / ${b.allowed}` : ""}</span>
+        {why ? <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">{why}</span> : null}
+        {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): a disabled batch is activated from its row; layout and wording only, no configurable value. */}
+        {!b.active ? <button type="button" disabled={disabled || !!toggling} onClick={() => onActivate(b)} data-testid="enrol-batch-activate"
+          className="shrink-0 rounded-md bg-primary-600 px-2 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{toggling === b.id ? "Activating…" : "Activate"}</button> : null}
+        <button type="button" onClick={() => onView(b)} title="Schedule and students" aria-label={`${b.name}: schedule and students`} data-testid="enrol-batch-view"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-background-300 bg-white text-primary-700 hover:bg-primary-50"><i className="ri-calendar-2-line text-base" aria-hidden="true" /></button>
       </div>
-      <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">Next 3 units</p>
-          {/* // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value. */}
-          {b.upcoming.length ? <ul className="mt-0.5 space-y-0.5 text-xs text-foreground-800">{b.upcoming.map((u, i) => <li key={i}>
-            <b>{u.code ?? "Unit"}</b> <span className="text-foreground-600">{short(u.start)} – {short(u.end)}</span>{u.name ? <span className="block truncate text-foreground-500" title={u.name}>{u.name}</span> : null}</li>)}</ul>
-            : <p className="text-xs text-foreground-500">No unit ahead.</p>}
-        </div>
-        <div>
-          {/* // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value. */}
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">Weekly schedule</p>
-          {b.week.length ? <ul className="mt-0.5 space-y-0.5 text-xs text-foreground-800">{weekText(b.week).map((l) => <li key={l}>{l}</li>)}</ul>
-            : <p className="text-xs text-foreground-500">No weekly times set.</p>}
-        </div>
-      </div>
-      {/* // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value. */}
-      {/* ENROL-ACTIVATE-OR-CREATE (owner, 2026-12-07: "allow me to activate; if no batch exists, create the batch first, and once it's selected the
-          student gets placed"): a disabled batch is activated here (its held classes come back when rooms and trainers are free), then picked. */}
-      {/* // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value. */}
-      {!b.active ? <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-950">
-        <span>Disabled: its classes are on hold. Activate it to enrol the student in it.</span>
-        {/* // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value. */}
-        <button type="button" disabled={disabled || toggling === b.id} onClick={() => onToggle(b, true)} data-testid="enrol-batch-activate"
-          className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{toggling === b.id ? "Activating…" : "Activate this batch"}</button></div>
-        : full(b) ? <p className="mt-1 text-xs text-red-700">Full: give it more seats in Cohorts, or pick another batch.</p> : null}
+      {note && note.id === b.id ? <p role={note.tone === "error" ? "alert" : "status"} className={`mt-1 rounded-md border px-2.5 py-1.5 text-xs ${note.tone === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-950"}`}>{note.text}</p> : null}
     </div>;
-  })}</div>;
+  };
+  return <div className="space-y-1.5" data-testid={`enrol-batches-${kind.toLowerCase()}`}>
+    {ok.map(row)}
+    {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): more than one ready batch: the first is picked, the calendar icon compares them; wording only, no configurable value. */}
+    {ok.length > 1 ? <p className="text-[11px] text-foreground-500"><i className="ri-information-line mr-1" aria-hidden="true" />{ok.length} {kind} batches can take the student: the first is picked. Open <i className="ri-calendar-2-line" aria-hidden="true" /> to see a batch&rsquo;s schedule and students.</p> : null}
+    {rest.length ? <details open={!ok.length} className="rounded-lg border border-dashed border-background-300 px-2.5 py-1.5">
+      {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value. */}
+      <summary className="cursor-pointer text-xs font-semibold text-foreground-700">Not ready ({rest.length}): disabled, full{needWeek ? " or without a timetable" : ""}</summary>
+      <div className="mt-1.5 space-y-1.5">{rest.map(row)}</div>
+    </details> : null}
+  </div>;
+}
+
+interface Member { enrolmentId: string; name: string; role: string; status: string; onBreak: boolean }
+// rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): who is in the batch, as cohort_detail sends it; layout only, no configurable value.
+const ROLE: Record<string, string> = { home: "Home batch", add_on: "Unit place", guest: "Guest" };
+
+/** ENROL-DEFAULT-BATCH: a batch's weekly timetable, next units and students, in a drawer over the Enrol in batch dialog. */
+function BatchView({ batch, onClose, onDisable, busy }: { batch: PickBatch | null; onClose: () => void; onDisable: (b: PickBatch) => void; busy: boolean }) {
+  const [members, setMembers] = useState<Member[] | null>(null);
+  const [error, setError] = useState("");
+  const id = batch?.id ?? "";
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    setMembers(null); setError("");
+    // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): who is in the batch, as cohort_detail sends it; layout only, no configurable value.
+    void supabase.rpc("cohort_detail", { p_cohort: id }).then(({ data, error: e }) => {
+      if (!live) return;
+      if (e) { setError(friendlyDbError(e)); setMembers([]); return; }
+      const seen = new Map<string, Member>();
+      for (const s of ((data as { students?: Member[] } | null)?.students ?? [])) if (!seen.has(s.enrolmentId)) seen.set(s.enrolmentId, s);
+      setMembers([...seen.values()].sort((a, b) => a.name.localeCompare(b.name)));
+    });
+    return () => { live = false; };
+  }, [id]);
+  const rows = useMemo(() => [...(batch?.week ?? [])].sort((a, b) => a.weekday - b.weekday || a.startTime.localeCompare(b.startTime)), [batch]);
+  return <Drawer open={!!batch} title={batch ? batch.name : ""} onClose={onClose} width="max-w-xl" zIndex="z-[100]"
+    footer={batch ? <div className="flex items-center justify-between gap-2">
+      <Link to={`/admin/lms/cohorts?batch=${encodeURIComponent(batch.id)}`} target="_blank" rel="noreferrer" className="text-sm font-semibold text-primary-700 hover:underline">
+        <i className="ri-external-link-line mr-1" aria-hidden="true" />Open in Cohorts</Link>
+      {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): Disable only without students (database: batch_set_active); wording only, no configurable value. */}
+      {batch.active ? <Button variant="outline" size="sm" disabled={busy || batch.filled > 0} title={batch.filled > 0 ? "Students are in this batch: move them first" : undefined} onClick={() => onDisable(batch)}>Disable this batch</Button> : null}
+    </div> : undefined}>
+    {batch ? <div className="space-y-4 text-sm" data-testid="enrol-batch-drawer">
+      <p className="flex flex-wrap items-center gap-2 text-xs text-foreground-700">
+        <span className="rounded-md bg-foreground-900 px-2 py-0.5 font-bold text-white">{batch.code}</span>
+        {batch.start ? <span>{short(batch.start)}{batch.end ? ` – ${short(batch.end)}` : ""}</span> : null}
+        {batch.room ? <span>· {batch.room}</span> : null}
+        <span className={`rounded-full px-2 py-0.5 font-semibold ${batch.active ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-700"}`}>{batch.active ? "Active" : "Disabled"}</span>
+        <span className="rounded-full bg-background-200 px-2 py-0.5 font-semibold">{batch.filled}{batch.allowed !== null ? ` / ${batch.allowed}` : ""} students</span></p>
+      <section>
+        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">Weekly timetable</h3>
+        {rows.length ? <table className="w-full text-xs"><thead><tr className="text-left text-foreground-500"><th className="py-1 pr-2">Day</th><th className="pr-2">Time</th><th className="pr-2">Unit</th><th className="pr-2">Room</th><th>Trainer</th></tr></thead>
+          <tbody>{rows.map((r, i) => <tr key={i} className="border-t border-background-200"><td className="py-1 pr-2 font-semibold">{WD[r.weekday] ?? r.weekday}</td><td className="pr-2">{r.startTime}–{r.endTime}</td>
+            <td className="pr-2">{r.unitCode ?? "—"}</td><td className="pr-2">{r.room ?? "—"}</td><td>{r.trainer ?? "—"}</td></tr>)}</tbody></table>
+          // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): without a weekly timetable the student can't be placed here; wording only, no configurable value.
+          : <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-950">No weekly timetable: set this batch&rsquo;s week in Cohorts before placing a student in it.</p>}
+      </section>
+      <section>
+        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">Next units</h3>
+        {batch.upcoming.length ? <ul className="space-y-1 text-xs">{batch.upcoming.map((u, i) => <li key={i}><b>{u.code ?? "Unit"}</b> <span className="text-foreground-600">{short(u.start)} – {short(u.end)}</span>
+          {u.name ? <span className="block text-foreground-500">{u.name}</span> : null}</li>)}</ul> : <p className="text-xs text-foreground-500">No unit ahead.</p>}
+      </section>
+      <section>
+        <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">Students enrolled{members ? ` (${members.length})` : ""}</h3>
+        {members === null ? <LoadingState variant="spinner" label="Loading students" /> : error ? <p role="alert" className="text-xs text-red-700">{error}</p>
+          : members.length ? <ul className="divide-y divide-background-200 rounded-lg border border-background-200">{members.map((m) => <li key={m.enrolmentId} className="flex items-center justify-between gap-2 px-3 py-1.5 text-xs">
+            <span className="font-semibold text-foreground-900">{m.name}</span>
+            <span className="text-foreground-600">{ROLE[m.role] ?? m.role}{m.onBreak ? " · on a break" : ""}{m.status ? ` · ${m.status}` : ""}</span></li>)}</ul>
+          : <p className="text-xs text-foreground-500">No student in this batch yet.</p>}
+      </section>
+    </div> : null}
+  </Drawer>;
 }
 
 export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose }: { studentId: string; onDone?: () => void; onProfile?: () => void;
@@ -124,6 +182,10 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const [preBatch, setPreBatch] = useState("");
   const [toggling, setToggling] = useState("");
   const [batchKey, setBatchKey] = useState(0);
+  const [loadingBatches, setLoadingBatches] = useState(false);
+  const [note, setNote] = useState<Note | null>(null);
+  const [view, setView] = useState<PickBatch | null>(null);
+  const wantPick = useRef("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -180,25 +242,47 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     if (!open || !side) { setBatches(null); return; }
     let live = true;
     // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value.
+    setLoadingBatches(true);
     void supabase.rpc("intake_enrol_batches", { p_group: side.groupId }).then(({ data, error: e }) => {
       if (!live) return;
+      setLoadingBatches(false);
       if (e) { setError(friendlyDbError(e)); return; }
       const d = data as { regular: PickBatch[]; prerequisite: PickBatch[] };
       setBatches(d);
-      const first = (l: PickBatch[]) => l.find((b) => b.active && !full(b))?.id ?? "";
-      setRegBatch((cur) => (d.regular.some((b) => b.id === cur && b.active && !full(b)) ? cur : first(d.regular)));
-      setPreBatch((cur) => (d.prerequisite.some((b) => b.id === cur && b.active && !full(b)) ? cur : first(d.prerequisite)));
+      // ENROL-DEFAULT-BATCH: the batch just activated when it is ready, else the current pick while still ready, else the first ready one.
+      // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
+      const pickOf = (l: PickBatch[], needWeek: boolean, cur: string) => {
+        const ok = l.filter((b) => ready(b, needWeek));
+        return ok.find((b) => b.id === wantPick.current)?.id ?? ok.find((b) => b.id === cur)?.id ?? ok[0]?.id ?? "";
+      };
+      setRegBatch((cur) => pickOf(d.regular, true, cur));
+      setPreBatch((cur) => pickOf(d.prerequisite, false, cur));
+      wantPick.current = "";
     });
     return () => { live = false; };
   }, [open, side, batchKey]);
-  const toggleBatch = async (b: PickBatch, active: boolean) => {
-    setToggling(b.id); setError("");
-    // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value.
-    const { error: e } = await supabase.rpc("batch_set_active", { p_batch: b.id, p_active: active });
+  const setActive = async (b: PickBatch, active: boolean) => {
+    setToggling(b.id); setError(""); setNote(null);
+    // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): the spinner stops after 30 s whatever the answer, so Activate never spins on; no configurable value.
+    const slow = new Promise<"slow">((r) => setTimeout(() => r("slow"), 30000));
+    const res = await Promise.race([supabase.rpc("batch_set_active", { p_batch: b.id, p_active: active }), slow]);
     setToggling("");
-    if (e) { const m = friendlyDbError(e); setError(m); toast?.push(`${b.name} was not changed: ${m}`, "error"); return; }
-    toast?.push(`${b.name} is now ${active ? "Active" : "Disabled"}${active ? ": pick it and the start to place the student" : ""}.`, "success");
+    if (res === "slow") { setNote({ id: b.id, tone: "info", text: `${b.name} is taking long to ${active ? "activate" : "disable"}. Use Refresh batches in a moment to see whether it changed.` }); return false; }
+    if (res.error) { const m = friendlyDbError(res.error); setNote({ id: b.id, tone: "error", text: `${b.name} was not ${active ? "activated" : "disabled"}: ${m}` }); toast?.push(`${b.name} was not changed: ${m}`, "error"); return false; }
+    toast?.push(`${b.name} is now ${active ? "Active" : "Disabled"}.`, "success");
+    if (active) wantPick.current = b.id;
     setBatchKey((k) => k + 1);
+    return true;
+  };
+  // ENROL-DEFAULT-BATCH: a Regular batch without a weekly timetable is not activated (the student could not be placed in it); the admin is told
+  // that no Regular batch with a timetable was found, and where to set one up.
+  const activate = (b: PickBatch, kind: "Regular" | "PreReq") => {
+    // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): a Regular batch needs a weekly timetable to take a student; wording only, no configurable value.
+    if (kind === "Regular" && !hasWeek(b)) {
+      setNote({ id: b.id, tone: "info", text: `${b.name} has no weekly timetable, so the student can't be placed in it even when it is active. No Regular batch with a timetable was found${batches?.regular.some((x) => ready(x, true)) ? " apart from the ones above" : ""}: set this batch's week in Cohorts (calendar icon › Open in Cohorts), or create a Regular batch.` });
+      return;
+    }
+    void setActive(b, true);
   };
   const course = courses.find((c) => c.id === courseId);
   const today = todayIso();
@@ -233,7 +317,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): what blocks Enrol, as the database checks it; no configurable value.
   const why = !st ? "" : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
     // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value.
-    : batches && !regBatch ? "Pick an active Regular batch with a free seat." : needsPre && batches && batches.prerequisite.length > 0 && !preBatch ? "Pick an active PreReq batch with a free seat."
+    // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
+    : batches && !regBatch ? (batches.regular.some((b) => ready(b, true)) ? "Pick a Regular batch." : "No Regular batch with a timetable was found.") : needsPre && batches && batches.prerequisite.length > 0 && !preBatch ? "Pick an active PreReq batch with a free seat."
     : needsPre && !preStart ? "Pick the PreReq batch first." : !reg ? "No Regular start ahead." : "";
 
   const submit = async () => {
@@ -281,7 +366,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
     {opened === undefined ? <Button icon="ri-user-add-line" onClick={() => setOpen(true)}>Enrol in batch</Button> : null}
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
-    <Modal closable={!busy} open={open} title="Enrol in batch" width={st?.missing.length ? "max-w-4xl" : "max-w-xl"} onClose={() => { if (!busy) setOpen(false); }}
+    <Modal closable={!busy} open={open} title="Enrol in batch" width={st?.missing.length ? "max-w-4xl" : "max-w-xl"} onClose={() => { if (!busy && !view) setOpen(false); }}
       footer={<div className="flex items-center justify-between gap-3">
         <span className="text-xs text-amber-800">{done ? "" : why}</span>
         <div className="flex gap-2">
@@ -336,26 +421,33 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           </section> : side ? <>
             {needsPre ? <section>
               {step(1, "PreReq batch", "pick the batch, then its run")}
-              {batches ? <div className="mb-2"><BatchCards kind="PreReq" batches={batches.prerequisite} picked={preBatch} onPick={setPreBatch} disabled={busy || !!done} onToggle={(b, a) => void toggleBatch(b, a)} toggling={toggling} /></div> : null}
+              {batches ? <div className="mb-2"><BatchPicker kind="PreReq" batches={batches.prerequisite} picked={preBatch} onPick={setPreBatch} disabled={busy || !!done} onActivate={(b) => activate(b, "PreReq")} toggling={toggling} onView={setView} note={note} /></div> : null}
               {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
               <div className="grid gap-2">{pres.map((x) => option("enrol-pre", x, pre === x.date, () => setPre(x.date), "PreReq"))}</div>
             </section> : null}
             <section>
               {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
               {step(needsPre ? 2 : 1, "Regular batch", "pick the batch, then the start")}
-              {batches ? <div className="mb-2"><BatchCards kind="Regular" batches={batches.regular} picked={regBatch} onPick={setRegBatch} disabled={busy || !!done} onToggle={(b, a) => void toggleBatch(b, a)} toggling={toggling} /></div> : <LoadingState variant="spinner" label="Loading batches" />}
+              {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value. */}
+              {batches && !done && !batches.regular.some((b) => ready(b, true)) ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-no-regular">
+                <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />No Regular batch with a timetable was found for {course?.code ?? "this course"} ({cal === "coe" ? "CoE" : "VoE"}).</p>
+                <p className="mt-0.5">{batches.regular.length ? "The batches below are disabled, full or have no weekly timetable: activate one that has a timetable, or create a Regular batch." : "This intake has no Regular batch yet: create one."} The start dates show once a Regular batch is ready.</p>
+              </div> : null}
+              {batches ? <div className="mb-2"><BatchPicker kind="Regular" batches={batches.regular} picked={regBatch} onPick={setRegBatch} disabled={busy || !!done || loadingBatches} onActivate={(b) => activate(b, "Regular")} toggling={toggling} onView={setView} note={note} /></div> : <LoadingState variant="spinner" label="Loading batches" />}
               {/* // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value. */}
-              {batches && !done && !batches.regular.some((b) => b.active && !full(b)) ? <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-xs" data-testid="enrol-create-batch">
-                <span className="text-primary-900">{batches.regular.length ? "No active Regular batch with a free seat." : "This intake has no Regular batch yet."} Create one first{batches.regular.some((b) => !b.active) ? " (or activate the one above)" : ""}; then refresh and pick it to place the student.</span>
+              {batches && !done && !batches.regular.some((b) => ready(b, true)) ? <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5 text-xs" data-testid="enrol-create-batch">
                 <span className="flex gap-1.5">
                   <a href={`/admin/lms/cohorts?newBatch=${encodeURIComponent(side.courseId)}&cal=${side.calendar}`} target="_blank" rel="noreferrer"
                     className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-0.5" aria-hidden="true" />Create a Regular batch</a>
-                  <button type="button" onClick={() => setBatchKey((k) => k + 1)} className="rounded-md border border-primary-300 bg-white px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100">
-                    <i className="ri-refresh-line mr-0.5" aria-hidden="true" />Refresh batches</button></span>
+                  <button type="button" disabled={loadingBatches} onClick={() => { setNote(null); setBatchKey((k) => k + 1); }} className="rounded-md border border-primary-300 bg-white px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50">
+                    <i className="ri-refresh-line mr-0.5" aria-hidden="true" />{loadingBatches ? "Refreshing…" : "Refresh batches"}</button></span>
               </div> : null}
               {/* // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value. */}
               <p className="mb-1.5 text-xs font-semibold text-foreground-700">Start {preStart?.end ? `(after the PreReq ends ${day(preStart.end)})` : "(the upcoming unit starts)"}</p>
-              {needsPre && !preStart ? <p className="rounded-lg border border-dashed border-background-300 px-3 py-4 text-center text-xs text-foreground-500">Pick the PreReq batch above: the Regular starts after it ends show here.</p>
+              {/* ENROL-DEFAULT-BATCH: no master-calendar starts without a ready Regular batch (a disabled batch has no classes to join). */}
+              {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): the starts show only with a ready Regular batch picked; wording only, no configurable value. */}
+              {batches && !regBatch ? <p className="rounded-lg border border-dashed border-background-300 px-3 py-4 text-center text-xs text-foreground-500" data-testid="enrol-starts-hidden">The start dates show once a Regular batch with a timetable is active and picked.</p>
+                : needsPre && !preStart ? <p className="rounded-lg border border-dashed border-background-300 px-3 py-4 text-center text-xs text-foreground-500">Pick the PreReq batch above: the Regular starts after it ends show here.</p>
                 // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
                 : regs.length ? <div className="grid max-h-72 gap-2 overflow-y-auto pr-1">{regs.map((x) => option("enrol-reg", x, reg === x.date, () => setReg(x.date), "Regular"))}</div>
                 : <p className="text-xs text-foreground-500">No Regular start ahead: use Keep running on the course's batches in Cohorts.</p>}
@@ -369,5 +461,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
         {done ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-800">{done}</p> : null}
       </div>
     </Modal>
+    <BatchView batch={view ? [...(batches?.regular ?? []), ...(batches?.prerequisite ?? [])].find((b) => b.id === view.id) ?? view : null} onClose={() => setView(null)} busy={!!toggling}
+      onDisable={(b) => void setActive(b, false).then((okd) => { if (okd) setView(null); })} />
   </>;
 }

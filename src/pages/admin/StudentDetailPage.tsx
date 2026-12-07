@@ -29,6 +29,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import AxcelerateRefreshStudent from "@/components/axcelerate/AxcelerateRefreshStudent";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDocuments";
+import PortalDocumentsPage from "@/pages/agency/documents/page";
 import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
 import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
@@ -184,7 +185,9 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
             <EnrolInBatch studentId={id} onProfile={() => setTab("profile")} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} />
           </div></>}
         </Card>)
-      : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} />
+      : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <div key={reload} className="space-y-6">
+        {/* STUDENT-DOCUMENTS-TAB (owner, 2026-12-07): the documents the student submitted with their applications, then those from aXcelerate */}
+        <PortalDocumentsPage embedded studentId={id} /><StudentImportedDocuments studentId={id} /></div> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} />
       : tab === "progress" ? <>
         <StudentProgressPanel studentId={id} />
         {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}

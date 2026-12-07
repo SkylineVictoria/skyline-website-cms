@@ -214,6 +214,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### ENROL-ACTIVATE-OR-CREATE (owner: "allow me to activate; since the batch doesn't exist, the user must create the batch first, and once it's selected the student gets placed")
+- 116a49d3 SAME-KIND-TRANSFER pushed, Vercel READY.
+- (frontend) Enrol in batch: a disabled batch has "Activate this batch" (batch_set_active; held classes come back when rooms and trainers are free, else the clash shows as a toast and under the form); once active it is picked and the student can be placed. When no active Regular batch has a free seat: "Create a Regular batch" opens Cohorts (?newBatch=<course>&cal=<coe|voe>) with that course's New batch window, and "Refresh batches" reloads the dialog to pick it. Read-only check: AUR30620 CoE batch has 550 held classes and no room / trainer clash.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### SAME-KIND-TRANSFER (owner: "a Regular student finishes the course inside Regular batches, so a transfer is only Regular to Regular, the same for PreReq; Catch-up to another Catch-up")
 - 3876a864 (TWO-CYCLES-FIX, ENROLLMENT-FORM-NAME, STATUS-FORWARD-ONLY, REGULAR-DEACTIVATE-MOVES) pushed, Vercel READY.
 - Already in the database: batch_change_student refuses a batch of another kind (23514) and batch_change_options lists only the same kind. (frontend) Deactivating a PreReq or Catch-up batch with students now works like Regular: pick another batch of the same kind, every student moves there, then the batch is deactivated.

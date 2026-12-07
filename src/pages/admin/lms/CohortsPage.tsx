@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { AdminError, Modal } from "@/pages/admin/components/ui";
@@ -141,6 +141,21 @@ export default function CohortsPage() {
     return { g, code, cal, canRegular: !of("regular"), showPre: !!hasPrereq[courseId], canPre: !of("prerequisite"), catchUps,
       regularId: of("regular")?.id, prereqId: of("prerequisite")?.id, end: of("regular")?.end ?? null, parallelCount: (g.parallels ?? []).length };
   };
+  // ENROL-ACTIVATE-OR-CREATE (owner, 2026-12-07): Enrol in batch's "Create a Regular batch" opens /admin/lms/cohorts?newBatch=<course>&cal=<coe|voe>:
+  // the course is shown and its New batch window opens once the page has loaded.
+  // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value.
+  const askedNew = useRef(false);
+  useEffect(() => {
+    if (askedNew.current || !cohortGroups.length || !courses.length) return;
+    const q = new URLSearchParams(window.location.search);
+    const courseId = q.get("newBatch"); const cal = q.get("cal") === "voe" ? "voe" : "coe";
+    if (!courseId) return;
+    askedNew.current = true;
+    setPickCourse(courseId); setPickIntake((m) => ({ ...m, [courseId]: cal }));
+    const x = newBatchFor(courseId, courses.find((c) => c.id === courseId)?.code ?? "", cal);
+    if (x) openNewBatch(x); else setError("This course has no intake for that calendar yet: finish its setup first.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the courses and intakes have loaded
+  }, [cohortGroups, courses, rows]);
   /** The batch of that type the step just made in the intake side gets the typed name. */
   const nameNew = async (group: string, type: string, name: string) => {
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.

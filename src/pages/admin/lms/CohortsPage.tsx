@@ -88,6 +88,10 @@ async function saveDraftCalendar(batchId: string, draft: DraftDates[]) {
 /** STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): `focusBatch` = shown in a drawer, opened on that batch. */
 export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}) {
   const focus = useRef(focusBatch);
+  // COHORTS-DRAWER-LOCKED (owner, 2026-12-07: "don't allow the user to click on any other course and batch apart from where he clicked"): in the
+  // drawer the clicked batch is the one shown; the other courses, the other CoE / VoE side and the other batches are greyed out.
+  // rule-policy: technical cohorts-drawer-locked 2026-12-07 owner (COHORTS-DRAWER-LOCKED): in the Students list's batch drawer only the clicked batch, its course and its CoE / VoE can be picked; layout only, no configurable value.
+  const locked = focusBatch ?? "";
   const [rows, setRows] = useState<Cohort[]>([]);
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [selected, setSelected] = useState("");
@@ -515,7 +519,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
       ...parallelOf(g, "prerequisite").map((c) => ({ c, kind: "PreReq", follows: `Master ${name} PreReq calendar · own room and times` })),
       ...catchUps.map((c) => ({ c, kind: "Catch-up", follows: "Its own dates" })),
     ] : [];
-    const item = g ? (pickItem[g.id] && (pickItem[g.id] === "calendar" || lines.some((l) => l.c?.id === pickItem[g.id])) ? pickItem[g.id] : lines.find((l) => l.c)?.c?.id ?? "calendar") : "";
+    // rule-policy: technical cohorts-drawer-locked 2026-12-07 owner (COHORTS-DRAWER-LOCKED): in the Students list's batch drawer only the clicked batch, its course and its CoE / VoE can be picked; layout only, no configurable value.
+    const item = g && locked && lines.some((l) => l.c?.id === locked) ? locked : g ? (pickItem[g.id] && (pickItem[g.id] === "calendar" || lines.some((l) => l.c?.id === pickItem[g.id])) ? pickItem[g.id] : lines.find((l) => l.c)?.c?.id ?? "calendar") : "";
     const studentsOf = (c: Cohort) => Math.max(c.members, activity[c.id]?.students ?? 0);
     const on = (yes: boolean, side: "coe" | "voe") => `mb-1 flex w-full flex-col rounded-lg border-l-4 px-2 py-2 text-left ${yes ? (side === "coe" ? "border-primary-500 bg-primary-50" : "border-sky-600 bg-sky-50") : "border-transparent hover:bg-background-100"}`;
     const col = "rounded-xl border border-background-200 bg-background-50 shadow-sm";
@@ -534,7 +539,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
           const x = side === "coe" ? coe : voe;
           // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): student count shown on the intake; no configurable value.
           const n = x?.homeStudents ?? 0;
-          return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={on(side === cal, side)}>
+          return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} disabled={!!locked && side !== cal} title={locked && side !== cal ? "Only the batch you opened can be shown here" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={`${on(side === cal, side)} ${locked && side !== cal ? "cursor-not-allowed opacity-40" : ""}`}>
             <span className="flex items-center gap-1.5">{tag(side)}<span className="text-sm font-semibold text-foreground-950">{code}</span></span>
             <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
           </button></li>;
@@ -577,8 +582,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                 className="rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700"><i className="ri-calendar-2-line" aria-hidden="true" /></button>
               {/* // rule-policy: technical batch-own-calendar 2026-12-06 owner (BATCH-OWN-CALENDAR): units by cycle and the batch's own calendar; layout only, the server checks dates. */}
               {canManage && !endedCatchUp(c) ? statusSelect(c, studentsOf(c), true) : null}</span>
-            <button type="button" aria-current={item === c.id ? "true" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
-              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
+            <button type="button" aria-current={item === c.id ? "true" : undefined} disabled={!!locked && c.id !== locked} title={locked && c.id !== locked ? "Only the batch you opened can be shown here" : undefined} onClick={() => setPickItem((m) => ({ ...m, [g.id]: c.id }))}
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left ${locked && c.id !== locked ? "cursor-not-allowed opacity-40 " : ""}${item === c.id ? (cal === "coe" ? "bg-primary-50 ring-1 ring-primary-200" : "bg-sky-50 ring-1 ring-sky-200") : "hover:bg-background-100"} ${inactive[c.id] ? "opacity-60" : ""}`}>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                   {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
@@ -971,8 +976,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
               {listed.map((c) => {
                 const on = c.id === g.id;
                 const n = toAssignOf(c.id);
-                return <li key={c.id}><button type="button" aria-current={on ? "true" : undefined} onClick={() => setPickCourse(c.id)}
-                  className={`mb-1 flex w-full items-start gap-2 rounded-lg border-l-4 px-3 py-2 text-left ${on ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
+                return <li key={c.id}><button type="button" aria-current={on ? "true" : undefined} disabled={!!locked && !on} title={locked && !on ? "Only the batch you opened can be shown here" : undefined} onClick={() => setPickCourse(c.id)}
+                  className={`mb-1 flex w-full items-start gap-2 rounded-lg border-l-4 px-3 py-2 text-left ${locked && !on ? "cursor-not-allowed opacity-40 " : ""}${on ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-bold text-foreground-950">{c.code}</span>
                     <span className="block text-xs text-foreground-700">{c.name}</span>

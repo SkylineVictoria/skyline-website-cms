@@ -3118,5 +3118,14 @@
       "a281d79e6d2932cee9e7b60826178f7fd446209c79f685051c63590234982150",
       "153f0da04d1216c6aabb4ae8d9fbed1408cae70e6c29614bcce3fbf6e5891c02"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "cohorts-drawer-locked",
+    "reason": "COHORTS-DRAWER-LOCKED (owner 2026-12-07): in the Students list batch drawer only the clicked batch, its course and its CoE / VoE side can be picked; the others are greyed out. Layout only, no configurable value.",
+    "fingerprints": [
+      "58641a07311568e918954c525130bb5642fa8efeb57fb4edc4e5c156ee5047a0",
+      "06e182a227e6bf8ab96c7458eddf070e94e2ced38c5fd81abecfa0d2064e81bf"
+    ]
   }
 ]

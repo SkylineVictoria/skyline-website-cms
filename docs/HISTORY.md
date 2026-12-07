@@ -213,6 +213,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### TWO-CYCLES-ONLY (owner: "move between the current and the next cycle only: regular cycle 2 -> only cycle 3, not cycle 4"; approved release)
+- (frontend) A unit's current cycle is its first regular placement (batch_allocations history, intake_batch_units.cycle); the next cycle is the master calendar run right after it. Change… on a unit in its current cycle offers the next cycle; on a unit already in the next cycle it offers only "back to the current cycle" (while that run has not started), never a later cycle. The Next cycle column shows "In the next cycle (Cycle N)" for such a unit.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### CHANGE-CURRENT-NEXT-CYCLE + STUDENT-DOCUMENTS-TAB + CHANGE-ONE-UNIT (owner: "a unit can only go to the next cycle; remove Move to next batch", "Documents is not showing any documents the student submitted", "Change should move only one unit, the rest follow the master calendar"; approved releases)
 - acc4e325 (frontend, Vercel READY): Units tab without "Move to next batch"; Change… shows the current cycle and one choice, the master calendar's next cycle (catch-up choices only for units a deferral made the student miss). The student record's Documents tab lists the documents submitted with every application of the student, above the aXcelerate files.
 - CHANGE-ONE-UNIT (frontend): the next-cycle move already moved one unit (batch_move_student; hosted log for SLIT-2026-0242 shows four single-unit moves today, the other units untouched), but the confirm named the CoE batch that holds every cycle; the choice, confirm and result now say "Move only <unit>… the other units keep their master calendar dates".

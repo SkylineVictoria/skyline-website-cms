@@ -715,7 +715,7 @@ function SlotPicker({ groupId, enrolmentId, unitId, start, hours, value, onChang
  *  serves deferred students or off-hours classes too"): the chosen remaining units, back to back on one weekly class at any free time, in a new
  *  catch-up batch of the intake (catch_up_consolidate). The batch is Active while the student is in it and Finished once its last class is over. */
 // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): single or multiple unit catch-up dialog; no configurable value.
-function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single = false, onClose, onDone }: {
+export function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single = false, onClose, onDone }: {
   enrolmentId: string; groupId: string; units: { unitId: string; code: string; name: string }[]; initial?: string[]; single?: boolean; onClose: () => void; onDone: (msg: string) => void;
 }) {
   const [picked, setPicked] = useState<string[]>(initial ?? units.slice(0, 1).map((u) => u.unitId));

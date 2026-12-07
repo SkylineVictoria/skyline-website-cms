@@ -144,7 +144,14 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
     return apps.find((a) => a.id === row.enrolment?.applicationId) ?? apps[0] ?? null;
   };
   /** "Change status to" moves the signed-in user may make from this status (set_*, Admins; the database checks again). */
-  const movesFrom = (status: string) => getAllowedActions(workflow, status).filter((a) => a.action.startsWith("set_") && a.to);
+  // STATUS-FORWARD-ONLY (owner, 2026-12-07: "its status can't go back once you move further"): only the moves to a later status in the status
+  // order (Manage Rules) are offered; going back to an earlier status is not.
+  // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
+  const movesFrom = (status: string) => {
+    const at = statusInfo(workflow, status).sort;
+    // rule-policy: technical status-forward-only 2026-12-07 owner (STATUS-FORWARD-ONLY): an application status moves only forward in the status order (Manage Rules sort); the allowed moves stay in the status rules; no configurable value.
+    return getAllowedActions(workflow, status).filter((a) => a.action.startsWith("set_") && a.to && statusInfo(workflow, a.to).sort > at);
+  };
   const pickStatus = (row: StudentRow, value: string) => {
     if (value === "__inactive") { setConfirmDisable(row); return; }
     if (value === "__enable") { void changeStudentStatus(row, "Active"); return; }

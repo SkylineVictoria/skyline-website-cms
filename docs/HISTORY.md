@@ -213,6 +213,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### ENROLLMENT-FORM-NAME + STATUS-FORWARD-ONLY (owner: "change the name of Application to Enrollment Form, and its status can't go back once you move further"; approved release)
+- aebb558f PREVIOUS-CYCLE: Vercel READY.
+- (frontend) Students list: the Application column, filter, menu, popup and empty states say "Enrollment Form". The status drop-down, the Change status popup and the save (useStudentActions, and StudentsTable on the Business / Agent pages) offer only moves to a later status in the Manage Rules order (sort): draft 10, submitted 20, action required 30, offer issued 40, offer accepted 50, active 71, rejected 80, withdrawn 90; earlier ones show "not from here". Rejected / withdrawn can no longer be reopened from the list.
+- Not changed: the database still accepts a backward move made another way (application_status_transitions still lists them; staff screens other than the Students lists, e.g. the application page actions). Other screens still say "application".
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### PREVIOUS-CYCLE (owner: "allow me to go to the previous one if available"; follows TWO-CYCLES-ONLY fd1f9871, pushed, Vercel READY)
 - (frontend) Change… also offers the master calendar run right before the unit's current cycle (its first regular placement) while that run has not started; a unit placed there can go back to the current cycle or to the next. The choices are previous / current / next, minus the one the unit is in; never two cycles away.
 - Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.

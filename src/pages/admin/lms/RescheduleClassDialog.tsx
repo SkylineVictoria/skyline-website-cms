@@ -130,8 +130,14 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   }, [s, day, sessionId]);
   // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): rooms and trainers marked free from Bookings; the database checks again. No configurable value.
   const named = <T extends { id: string; name: string }>(ids: string[], all: T[], fallback: string) => ids.map((id) => all.find((x) => x.id === id) ?? { id, name: fallback });
-  const roomList = !start ? [] : mode === "once" ? named(slotAt(start)?.rooms ?? [], av.rooms, "Room") : av.loaded ? freeRooms(start) : [];
-  const trainerList = !start ? [] : mode === "once" ? named(slotAt(start)?.trainers ?? [], av.staff, "Trainer") : av.loaded ? freeTrainers(start) : [];
+  const roomList0 = !start ? [] : mode === "once" ? named(slotAt(start)?.rooms ?? [], av.rooms, "Room") : av.loaded ? freeRooms(start) : [];
+  const trainerList0 = !start ? [] : mode === "once" ? named(slotAt(start)?.trainers ?? [], av.staff, "Trainer") : av.loaded ? freeTrainers(start) : [];
+  // SLOT-STATES (owner, 2026-12-07): a room / trainer with only a pencilled (no students) class then is Shared: selectable, tagged, after the free ones.
+  // rule-policy: technical slot-states 2026-12-07 owner (SLOT-STATES): Shared options tagged "may be taken", Free first; no configurable value.
+  const shared = (kind: "room" | "trainer", id: string) => !!start && av.pencilled(kind, id, wd, toMin(start), toMin(start) + minutes);
+  const sharedLabel = (kind: "room" | "trainer", id: string) => (shared(kind, id) ? " ✎ Shared · may be taken" : "");
+  const roomList = [...roomList0].sort((a, b) => Number(shared("room", a.id)) - Number(shared("room", b.id)));
+  const trainerList = [...trainerList0].sort((a, b) => Number(shared("trainer", a.id)) - Number(shared("trainer", b.id)));
   const reasonLabel = reasons.find((r) => r.key === reason)?.label ?? reason;
   const tooLate = mode === "once" && !!s?.unitEnds && !!date && date > s.unitEnds.slice(0, 10);
   const ready = !tooLate && !!s && !!start && !!roomId && !!trainerId && (mode === "once" ? !!date && !!reason : !!reasonLabel.trim());
@@ -222,10 +228,10 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs font-semibold text-foreground-700">Room<select className={field} value={roomId} onChange={(e) => pickRoom(e.target.value)}>
             <option value="">{roomList.length ? "Pick a free room" : "No room free then"}</option>
-            {(roomId && !roomList.some((r) => r.id === roomId) ? [...av.rooms.filter((r) => r.id === roomId), ...roomList] : roomList).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+            {(roomId && !roomList.some((r) => r.id === roomId) ? [...av.rooms.filter((r) => r.id === roomId), ...roomList] : roomList).map((r) => <option key={r.id} value={r.id}>{r.name}{sharedLabel("room", r.id)}</option>)}</select></label>
           <label className="text-xs font-semibold text-foreground-700">Trainer<select className={field} value={trainerId} disabled={!roomId} onChange={(e) => { setTrainerId(e.target.value); setError(""); }}>
             <option value="">{!roomId ? "Pick the room first" : trainerList.length ? "Pick a free trainer" : "No trainer free then"}</option>
-            {(trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+            {(trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList).map((x) => <option key={x.id} value={x.id}>{x.name}{sharedLabel("trainer", x.id)}</option>)}</select></label>
         </div>
       </section> : null}
 

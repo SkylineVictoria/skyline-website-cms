@@ -95,9 +95,11 @@ export default function ResourceAvailability({ kind, options, canEdit, initial, 
           extra={(weekday) => {
             // FREE-AND-BOOKED (owner, 2026-12-01: "show free hours and also which hours are booked"): each day's booked classes (blue) and
             // the free time left inside its hours (green), with the day's totals.
-            const uses = data.bookings.filter((b) => b.weekday === weekday);
+            // SLOT-STATES (owner, 2026-12-07): a pencilled intake (no students yet) does not block; it is shown amber, dashed, apart.
+            const dayUses = data.bookings.filter((b) => b.weekday === weekday);
+            const uses = dayUses.filter((b) => !b.tentative), pencilled = dayUses.filter((b) => b.tentative);
             const { free, freeMin, bookedMin } = freeTimes(rows.filter((r) => r.weekday === weekday), uses);
-            if (!uses.length && !free.length) return null;
+            if (!dayUses.length && !free.length) return null;
             return <div className="space-y-1.5">
               <p className="text-xs text-foreground-600"><b className="text-green-800">Free {hrs(freeMin)}</b> · <b className="text-indigo-800">Booked {hrs(bookedMin)}</b></p>
               <div className="flex flex-wrap gap-1.5">
@@ -105,6 +107,11 @@ export default function ResourceAvailability({ kind, options, canEdit, initial, 
                 {uses.map((b, i) => (
                   <span key={i} title={`${b.courseCode} ${b.intake} · ${b.startDate} – ${b.endDate ?? "open"} · ${b.type}`}
                     className="rounded border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-800">Booked {b.startTime}–{b.endTime} · {b.intake} · {b.courseCode}</span>
+                ))}
+                {pencilled.map((b, i) => (
+                  <span key={"p" + i} data-testid="booking-pencilled" title={`No students yet · may be taken. ${b.courseCode} ${b.intake} · ${b.startDate} – ${b.endDate ?? "open"}`}
+                    className="inline-flex items-center gap-1 rounded border border-dashed border-amber-400 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-900">
+                    <i className="ri-pencil-line" aria-hidden="true" />Pencilled {b.startTime}–{b.endTime} · {b.intake} · {b.courseCode}</span>
                 ))}
               </div>
             </div>;

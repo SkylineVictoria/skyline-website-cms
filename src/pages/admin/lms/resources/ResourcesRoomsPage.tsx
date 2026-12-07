@@ -2,6 +2,8 @@
 // hours); a room opens a side popup with its week, its open hours and closures, and its details. Locations (with their AVETMISS details,
 // kept as on the old Locations & rooms screen) are edited in a popup too. Nothing leaves the screen.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): rooms and locations from the existing tables; no configurable value.
+import AvailabilityTimeline from "./AvailabilityTimeline";
+import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
@@ -51,7 +53,9 @@ export default function ResourcesRoomsPage() {
   const [place, setPlace] = useState("");
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
   const [status, setStatus] = useState<Status>("all");
-  const [open, setOpen] = useState<{ id: string; tab: "week" | "hours" | "details" } | null>(null);
+  const [open, setOpen] = useState<{ id: string; tab: "slots" | "week" | "hours" | "details" } | null>(null);
+  // SLOT-STATES: "Book anyway" on a shared slot opens the catch-up batches (where a class is booked); the database confirms the room.
+  const [booking, setBooking] = useState(false);
   const [roomDraft, setRoomDraft] = useState<RoomDraft | null>(null);
   const [loc, setLoc] = useState<LocDraft | null>(null);
   const [board, setBoard] = useState(false);
@@ -147,7 +151,7 @@ export default function ResourcesRoomsPage() {
     const pill = { now: ["bg-primary-50 text-primary-800 ring-primary-200", "In use now"], free: ["bg-emerald-50 text-emerald-800 ring-emerald-200", "Free now"],
       // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
       closed: ["bg-amber-50 text-amber-900 ring-amber-200", "No open hours"], inactive: ["bg-background-100 text-foreground-600 ring-background-200", "Inactive"] }[st];
-    return <button key={r.id} type="button" onClick={() => setOpen({ id: r.id, tab: "week" })} data-testid="room-card"
+    return <button key={r.id} type="button" onClick={() => setOpen({ id: r.id, tab: "slots" })} data-testid="room-card"
       /* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */
       className={`${surface} group flex flex-col gap-3 p-4 text-left transition hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md ${r.isActive ? "" : "opacity-60"}`}>
       <div className="flex items-start gap-3">
@@ -211,10 +215,11 @@ export default function ResourcesRoomsPage() {
     {current && open ? <Modal open title={current.name} width="max-w-3xl" onClose={() => setOpen(null)}>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <p className="mb-3 text-sm text-foreground-600">{locName(current.locationId)} · {current.capacity ? `${current.capacity} seats` : "seats not set"}{current.isActive ? "" : " · inactive"}</p>
-      <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
+      <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "slots", label: "Availability", icon: "ri-layout-row-line" }, { id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         { id: "hours", label: "Open hours", icon: "ri-time-line" }, { id: "details", label: "Details", icon: "ri-settings-3-line" }]} />
-      {open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byRoom.get(current.id) ?? []} hours={roomAvail[current.id]?.hours ?? []} timeOff={roomAvail[current.id]?.off ?? []} show="room" />
+      {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="room" id={current.id} onBook={() => setBooking(true)} />
+        : open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byRoom.get(current.id) ?? []} hours={roomAvail[current.id]?.hours ?? []} timeOff={roomAvail[current.id]?.off ?? []} show="room" />
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         : open.tab === "hours" ? <ResourceAvailability key={current.id} single kind={ROOM_KIND} canEdit={canEdit} initial={current.id}
           options={[{ id: current.id, name: current.name, group: locName(current.locationId), detail: "" }]}
@@ -222,6 +227,7 @@ export default function ResourcesRoomsPage() {
         : <RoomForm key={current.id} initial={{ id: current.id, name: current.name, capacity: current.capacity ? String(current.capacity) : "", isActive: current.isActive, locationId: current.locationId }}
           locations={locations} canEdit={canEdit} busy={busy} onSave={(d) => saveRoom(d)} onDelete={() => deleteRoom(current)} />}
     </Modal> : null}
+    {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
 
     {roomDraft ? <Modal open title="Add room" width="max-w-md" onClose={() => setRoomDraft(null)}>
       <RoomForm initial={roomDraft} locations={locations} canEdit busy={busy} onSave={(d) => saveRoom(d, () => setRoomDraft(null))} />

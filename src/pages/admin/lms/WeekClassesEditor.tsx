@@ -103,8 +103,12 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
           // Only free times, rooms and trainers are listed (SESSION-AUTO-FIT); a picked one that is not free is picked again.
           const starts = av.startTimes({ ...w, roomId: "", trainerId: "" }, i), ends = w.start ? av.endTimes({ ...w, roomId: "", trainerId: "" }, i) : [];
           const s = w.start ? toMin(w.start) : -1, e = w.end ? toMin(w.end) : -1, timed = s >= 0 && e > s;
-          const freeRooms = av.rooms.filter((r) => !timed || av.roomFree(r.id, i, w.weekday, s, e));
-          const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e));
+          const freeRooms = av.rooms.filter((r) => !timed || av.roomFree(r.id, i, w.weekday, s, e))
+            // SLOT-STATES: Free options first, Shared (pencilled) after.
+            .sort((a, b) => Number(timed && av.pencilled("room", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("room", b.id, w.weekday, s, e)));
+          const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e))
+            // SLOT-STATES: Free options first, Shared (pencilled) after.
+            .sort((a, b) => Number(timed && av.pencilled("trainer", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("trainer", b.id, w.weekday, s, e)));
           const withCurrent = (list: string[], v: string) => (v && !list.includes(v) && !autoFit ? [v, ...list] : list);
           return <>
             <td className="px-2 py-1"><select aria-label="Start time" disabled={disabled} className={cell} value={w.start} onChange={(ev) => setRow(i, { start: ev.target.value })}>
@@ -112,9 +116,9 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
             <td className="px-2 py-1"><select aria-label="End time" className={cell} value={w.end} disabled={disabled || !w.start} onChange={(ev) => setRow(i, { end: ev.target.value })}>
               <option value="">—</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select></td>
             <td className="px-2 py-1"><select aria-label="Room" disabled={disabled || !w.end} className={cell} value={w.roomId} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{!w.end ? "—" : freeRooms.length ? "Pick a room" : "No room free then"}</option>
-              {freeRooms.map((r) => <option key={r.id} value={r.id} title={timed && av.pencilled("room", r.id, w.weekday, s, e) ? TENTATIVE_TIP : undefined}>{r.name}{timed && av.pencilled("room", r.id, w.weekday, s, e) ? " · pencilled in (tentative class)" : ""}</option>)}</select></td>
+              {freeRooms.map((r) => <option key={r.id} value={r.id} title={timed && av.pencilled("room", r.id, w.weekday, s, e) ? TENTATIVE_TIP : undefined}>{r.name}{timed && av.pencilled("room", r.id, w.weekday, s, e) ? " ✎ Shared · may be taken" : ""}</option>)}</select></td>
             <td className="px-2 py-1"><select aria-label="Trainer" disabled={disabled || !w.roomId} className={cell} value={w.trainerId} onChange={(ev) => setRow(i, { trainerId: ev.target.value })}><option value="">{!w.roomId ? "—" : freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
-              {freeStaff.map((t) => <option key={t.id} value={t.id} title={timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? TENTATIVE_TIP : undefined}>{t.name}{timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? " · pencilled in (tentative class)" : ""}</option>)}</select></td>
+              {freeStaff.map((t) => <option key={t.id} value={t.id} title={timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? TENTATIVE_TIP : undefined}>{t.name}{timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? " ✎ Shared · may be taken" : ""}</option>)}</select></td>
           </>;
         })()}
         <td className="px-2 py-1 text-right">{week.length > 1 && !disabled ? <button type="button" aria-label="Remove this class" className="text-red-700 hover:underline" onClick={() => onChange(week.filter((_, k) => k !== i))}>✕</button> : null}</td>
@@ -189,8 +193,12 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     // Only free times, rooms and trainers are listed (SESSION-AUTO-FIT); a change clears the fields after it (ROW-CASCADE).
     const starts = av.startTimes({ ...w, roomId: "", trainerId: "" }, i), ends = w.start ? av.endTimes({ ...w, roomId: "", trainerId: "" }, i) : [];
     const s = w.start ? toMin(w.start) : -1, e = w.end ? toMin(w.end) : -1, timed = s >= 0 && e > s;
-    const freeRooms = av.rooms.filter((r) => !timed || av.roomFree(r.id, i, w.weekday, s, e));
-    const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e));
+    const freeRooms = av.rooms.filter((r) => !timed || av.roomFree(r.id, i, w.weekday, s, e))
+            // SLOT-STATES: Free options first, Shared (pencilled) after.
+            .sort((a, b) => Number(timed && av.pencilled("room", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("room", b.id, w.weekday, s, e)));
+    const freeStaff = av.staff.filter((t) => !timed || av.trainerFree(t.id, i, w.weekday, s, e))
+            // SLOT-STATES: Free options first, Shared (pencilled) after.
+            .sort((a, b) => Number(timed && av.pencilled("trainer", a.id, w.weekday, s, e)) - Number(timed && av.pencilled("trainer", b.id, w.weekday, s, e)));
     const withCurrent = (list: string[], v: string) => (v && !list.includes(v) && !autoFit ? [v, ...list] : list);
     const field = (label: string, el: ReactNode) => <label className="block text-xs font-semibold text-foreground-700">{label}<span className="mt-1 block font-normal">{el}</span></label>;
     const freeDays = WEEK_DAYS.map((_, k) => k + 1).filter((d) => d === w.weekday || av.startTimes({ ...w, weekday: d, start: "", end: "", roomId: "", trainerId: "" }, i).length > 0);
@@ -202,9 +210,9 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
       { key: "end", label: "Ends", shown: w.end ? clock(w.end) : null, select: <select aria-label="End time" className={input} value={w.end} onChange={(ev) => { setRow(i, { end: ev.target.value }); setStep(null); }}>
           <option value="">{ends.length ? "Pick an end" : "No free end"}</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select> },
       { key: "roomId", label: "Location", shown: w.roomId ? roomName(w, i) ?? "Room" : null, select: <select aria-label="Room" className={input} value={w.roomId} onChange={(ev) => { setRow(i, { roomId: ev.target.value }); setStep(null); }}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
-          {freeRooms.map((r) => <option key={r.id} value={r.id} title={timed && av.pencilled("room", r.id, w.weekday, s, e) ? TENTATIVE_TIP : undefined}>{r.name}{timed && av.pencilled("room", r.id, w.weekday, s, e) ? " · pencilled in (tentative class)" : ""}</option>)}</select> },
+          {freeRooms.map((r) => <option key={r.id} value={r.id} title={timed && av.pencilled("room", r.id, w.weekday, s, e) ? TENTATIVE_TIP : undefined}>{r.name}{timed && av.pencilled("room", r.id, w.weekday, s, e) ? " ✎ Shared · may be taken" : ""}</option>)}</select> },
       { key: "trainerId", label: "Trainer", shown: w.trainerId ? trainerName(w, i) ?? "Trainer" : null, select: <select aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => { setRow(i, { trainerId: ev.target.value }); setStep(null); }}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
-          {freeStaff.map((t) => <option key={t.id} value={t.id} title={timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? TENTATIVE_TIP : undefined}>{t.name}{timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? " · pencilled in (tentative class)" : ""}</option>)}</select> },
+          {freeStaff.map((t) => <option key={t.id} value={t.id} title={timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? TENTATIVE_TIP : undefined}>{t.name}{timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? " ✎ Shared · may be taken" : ""}</option>)}</select> },
     ];
     const current = step ?? steps.find((x) => !x.shown)?.key ?? null;
     const at = current ? steps.findIndex((x) => x.key === current) : steps.length;

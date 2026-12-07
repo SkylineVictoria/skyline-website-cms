@@ -156,7 +156,7 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
   }, [trainerKey]);
 
   const dates = detail?.intake ?? null;
-  const elsewhere = (uses: RoomUse[], weekday: number, s: number, e: number) => uses.some(u => u.intakeId !== intakeId && u.weekday === weekday % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s
+  const elsewhere = (uses: RoomUse[], weekday: number, s: number, e: number) => uses.some(u => !u.tentative && u.intakeId !== intakeId && u.weekday === weekday % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s
     && (!dates || ((!u.endDate || u.endDate >= dates.startDate) && (!dates.endDate || u.startDate <= dates.endDate))));
   /** Another intake's dated class (or the prerequisite class) on this weekday and time, for a trainer or a room: the booking would fail on that date. */
   const datedBusy = (list: Busy[] | undefined, weekday: number, s: number, e: number) => (list ?? []).find(w => w.weekday === weekday && toMin(w.start) < e && toMin(w.end) > s);

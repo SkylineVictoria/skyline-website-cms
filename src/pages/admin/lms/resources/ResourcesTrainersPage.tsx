@@ -2,6 +2,8 @@
 // teaching hours against their Bookings hours, the next class); a trainer opens a side popup with their week and their hours and time off
 // (the same Bookings hours the timetable reads). Nothing leaves the screen.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): trainers from the existing Bookings and class data; no configurable value.
+import AvailabilityTimeline from "./AvailabilityTimeline";
+import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
@@ -28,7 +30,9 @@ export default function ResourcesTrainersPage() {
   const [search, setSearch] = useState("");
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
   const [status, setStatus] = useState<Status>("all");
-  const [open, setOpen] = useState<{ id: string; tab: "week" | "hours" } | null>(null);
+  const [open, setOpen] = useState<{ id: string; tab: "slots" | "week" | "hours" } | null>(null);
+  // SLOT-STATES: "Book anyway" on a shared slot opens the catch-up batches (where a class is booked); the database confirms the trainer.
+  const [booking, setBooking] = useState(false);
 
   const load = useCallback(async () => {
     const list = await bookingTrainers();
@@ -72,7 +76,7 @@ export default function ResourcesTrainersPage() {
     const pill = off ? ["bg-rose-50 text-rose-800 ring-rose-200", "Off today"] : live ? ["bg-primary-50 text-primary-800 ring-primary-200", "Teaching now"]
       // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
       : st === "nohours" ? ["bg-amber-50 text-amber-900 ring-amber-200", "No hours set"] : ["bg-emerald-50 text-emerald-800 ring-emerald-200", "Available"];
-    return <button key={t.id} type="button" onClick={() => setOpen({ id: t.id, tab: "week" })} data-testid="trainer-card"
+    return <button key={t.id} type="button" onClick={() => setOpen({ id: t.id, tab: "slots" })} data-testid="trainer-card"
       /* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */
       className={`${surface} group flex flex-col gap-3 p-4 text-left transition hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md`}>
       <div className="flex items-start gap-3">
@@ -118,13 +122,15 @@ export default function ResourcesTrainersPage() {
     {current && open ? <Modal open title={current.name} width="max-w-3xl" onClose={() => setOpen(null)}>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <p className="mb-3 text-sm text-foreground-600">{current.email ?? "No email"} · {fmtH((byTrainer.get(current.id) ?? []).reduce((s, c) => s + classHours(c), 0))} teaching {week.thisWeek ? "this week" : "that week"}</p>
-      <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
+      <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "slots", label: "Availability", icon: "ri-layout-row-line" }, { id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
         // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
         { id: "hours", label: "Hours & time off", icon: "ri-time-line" }]} />
-      {open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byTrainer.get(current.id) ?? []} hours={avail[current.id]?.hours ?? []} timeOff={avail[current.id]?.off ?? []} show="trainer" />
+      {open.tab === "slots" ? <AvailabilityTimeline key={current.id} kind="trainer" id={current.id} onBook={() => setBooking(true)} />
+        : open.tab === "week" ? <WeekPlanner monday={week.monday} classes={byTrainer.get(current.id) ?? []} hours={avail[current.id]?.hours ?? []} timeOff={avail[current.id]?.off ?? []} show="trainer" />
         : <ResourceAvailability key={current.id} single kind={TRAINER_KIND} canEdit={canEdit} initial={current.id}
           options={[{ id: current.id, name: current.name, group: "Trainers", detail: "" }]}
           onSaved={(m) => { setNotice(m); void load(); }} onError={(e) => setError(e instanceof Error ? e.message : "Not saved.")} />}
     </Modal> : null}
+    {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
   </div></SidePopups>;
 }

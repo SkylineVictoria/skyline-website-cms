@@ -79,7 +79,7 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
     own.some((x) => x[key] === id && x.weekday % 7 === wd % 7 && toMin(x.start) === toMin(a) && toMin(x.end) === toMin(b));
   // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): the batch's own booked classes are not counted as busy while its week is changed; no configurable value.
   const overlapsUse = (uses: RoomUse[], wd: number, s: number, e: number, mine: (a: string, b: string) => boolean = () => false) =>
-    uses.some((u) => u.weekday === wd % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s && inRange(u) && !mine(u.startTime, u.endTime));
+    uses.some((u) => !u.tentative && u.weekday === wd % 7 && toMin(u.startTime) < e && toMin(u.endTime) > s && inRange(u) && !mine(u.startTime, u.endTime));
   // rule-policy: technical batch-week-edit 2026-12-02 owner (BATCH-WEEK-EDIT): the batch's own booked classes are not counted as busy while its week is changed; no configurable value.
   const overlapsBusy = (list: BusyWindow[] | undefined, wd: number, s: number, e: number, mine: (a: string, b: string) => boolean = () => false, kind?: "room" | "trainer", id?: string) =>
     (list ?? []).some((b) => b.weekday === wd && toMin(b.start) < e && toMin(b.end) > s && b.day <= end && !mine(b.start, b.end)

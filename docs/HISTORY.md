@@ -216,6 +216,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### PARALLEL-SOURCE-HELD (owner chose: "activate the first batch")
+- 9db47451 STUDENTS-BATCH-DRAWER-NO-POPUP pushed, Vercel READY.
+- (frontend) Cohorts › New batch (another Regular / PreReq batch): a new batch copies the first batch's class days from its classes ahead (parallel_source_days reads class_sessions only); when the first batch is deactivated (classes in class_sessions_on_hold) the window says so and offers "Activate it" instead of the error "The first batch has no classes ahead to follow." Seen on AUR30620 CoE batch (550 held classes, no clash). Database unchanged.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### STUDENTS-BATCH-DRAWER-NO-POPUP (owner: "don't open this popup in the drawer by default, without the user clicking")
 - 39c196ba STUDENTS-BATCH-DRAWER pushed, Vercel READY.
 - (frontend) The batch drawer shows the batch's course and intake with the batch's card highlighted; the batch window opens only when the user clicks it.

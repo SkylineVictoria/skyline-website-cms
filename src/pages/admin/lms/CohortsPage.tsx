@@ -1113,8 +1113,19 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
             <label className="block text-sm font-semibold text-foreground-900">Seats <span className="font-normal text-foreground-500">(10 unless you change it)</span>
               <input type="number" min={1} max={1000} value={pSeats} disabled={nb.busy} onChange={(e) => setPSeats(e.target.value)}
                 className="mt-1 w-32 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
-            <ParallelWeekForm key={nb.type} sourceId={(nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string} end={newBatch.end ?? null}
-              week={pWeek} onChange={setPWeek} onProblems={setPProblems} />
+            {(() => {
+              // PARALLEL-SOURCE-HELD (owner, 2026-12-07: chose "activate the first batch"): a new batch copies the first batch's class days from its
+              // classes ahead; a deactivated first batch has them on hold, so it is activated here first (its held classes come back).
+              // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value.
+              const srcId = (nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string;
+              const src = rows.find((r) => r.id === srcId);
+              if (inactive[srcId]) return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="parallel-source-held">
+                {/* // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value. */}
+                <span><b>{src?.name ?? "The first batch"}</b> is deactivated: its classes are on hold, so a new batch has no class days to follow. Activate it first; then make this batch, or simply use the first one.</span>
+                <button type="button" disabled={!src || toggling === srcId} onClick={() => { if (src) void setActive(src, true); }}
+                  className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{toggling === srcId ? "Activating…" : "Activate it"}</button></div>;
+              return <ParallelWeekForm key={nb.type} sourceId={srcId} end={newBatch.end ?? null} week={pWeek} onChange={setPWeek} onProblems={setPProblems} />;
+            })()}
           </> : null}
           {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
           <div className="flex justify-end gap-2">

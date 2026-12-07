@@ -213,6 +213,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### CHANGE-CURRENT-NEXT-CYCLE + STUDENT-DOCUMENTS-TAB + CHANGE-ONE-UNIT (owner: "a unit can only go to the next cycle; remove Move to next batch", "Documents is not showing any documents the student submitted", "Change should move only one unit, the rest follow the master calendar"; approved releases)
+- acc4e325 (frontend, Vercel READY): Units tab without "Move to next batch"; Change… shows the current cycle and one choice, the master calendar's next cycle (catch-up choices only for units a deferral made the student miss). The student record's Documents tab lists the documents submitted with every application of the student, above the aXcelerate files.
+- CHANGE-ONE-UNIT (frontend): the next-cycle move already moved one unit (batch_move_student; hosted log for SLIT-2026-0242 shows four single-unit moves today, the other units untouched), but the confirm named the CoE batch that holds every cycle; the choice, confirm and result now say "Move only <unit>… the other units keep their master calendar dates".
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### DRAWER-CLOSE-BUTTON + DRAWER-CLOSE-FIX + SIGN-KEEP + SUBMIT-ERROR-LINK + PRIOR-EDUCATION-LIST + YEAR-ONLY (owner: "let me cancel this drawer", "check all drawers and insert a cancel button", "close is not working", "Add the prior qualification should take you to that field; ticks and signature shouldn't be lost", "only year should be allowed"; approved releases)
 - b4342acb + a190b44f (frontend, Vercel READY): every side drawer (shared Drawer, Student, Assessment, rto drawers, side popups, Take action drawers, application steps, trainer attendance) has a "✕ Close" button on the right of its header.
 - abe5176c (frontend): the record drawer's Close button and dimmed screen passed the click event to close(), which took it as a message for the screen and failed to store it in history; the drawer stayed open (Esc worked). Drawer calls onClose() with no arguments; recordDrawer ignores an event.

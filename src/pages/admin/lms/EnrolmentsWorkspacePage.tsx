@@ -930,14 +930,14 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     if (picking === unitId) { setPicking(null); return; }
     setPicking(unitId); setMoving(null); void loadOptions(unitId, "");
   };
-  const moveTo = async (code: string, o: BatchOption) => {
-    if (!window.confirm(`Move ${code} to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)})? The current place for ${code} is released.`)) return;
+  const moveTo = async (code: string, o: BatchOption, ask?: string, done?: string) => {
+    if (!window.confirm(ask ?? `Move ${code} to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)})? The current place for ${code} is released.`)) return;
     setBusy(true); setError("");
     const { error: e } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: o.unitBatchId, p_reason: `Moved to ${o.batch} from the enrolment calendar`, p_override: false });
     setBusy(false);
     if (e) { setError(e.message); return; }
     setPicking(null);
-    onChanged(`${code} moved to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)}).`);
+    onChanged(done ?? `${code} moved to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)}).`);
   };
   const [moving, setMoving] = useState<string | null>(null);
   // NEXT-CYCLE-MOVE (owner, 2026-12-04: "Next cycle dates r wrong follow master table and plz give dat accordingly. start return should be for
@@ -1034,7 +1034,15 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
     const later = ((data as { options?: BatchOption[] } | null)?.options ?? []).filter((o) => !o.current && o.start >= n.start).sort((a, b) => a.start.localeCompare(b.start));
     const next = later.find((o) => o.start === n.start) ?? later[0];
     if (!next) { setError(`There is no batch for ${u.code}'s next cycle (${fmtD(n.start)}) yet. Add it on the intake first.`); return; }
-    await moveTo(u.code, next);
+    // CHANGE-ONE-UNIT (owner, 2026-12-07: "Change should move only one unit, not all units; the rest must follow the master calendar"): only
+    // this unit's place changes (batch_move_student moves one unit); the wording says so, as every cycle is in the same CoE batch.
+    // rule-policy: technical change-one-unit 2026-12-07 owner (CHANGE-ONE-UNIT): the next-cycle move changes this one unit only; the other units keep their master calendar dates; no configurable value.
+    const cyc = n.cycle ? `Cycle ${n.cycle}, ` : "";
+    await moveTo(u.code, next,
+      `Move only ${u.code} to its next cycle (${cyc}${fmtD(next.start)} – ${fmtD(next.end)})?
+
+The other units are not moved: they keep their dates from the master calendar.`,
+      `Only ${u.code} moved, to ${cyc}${fmtD(next.start)} – ${fmtD(next.end)}. The other units keep their master calendar dates.`);
   };
   // MISSED-HOURS (owner, 2026-12-01): what a deferral / suspension made the student miss, per unit, in classes and hours.
   const [missed, setMissed] = useState<Missed | null>(null);
@@ -1336,7 +1344,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
                 <span><b>Back to Regular</b><span className="block text-xs text-foreground-600">{fmtD(u.regularStart)} – {fmtD(u.regularEnd)}</span></span><i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
               {/* // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value. */}
               {nextCycle ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); void moveNext(u); }} data-testid="unit-next-cycle-move">
-                <span><b>Move to the next cycle{nextCycle.cycle ? ` (Cycle ${nextCycle.cycle})` : ""}</b><span className="block text-xs text-foreground-600">{fmtD(nextCycle.start)} – {fmtD(nextCycle.end)}</span></span>
+                {/* // rule-policy: technical change-one-unit 2026-12-07 owner (CHANGE-ONE-UNIT): the next-cycle move changes this one unit only; the other units keep their master calendar dates; no configurable value. */}
+                <span><b>Move only {u.code} to the next cycle{nextCycle.cycle ? ` (Cycle ${nextCycle.cycle})` : ""}</b><span className="block text-xs text-foreground-600">{fmtD(nextCycle.start)} – {fmtD(nextCycle.end)} · the other units keep their master calendar dates</span></span>
                 <i className="ri-arrow-right-line" aria-hidden="true" /></button>
                 : u.label === "Regular" && !preUnits.has(u.unitId) ? <p className="text-xs text-foreground-500">No next cycle in the master calendar yet.</p> : null}
               {catchUps.map((o) => <button key={o.unitBatchId} type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, o)}>

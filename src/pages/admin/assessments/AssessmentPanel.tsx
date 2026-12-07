@@ -46,8 +46,6 @@ export default function AssessmentPanel({ id, name, prev, next, tab, onTab, onPi
     <section role="dialog" aria-modal="true" aria-label={name ? `Assessment: ${name}` : "Assessment"} data-assessment-panel data-assessment-id={id} data-testid="assessment-panel"
       className={`absolute inset-y-0 right-0 flex w-full max-w-[min(1180px,100vw)] flex-col bg-background-50 shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none sm:w-[92vw] ${shown ? "translate-x-0" : "translate-x-full"}`}>
       <header className="flex flex-none items-center gap-2 border-b border-background-200 bg-white px-3 py-2 sm:px-4">
-        <button ref={closeButton} type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-foreground-700 hover:bg-background-100" aria-label="Close and go back" title="Close (Esc)" data-testid="assessment-panel-close">
-          <i className="ri-arrow-right-line text-lg" aria-hidden="true" /></button>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground-800">{name || "Assessment"}</span>
         {onPick ? <>
           <button type="button" disabled={!prev} onClick={() => prev && onPick(prev.id)} title={prev ? `Previous: ${prev.name}` : "First in the list"}
@@ -57,6 +55,9 @@ export default function AssessmentPanel({ id, name, prev, next, tab, onTab, onPi
             className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2 text-sm font-semibold text-foreground-700 hover:bg-background-100 disabled:opacity-40" data-testid="assessment-panel-next">
             <span className="hidden sm:inline">Next</span><i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
         </> : null}
+        {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
+        <button ref={closeButton} type="button" onClick={onClose} className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100" aria-label="Close and go back" title="Close (Esc)" data-testid="assessment-panel-close">
+          <i className="ri-close-line text-lg" aria-hidden="true" />Close</button>
       </header>
       <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5">
         <AssessmentRecord key={id} id={id} tab={activeTab} onTab={setTab} onOpenOther={onPick} />

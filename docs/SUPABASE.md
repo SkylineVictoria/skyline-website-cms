@@ -1936,3 +1936,6 @@ skyline_private.reserve_student_application_invite and public.portal_guardian_re
 - Read-only: public.hr_trainer_hours(from, to) (HR admin: everyone with classes or punches; a manager: their team), public.hr_trainer_hours_detail(profile, from, to) (hr.require_oversight), public.hr_my_hours(from, to) (hr.require_me). Range up to 93 days. Internal: hr.trainer_sessions, hr.leave_days, hr.trainer_hours_fill / _row (temp tables _th_all / _th_s / _th_c, dropped on commit), hr.trainer_hours_range.
 - Write: public.hr_admin_add_shift(profile, date, in | null, out, reason): punch in + out (or only out on an open shift) as 'correction' events, hr.require_decider, locked periods refused, sequence checked.
 - Menu row staff_trainer_hours (Staff › Trainer hours, sort 35, permission copied from staff_timesheets).
+
+## Return rejoin, next run only (RETURN-REJOIN-NEXT-RUN, 2026-12-07: migration 20261207250000)
+- `enrolment_return_complete`: the rejoin step places each unit of the home batch once, at its earliest run (planned / open) on or after the rejoin unit's start; a unit already placed in a run on or after that start and the units listed in `p_plan` (the missed units the Return wizard keeps for catch-up) are not moved. Before, every run of a multi-cycle batch was walked and each unit ended in its last cycle.

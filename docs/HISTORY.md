@@ -220,6 +220,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### COHORTS-DRAWER-BATCH-ONLY (owner: "showing clutter, fix it")
+- (frontend) The Students list's batch drawer shows only the clicked batch's detail (status, seats, Session weekly timetable / Sessions delivered / Unit calendar, Units & students), full width: no Cohorts heading, warnings, student search, Courses, CoE / VoE or Batches columns (replaces COHORTS-DRAWER-LOCKED's greyed-out columns in the drawer). Cohorts itself is unchanged.
+- Not recorded before: ENROL-ACTIVATE-OR-CREATE (06e8634b) and STUDENTS-BATCH-DRAWER-NO-POPUP (9db47451) are live, Vercel READY.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### PARALLEL-SOURCE-HELD (owner chose: "activate the first batch")
 - 9db47451 STUDENTS-BATCH-DRAWER-NO-POPUP pushed, Vercel READY.
 - (frontend) Cohorts › New batch (another Regular / PreReq batch): a new batch copies the first batch's class days from its classes ahead (parallel_source_days reads class_sessions only); when the first batch is deactivated (classes in class_sessions_on_hold) the window says so and offers "Activate it" instead of the error "The first batch has no classes ahead to follow." Seen on AUR30620 CoE batch (550 held classes, no clash). Database unchanged.

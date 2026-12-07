@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### RELEASE: BATCH-FULL-PREREQ-HOLD + SOFT-HOLD-UI + SLOT-STATES (owner: "Push")
+- Hosted: 20261207310000_batch_full_prereq_hold re-probed (rolled back, every anchor patch applies) and applied with its history row (md5 = file). The other session's hosted-only 20261207135424_soft_hold_empty_coe_voe_batches and 20261207143141_soft_hold_availability_states are now in supabase/migrations (SQL copied from hosted, md5 equal). Hosted = repo: 916 versions, highest 20261207310000.
+- No Edge Function changes. Frontend pushed to main.
+
 ### SLOT-STATES (branch only, frontend; no database change)
 - New `src/pages/admin/lms/resources/AvailabilityTimeline.tsx` (resource_availability RPC): day/week timeline per room or trainer with Booked (solid purple, lock), Shared (amber dashed, pencil, "may be taken"), Free (outlined) and Unavailable (grey hatch with the time-off note), legend; Shared detail card ("Find a free slot", "Book anyway" opens the catch-up batches popup); Booked read-only detail. First tab "Availability" in the Rooms and Trainers popups.
 - Pickers (WeekClassesEditor: class edit, batch week, catch-up; RescheduleClassDialog): Shared options labelled "✎ Shared · may be taken", Free first, still selectable.

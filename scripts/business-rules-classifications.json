@@ -3267,5 +3267,25 @@
       "f8a6d1d646850777a364a8c4e7b8623dde3c3619450d6c8324dcc29f6fab1157",
       "26af04ba4abee88da400c3d3a58519c359335caf15359b39ac8d678aa5fe8d24"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "return-rejoin-next-run",
+    "reason": "RETURN-REJOIN-NEXT-RUN + CATCH-UP-PLAN-EASY (owner 2026-12-07): the return rejoins each unit once at its earliest run on or after the rejoin start and leaves the missed units kept for catch-up alone; the catch-up planner layout (steps, form above the calendar, one-click times the Admin picks). No configurable value.",
+    "fingerprints": [
+      "db5df36d126ba308c59526a72e92ce15f2e4a707be0de501a6534ae711f21ddd",
+      "707ed96b262f75aeab4788331eb8f61f5e84878feb14018f1fb61654400bca9d",
+      "ff95747b495926ed02cfccde23b565c8e6bc67cea16837860ae8f00ba53f96ae",
+      "93cce0349b7ec02914ad73ef87a44ccec3dc2e9007237fa6094efc2dfcd2d725",
+      "a84aceff1ec72265aa9dd383303f586d721b962e9a098f97c78d0f33b829492d",
+      "dd4749a8aa7ad5b252e330c93ec2ecef080355a87ec5adddbb11587049073cfa",
+      "8d5642d725cfb56fa992d6aeda96ebe54a3f1102d0e0ea47ecf09d38f2aefe86",
+      "83b1af290ec81def14b1c463f9dcd2fef968013f5d0df59b99e22c62aed90324",
+      "9b9372becf0fe3b79206c65329218555349a7d54e871bc05f72bff2af8f07302",
+      "cce38a6a1d3d0e490e18f76380f425230280b72069d1cd02df695fa45d5516ca",
+      "8aea04bbf13d346c5a168ee5987ee490c44e4793b204766f7b4b3f61a748fa09",
+      "f48890c825d9358bf8d74b9cddb5220a2c21311bea97163e588a282d3422eb6f",
+      "f785af4ebcc96ecc58fed008ff708ce020d6022f0ffa2366f8a62be0c9857595"
+    ]
   }
 ]

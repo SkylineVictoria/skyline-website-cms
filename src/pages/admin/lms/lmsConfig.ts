@@ -3,7 +3,7 @@
  * All references resolve through existing authoritative APIs.
  */
 // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own.
-export type LmsArea = "resource-calendar" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "avetmiss-reports" | "hours-delivered" | "reschedule"
+export type LmsArea = "resource-calendar" | "slot-availability" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "avetmiss-reports" | "hours-delivered" | "reschedule"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -59,6 +59,9 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // RESOURCE-CALENDAR (owner 2026-12-03): every class by room, trainer or batch, with what needs fixing.
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): the Resource calendar page; fixed, no configurable value.
   { id: "resource-calendar", label: "Resource calendar", route: "/admin/lms/resource-calendar", icon: "ri-calendar-schedule-line", dependencies: [] },
+  // SLOT-STATES (owner, 2026-12-07): Resources › Availability, one room's or trainer's Booked / Shared / Free time.
+  // rule-policy: technical slot-states 2026-12-07 owner (SLOT-STATES): the Availability page; fixed, no configurable value.
+  { id: "slot-availability", label: "Availability", route: "/admin/lms/slot-availability", icon: "ri-layout-row-line", dependencies: [] },
   // RESOURCES-GROUP (owner, 2026-12-04): Resources › Trainers.
   { id: "trainers", label: "Trainers", route: "/admin/lms/trainers", icon: "ri-user-star-line", dependencies: [] },
   { id: "assessments", label: "Assessments", route: "/admin/lms/assessments", icon: "ri-file-list-3-line", dependencies: ["course", "intake", "unit"], primaryAction: "Add Assessment" },
@@ -129,6 +132,7 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): menu links to the Resources screens; fixed, no configurable value.
   { id: "resources", label: "Resources", icon: "ri-building-2-line", route: "/admin/lms/resources", links: [
     { route: "/admin/lms/resource-calendar", label: "Resource calendar" },
+    { route: "/admin/lms/slot-availability", label: "Availability" },
     { route: "/admin/lms/rooms", label: "Rooms" },
     { route: "/admin/lms/trainers", label: "Trainers" },
     { route: "/admin/lms/batches", label: "Batches" },

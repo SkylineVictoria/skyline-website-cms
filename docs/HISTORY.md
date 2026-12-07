@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### SOFT-HOLD sync + Resources › Availability
+- supabase/migrations: 20261207150512_soft_hold_ignore_waiting_prereq copied from hosted (byte-exact md5); 135424 / 143141 were already in. Repo and hosted versions identical from 20261201 on (highest 20261207310000). No generated Supabase types file exists in the repo (clients are untyped); the RPC shapes stay typed by hand (AvailabilityTimeline Availability, tentative.tsx RcClass, bookingApi RoomUse.tentative).
+- New Resources › Availability (/admin/lms/slot-availability, menu after Resource calendar): Room / Trainer chips, a picker, the AvailabilityTimeline (Booked / Shared / Free / Unavailable); pick kept in ?kind=&id=; "Book anyway" opens the catch-up batches popup.
+- Hosted read check (rolled back, as admin): Room 8.4 has Booked blocks (Batch 1, 4 students) and Shared blocks (BSB80120 VoE batch, 0 students, all tentative). 380px browser check NOT RUN (admin login).
+
 ### RELEASE: BATCH-FULL-PREREQ-HOLD + SOFT-HOLD-UI + SLOT-STATES (owner: "Push")
 - Hosted: 20261207310000_batch_full_prereq_hold re-probed (rolled back, every anchor patch applies) and applied with its history row (md5 = file). The other session's hosted-only 20261207135424_soft_hold_empty_coe_voe_batches and 20261207143141_soft_hold_availability_states are now in supabase/migrations (SQL copied from hosted, md5 equal). Hosted = repo: 916 versions, highest 20261207310000.
 - No Edge Function changes. Frontend pushed to main.

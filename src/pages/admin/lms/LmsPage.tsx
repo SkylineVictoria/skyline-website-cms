@@ -25,6 +25,7 @@ import CohortsPage from "./CohortsPage";
 import SetupCompliancePage from "./SetupCompliancePage";
 import CreateTimetablePage from "./timetable/CreateTimetablePage";
 import ResourcesRoomsPage from "./resources/ResourcesRoomsPage";
+import ResourcesAvailabilityPage from "./resources/ResourcesAvailabilityPage";
 import ResourcesTrainersPage from "./resources/ResourcesTrainersPage";
 import ResourcesBatchesPage from "./resources/ResourcesBatchesPage";
 import ResourcesHolidaysPage from "./resources/ResourcesHolidaysPage";
@@ -162,6 +163,7 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "reschedule") return <RescheduleClassesPage />;
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): the Resource calendar page; fixed, no configurable value.
   if (area === "resource-calendar") return <ResourceCalendarPage />;
+  if (area === "slot-availability") return <ResourcesAvailabilityPage />;
   const actions: Record<string, { label: string; to: string; note: string }[]> = {
     attendance: [{ label: "Open an intake and its students", to: "/admin/intakes", note: "Student attendance requires a dedicated dated-session register before marking can be enabled." }],
   };

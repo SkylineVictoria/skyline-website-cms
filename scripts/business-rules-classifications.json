@@ -3135,5 +3135,13 @@
     "fingerprints": [
       "615afcc3d2503d38299a9bdc450e154a61f57a0b4f2c53a947cc469ab3fa7cd5"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "cohorts-compact-status",
+    "reason": "COHORTS-COMPACT-STATUS (owner 2026-12-07): the batch status drop-down is a fixed small width so the batch name shows, and the Students list batch drawer is 90vw up to 1360px. Layout only, no configurable value.",
+    "fingerprints": [
+      "bebc5db932d31a7b6ec6694849fae2688ea6cc6044b910b5f17e2f936bcedf80"
+    ]
   }
 ]

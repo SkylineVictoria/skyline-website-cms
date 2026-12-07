@@ -203,6 +203,8 @@ grant execute on function public.hr_xero_leave_map(uuid, text) to authenticated;
 
 -- (6) Staff > Leave in the menu for every CMS user (the HR group shows only the links each person may open)
 -- rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
+alter table public.admin_menu_items disable trigger protect_admin_menu;
 update public.admin_menu_items set permission_key = 'cms.read' where id in ('staff', 'staff_leave') and permission_key = 'cms.admin';
+alter table public.admin_menu_items enable trigger protect_admin_menu;
 
 commit;

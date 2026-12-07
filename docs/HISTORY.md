@@ -213,6 +213,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### SAME-KIND-TRANSFER (owner: "a Regular student finishes the course inside Regular batches, so a transfer is only Regular to Regular, the same for PreReq; Catch-up to another Catch-up")
+- 3876a864 (TWO-CYCLES-FIX, ENROLLMENT-FORM-NAME, STATUS-FORWARD-ONLY, REGULAR-DEACTIVATE-MOVES) pushed, Vercel READY.
+- Already in the database: batch_change_student refuses a batch of another kind (23514) and batch_change_options lists only the same kind. (frontend) Deactivating a PreReq or Catch-up batch with students now works like Regular: pick another batch of the same kind, every student moves there, then the batch is deactivated.
+- Kept as before (owner-approved earlier): Units tab Change… offers a catch-up batch only for units a deferral made the student miss, and "Back to Regular" from a catch-up.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### REGULAR-DEACTIVATE-MOVES (owner: "if a student is sitting in a Regular batch, don't allow deactivating it; if you still want to, the students must be assigned to a new batch")
 - (frontend) Cohorts › batch status Deactivated on a Regular batch with students: the popup lists the other active Regular batches of the course and calendar (batch_change_options, seats shown; too few free seats cannot be picked) and needs one plus a reason; it moves every student with batch_change_student (units still to come move, finished ones stay) and calls batch_deactivate only when all moved; otherwise the batch stays active and the error lists what failed. No other Regular batch: "Make one with + Batch first". PreReq / Catch-up batches unchanged (remove with warning).
 - Not changed: batch_deactivate itself still removes students when called directly (a database guard needs a migration and approval). AUR30620 CoE batch was deactivated before this with 1 student removed; that student still waits to be placed.

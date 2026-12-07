@@ -511,11 +511,11 @@ export default function LmsCoursesPage() {
   // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): setup done = course live; fixed, no configurable value.
   // COURSE-ACTIVE-ON-HOURS (owner 2026-12-07: "make course active once hours of units are added; let the wizard stay as it is"): the
   // database activates a course once every unit's hours are saved, so an active course with no batches yet still shows Continue setup.
-  const classesDone = !!detail?.course.isActive && (detail?.batches ?? []).some(b => b.classDays.length > 0);
+  const classesDone = !!detail?.course.isActive && detail?.course.status === "Published" && (detail?.batches ?? []).some(b => b.classDays.length > 0);
   const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
     : !units.length ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
-  // rule-policy: technical course-active-on-hours 2026-12-07 owner (COURSE-ACTIVE-ON-HOURS): Continue setup for an inactive course, or an active one without batches; no configurable value.
-  const showSetup = !!setupStep && setupStep !== "done" && (!detail?.course.isActive || !(detail?.batches ?? []).length);
+  // rule-policy: technical course-active-not-published 2026-12-07 owner (COURSE-ACTIVE-NOT-PUBLISHED): Setup not finished shows until the course is Published, active or not; no configurable value.
+  const showSetup = !!setupStep && setupStep !== "done" && (!detail?.course.isActive || detail?.course.status !== "Published");
   const SETUP_TEXT = { units: "Step 2 of 3 · Units", hours: "Step 3 of 3 · Hours", master: "CoE master calendar", classes: "CoE and VoE regular batchs" } as const;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;

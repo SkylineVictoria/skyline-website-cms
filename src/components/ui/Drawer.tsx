@@ -42,10 +42,12 @@ export default function Drawer({ title, onClose, children, actions, width = "wid
     <section role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} data-drawer data-testid={testId}
       className={`absolute inset-y-0 right-0 flex w-full flex-col bg-background-50 shadow-2xl transition-transform duration-300 ease-out motion-reduce:transition-none ${width === "wide" ? "max-w-[min(1180px,100vw)] sm:w-[92vw]" : "max-w-[min(560px,100vw)]"} ${shown ? "translate-x-0" : "translate-x-full"}`}>
       <header className="flex flex-none items-center gap-2 border-b border-background-200 bg-white px-3 py-2 sm:px-4">
-        <button ref={closeButton} type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-lg text-foreground-700 hover:bg-background-100" aria-label="Close" title="Close (Esc)" data-testid={`${testId}-close`}>
-          <i className="ri-arrow-right-line text-lg" aria-hidden="true" /></button>
         <div className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground-800">{title}</div>
         {actions}
+        {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "let me cancel this drawer"): a plain Close button on the right, not an arrow */}
+        <button ref={closeButton} type="button" onClick={onClose} aria-label="Close" title="Close (Esc)" data-testid={`${testId}-close`}
+          className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100">
+          <i className="ri-close-line text-lg" aria-hidden="true" />Close</button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6">{children}</div>
     </section>

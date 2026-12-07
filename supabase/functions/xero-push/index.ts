@@ -3,7 +3,7 @@
 //
 // Uses the Xero OAuth connection made in Integrations > Connections > Xero (integration_connections 'xero'; app
 // registration EF_XERO_CLIENT_ID / EF_XERO_CLIENT_SECRET, tokens renewed by accessToken()). HR admin only.
-//   action 'sync': reads the organisation, employees, pay items (earnings rates) and payroll calendars from Xero and stores
+//   action 'sync': reads the organisation, employees, pay items (earnings rates, leave types) and payroll calendars from Xero and stores
 //                  them (public.hr_xero_sync_store); staff with the same e-mail are matched automatically.
 //   action 'push': sends the hours of a period as DRAFT timesheets (payroll approves them in Xero). The hours come only from
 //                  public.hr_xero_hours, which is not defined yet (owner: "we will add later where the hours come from"), so
@@ -137,13 +137,16 @@ Deno.serve(async (req: Request) => {
       if (!items.ok || !cals.ok) return json({ error: "Xero pay items or payroll calendars could not be read.", details: [...messages(items.data), ...messages(cals.data)] }, 502);
       const rates = (((items.data?.PayItems as Record<string, unknown> | undefined)?.EarningsRates as Record<string, unknown>[] | undefined) ?? [])
         .map((x) => ({ id: String(x.EarningsRateID ?? ""), name: String(x.Name ?? ""), type: String(x.EarningsType ?? ""), rateType: String(x.RateType ?? "") })).filter((x) => x.id);
+      // LEAVE-AU: Xero Payroll leave types (matched to the NES leave types by name, or by hand on the Xero panel)
+      const leaveTypes = (((items.data?.PayItems as Record<string, unknown> | undefined)?.LeaveTypes as Record<string, unknown>[] | undefined) ?? [])
+        .map((x) => ({ id: String(x.LeaveTypeID ?? ""), name: String(x.Name ?? ""), isPaid: x.IsPaidLeave !== false, units: String(x.TypeOfUnits ?? "") })).filter((x) => x.id);
       const calendars = ((cals.data?.PayrollCalendars as Record<string, unknown>[] | undefined) ?? [])
         .map((x) => ({ id: String(x.PayrollCalendarID ?? ""), name: String(x.Name ?? ""), type: String(x.CalendarType ?? ""), startDate: xeroDate(x.StartDate), paymentDate: xeroDate(x.PaymentDate) })).filter((x) => x.id);
       const stored = await admin.rpc("hr_xero_sync_store", { p: {
-        tenantId: tenant.tenantId, tenantName: tenant.tenantName, rates, calendars,
+        tenantId: tenant.tenantId, tenantName: tenant.tenantName, rates, calendars, leaveTypes,
         employees: employees.map((e) => ({ id: e.EmployeeID, firstName: e.FirstName, lastName: e.LastName, email: e.Email, status: e.Status, payrollCalendarId: e.PayrollCalendarID })) } });
       if (stored.error) return json({ error: "The Xero lists could not be saved." }, 500);
-      return json({ ok: true, tenantName: tenant.tenantName, ...(stored.data as Record<string, unknown>), rates: rates.length, calendars: calendars.length });
+      return json({ ok: true, tenantName: tenant.tenantName, ...(stored.data as Record<string, unknown>), rates: rates.length, calendars: calendars.length, leaveTypes: leaveTypes.length });
     }
 
     // push

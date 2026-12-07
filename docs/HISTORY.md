@@ -220,6 +220,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### STUDENT-RECORD-PROFILE-FIRST (owner: "open Profile & applications, remove the crossed tabs and land directly on Profile & applications")
+- 1ed42ee0 COHORTS-DRAWER-BATCH-ONLY pushed, Vercel READY.
+- (frontend) The student record (drawer and page) opens on Profile & applications; the Qualification and aXcelerate tabs are not shown (replaces ENROL-IN-BATCH 2026-12-03 "always opens on Qualification"). A link with ?tab=qualification or ?tab=axcelerate still opens that tab; ?enrolment= links now land on Profile & applications. Units, office use and Enrol in batch stay reachable from the Students list (Units column, Add to batch).
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### COHORTS-DRAWER-BATCH-ONLY (owner: "showing clutter, fix it")
 - (frontend) The Students list's batch drawer shows only the clicked batch's detail (status, seats, Session weekly timetable / Sessions delivered / Unit calendar, Units & students), full width: no Cohorts heading, warnings, student search, Courses, CoE / VoE or Batches columns (replaces COHORTS-DRAWER-LOCKED's greyed-out columns in the drawer). Cohorts itself is unchanged.
 - Not recorded before: ENROL-ACTIVATE-OR-CREATE (06e8634b) and STUDENTS-BATCH-DRAWER-NO-POPUP (9db47451) are live, Vercel READY.

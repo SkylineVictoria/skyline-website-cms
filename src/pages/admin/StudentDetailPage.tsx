@@ -69,15 +69,18 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   // STUDENTS-ONE-LIST: Qualification first when the student is enrolled (or a link names an enrolment), else Profile & AVETMISS.
   const [params, setParams] = useSearchParams();
   // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
-  const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : params.get("enrolment") ? "qualification" : null);
+  // STUDENT-RECORD-PROFILE-FIRST (owner, 2026-12-07: "open Profile & applications, remove the crossed tabs (Qualification, aXcelerate) and land
+  // directly on Profile & applications"): the record opens on Profile & applications; a link that names ?tab=qualification / axcelerate still opens it.
+  // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value.
+  const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : "profile");
   const [quals, setQuals] = useState<QualificationRow[] | null>(null);
   const [enrolmentRows, setEnrolmentRows] = useState<EnrolmentRow[]>([]);
   useEffect(() => {
     let live = true;
     // ENROL-IN-BATCH (owner, 2026-12-03: "a student with no batch lands on Qualification"): the page always opens on Qualification, where
     // a student with no batch gets Enrol in batch.
-    void listQualifications({ studentId: id }).then((rows) => { if (live) { setQuals(rows); setTabState((t) => t ?? "qualification"); } },
-      () => { if (live) { setQuals([]); setTabState((t) => t ?? "qualification"); } });
+    void listQualifications({ studentId: id }).then((rows) => { if (live) { setQuals(rows); setTabState((t) => t ?? "profile"); } },
+      () => { if (live) { setQuals([]); setTabState((t) => t ?? "profile"); } });
     // the list row (intake, agent, USI, expected end) the Qualification card shows
     // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
     void supabase.rpc("enrolments_workspace").then(({ data }) => { if (live) setEnrolmentRows(((data ?? []) as EnrolmentRow[]).filter((r) => r.studentId === id)); });
@@ -168,7 +171,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
           className={`rounded-full border px-3 py-1 text-xs font-semibold ${q.id === enrolmentId ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>
           {q.courseCode ?? "Course"} · {q.label}</button>)}
       </div> : null}
-      <SectionTabs tabs={STUDENT_TABS} active={tab ?? ""} onChange={setTab} />
+      {/* // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value. */}
+      <SectionTabs tabs={STUDENT_TABS.filter((t) => !["qualification", "axcelerate"].includes(t.id) || t.id === tab)} active={tab ?? ""} onChange={setTab} />
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
       {tab === "qualification" ? (enrolmentId ? <><StudentBatches key={`b-${enrolmentId}-${reload}`} enrolmentId={enrolmentId} studentName={student.name} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /><EnrolmentDetail key={`${enrolmentId}-${reload}`} id={enrolmentId} row={enrolmentRow} compact onChanged={async () => { setStudyKey((k) => k + 1); }} /></>
         : <Card className="p-5" data-testid="student-qualifications">

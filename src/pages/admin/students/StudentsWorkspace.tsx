@@ -4,7 +4,10 @@
 // (course, cohort / intake, agent, business, sign-in, application stage), the to-do chips (Needs attention, No intake, Needs placement,
 // PRISMS to report) with their lists, sort, group and pages of 50. A row opens the student page (Qualification tab); the row menu keeps every
 // Students-list action (Edit, Change application status, Invite, Open application, Disable / Enable, Delete).
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Drawer from "@/components/ui/Drawer";
+// STUDENTS-BATCH-DRAWER: the Cohorts screen, loaded when a batch is opened
+const CohortsPage = lazy(() => import("@/pages/admin/lms/CohortsPage"));
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -137,6 +140,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // All is ?status=all.
   // rule-policy: technical students-default-in-progress 2026-12-07 owner (STUDENTS-DEFAULT-IN-PROGRESS): the Students list opens on In progress; All is one click; no configurable value.
   const tab = (TABS.find((t) => t.id === params.get("status"))?.id ?? "active") as StatusTab;
+  // STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): the batch opened from a batch chip
+  // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value.
+  const [batchOpen, setBatchOpen] = useState<{ id: string; name: string } | null>(null);
   const search = params.get("q") ?? "";
   const attention = params.has("attention");
   const lonely = params.has("nointake");
@@ -410,9 +416,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                 </td>
                 <td className="px-3 py-2 text-xs" onClick={(ev) => { if (place?.batches.length) ev.stopPropagation(); }}><div className="font-semibold text-foreground-900">{courseOf(i) ?? "—"}</div>
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
-                  {place?.batches.length ? <div className="mt-0.5 flex max-w-[18rem] flex-wrap gap-1">{place.batches.map((b) => <Link key={b.id} to={`/admin/lms/cohorts?batch=${encodeURIComponent(b.id)}`} data-testid="students-batch-link"
-                    title={`Open the batch: ${BATCH_KIND[b.type] ?? b.type} · ${b.name}`} onClick={(ev) => ev.stopPropagation()}
-                    className={`max-w-[17rem] truncate rounded border px-1.5 py-px text-[10px] font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 ${BATCH_TONE[b.type] ?? "border-background-300 bg-background-100"}`}>{BATCH_KIND[b.type] ?? b.type} · {b.name}</Link>)}</div>
+                  {place?.batches.length ? <div className="mt-0.5 flex max-w-[18rem] flex-wrap gap-1">{place.batches.map((b) => <button type="button" key={b.id} data-testid="students-batch-link"
+                    title={`Open the batch: ${BATCH_KIND[b.type] ?? b.type} · ${b.name}`} onClick={(ev) => { ev.stopPropagation(); setBatchOpen({ id: b.id, name: b.name }); }}
+                    className={`max-w-[17rem] truncate rounded border px-1.5 py-px text-[10px] font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 ${BATCH_TONE[b.type] ?? "border-background-300 bg-background-100"}`}>{BATCH_KIND[b.type] ?? b.type} · {b.name}</button>)}</div>
                     // rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): a withdrawn / completed Qualification shows its status, not "no batch"; no configurable value.
                     : <div className="text-foreground-500">{e ? (CURRENT_ENROLMENT.includes(e.status ?? "") ? "no batch" : `Qualification ${String(e.status ?? "").replace(/_/g, " ")}`) : app ? "from the Enrollment Form" : "no Enrollment Form"}</div>}
                   {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
@@ -525,6 +531,10 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
         </div> : null}
       </div>
 
+      {/* // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value. */}
+      {batchOpen ? <Drawer title={batchOpen.name} onClose={() => setBatchOpen(null)} testId="students-batch-drawer">
+        <Suspense fallback={<LoadingState variant="panel" rows={4} label="Loading the batch" />}><CohortsPage focusBatch={batchOpen.id} /></Suspense>
+      </Drawer> : null}
       {statusFor ? (() => {
         const app = mainApplication(statusFor);
         // rule-policy: technical enrollment-form-name 2026-12-07 owner (ENROLLMENT-FORM-NAME): the application is called the Enrollment Form on the Students list; wording only, no configurable value.

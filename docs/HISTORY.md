@@ -215,6 +215,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### STUDENTS-BATCH-DRAWER (owner: "don't open a new page, only a drawer")
+- 02e7797b STUDENTS-DEFAULT-IN-PROGRESS pushed, Vercel READY.
+- (frontend) A batch chip on the Students list (STUDENTS-BATCH-LINK, f8976555, opened Cohorts as a page) opens the Cohorts screen in a wide drawer over the list, on that batch (CohortsPage focusBatch, loaded lazily); Close returns to the list as it was.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### STUDENTS-DEFAULT-IN-PROGRESS (owner: "this should be the default selection")
 - 06e8634b ENROL-ACTIVATE-OR-CREATE pushed after the other session's PAYMENT-PLANS / STUDENTS-BATCH-LINK (owner approved), Vercel READY.
 - (frontend) Students list opens on the In progress tab (no status in the address); All is ?status=all.

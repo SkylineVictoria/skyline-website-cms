@@ -85,7 +85,9 @@ async function saveDraftCalendar(batchId: string, draft: DraftDates[]) {
   return saved.error ? saved.error.message : null;
 }
 
-export default function CohortsPage() {
+/** STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): `focusBatch` = shown in a drawer, opened on that batch. */
+export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}) {
+  const focus = useRef(focusBatch);
   const [rows, setRows] = useState<Cohort[]>([]);
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [selected, setSelected] = useState("");
@@ -267,7 +269,7 @@ export default function CohortsPage() {
     setRows((data ?? []) as Cohort[]);
     // RESOURCE-CALENDAR (owner 2026-12-03): "Open batch" from the Resource calendar opens /admin/lms/cohorts?batch=<id> on that batch.
     // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a link straight to a batch; no configurable value.
-    const want = new URLSearchParams(window.location.search).get("batch");
+    const want = focus.current ?? new URLSearchParams(window.location.search).get("batch");
     const hit = want ? ((data ?? []) as Cohort[]).find((r) => r.id === want) : undefined;
     if (hit) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! })); setSelected(hit.id); }
     const list = (g.data ?? []) as CohortGroup[];

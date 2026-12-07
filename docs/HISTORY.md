@@ -213,6 +213,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### PREVIOUS-CYCLE (owner: "allow me to go to the previous one if available"; follows TWO-CYCLES-ONLY fd1f9871, pushed, Vercel READY)
+- (frontend) Change… also offers the master calendar run right before the unit's current cycle (its first regular placement) while that run has not started; a unit placed there can go back to the current cycle or to the next. The choices are previous / current / next, minus the one the unit is in; never two cycles away.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### TWO-CYCLES-ONLY (owner: "move between the current and the next cycle only: regular cycle 2 -> only cycle 3, not cycle 4"; approved release)
 - (frontend) A unit's current cycle is its first regular placement (batch_allocations history, intake_batch_units.cycle); the next cycle is the master calendar run right after it. Change… on a unit in its current cycle offers the next cycle; on a unit already in the next cycle it offers only "back to the current cycle" (while that run has not started), never a later cycle. The Next cycle column shows "In the next cycle (Cycle N)" for such a unit.
 - Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.

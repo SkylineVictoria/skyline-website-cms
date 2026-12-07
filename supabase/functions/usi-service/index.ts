@@ -195,7 +195,7 @@ async function locateAction(caller: SupabaseClient, service: SupabaseClient, bod
     !(names.firstName || names.middleName || town || email || mobile) && 'an email address or the town / city of birth'].filter(Boolean);
   if (missing.length) {
     await record(service, grant!.callId, { outcome: 'error', errorCode: 'missing_details', error: `Missing ${missing.join(', ')}` });
-    return json({ error: `Add ${missing.join(', ')} to the application first.`, code: 'missing_details' }, 422);
+    return json({ error: `Add ${missing.join(', ')} to the application first.`, code: 'missing_details', missing }, 422);
   }
   try {
     const r = await usi().locate({ userReference: `skyline-${grant!.callId}`, gender: usiGender(v), ...names, dateOfBirth, townCityOfBirth: town || undefined, email: email || undefined, mobile: mobile ?? undefined });
@@ -475,15 +475,22 @@ Deno.serve(async (req: Request) => {
       const { cfg, configured } = configStatus();
       const environment = cfg.environment || null, applicationId = String(body.applicationId ?? '');
       let isTest: boolean | null = null;
+      let reason: string | null = null;
       if (uuidRe.test(applicationId)) {
+        // USI-FIND-FIX (2026-12-07): the browser roles cannot read enrollment_applications (20261123165817), so reading is_test as the
+        // caller always failed and every application looked unknown (Verify / Find / Create off, nothing said). The caller's access is
+        // checked with usi_state (as the caller, the panel's own read); is_test is then read with the service role.
         // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
-        const { data } = await caller.from('enrollment_applications').select('is_test').eq('id', applicationId).maybeSingle();
-        isTest = data ? data.is_test === true : null;
+        const { error: accessError } = await caller.rpc('usi_state', { p_application: applicationId });
+        if (accessError) reason = 'You cannot use the USI service for this application.';
+        else isTest = await isTestApplication(service, applicationId);
       }
       const problem = isTest === null ? null : testModeProblem(isTest, 'verify');
       const createProblem = isTest === null ? null : testModeProblem(isTest, 'create');
+      if (!configured) reason = 'The USI service is not set up yet. Ask SLIT to finish the USI connection.';
       return json({ environment, configured, testMode: environment !== 'production', isTest,
-        canUseRegistry: isTest !== null && !problem, canCreate: isTest !== null && !createProblem, reason: (problem ?? createProblem)?.error ?? null });
+        canUseRegistry: isTest !== null && !problem && configured, canCreate: isTest !== null && !createProblem && configured,
+        reason: reason ?? (problem ?? createProblem)?.error ?? null });
     }
     if (action === 'verify') return await verifyAction(caller, service, body);
     if (action === 'bulk_verify') return await bulkVerifyAction(caller, service, body);

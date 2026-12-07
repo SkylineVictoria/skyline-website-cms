@@ -1993,6 +1993,9 @@ begin
    and not exists (select 1 from public.application_inductions where application_id = ap)
    and not exists (select 1 from public.intake_enrolments where id = qx) and not exists (select 1 from public.lms_unit_students where student_id = sx)
    and not exists (select 1 from public.lms_intake_students where student_id = sx) and not exists (select 1 from public.qualification_tasks where student_id = sx or application_id = ap));
+  perform pg_temp.chk('delete-coe', 'the delete path has no DELETE without WHERE (the API''s safe-update guard refuses it; psql does not load that guard)',
+   (select bool_and(pg_get_functiondef(f::regprocedure) !~* 'delete\s+from\s+[a-z0-9_.]+\s*;') from unnest(array['public.admin_student_delete_plan(uuid)', 'public.admin_student_links(uuid)',
+      'public.admin_student_delete_preview(uuid)', 'public.admin_student_delete_all(uuid,text)', 'public.admin_student_purge(uuid,text)']) f));
   perform pg_temp.chk('delete-coe', 'the delete is in the hard-delete log',
    exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = sx::text));
   perform set_config('request.jwt.claims', '', true);

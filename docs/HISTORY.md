@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-07
+- COHORTS-DRAWER-COURSE-LOCKED (owner: "maintain this view but dont allow admin to click any other course other than current course and selected CoE/VoE"): in the Students list batch drawer the other courses and the other CoE / VoE side are greyed out; the batches of the side stay clickable. Frontend only.
 - COHORTS-COMPACT-STATUS (owner: "decrease size and also drawer size too"): the batch list status drop-down is a fixed 76px (10px text), so the batch name is no longer covered; the Students list batch drawer is 90vw up to 1360px (was 98vw). Frontend only.
 - COHORTS-DRAWER-OPEN (owner: "dont deactivate all let it be open plz"; replaces COHORTS-DRAWER-LOCKED): the Students list batch drawer opens on the clicked batch (its course and CoE / VoE), and every other course, side and batch stays clickable. Frontend only.
 - COHORTS-DRAWER-WHOLE-VIEW (owner: "open whole page view, u can extend drawer but make whole view visible", then "push"; replaces COHORTS-DRAWER-BATCH-ONLY 1ed42ee0, which hid the columns; frontend, 1f9a3571): the Students list batch drawer is full width (Drawer width "full", 98vw) and shows the whole Cohorts view, still locked to the clicked batch (COHORTS-DRAWER-LOCKED).

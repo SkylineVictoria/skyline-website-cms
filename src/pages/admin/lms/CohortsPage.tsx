@@ -91,6 +91,9 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   // COHORTS-DRAWER-OPEN (owner, 2026-12-07: "don't deactivate all, let it be open"; replaces COHORTS-DRAWER-LOCKED): in the Students list's drawer
   // the clicked batch (its course and CoE / VoE) is shown first; every other course and batch can still be picked.
   // rule-policy: technical cohorts-drawer-open 2026-12-07 owner (COHORTS-DRAWER-OPEN): the drawer opens on the clicked batch; everything stays clickable; layout only, no configurable value.
+  // COHORTS-DRAWER-COURSE-LOCKED (owner, 2026-12-07: "don't allow the admin to click any other course other than the current course and the selected
+  // CoE / VoE"): in the drawer the other courses and the other CoE / VoE side are greyed out; the batches of this side stay clickable.
+  // rule-policy: technical cohorts-drawer-course-locked 2026-12-07 owner (COHORTS-DRAWER-COURSE-LOCKED): in the Students list's batch drawer only the clicked batch's course and CoE / VoE can be picked; its batches stay clickable; layout only, no configurable value.
   const locked = focusBatch ?? "";
   const [rows, setRows] = useState<Cohort[]>([]);
   const [courses, setCourses] = useState<RtoCourse[]>([]);
@@ -539,7 +542,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
           const x = side === "coe" ? coe : voe;
           // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): student count shown on the intake; no configurable value.
           const n = x?.homeStudents ?? 0;
-          return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={on(side === cal, side)}>
+          return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} disabled={!!locked && side !== cal} title={locked && side !== cal ? "Only this batch's CoE / VoE can be shown here" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={`${on(side === cal, side)} ${locked && side !== cal ? "cursor-not-allowed opacity-40" : ""}`}>
             <span className="flex items-center gap-1.5">{tag(side)}<span className="text-sm font-semibold text-foreground-950">{code}</span></span>
             <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
           </button></li>;
@@ -977,8 +980,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
               {listed.map((c) => {
                 const on = c.id === g.id;
                 const n = toAssignOf(c.id);
-                return <li key={c.id}><button type="button" aria-current={on ? "true" : undefined} onClick={() => setPickCourse(c.id)}
-                  className={`mb-1 flex w-full items-start gap-2 rounded-lg border-l-4 px-3 py-2 text-left ${on ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
+                return <li key={c.id}><button type="button" aria-current={on ? "true" : undefined} disabled={!!locked && !on} title={locked && !on ? "Only this batch's course can be shown here" : undefined} onClick={() => setPickCourse(c.id)}
+                  className={`mb-1 flex w-full items-start gap-2 rounded-lg border-l-4 px-3 py-2 text-left ${locked && !on ? "cursor-not-allowed opacity-40 " : ""}${on ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-bold text-foreground-950">{c.code}</span>
                     <span className="block text-xs text-foreground-700">{c.name}</span>

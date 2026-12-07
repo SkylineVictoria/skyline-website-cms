@@ -1939,6 +1939,68 @@ begin
   perform pg_temp.chk('delete-cleanup', 'scenario ran', false, sqlerrm);
  end;
 end $del$;
+-- STUDENT-DELETE-REGISTRATION (owner 2026-12-07, 20261207260000): a student with a CoE issued (CoE document, registration with evidence and
+-- history), an induction recorded and a placed Qualification deletes cleanly with "Delete student with everything"; the confirmation
+-- lists every table the delete touches, each row once; outside the purge the registration evidence stays append-only.
+do $delcoe$
+declare v_ag uuid; sx uuid; ap uuid; rg uuid; ix uuid; qx uuid; r jsonb; v_links jsonb; v_today date := public.course_intake_today();
+ c text := 'zz-ce-dcoe'; u text := 'zz-ce-dcoe-u1';
+begin
+ begin
+  perform set_config('rto.carry_over_planning', 'on', true);
+  insert into public.agencies(code) values ('ZZCEDCOE') returning id into v_ag;
+  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
+  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (u, c, 'ZZDCOE1', 'ZZ delete CoE unit', 20, '080301', true);
+  insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'coe') returning id into ix;
+  sx := pg_temp.mk_student(v_ag, 'ZZ CE Delete CoE');
+  insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sx) returning id into ap;
+  insert into public.enrollment_application_courses(application_id, course_id, tenant_id) values (ap, c, null);
+  insert into public.enrollment_registrations(application_id, tenant_id) values (ap, null) returning id into rg;
+  insert into public.enrollment_registration_evidence(registration_id, tenant_id, kind, description) values (rg, null, 'coe_document', 'ZZ CoE issued');
+  insert into public.enrollment_registration_history(registration_id, tenant_id, from_state, to_state, note) values (rg, null, 'draft', 'lodged', 'ZZ lodged');
+  insert into public.enrollment_coe_documents(application_id, tenant_id, registration_id, kind, file_name, size_bytes, sha256, content, issued_at)
+   values (ap, null, rg, 'coe', 'zz-coe.pdf', 8, repeat('a', 64), '\x2550444631'::bytea, now());
+  insert into public.application_inductions(application_id, inducted_on, note) values (ap, v_today, 'ZZ induction');
+  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, application_id)
+   values (sx, ix, c, 'active', 'CoE', '01', ap) returning id into qx;
+  insert into public.lms_intake_students(intake_id, student_id) values (ix, sx) on conflict do nothing;
+  insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, qualification_id) values (ix, u, sx, c, qx) on conflict do nothing;
+  insert into public.qualification_tasks(kind, title, enrolment_id, application_id, student_id) values ('place_manually', 'ZZ place', qx, ap, sx);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  perform pg_temp.chk('delete-coe', 'outside the student delete, CoE registration evidence stays append-only',
+   (select count(*) from public.enrollment_registration_evidence where registration_id = rg) = 1);
+  begin
+   delete from public.enrollment_registration_evidence where registration_id = rg;
+   perform pg_temp.chk('delete-coe', 'a direct delete of registration evidence is refused', false);
+  exception when sqlstate '55000' then perform pg_temp.chk('delete-coe', 'a direct delete of registration evidence is refused', true);
+  end;
+  v_links := public.admin_student_delete_preview(sx)->'links';
+  perform pg_temp.chk('delete-coe', 'the confirmation lists the CoE registration evidence and history, the induction, the unit places and the Qualification once',
+   (select bool_and(exists (select 1 from jsonb_array_elements(v_links) x where x->>'table' = t))
+      from unnest(array['enrollment_registration_evidence', 'enrollment_registration_history', 'enrollment_registrations', 'enrollment_coe_documents',
+                        'application_inductions', 'lms_unit_students', 'lms_intake_students', 'qualification_tasks']) t)
+   and (select (x->>'count')::int from jsonb_array_elements(v_links) x where x->>'table' = 'intake_enrolments') = 1
+   and (select count(*) from jsonb_array_elements(v_links) x where x->>'table' = 'intake_enrolments') = 1, v_links::text);
+  r := public.admin_student_delete_all(sx, 'DELETE');
+  perform pg_temp.chk('delete-coe', 'Delete student with everything succeeds for a student with a CoE issued, induction recorded and a placed Qualification',
+   (r->>'deleted')::boolean and (r->>'applicationsDeleted')::int = 1, r::text);
+  perform pg_temp.chk('delete-coe', 'every listed record is gone',
+   not exists (select 1 from public.enrollment_students where id = sx) and not exists (select 1 from public.enrollment_applications where id = ap)
+   and not exists (select 1 from public.enrollment_registrations where id = rg)
+   and not exists (select 1 from public.enrollment_registration_evidence where registration_id = rg)
+   and not exists (select 1 from public.enrollment_registration_history where registration_id = rg)
+   and not exists (select 1 from public.enrollment_coe_documents where application_id = ap)
+   and not exists (select 1 from public.application_inductions where application_id = ap)
+   and not exists (select 1 from public.intake_enrolments where id = qx) and not exists (select 1 from public.lms_unit_students where student_id = sx)
+   and not exists (select 1 from public.lms_intake_students where student_id = sx) and not exists (select 1 from public.qualification_tasks where student_id = sx or application_id = ap));
+  perform pg_temp.chk('delete-coe', 'the delete is in the hard-delete log',
+   exists (select 1 from public.hard_delete_log where kind = 'student' and root_id = sx::text));
+  perform set_config('request.jwt.claims', '', true);
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('delete-coe', 'scenario ran', false, sqlerrm);
+ end;
+end $delcoe$;
 -- AXCELERATE-COURSE-SIDES (20261205210000), AXCELERATE-SIDE-FROM-STUDENT (20261206030000): a course offers only the sides its Skyline
 -- students are on (each student's side from their visa; the class name is never read); a side with no student loses its empty batches and
 -- intakes and is not offered; nothing is removed while the course has no student.

@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### SLOT-STATES fix (owner: "I don't see regular batch in resources calendar nor colors for shared")
+- Regular batches are labelled "Regular · CoE" / "Regular · VoE" (resource calendar chips and groups, Batches page, week planner, Availability details); they were shown as "CoE" / "VoE".
+- Tentative classes everywhere use the Shared look: amber fill, dashed amber border, "Tentative" tag with a pencil (TENTATIVE_BOX / TentativeTag); swatch next to "Show tentative classes".
+- Availability: a Booked block that also has empty batches pencilled at the same time shows an amber "N pencilled · moves if needed" tag; the detail lists them in amber.
+
 ### SOFT-HOLD sync + Resources › Availability
 - supabase/migrations: 20261207150512_soft_hold_ignore_waiting_prereq copied from hosted (byte-exact md5); 135424 / 143141 were already in. Repo and hosted versions identical from 20261201 on (highest 20261207310000). No generated Supabase types file exists in the repo (clients are untyped); the RPC shapes stay typed by hand (AvailabilityTimeline Availability, tentative.tsx RcClass, bookingApi RoomUse.tentative).
 - New Resources › Availability (/admin/lms/slot-availability, menu after Resource calendar): Room / Trainer chips, a picker, the AvailabilityTimeline (Booked / Shared / Free / Unavailable); pick kept in ?kind=&id=; "Book anyway" opens the catch-up batches popup.

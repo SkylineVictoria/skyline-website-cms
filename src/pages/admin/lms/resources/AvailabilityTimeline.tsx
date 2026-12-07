@@ -20,7 +20,7 @@ const toMin = (t: string) => { const [h, m] = t.split(":").map(Number); return h
 const clock = (m: number) => { const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 const dayLong = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
 const sunday0 = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
-const KIND_LABEL: Record<Kind, string> = { coe: "CoE", voe: "VoE", prereq: "PreReq", catch_up: "Catch-up" };
+const KIND_LABEL: Record<Kind, string> = { coe: "Regular · CoE", voe: "Regular · VoE", prereq: "PreReq", catch_up: "Catch-up" };
 // rule-policy: technical slot-states 2026-12-07 owner (SLOT-STATES): "open any time" (no hours set) is drawn from 7am to 10pm; display only.
 const ANY_TIME = { start: 7 * 60, end: 22 * 60 };
 const HATCH = { backgroundImage: "repeating-linear-gradient(135deg, rgba(120,120,130,0.18) 0 6px, transparent 6px 12px)" };
@@ -103,11 +103,15 @@ export default function AvailabilityTimeline({ kind, id, onBook }: { kind: "room
     if (s.state === "free") body = <div className={`flex min-h-[2.5rem] flex-1 items-center rounded-lg border border-emerald-400 bg-white px-3 text-sm font-semibold text-emerald-800 ${ring}`} data-testid="slot-free">Free</div>;
     else if (s.state === "unavailable") body = <div className="flex min-h-[2.5rem] flex-1 items-center rounded-lg border border-background-300 px-3 text-sm text-foreground-600" style={HATCH} data-testid="slot-unavailable">Unavailable · {s.note}</div>;
     else if (s.state === "booked") {
-      const c = s.block.classes, first = c[0];
+      // a batch with students holds the time; empty batches pencilled at the same time stay visible as an amber tag (they move if needed)
+      const c = s.block.classes.filter((x) => !x.tentative), pen = s.block.classes.length - c.length, first = c[0];
+      const st = c.reduce((n, x) => n + x.students, 0);
       body = <button type="button" onClick={() => setPicked(s)} data-testid="slot-booked" className="flex min-h-[2.5rem] flex-1 items-start gap-2 rounded-lg bg-violet-600 px-3 py-2 text-left text-sm text-white shadow-sm hover:bg-violet-700">
         <i className="ri-lock-line mt-0.5" aria-hidden="true" />
-        <span className="min-w-0"><b className="block truncate">{first?.batchName ?? "Class"}{c.length > 1 ? ` +${c.length - 1}` : ""}</b>
-          <span className="block truncate text-xs text-violet-100">{c.reduce((n, x) => n + x.students, 0)} student{c.reduce((n, x) => n + x.students, 0) === 1 ? "" : "s"} · {first ? other(first) : ""}</span></span></button>;
+        <span className="min-w-0 flex-1"><b className="block truncate">{first?.batchName ?? "Class"}{c.length > 1 ? ` +${c.length - 1}` : ""}</b>
+          <span className="block truncate text-xs text-violet-100">{st} student{st === 1 ? "" : "s"} · {first ? other(first) : ""}</span>
+          {pen ? <span className="mt-1 inline-flex items-center gap-1 rounded border border-dashed border-amber-300 bg-amber-50 px-1.5 text-[11px] font-semibold text-amber-900" data-testid="slot-booked-pencilled">
+            <i className="ri-pencil-line" aria-hidden="true" />{pen} pencilled · moves if needed</span> : null}</span></button>;
     } else {
       const n = s.block.classes.length;
       body = <button type="button" onClick={() => setPicked(s)} data-testid="slot-shared" className="flex min-h-[2.5rem] flex-1 items-start gap-2 rounded-lg border-2 border-dashed border-amber-400 bg-amber-50 px-3 py-2 text-left text-sm text-amber-950 hover:bg-amber-100">
@@ -150,8 +154,8 @@ export default function AvailabilityTimeline({ kind, id, onBook }: { kind: "room
       </div>
     </Modal> : null}
     {picked && picked.state === "booked" ? <Modal open title={`Booked · ${dayLong(picked.date)} ${clock(picked.start)}–${clock(picked.end)}`} width="max-w-md" onClose={() => setPicked(null)}>
-      <ul className="space-y-2 text-sm" data-testid="booked-detail">{picked.block.classes.map((c) => <li key={c.id} className="rounded-lg border border-violet-200 bg-violet-50 p-3">
-        <p className="flex items-center gap-1.5 font-semibold text-violet-950"><i className="ri-lock-line" aria-hidden="true" />{c.batchName ?? "Batch"} <span className="text-xs font-normal text-violet-800">{KIND_LABEL[c.kind]}</span></p>
+      <ul className="space-y-2 text-sm" data-testid="booked-detail">{[...picked.block.classes].sort((a, b) => Number(a.tentative) - Number(b.tentative)).map((c) => <li key={c.id} className={c.tentative ? "rounded-lg border-2 border-dashed border-amber-400 bg-amber-50 p-3" : "rounded-lg border border-violet-200 bg-violet-50 p-3"}>
+        <p className={`flex items-center gap-1.5 font-semibold ${c.tentative ? "text-amber-950" : "text-violet-950"}`}><i className={c.tentative ? "ri-pencil-line" : "ri-lock-line"} aria-hidden="true" />{c.batchName ?? "Batch"} <span className="text-xs font-normal">{KIND_LABEL[c.kind]}{c.tentative ? " · pencilled, moves if needed" : ""}</span></p>
         <dl className="mt-1 grid grid-cols-[5rem_1fr] gap-y-0.5 text-xs text-foreground-800">
           <dt className="text-foreground-500">Students</dt><dd>{c.students}</dd>
           <dt className="text-foreground-500">Time</dt><dd>{clock(toMin(c.start))}–{clock(toMin(c.end))}</dd>

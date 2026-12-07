@@ -25,8 +25,8 @@ type Kind = "coe" | "voe" | "prereq" | "catch_up";
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
 type When = "all" | "running" | "upcoming" | "finished";
 const KIND: Record<Kind, { label: string; bar: string; chip: string }> = {
-  coe: { label: "CoE", bar: "bg-sky-500", chip: "bg-sky-50 text-sky-800 ring-sky-200" },
-  voe: { label: "VoE", bar: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
+  coe: { label: "Regular · CoE", bar: "bg-sky-500", chip: "bg-sky-50 text-sky-800 ring-sky-200" },
+  voe: { label: "Regular · VoE", bar: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
   prereq: { label: "PreReq", bar: "bg-violet-500", chip: "bg-violet-50 text-violet-800 ring-violet-200" },
   catch_up: { label: "Catch-up", bar: "bg-amber-500", chip: "bg-amber-50 text-amber-900 ring-amber-200" },
 };

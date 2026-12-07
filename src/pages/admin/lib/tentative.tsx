@@ -8,11 +8,12 @@ import { addDays } from "@/pages/admin/lib/rto";
 
 export const TENTATIVE_TIP = "No students yet – room and trainer not held. Booked automatically when the first student is placed.";
 /** Dashed outline and a lighter fill, added to a class block's own classes. */
-export const TENTATIVE_BOX = "!border-dashed opacity-60";
+// SLOT-STATES (owner, 2026-12-07: "colors for shared"): the same amber dashed look as Shared in Availability, on every calendar.
+export const TENTATIVE_BOX = "!border-dashed !border-amber-500 !bg-amber-50 !text-amber-950 opacity-90";
 
 export function TentativeTag({ className = "" }: { className?: string }) {
   return <span title={TENTATIVE_TIP} data-testid="tentative-tag"
-    className={`inline-flex shrink-0 items-center rounded border border-dashed border-current px-1 text-[9px] font-semibold uppercase leading-[14px] tracking-wide ${className}`}>Tentative</span>;
+    className={`inline-flex shrink-0 items-center gap-0.5 rounded border border-dashed border-amber-500 bg-amber-100 px-1 text-[9px] font-semibold uppercase leading-[14px] tracking-wide text-amber-900 ${className}`}><i className="ri-pencil-line" aria-hidden="true" />Tentative</span>;
 }
 
 /** Badge of a batch: Tentative while every future class is soft, Booked once confirmed. */

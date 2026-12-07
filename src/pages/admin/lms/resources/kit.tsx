@@ -27,8 +27,8 @@ export const fmtH = (h: number) => `${Math.round(h * 10) / 10} h`;
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
 export const nowTime = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 export const KIND_STYLE: Record<WeekClass["kind"], { label: string; dot: string; soft: string }> = {
-  coe: { label: "CoE", dot: "bg-sky-500", soft: "bg-sky-50 text-sky-900 ring-sky-200" },
-  voe: { label: "VoE", dot: "bg-emerald-500", soft: "bg-emerald-50 text-emerald-900 ring-emerald-200" },
+  coe: { label: "Regular · CoE", dot: "bg-sky-500", soft: "bg-sky-50 text-sky-900 ring-sky-200" },
+  voe: { label: "Regular · VoE", dot: "bg-emerald-500", soft: "bg-emerald-50 text-emerald-900 ring-emerald-200" },
   prereq: { label: "PreReq", dot: "bg-violet-500", soft: "bg-violet-50 text-violet-900 ring-violet-200" },
   catch_up: { label: "Catch-up", dot: "bg-amber-500", soft: "bg-amber-50 text-amber-900 ring-amber-200" },
 };

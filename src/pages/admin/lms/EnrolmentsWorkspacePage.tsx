@@ -831,8 +831,6 @@ const STATUS_TONE: Record<string, string> = Object.fromEntries([
   ...["0", "85"].map((c) => [c, "border-background-300 border-l-background-500 bg-background-100 text-foreground-700"])]);
 // rule-policy: technical unit-status-codes 2026-12-02 owner (UNIT-STATUS-CODES): display of the outcome list; the database checks every change; no configurable value.
 const statusText = (code: string, label: string) => `${STATUS_SHORT[code] ? `${STATUS_SHORT[code]} - ` : ""}${label} (${code})`;
-type BatchOption = { unitBatchId: string; batch: string; type: string; intake: string | null; ownIntake: boolean; start: string; end: string; classes: number; hours: number;
-  seatsLeft: number | null; current: boolean; clashes: number };
 function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onStartReturn, onChanged, student }: { enrolmentId: string; cal: FullCalendar; status?: string;
   qualification?: QualificationDetail; extra?: Extra | null; onStartReturn?: () => void; onChanged: (msg: string) => void;
   /** PORTAL-MY-QUALIFICATION: the student's own view (read-only; status and missed hours come with portal_my_enrolment). */ student?: StudentView }) {
@@ -918,30 +916,6 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   }, [studentId, student]);
   const resultOf = (unitId: string, outcome?: string | null) => { const r = results.get(unitId);
     return [r?.assessment, r?.assessmentOn && fmt(r.assessmentOn), r?.avetmissOutcome ?? sched.get(unitId)?.outcome ?? outcome].filter(Boolean).join(" · ") || "—"; };
-  // UNIT-BATCH-OPTIONS (owner, 2026-12-01): "Move to batch…" lists every batch still running the unit from a date (the return date for a paused
-  // student), with hours, seats and clashes, and moves the student there.
-  const [picking, setPicking] = useState<string | null>(null);
-  const [opts, setOpts] = useState<BatchOption[] | null>(null);
-  const loadOptions = async (unitId: string, from: string) => {
-    setOpts(null); setError("");
-    const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: unitId, p_from: from || null });
-    if (e) { setError(e.message); setOpts([]); return; }
-    const r = data as { from: string; options: BatchOption[] };
-    setOpts(r.options);
-  };
-  const openPick = (unitId: string) => {
-    if (picking === unitId) { setPicking(null); return; }
-    setPicking(unitId); setMoving(null); void loadOptions(unitId, "");
-  };
-  const moveTo = async (code: string, o: BatchOption, ask?: string, done?: string) => {
-    if (!window.confirm(ask ?? `Move ${code} to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)})? The current place for ${code} is released.`)) return;
-    setBusy(true); setError("");
-    const { error: e } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: o.unitBatchId, p_reason: `Moved to ${o.batch} from the enrolment calendar`, p_override: false });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    setPicking(null);
-    onChanged(done ?? `${code} moved to ${o.batch} (${fmtD(o.start)} – ${fmtD(o.end)}).`);
-  };
   const [moving, setMoving] = useState<string | null>(null);
   // NEXT-CYCLE-MOVE (owner, 2026-12-04: "Next cycle dates r wrong follow master table and plz give dat accordingly. start return should be for
   // deffered only, or for all other batches allow to move batch to next available batch which is in next column"): the Next run column is the
@@ -950,7 +924,6 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
   // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
   const [master, setMaster] = useState<Record<string, { start: string; end: string; cycle: number | null }[]>>({});
   // the prerequisite units (PreReq master calendar): their row picks the cycle from a drop-down, the course starts with them
-  const [preUnits, setPreUnits] = useState<Set<string>>(() => new Set());
   const courseId = qualification?.courseId;
   useEffect(() => {
     if (ro || !courseId || !["coe", "voe"].includes(cal.calendar)) return;
@@ -968,128 +941,10 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
       const preM: Record<string, { start: string; end: string; cycle: number | null }[]> = {};
       for (const r of preRows) (preM[r.unitId] ??= []).push({ start: r.startDate, end: r.endDate, cycle: r.cycle });
       for (const [unitId, list] of Object.entries(preM)) if (!m[unitId]) m[unitId] = list.sort((a, b) => a.start.localeCompare(b.start));
-      setMaster(m); setPreUnits(new Set(Object.keys(preM)));
+      setMaster(m);
     });
     return () => { live = false; };
   }, [ro, courseId, cal.calendar]);
-  const todayIso = new Date().toLocaleDateString("en-CA");
-  // TWO-CYCLES-ONLY (owner, 2026-12-07: "move between the current and the next cycle only, regular cycle 2 -> only cycle 3, not cycle 4";
-  // "the current cycle is always the Dates column and the Next column the next cycle; the student moves between these 2 only"): the current
-  // cycle is where the unit is, unless Change… moved it forward (its placement "… from the enrolment calendar" replaced, at the same moment,
-  // an earlier one): then the current cycle is that earlier run and the unit can only go back to it. Intake and prerequisite re-placements
-  // do not count.
-  // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value.
-  const [home, setHome] = useState<Record<string, string>>({});
-  useEffect(() => {
-    if (ro) return;
-    let live = true;
-    // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value.
-    void (async () => {
-      const { data: al } = await supabase.from("batch_allocations").select("unit_id, allocated_at, released_at, allocation_status, allocation_reason, batch_id").eq("enrolment_id", enrolmentId);
-      const allocs = (al ?? []) as { unit_id: string; allocated_at: string; released_at: string | null; allocation_status: string; allocation_reason: string | null; batch_id: string }[];
-      const ids = [...new Set(allocs.map((a) => a.batch_id))];
-      const { data: bs } = ids.length ? await supabase.from("intake_batch_units").select("id, start_date, batch_type, cycle").in("id", ids) : { data: [] };
-      const byId = new Map(((bs ?? []) as { id: string; start_date: string; batch_type: string; cycle: number | null }[]).map((b) => [b.id, b]));
-      return allocs.map((a) => ({ ...a, batch: byId.get(a.batch_id) ?? null }));
-    })()
-      .then((data) => {
-        if (!live) return;
-        const h: Record<string, string> = {};
-        for (const a of data) {
-          // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value.
-          if (!["active", "suspended"].includes(a.allocation_status) || !a.batch || a.batch.batch_type !== "regular") continue;
-          if (!/from the enrolment calendar$/.test(a.allocation_reason ?? "")) continue;
-          const from = data.find((x) => x.unit_id === a.unit_id && x.released_at === a.allocated_at && x.batch?.batch_type === "regular");
-          if (from?.batch && from.batch.start_date < a.batch.start_date) h[a.unit_id] = from.batch.start_date;
-        }
-        setHome(h);
-      });
-    return () => { live = false; };
-  }, [ro, enrolmentId, cal]);
-  const homeRun = (u: { unitId: string; start: string | null }) => {
-    const rows = master[u.unitId];
-    const h = home[u.unitId] ?? u.start;
-    return rows && h ? rows.find((r) => r.start === h) ?? null : null;
-  };
-  const nextRun = (u: { unitId: string; start: string | null; nextStart: string | null; nextEnd: string | null }) => {
-    const rows = master[u.unitId];
-    // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
-    if (!rows) return u.nextStart ? { start: u.nextStart, end: u.nextEnd, cycle: null as number | null } : null;
-    // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value.
-    const h = home[u.unitId] ?? u.start;
-    return rows.find((r) => r.start >= todayIso && (!h || r.start > h)) ?? null;
-  };
-  const dayAfter = (d: string) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + 1); return x.toLocaleDateString("en-CA"); };
-  // a prerequisite unit moved to the run of the cycle chosen in its drop-down
-  // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
-  // PREREQ-PUSHES-CYCLE (owner, 2026-12-04: "If I change date in prereq batch it must push 1st cycle calender after prereq"): moving the
-  // prerequisite to another week moves, with it, every regular unit of the student that would start on or before the new prerequisite end
-  // to that unit's next run in the master calendar after it (its batch starting that day); units already after it stay where they are.
-  // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
-  const optionAt = async (unitId: string, from: string, start: string) => {
-    const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: unitId, p_from: from });
-    if (e) throw new Error(e.message);
-    return ((data as { options?: BatchOption[] } | null)?.options ?? []).find((x) => x.start === start && !x.current) ?? null;
-  };
-  const moveToCycle = async (u: { unitId: string; code: string }, c: { start: string; end: string; cycle: number | null }) => {
-    // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
-    const follow = cal.units.filter((x) => x.unitId !== u.unitId && !preUnits.has(x.unitId) && x.state !== "finished" && (!x.start || x.start <= c.end))
-      .map((x) => ({ u: x, run: (master[x.unitId] ?? []).find((r) => r.start > c.end) ?? null }));
-    if (!window.confirm(`Move ${u.code} to the prerequisite run ${fmtD(c.start)} – ${fmtD(c.end)}?`
-      + (follow.length ? `\n\n${follow.length} regular unit${follow.length === 1 ? "" : "s"} that would start before it ends move to their next run in the master calendar after ${fmtD(c.end)}.` : ""))) return;
-    setBusy(true); setError("");
-    const problems: string[] = [];
-    let moved = 0;
-    try {
-      const o = await optionAt(u.unitId, c.start, c.start);
-      if (!o) throw new Error(`There is no prerequisite batch for ${u.code} on ${fmtD(c.start)} yet.`);
-      // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
-      for (const { u: x, run } of follow) {
-        if (!run) { problems.push(`${x.code}: no run after ${fmtD(c.end)} in the master calendar`); continue; }
-        try {
-          const ox = await optionAt(x.unitId, run.start, run.start);
-          if (!ox) { problems.push(`${x.code}: no batch on ${fmtD(run.start)}`); continue; }
-        // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
-          const { error: ex } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: ox.unitBatchId, p_reason: `Follows the prerequisite (ends ${fmtD(c.end)})`, p_override: false });
-          if (ex) problems.push(`${x.code}: ${ex.message}`); else moved++;
-        } catch (err) { problems.push(`${x.code}: ${err instanceof Error ? err.message : String(err)}`); }
-      }
-      // the prerequisite last: its run no longer clashes with the regular units that were in its weeks
-      // rule-policy: technical prereq-pushes-cycle 2026-12-04 owner (PREREQ-PUSHES-CYCLE): the regular units follow the prerequisite run; master calendar dates, no configurable value.
-      const { error: e } = await supabase.rpc("batch_move_student", { p_enrolment: enrolmentId, p_batch: o.unitBatchId, p_reason: `Prerequisite moved to ${fmtD(c.start)} from the enrolment calendar`, p_override: false });
-      if (e) throw new Error(`${u.code} was not moved: ${e.message}${moved ? ` (${moved} regular unit${moved === 1 ? "" : "s"} already moved after ${fmtD(c.end)})` : ""}`);
-    } catch (err) { setBusy(false); setError(err instanceof Error ? err.message : String(err)); onChanged(""); return; }
-    setBusy(false);
-    if (problems.length) setError(`Not moved: ${problems.join("; ")}.`);
-    onChanged(`${u.code} moved to ${fmtD(c.start)} – ${fmtD(c.end)}${follow.length ? `; ${moved} of ${follow.length} regular units moved after it` : ""}.`);
-  };
-  // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value.
-  const moveNext = async (u: { unitId: string; code: string; start: string | null; end: string | null; nextStart: string | null; nextEnd: string | null },
-    target?: { start: string; end: string | null; cycle: number | null }, which: "next" | "current" = "next") => {
-    // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value.
-    const back = which !== "next";
-    const n = target ?? nextRun(u);
-    if (!n) { setError(`${u.code} has no later cycle in the master calendar.`); return; }
-    setBusy(true); setError("");
-    // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
-    const { data, error: e } = await supabase.rpc("enrolment_unit_batch_options", { p_enrolment: enrolmentId, p_unit: u.unitId, p_from: back ? n.start : u.end ? dayAfter(u.end) : null });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
-    // the batch that runs the master calendar's next cycle (same start), else the first one after it
-    const later = ((data as { options?: BatchOption[] } | null)?.options ?? []).filter((o) => !o.current && o.start >= n.start).sort((a, b) => a.start.localeCompare(b.start));
-    const next = later.find((o) => o.start === n.start) ?? later[0];
-    if (!next) { setError(`There is no batch for ${u.code}'s ${which} cycle (${fmtD(n.start)}) yet. Add it on the intake first.`); return; }
-    // CHANGE-ONE-UNIT (owner, 2026-12-07: "Change should move only one unit, not all units; the rest must follow the master calendar"): only
-    // this unit's place changes (batch_move_student moves one unit); the wording says so, as every cycle is in the same CoE batch.
-    // rule-policy: technical change-one-unit 2026-12-07 owner (CHANGE-ONE-UNIT): the next-cycle move changes this one unit only; the other units keep their master calendar dates; no configurable value.
-    const cyc = n.cycle ? `Cycle ${n.cycle}, ` : "";
-    await moveTo(u.code, next,
-      `Move only ${u.code} ${which === "current" ? "back to its current" : `to its ${which}`} cycle (${cyc}${fmtD(next.start)} – ${fmtD(next.end)})?
-
-The other units are not moved: they keep their dates from the master calendar.`,
-      `Only ${u.code} moved, to ${cyc}${fmtD(next.start)} – ${fmtD(next.end)}. The other units keep their master calendar dates.`);
-  };
   // MISSED-HOURS (owner, 2026-12-01): what a deferral / suspension made the student miss, per unit, in classes and hours.
   const [missed, setMissed] = useState<Missed | null>(null);
   // CATCH-UP-DEFERRED-ONLY (owner, 2026-12-03: "catch-up batches only for a deferred student"): offered for a unit missed during a deferral.
@@ -1145,15 +1000,6 @@ The other units are not moved: they keep their dates from the master calendar.`,
   };
   const count = (k: string) => cal.units.filter((u) => u.state === k).length;
   const TONE: Record<string, string> = { finished: "bg-green-100 text-green-800", placed: "bg-primary-100 text-primary-800", missing: "bg-red-100 text-red-800" };
-  // REGULAR-ASSIGN (owner, 2026-12-01): a unit in catch-up (or missing) goes back to the intake's Regular batch while it still runs it.
-  const toRegular = async (unitId: string, code: string, start: string | null | undefined, end: string | null | undefined) => {
-    if (!cal.intake || !window.confirm(`Move ${code} to the Regular batch (${fmtD(start)} – ${fmtD(end)})? Its place in the catch-up batch is released.`)) return;
-    setBusy(true); setError("");
-    const { error: e } = await supabase.rpc("regular_assign", { p_group: cal.intake.id, p_enrolment: enrolmentId, p_unit: unitId });
-    setBusy(false);
-    if (e) { setError(e.message); return; }
-    onChanged(`${code} moved to the Regular batch (${fmtD(start)} – ${fmtD(end)}).`);
-  };
   // PROGRESS-TRACKING (owner, 2026-12-01: "not able to track finished units and remaining"): finished units first, then the remaining
   // ones in the student's own date order (placed dates, else the master calendar's next run), with what each one is now.
   const total = cal.units.length;
@@ -1219,7 +1065,7 @@ The other units are not moved: they keep their dates from the master calendar.`,
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
       {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
-      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Next cycle (master calendar)</th><th className="px-3 py-1.5" /><th className="px-3 py-1.5">Assessment</th></tr></thead>
+      <thead className="text-[11px] uppercase text-foreground-500"><tr><th className="px-3 py-1.5">#</th><th className="px-3 py-1.5">Unit</th><th className="px-3 py-1.5">Status</th><th className="px-3 py-1.5">Result</th><th className="px-3 py-1.5">Attempts</th><th className="px-3 py-1.5">Dates</th><th className="px-3 py-1.5">Assessment</th></tr></thead>
       <tbody>{ordered.map((u, i) => <Fragment key={u.unitId}>
         {i === 0 && finished.length ? <tr className="bg-green-50"><td colSpan={10} className="px-3 py-1.5 text-xs font-semibold text-green-800">Finished ({finished.length})</td></tr> : null}
         {byBatch ? (i >= finished.length && (i === finished.length || keyOf(ordered[i - 1]) !== keyOf(u)) ? groupHead(keyOf(u)) : null)
@@ -1269,28 +1115,11 @@ The other units are not moved: they keep their dates from the master calendar.`,
             {/* UNIT-CYCLE-LABEL (owner, 2026-12-04: "show 1st and 2nd cycle"): which run of the master calendar (or PreReq calendar) this placement is */}
             {/* // rule-policy: technical unit-cycle-label 2026-12-04 owner (UNIT-CYCLE-LABEL): the master calendar cycle a placement belongs to, shown only; no configurable value. */}
             {(() => { const cy = master[u.unitId]?.find((r) => r.start === u.start)?.cycle; return cy ? <span className={`mt-0.5 inline-block rounded px-1.5 text-[10px] font-semibold uppercase ${cy === 1 ? "bg-primary-100 text-primary-800" : "bg-violet-100 text-violet-900"}`} data-testid="unit-cycle">{ordinal(cy)} cycle</span> : null; })()}</> : "—"}
-          <ExtensionLine rows={extensionRows} unitId={u.unitId} unitEnd={u.end ?? u.nextEnd} /></td>
-        {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
-        <td className="px-3 py-2 text-xs" data-testid="unit-next-cycle">{u.state === "finished" ? "—" : !ro && preUnits.has(u.unitId) ? (() => {
-          // PreReq: every cycle ahead in a drop-down; choosing one moves the student to that run (the course starts with it)
-          // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value.
-          const ahead = (master[u.unitId] ?? []).filter((c) => c.start >= todayIso && c.start !== u.start);
-          return ahead.length ? <select aria-label={`Prerequisite cycle for ${u.code}`} className="w-48 rounded-md border border-background-300 bg-white px-1.5 py-1 text-xs" disabled={busy || ended}
-            value="" onChange={(e) => { const c = ahead.find((x) => x.start === e.target.value); if (c) void moveToCycle(u, c); }} data-testid="unit-prereq-cycle">
-            <option value="">{u.start ? "Move to another cycle…" : "Choose the cycle…"}</option>
-            {ahead.map((c) => <option key={c.start} value={c.start}>{c.cycle ? `Cycle ${c.cycle} · ` : ""}{fmtD(c.start)} – {fmtD(c.end)}</option>)}
-          </select> : <span className="text-foreground-500">No PreReq cycle ahead</span>;
-        // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value.
-        })() : (() => { const n = nextRun(u); if (n && u.start === n.start) { const h = homeRun(u); return <><span className="font-semibold text-violet-900">In the next cycle{n.cycle ? ` (Cycle ${n.cycle})` : ""}</span>{h ? <div className="text-foreground-500">Current cycle: {fmtD(h.start)} – {fmtD(h.end)}{h.cycle ? ` · Cycle ${h.cycle}` : ""}</div> : null}</>; } return n ? <>{fmtD(n.start)} – {fmtD(n.end)}{n.cycle ? <div className="text-foreground-500">Cycle {n.cycle}</div> : null}{u.start && n.start < u.start ? <div className="font-semibold text-green-700">Sooner than now</div> : null}</> : <span className="text-foreground-500">Not in the master calendar ahead</span>; })()}</td>
-        {/* ONE-BUTTON (owner, 2026-12-01): one action per unit; Change… opens Regular, the other batches and a catch-up batch of its own */}
-        {/* CHANGE-EVERY-UNIT (owner, 2026-12-02: "allow it to change also"): every unit not finished has Change… (replaces SAME-AS-MASTER of 2026-12-01). */}
-        {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
-        <td className="px-3 py-2 text-right">{ro || u.state === "finished" || ended ? null : <div className="flex flex-col items-end gap-1">
-          {paused && pausedUnit(u) ? <button type="button" className={`${btn} whitespace-nowrap`} onClick={() => onStartReturn?.()}>Start return</button>
-            // CHANGE-CURRENT-NEXT-CYCLE (owner, 2026-12-07: "remove Move to next batch completely"): Change… is the one action
-            : <>
-              {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
-              {paused ? null : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>Change…</button>}</>}</div>}</td>
+          <ExtensionLine rows={extensionRows} unitId={u.unitId} unitEnd={u.end ?? u.nextEnd} />
+          {/* CURRENT-DATES-ONLY (owner, 2026-12-07: "remove it, only display current assigned dates"): no Next cycle column and no Change… on the
+              unit rows; a unit a deferral takes away keeps Start return here. */}
+          {/* // rule-policy: technical current-dates-only 2026-12-07 owner (CURRENT-DATES-ONLY): the unit rows show the current dates only; Start return for the deferred units; no configurable value. */}
+          {!ro && paused && !ended && u.state !== "finished" && pausedUnit(u) ? <button type="button" className={`${btn} mt-1 whitespace-nowrap`} onClick={() => onStartReturn?.()}>Start return</button> : null}</td>
         {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
         {/* ENROLMENT-UNIT-STATUS (owner, 2026-12-02): the unit's assessment status, the days SLIT delivered to the student, and its AVETMISS status */}
         <td className="px-3 py-2 text-xs" data-testid="unit-assessment-status">{unitAssessment[u.unitId]
@@ -1362,71 +1191,6 @@ The other units are not moved: they keep their dates from the master calendar.`,
     {consolidating && cal.intake && missed ? <NewCatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} initial={consolidating}
       units={missed.units.filter((m) => consolidating.includes(m.unitId)).map((m) => ({ unitId: m.unitId, code: m.code, name: m.name }))}
       onClose={() => setConsolidating(null)} onDone={(msg) => { setConsolidating(null); onChanged(msg); }} /> : null}
-    {/* CHANGE-POPUP (owner, 2026-12-02: "make it a popup so it is clear"): Change… opens over the page. */}
-    {picking ? (() => {
-      const u = cal.units.find((x) => x.unitId === picking);
-      if (!u) return null;
-      return <Modal open title={`Change ${u.code}`} width="max-w-2xl" onClose={() => setPicking(null)}>
-        <div className="text-sm" data-testid="unit-batch-options">
-        {(() => {
-          const others = (opts ?? []).filter((o) => !o.current);
-          // CHANGE-CURRENT-NEXT-CYCLE (owner, 2026-12-07: "a unit can only go to the next cycle, 2nd to Cycle 3, Cycle 3 to Cycle 1; Change means
-          // changing between only the current and the next cycle, not anywhere else"): the next cycle is the master calendar's next run (nextRun).
-          // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value.
-          const nextCycle = u.label === "Regular" && !preUnits.has(u.unitId) ? nextRun(u) : null;
-          // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value.
-          const homeR = u.label === "Regular" && !preUnits.has(u.unitId) ? homeRun(u) : null;
-          const inNext = !!nextCycle && u.start === nextCycle.start;
-          const curCycle = homeR?.cycle ?? master[u.unitId]?.find((r) => r.start === u.start)?.cycle ?? null;
-          const nowCycle = master[u.unitId]?.find((r) => r.start === u.start)?.cycle ?? null;
-          // a catch-up batch only for a unit a deferral made the student miss (CATCH-UP-DEFERRED-ONLY); no other batch is offered
-          // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value.
-          const catchUps = cuEligible(u.unitId) ? others.filter((o) => o.type === "catch_up") : [];
-          const choice = "flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-background-200 bg-white px-3 py-2 text-left hover:border-primary-400 disabled:opacity-50";
-          return <div className="max-w-2xl space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              {/* // rule-policy: technical change-popup 2026-12-02 owner (CHANGE-POPUP): the unit and its missed hours, shown only; no configurable value. */}
-              <p className="font-semibold text-foreground-900">{u.name}{missOf(u.unitId) ? <span className="font-normal text-red-700"> · {hrs(missOf(u.unitId)!.missedHours)} missed</span> : null}</p>
-            </div>
-            {/* // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value. */}
-            <p className="rounded-md bg-background-100 px-3 py-2 text-xs">Current cycle: <b>{homeR && inNext ? `Cycle ${homeR.cycle ?? "—"} · ${fmtD(homeR.start)} – ${fmtD(homeR.end)}`
-              : u.state === "placed" ? `${curCycle ? `Cycle ${curCycle} · ` : ""}${u.label} · ${fmtD(u.start)} – ${fmtD(u.end)}` : "not in a class"}</b>
-              {inNext ? <span className="block">Now in the next cycle: <b>{nowCycle ? `Cycle ${nowCycle} · ` : ""}{fmtD(u.start)} – {fmtD(u.end)}</b></span> : null}</p>
-            {opts === null ? <LoadingState variant="list" rows={3} label="Loading the options" /> : <>
-              {u.regularStart && u.label !== "Regular" ? <button type="button" className={choice} disabled={busy} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>
-                <span><b>Back to Regular</b><span className="block text-xs text-foreground-600">{fmtD(u.regularStart)} – {fmtD(u.regularEnd)}</span></span><i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
-              {/* // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value. */}
-              {/* // rule-policy: technical two-cycles-only 2026-12-07 owner (TWO-CYCLES-ONLY): a unit is in its current cycle (where it is, or where Change… moved it from) or the next cycle of the master calendar, nowhere else; no configurable value. */}
-              {inNext ? (homeR && homeR.start >= todayIso
-                ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); void moveNext(u, homeR, "current"); }} data-testid="unit-current-cycle-move">
-                  <span><b>Move only {u.code} back to the current cycle{homeR.cycle ? ` (Cycle ${homeR.cycle})` : ""}</b><span className="block text-xs text-foreground-600">{fmtD(homeR.start)} – {fmtD(homeR.end)} · the other units keep their dates</span></span>
-                  <i className="ri-arrow-right-line" aria-hidden="true" /></button>
-                : <p className="text-xs text-foreground-500">The current cycle has already started, so {u.code} stays in the next cycle.</p>)
-              : nextCycle ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); void moveNext(u); }} data-testid="unit-next-cycle-move">
-                {/* // rule-policy: technical change-one-unit 2026-12-07 owner (CHANGE-ONE-UNIT): the next-cycle move changes this one unit only; the other units keep their master calendar dates; no configurable value. */}
-                <span><b>Move only {u.code} to the next cycle{nextCycle.cycle ? ` (Cycle ${nextCycle.cycle})` : ""}</b><span className="block text-xs text-foreground-600">{fmtD(nextCycle.start)} – {fmtD(nextCycle.end)} · the other units keep their master calendar dates</span></span>
-                <i className="ri-arrow-right-line" aria-hidden="true" /></button>
-                : u.label === "Regular" && !preUnits.has(u.unitId) ? <p className="text-xs text-foreground-500">No next cycle in the master calendar yet.</p> : null}
-              {catchUps.map((o) => <button key={o.unitBatchId} type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, o)}>
-                <span><b>Join {o.batch}</b><span className="block text-xs text-foreground-600">Catch-up · {fmtD(o.start)} – {fmtD(o.end)} · {o.classes} classes, {hrs(o.hours)}{o.clashes ? ` · ${o.clashes} clash(es)` : ""}</span></span>
-                <i className="ri-arrow-right-line" aria-hidden="true" /></button>)}
-              {/* CATCH-UP-PER-UNIT (owner, 2026-12-02: "give this option next to each unit for full flexibility"): a new catch-up batch from this unit */}
-              {/* // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value. */}
-              {cal.intake && cuEligible(u.unitId) ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); setNcSingle(false); setNcPick([u.unitId]); }}>
-                {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
-                <span><b>Multiple unit catch-up batch…</b><span className="block text-xs text-foreground-600">This unit and others you add, back to back on a week of classes you choose (Monday to Friday, any free hours)</span></span>
-                <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
-              {/* // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value. */}
-              {cal.intake && cuEligible(u.unitId) ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); setNcSingle(true); setNcPick([u.unitId]); }}>
-                {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
-                <span><b>Single unit catch-up batch…</b><span className="block text-xs text-foreground-600">This unit only, on a week of classes you choose (Monday to Friday, any free hours)</span></span>
-                <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
-            </>}
-          </div>;
-        })()}
-        </div>
-      </Modal>;
-    })() : null}
     {(newCatchUp || ncPick) && cal.intake ? <NewCatchUpDialog enrolmentId={enrolmentId} groupId={cal.intake.id} initial={ncPick ?? undefined} single={ncSingle}
       // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): catch-up offered only for the units a deferred student missed; the database checks it. No configurable value.
       units={remaining.filter((u) => (u.batchType !== "catch_up" || ncPick?.includes(u.unitId)) && cuEligible(u.unitId)).map((u) => ({ unitId: u.unitId, code: u.code, name: u.name }))}

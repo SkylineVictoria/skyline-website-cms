@@ -221,6 +221,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### QUALIFICATION-CARD (owner: "make the qualification a card view, as we see for the applications")
+- 9fd40bfd STUDENT-RECORD-PROFILE-FIRST pushed, Vercel READY.
+- (frontend) Profile & applications: a Qualifications card above Applications, one row per Qualification (course, intake, dates, CoE / VoE, application, status, open tasks) with Open (its units, calendar and office use); Enrol in batch in its header when the student has no current Qualification; "No qualification yet" when none.
+- Checks: type-check, lint, build, business rules, AVETMISS gate, offline test:* PASS. Browser test NOT RUN.
+
 ### STUDENT-RECORD-PROFILE-FIRST (owner: "open Profile & applications, remove the crossed tabs and land directly on Profile & applications")
 - 1ed42ee0 COHORTS-DRAWER-BATCH-ONLY pushed, Vercel READY.
 - (frontend) The student record (drawer and page) opens on Profile & applications; the Qualification and aXcelerate tabs are not shown (replaces ENROL-IN-BATCH 2026-12-03 "always opens on Qualification"). A link with ?tab=qualification or ?tab=axcelerate still opens that tab; ?enrolment= links now land on Profile & applications. Units, office use and Enrol in batch stay reachable from the Students list (Units column, Add to batch).

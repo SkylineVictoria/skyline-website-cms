@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-07
 
+### NEW-BATCH-FROM-CALENDAR (owner: "not only catch-up but prereq and regular batch also can be scheduled from here")
+- Resource calendar: "+ Catch-up batch" is now "+ New batch" with Regular / PreReq (the Cohorts new-batch screen in a popup) and Catch-up (the catch-up batches popup); the calendar reloads when the popup closes.
+
 ### SLOT-STATES fix (owner: "I don't see regular batch in resources calendar nor colors for shared")
 - Regular batches are labelled "Regular · CoE" / "Regular · VoE" (resource calendar chips and groups, Batches page, week planner, Availability details); they were shown as "CoE" / "VoE".
 - Tentative classes everywhere use the Shared look: amber fill, dashed amber border, "Tentative" tag with a pencil (TENTATIVE_BOX / TentativeTag); swatch next to "Show tentative classes".

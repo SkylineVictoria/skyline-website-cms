@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
+import CohortsPage from "@/pages/admin/lms/CohortsPage";
 import LmsTermBreaksPage from "@/pages/admin/lms/LmsTermBreaksPage";
 import PrerequisiteClassTab from "@/pages/admin/lms/PrerequisiteClassTab";
 import ResourceAvailability, { type ResourceKind, type ResourceOption } from "@/pages/bookings/ResourceAvailability";
@@ -31,7 +32,7 @@ interface Cls {
 }
 type View = "rooms" | "trainers" | "batches";
 type Span = "day" | "week" | "month";
-type Popup = { kind: "catch_up" } | { kind: "holidays" } | { kind: "batch"; id: string; name: string } | { kind: "student"; id: string; name: string }
+type Popup = { kind: "catch_up" } | { kind: "new_batch" } | { kind: "cohorts" } | { kind: "holidays" } | { kind: "batch"; id: string; name: string } | { kind: "student"; id: string; name: string }
   | { kind: "hours"; noun: "room" | "trainer"; id: string | null; name: string } | { kind: "prereq"; courseId: string; name: string };
 // rule-policy: technical resource-calendar-everything 2026-12-03 owner (RESOURCE-CALENDAR-EVERYTHING): rooms' and trainers' Bookings hours and time off, holidays and the prerequisite class open in side popups; no configurable value.
 const ROOM_KIND: ResourceKind = { noun: "room", load: roomAvailability, save: saveRoomAvailability, empty: "No rooms yet." };
@@ -244,7 +245,8 @@ export default function ResourceCalendarPage() {
         {seg(span, setSpan, [["day", "Day"], ["week", "Week"], ["month", "Month"]])}
         <button type="button" onClick={() => setPopup({ kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: null, name: "" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-time-line" /> Hours &amp; time off</button>
         <button type="button" onClick={() => setPopup({ kind: "holidays" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-sun-line" /> Holidays</button>
-        <button type="button" onClick={() => setPopup({ kind: "catch_up" })} className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line" /> Catch-up batch</button>
+        {/* NEW-BATCH-FROM-CALENDAR (owner, 2026-12-07: "not only catch-up but prereq and regular batch also can be scheduled from here"). */}
+        <button type="button" onClick={() => setPopup({ kind: "new_batch" })} data-testid="rc-new-batch" className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line" /> New batch</button>
       </div>
     </div>
 
@@ -332,6 +334,19 @@ export default function ResourceCalendarPage() {
     {popup?.kind === "holidays" ? <Modal open title="Holidays and term breaks" width="max-w-5xl" onClose={() => { setPopup(null); void load(); }}><LmsTermBreaksPage /></Modal> : null}
     {popup?.kind === "prereq" ? <Modal open title={`Prerequisite class · ${popup.name}`} width="max-w-4xl" onClose={() => { setPopup(null); void load(); }}>
       <PrerequisiteClassTab courseId={popup.courseId} canEdit onStudent={(id, name) => setPopup({ kind: "student", id, name })} /></Modal> : null}
+    {popup?.kind === "new_batch" ? <Modal open title="New batch" width="max-w-md" onClose={() => setPopup(null)}>
+      {/* // rule-policy: technical new-batch-from-calendar 2026-12-07 owner (NEW-BATCH-FROM-CALENDAR): opens the existing new-batch screens in popups; the server checks each batch. No configurable value. */}
+      <div className="space-y-2" data-testid="rc-new-batch-choices">
+        {([["cohorts", "ri-team-line", "Regular batch", "A CoE or VoE batch of a course: its classes follow the master calendar and its weekly class times."],
+          ["cohorts", "ri-flag-line", "PreReq batch", "The course's prerequisite units, done before the Regular batch."],
+          ["catch_up", "ri-refresh-line", "Catch-up batch", "Missed units for one or more students, on the days and times you pick."]] as const).map(([k, icon, label, text]) =>
+          <button key={label} type="button" onClick={() => setPopup({ kind: k })} className="flex w-full items-start gap-3 rounded-xl border border-background-200 bg-white p-3 text-left hover:border-primary-300 hover:bg-primary-50">
+            <i className={`${icon} mt-0.5 text-lg text-primary-600`} aria-hidden="true" />
+            <span><b className="block text-sm text-foreground-900">{label}</b><span className="block text-xs text-foreground-600">{text}</span></span></button>)}
+        <p className="text-xs text-foreground-500">Regular and PreReq batches are made from the course&rsquo;s cohort: pick the course, then New batch.</p>
+      </div>
+    </Modal> : null}
+    {popup?.kind === "cohorts" ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setPopup(null); void load(); }}><CohortsPage /></Modal> : null}
     {popup?.kind === "catch_up" ? <Modal open title="Catch-up batches" width="max-w-6xl" onClose={() => { setPopup(null); void load(); }}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
     {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}

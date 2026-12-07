@@ -509,13 +509,9 @@ export default function LmsCoursesPage() {
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01): the setup is done when the course is live; a VoE batch alone used to count as done, so a
   // course without its CoE batch week showed no Continue setup and stayed inactive.
   // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): setup done = course live; fixed, no configurable value.
-  // COURSE-ACTIVE-ON-HOURS (owner 2026-12-07: "make course active once hours of units are added; let the wizard stay as it is"): the
-  // database activates a course once every unit's hours are saved, so an active course with no batches yet still shows Continue setup.
   const classesDone = !!detail?.course.isActive && (detail?.batches ?? []).some(b => b.classDays.length > 0);
   const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
     : !units.length ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
-  // rule-policy: technical course-active-on-hours 2026-12-07 owner (COURSE-ACTIVE-ON-HOURS): Continue setup for an inactive course, or an active one without batches; no configurable value.
-  const showSetup = !!setupStep && setupStep !== "done" && (!detail?.course.isActive || !(detail?.batches ?? []).length);
   const SETUP_TEXT = { units: "Step 2 of 3 · Units", hours: "Step 3 of 3 · Hours", master: "CoE master calendar", classes: "CoE and VoE regular batchs" } as const;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
@@ -531,7 +527,7 @@ export default function LmsCoursesPage() {
     if (setupStep === "classes" && canEdit) {
       const live = await supabase.rpc("course_go_live", { p_course: courseId });
       const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
-      if (report?.active && !report.missing?.length) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
+      if (report?.active) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
     }
     // NO-LOOP (owner 2026-12-02: "the wizard finishes and runs in a loop, it never reaches the batch pages"): when the weeks are set and only the
     // intakes and batches are missing, they are made now; a refusal is shown here instead of starting the wizard again.
@@ -548,7 +544,7 @@ export default function LmsCoursesPage() {
       if (!obError) {
         const live = await supabase.rpc("course_go_live", { p_course: courseId });
         const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
-        if (report?.active && !report.missing?.length) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
+        if (report?.active) { setLiveReport({ courseId, active: true, missing: [], failed: [] }); setReloadKey(k => k + 1); void load(courseId); return; }
       }
     }
     // Weekly classes: the CoE intake's screen first (then VoE).
@@ -862,7 +858,7 @@ export default function LmsCoursesPage() {
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
                 <span className={"rounded-full px-2 py-0.5 " + (selected.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{selected.isActive ? "Active" : "Inactive"}</span>
                 <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS Code " + selected.cricos : "No CRICOS Code"}</span>
-                {showSetup && setupStep ? <button type="button" onClick={() => continueSetup()} disabled={!canEdit || !detail}
+                {!selected.isActive && setupStep && setupStep !== "done" ? <button type="button" onClick={() => continueSetup()} disabled={!canEdit || !detail}
                   title={canEdit ? `Next: ${SETUP_TEXT[setupStep]}. Click to continue the setup.` : `Next: ${SETUP_TEXT[setupStep]}.`}
                   className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 hover:bg-amber-200 disabled:cursor-default disabled:hover:bg-amber-100">Setup not finished{canEdit ? <i className="ri-arrow-right-line" aria-hidden="true" /> : null}</button> : null}
               </div>

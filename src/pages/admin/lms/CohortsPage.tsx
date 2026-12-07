@@ -355,16 +355,14 @@ export default function CohortsPage() {
   const [onboarding, setOnboarding] = useState("");
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "after the wizard finished we need to create the intakes and batches"): after creating, the
   // course's go-live check says what is still missing (for example a CoE batch week never saved), with Continue setup.
-  const [stillMissing, setStillMissing] = useState<{ courseId: string; code: string; missing: string[]; active?: boolean } | null>(null);
+  const [stillMissing, setStillMissing] = useState<{ courseId: string; code: string; missing: string[] } | null>(null);
   // LAND-ON-INTAKES (owner 2026-12-01): the setup wizard ends here and passes on whether the course went live.
   const landed = (useLocation().state ?? null) as { goLive?: { courseId: string; code: string; active: boolean; missing: string[] } } | null;
   useEffect(() => {
     const g = landed?.goLive;
     // rule-policy: technical land-on-intakes 2026-12-01 owner (LAND-ON-INTAKES): message after the setup wizard; fixed, no configurable value.
     if (!g) return;
-    if (g.active && !g.missing.length) setNotice(`${g.code} is set up and live: its batches are ready and students can be enrolled.`);
-    // COURSE-ACTIVE-ON-HOURS: active since its hours were saved, with the rest of the setup still to do.
-    else if (g.active) setStillMissing({ courseId: g.courseId, code: g.code, missing: g.missing, active: true });
+    if (g.active) setNotice(`${g.code} is set up and live: its batches are ready and students can be enrolled.`);
     else setStillMissing({ courseId: g.courseId, code: g.code, missing: g.missing.length ? g.missing : ["The course could not be made live."] });
     window.history.replaceState({}, "");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the wizard hands over
@@ -381,7 +379,7 @@ export default function CohortsPage() {
     const live = await supabase.rpc("course_go_live", { p_course: courseId });
     const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
     // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): report after creating the intakes; fixed, no configurable value.
-    if (report?.missing?.length) setStillMissing({ courseId, code, missing: report.missing, active: !!report.active });
+    if (report && !report.active && report.missing?.length) setStillMissing({ courseId, code, missing: report.missing });
     else if (report?.active) setNotice((n) => `${n} ${code} is live: students can be enrolled.`);
     await load();
   };
@@ -886,7 +884,7 @@ export default function CohortsPage() {
       {error && loadState !== "failed" ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
       {stillMissing ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-        <p className="font-semibold">{stillMissing.active ? `${stillMissing.code} is active; its setup is not finished yet. Still to do:` : `${stillMissing.code} is not live yet. Still to do:`}</p>
+        <p className="font-semibold">{stillMissing.code} is not live yet. Still to do:</p>
         <ul className="mt-1 list-disc space-y-0.5 pl-5">{stillMissing.missing.map((m) => <li key={m}>{m}</li>)}</ul>
         <Link to={`/admin/lms/courses?course=${encodeURIComponent(stillMissing.courseId)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700">Continue setup</Link>
       </div> : null}

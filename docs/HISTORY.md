@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-07
+- COHORTS-DRAWER-OPEN (owner: "dont deactivate all let it be open plz"; replaces COHORTS-DRAWER-LOCKED): the Students list batch drawer opens on the clicked batch (its course and CoE / VoE), and every other course, side and batch stays clickable. Frontend only.
 - COHORTS-DRAWER-WHOLE-VIEW (owner: "open whole page view, u can extend drawer but make whole view visible", then "push"; replaces COHORTS-DRAWER-BATCH-ONLY 1ed42ee0, which hid the columns; frontend, 1f9a3571): the Students list batch drawer is full width (Drawer width "full", 98vw) and shows the whole Cohorts view, still locked to the clicked batch (COHORTS-DRAWER-LOCKED).
 - COHORTS-DRAWER-LOCKED (owner: "don't allow user to click on any other course and batch apart from where he clicked"; frontend, d003eee5): in the Students list's batch drawer only the clicked batch, its course and its CoE / VoE side can be picked; the others are greyed out.
 - CURRENT-DATES-ONLY (owner: "remove it, only display current assign dates"; frontend, 99a90236): the Qualification unit table has no Next cycle (master calendar) column and no Change… (with it the per-unit popup: next / current cycle move, Back to Regular, per-unit catch-up buttons); Start return for deferred units sits in the Dates cell; "Make one catch-up batch…" in the missed-classes section stays.

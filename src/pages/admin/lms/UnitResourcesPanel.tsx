@@ -47,8 +47,10 @@ function uploadOutcome(file: ImportFile, policy: BulkPolicy | null): { text: str
  *  reads each file and files it in its folder; files that are not unit material are rejected; unsure ones wait for review
  *  in AI Bulk Upload (onReview). */
 // rule-policy: technical lms-unit-resources-props Editing stays off unless the page grants it.
-export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdit = false, onReview, onAddContent }: {
-  courseId: string; unitId: string; canManage: boolean; canEdit?: boolean; onReview: (job: string) => void; onAddContent?: () => void;
+// TRAINER-UNIT-RESOURCES (owner 2026-12-07): trainerUpload = a trainer on a unit they teach: Upload ZIP package / Add files into the
+// folders and edit those files; AI Bulk Upload and assessment set-up stay with an Admin / RTO Manager (canManage).
+export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdit = false, trainerUpload = false, onReview, onAddContent }: {
+  courseId: string; unitId: string; canManage: boolean; canEdit?: boolean; trainerUpload?: boolean; onReview: (job: string) => void; onAddContent?: () => void;
 }) {
   const [docs, setDocs] = useState<UnitDoc[] | null>(null);
   const [editing, setEditing] = useState<{ id: string; title: string; category: Category; visible: boolean } | null>(null);
@@ -124,11 +126,12 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const [openAssessment, setOpenAssessment] = useState<string | null>(null);
   const [creatingAssessment, setCreatingAssessment] = useState(false);
   const loadAssessments = useCallback(async () => {
+    if (!canManage) { setAssessments([]); return; }
     const rows = (await asmAdmin<AssessmentRow[]>("assessment_list", { courseId, includeArchived: false })).filter(row => row.unitId === unitId);
     setAssessments(rows);
     const details = await Promise.all(rows.map(row => asmAdmin<AssessmentDetail>("assessment_get", { id: row.id }).then(d => [row.id, d.editing ? { hasTemplate: d.editing.hasTemplate, questions: d.editing.questions } : null] as const).catch(() => [row.id, null] as const)));
     setWorkbooks(Object.fromEntries(details));
-  }, [courseId, unitId]);
+  }, [courseId, unitId, canManage]);
   const [policy, setPolicy] = useState<BulkPolicy | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -191,9 +194,9 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const toReview = uploads.filter(file => file.state === "review").length;
   const rejected = uploads.filter(file => file.state === "rejected").length;
   useEffect(() => {
-    if (!canManage) return;
+    if (!canManage && !trainerUpload) return;
     void bulkAdmin<BulkPolicy>("policy").then(setPolicy).catch(() => setPolicy(null));
-  }, [canManage]);
+  }, [canManage, trainerUpload]);
   useEffect(() => { void loadAssessments().catch(handleError); }, [loadAssessments]);
 
   const act = async (action: string, data: Record<string, unknown>) => {
@@ -211,6 +214,18 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     if (!isPdf(resource)) return;
     setPendingWorkbook(assessmentId, await resourceFile(resource.path, resource.name), { autoSave: true });
     setOpenAssessment(assessmentId);
+  };
+  // TRAINER-UNIT-RESOURCES (owner 2026-12-07: "Inside resources and assessments allow to delete."): an Admin / RTO Manager or the unit's
+  // trainer deletes an AI-filed file from any folder; the workbook of an assessment is refused until it is unlinked (logged).
+  const deleteResource = async (resource: Resource) => {
+    if (!window.confirm(`Delete "${resource.title}"? The file is removed from this unit.`)) return;
+    setBusy(true); setError("");
+    try {
+      const { error: rpcError } = await supabase.rpc("lms_unit_resource_delete", { p_id: resource.id });
+      if (rpcError) throw rpcError;
+      await load();
+    } catch (e) { handleError(e); }
+    finally { setBusy(false); }
   };
   const linkTo = async (resource: Resource, assessmentId: string) => {
     setBusy(true); setError("");
@@ -261,13 +276,13 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     return files ? `${plural(assessments.length, "assessment")} · ${plural(files, "file")}` : plural(assessments.length, "assessment");
   };
   return <section className="space-y-3" aria-label="Unit resources">
-    {canManage && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
+    {(canManage || trainerUpload) && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
       onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const files = Array.from(event.dataTransfer.files); if (files.length) setPlain({ files }); }}>
       <div className="flex items-center gap-3">
         <i className="ri-upload-cloud-2-line text-3xl text-primary-700 dark:text-primary-300" aria-hidden="true" />
         <div><h3 className="font-heading font-bold">Upload unit resources</h3>
           {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-          <p className="text-sm text-foreground-600">Drop files or a ZIP package here to add them to {categoryLabel(selected, policy)}, or let AI Bulk Upload read each file and put it in its folder.</p>
+          <p className="text-sm text-foreground-600">Drop files or a ZIP package here to add them to {categoryLabel(selected, policy)}{canManage ? ", or let AI Bulk Upload read each file and put it in its folder" : "; pick each file's folder before saving"}.</p>
           {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
           {policy && <p className="mt-1 text-xs text-foreground-600">PDF, Word, PowerPoint, Excel, images or ZIP · Up to {Math.min(25, policy.max_mib)} MiB per file and per ZIP</p>}
         </div>
@@ -277,8 +292,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           data-testid="unit-upload-zip" disabled={!canEdit} title={canEdit ? undefined : "Only an Admin or RTO Manager can add files."} onClick={() => setPlain({})}>Upload ZIP package</button>
         <button type="button" className={button + " border-background-300 bg-background-50 text-foreground-800 hover:bg-background-100 dark:text-primary-300"}
           data-testid="unit-add-files" disabled={!canEdit} onClick={() => setPlain({})}>+ Add files</button>
-        <button type="button" className={button + " border-violet-300 bg-background-50 text-violet-800 hover:bg-violet-50 dark:text-violet-300"}
-          disabled={!!sending} onClick={() => filesInput.current?.click()}><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />AI Bulk Upload</button>
+        {canManage && <button type="button" className={button + " border-violet-300 bg-background-50 text-violet-800 hover:bg-violet-50 dark:text-violet-300"}
+          disabled={!!sending} onClick={() => filesInput.current?.click()}><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />AI Bulk Upload</button>}
         {/* // rule-policy: business lms.bulk_formats The file picker offers the published formats. */}
         <input ref={filesInput} className="hidden" type="file" multiple accept={policy ? policy.formats.map(f => "." + f).join(",") : undefined}
           onChange={event => { void upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
@@ -429,6 +444,9 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
             <td className="px-2.5 py-2.5 text-xs font-semibold">{status}</td>
             <td className="space-y-2 px-2.5 py-2.5">
               <button className={button} type="button" onClick={() => void downloadResource(resource.path, resource.name).catch(handleError)}>Download</button>
+            {/* // rule-policy: security trainer-unit-resources 2026-12-07 owner (TRAINER-UNIT-RESOURCES): Delete for an Admin / RTO Manager or the unit's trainer, not for a linked workbook; no configurable value. */}
+            {(canManage || trainerUpload) && !resource.assessment_id && <button className={button + " ml-2 text-red-700"} type="button" disabled={busy}
+              data-testid="unit-item-delete" onClick={() => void deleteResource(resource)}>Delete</button>}
             {canManage && <div className="flex flex-wrap items-center gap-2">
               {/* UPLOAD-REVIEW: one click shows a Learning Materials / Self-Assessment file to students (never assessor-only content), or hides it. */}
               {studentFolder(resource.category) && !resource.security_hold && resource.audience !== "assessor" && !!resource.published_at && (visibilityOf(resource).visible

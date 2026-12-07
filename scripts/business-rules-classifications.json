@@ -3109,5 +3109,14 @@
       "6cc27602be63f71594f797a893fbdff84820177a5e2802d487e5d6547a820caf",
       "9091f64b415a470c65953026853d6b7a33cb28dd6143524c49d3b99af8d44bfb"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-no-deactivate-with-students",
+    "reason": "BATCH-NO-DEACTIVATE-WITH-STUDENTS (owner 2026-12-07): a batch with a student in it (live batch row, home batch, or a place in a unit not ended, the same checks as batch_set_active) is never deactivated; batch_deactivate no longer removes students and Cohorts greys Deactivate out. No configurable value.",
+    "fingerprints": [
+      "a281d79e6d2932cee9e7b60826178f7fd446209c79f685051c63590234982150",
+      "153f0da04d1216c6aabb4ae8d9fbed1408cae70e6c29614bcce3fbf6e5891c02"
+    ]
   }
 ]

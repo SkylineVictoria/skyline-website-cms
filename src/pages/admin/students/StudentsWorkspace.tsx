@@ -121,6 +121,10 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): alerts and requests around a pause's end; no configurable value.
   const [alerts, setAlerts] = useState<Map<string, DeferralAlert>>(new Map());
   const [alertFor, setAlertFor] = useState<DeferralAlert | null>(null);
+  // CATCH-UP-FROM-LIST (owner, 2026-12-07: "assign a catch-up batch for the deferred time from the main screen"): students back from a deferral
+  // with units still missed from it; Assign catch-up batch opens their catch-up popup over the list (the database checks every unit).
+  // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
+  const [catchUpDue, setCatchUpDue] = useState<Map<string, { code: string; batch: string | null }[]>>(new Map());
   const [returnOn, setReturnOn] = useState<string | null>(null);
   const [exCounts, setExCounts] = useState<Record<string, number>>({});
   useEffect(() => {
@@ -178,6 +182,19 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     ] as const);
     if (mine !== request.current) return;
     void loadPlacements().then((m) => { if (mine === request.current) setPlacements(m); }, () => undefined);
+    // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
+    void (async () => {
+      const { data } = await supabase.from("enrolment_pauses").select("enrolment_id").eq("kind", "deferral").limit(5000);
+      const ids = [...new Set(((data ?? []) as { enrolment_id: string }[]).map((r) => r.enrolment_id))];
+      const due = new Map<string, { code: string; batch: string | null }[]>();
+      await Promise.all(ids.map(async (id) => {
+        const { data: m } = await supabase.rpc("enrolment_missed", { p_enrolment: id });
+        const units = ((m as { units?: { code: string; batch: string | null; classes: number; missedClasses: number }[] } | null)?.units ?? [])
+          .filter((u) => u.classes > 0 && u.missedClasses > 0).map((u) => ({ code: u.code, batch: u.batch }));
+        if (units.length) due.set(id, units);
+      }));
+      if (mine === request.current) setCatchUpDue(due);
+    })().catch(() => undefined);
     // rule-policy: technical imported-add-to-batch 2026-12-05 owner (IMPORTED-ADD-TO-BATCH): imported students without a batch listed with an Add to batch link; no configurable value.
     void supabase.from("axcelerate_links").select("target_id").eq("entity", "student").limit(20000)
       .then(({ data }) => { if (mine === request.current) setImported(new Set(((data ?? []) as { target_id: string }[]).map((r) => String(r.target_id)))); }, () => undefined);
@@ -416,7 +433,15 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                     ? <button type="button" data-testid="students-add-to-batch" onClick={(ev) => { ev.stopPropagation(); setAssignFor(i.studentId); }}
                       className="mt-1 inline-flex items-center gap-1 rounded-full border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-user-add-line" aria-hidden="true" />Add to batch</button> : null}
                   {/* // rule-policy: technical students-list-batches 2026-12-03 owner (STUDENTS-LIST-BATCHES): Assign batch, Batch column, status drop-down, current unit, sign-in link; layout and wording only, no configurable value. */}
-                  {/* DEFERRAL-REQUESTS (owner, 2026-12-04): no catch-up batch made by hand from the list. */}</td>
+                  {/* // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value. */}
+                  {(() => {
+                    if (!e || !["tentative", "active"].includes(e.status ?? "")) return null;
+                    const inCatchUp = new Set((place?.batches ?? []).filter((b) => b.type === "catch_up").map((b) => b.name));
+                    const todo = (catchUpDue.get(e.id) ?? []).filter((u) => !u.batch || !inCatchUp.has(u.batch));
+                    return todo.length ? <button type="button" data-testid="students-assign-catch-up" onClick={(ev) => { ev.stopPropagation(); openStudent(i.studentId, { enrolment: e.id, catchup: "1" }); }}
+                      title={`Missed during the deferral: ${todo.map((u) => u.code).join(", ")}`}
+                      className="mt-1 inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-100"><i className="ri-calendar-schedule-line" aria-hidden="true" />Assign catch-up batch ({todo.length} unit{todo.length === 1 ? "" : "s"})</button> : null;
+                  })()}</td>
                 <td className="relative px-3 py-2" onClick={(ev) => ev.stopPropagation()}>
                   {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
                   {e ? <button type="button" aria-haspopup="listbox" aria-expanded={moveMenu?.key === i.key} data-testid="students-status-menu"

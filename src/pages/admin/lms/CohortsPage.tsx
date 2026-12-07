@@ -525,6 +525,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     // rule-policy: technical cohorts-drawer-open 2026-12-07 owner (COHORTS-DRAWER-OPEN): the drawer opens on the clicked batch; everything stays clickable; layout only, no configurable value.
     const item = g ? (pickItem[g.id] && (pickItem[g.id] === "calendar" || lines.some((l) => l.c?.id === pickItem[g.id])) ? pickItem[g.id] : locked && lines.some((l) => l.c?.id === locked) ? locked : lines.find((l) => l.c)?.c?.id ?? "calendar") : "";
     const studentsOf = (c: Cohort) => Math.max(c.members, activity[c.id]?.students ?? 0);
+    // rule-policy: technical new-batch-when-full 2026-12-07 owner (NEW-BATCH-WHEN-FULL): a new batch only once every active Regular / PreReq batch of the side is full; seats as shown (Allowed / Filled); no configurable value.
+    const freeSeats = lines.filter((l) => l.c && l.c.type !== "catch_up" && !inactive[l.c.id] && (seats[l.c.id]?.filled ?? l.c.members) < (seats[l.c.id]?.allowed ?? 10)).map((l) => l.c!.name || l.kind);
     const on = (yes: boolean, side: "coe" | "voe") => `mb-1 flex w-full flex-col rounded-lg border-l-4 px-2 py-2 text-left ${yes ? (side === "coe" ? "border-primary-500 bg-primary-50" : "border-sky-600 bg-sky-50") : "border-transparent hover:bg-background-100"}`;
     const col = "rounded-xl border border-background-200 bg-background-50 shadow-sm";
     const head = "flex items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs font-semibold uppercase text-foreground-500";
@@ -557,9 +559,12 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
       {shrunk.batches ? strip(`${name} batches`, () => shrink("batches", false)) : <div className={col}>
         <div className={head}><span className="flex items-center gap-1.5">{tag(cal)} Batches</span>
           <span className="flex items-center gap-1">
-            {canManage && g ? <button type="button" onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length,
+            {/* NEW-BATCH-WHEN-FULL (owner, 2026-12-07: "only allow to create a new batch when seats are filled"): + Batch is off while an active
+                Regular / PreReq batch of this side still has a free seat (the first Regular batch can always be made). */}
+            {/* // rule-policy: technical new-batch-when-full 2026-12-07 owner (NEW-BATCH-WHEN-FULL): a new batch only once every active Regular / PreReq batch of the side is full; seats as shown (Allowed / Filled); no configurable value. */}
+            {canManage && g ? <button type="button" disabled={hasRegular && freeSeats.length > 0} title={hasRegular && freeSeats.length ? `Seats are still free in ${freeSeats.join(", ")}: fill them first, then make another batch.` : undefined} onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length,
                 regularId: batchOf(g, "regular")?.id, prereqId: batchOf(g, "prerequisite")?.id, end: batchOf(g, "regular")?.end ?? null, parallelCount: (g.parallels ?? []).length })}
-              className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100">+ Batch</button> : null}
+              className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100 disabled:cursor-not-allowed disabled:opacity-40">+ Batch</button> : null}
             {foldBtn("batches")}</span></div>
         {g ? (() => {
           // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Active hides deactivated and finished batches; All shows them. No configurable value.
@@ -680,9 +685,12 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
             {detailView === "calendar" && c.type === "regular" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
               {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 p-2 text-sm" role="radiogroup" aria-label="Calendar">
+                {/* REGULAR-MASTER-CALENDAR-ONLY (owner, 2026-12-07: "for Regular disable custom calendar, only follow the master calendar always"):
+                    Custom calendar is greyed out for now; a batch that already has one can still go back to the master. */}
+                {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
                 {([[false, `Follow the master ${cal === "coe" ? "CoE" : "VoE"} calendar`], [true, "Custom calendar for this batch"]] as const).map(([own, label]) =>
-                  <label key={String(own)} className={`flex items-center gap-1.5 rounded-md px-2 py-1 ${!!ownCal[c.id] === own ? "bg-white font-semibold text-primary-800 shadow-sm" : "text-foreground-700"} ${canManage ? "cursor-pointer" : ""}`}>
-                    <input type="radio" name={`cal-${c.id}`} checked={!!ownCal[c.id] === own} disabled={!canManage || calBusy}
+                  <label key={String(own)} title={own ? "Off for now: every Regular batch follows the master calendar" : undefined} className={`flex items-center gap-1.5 rounded-md px-2 py-1 ${!!ownCal[c.id] === own ? "bg-white font-semibold text-primary-800 shadow-sm" : "text-foreground-700"} ${own ? "cursor-not-allowed opacity-50" : canManage ? "cursor-pointer" : ""}`}>
+                    <input type="radio" name={`cal-${c.id}`} checked={!!ownCal[c.id] === own} disabled={!canManage || calBusy || own}
                       onChange={() => void chooseOwn(c, own)} />{label}</label>)}
               </div>
               <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
@@ -1058,8 +1066,9 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
             {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): follow the master or keep its own calendar; the server checks it. No configurable value. */}
             {([[false, `Follow the master ${newBatch.cal === "coe" ? "CoE" : "VoE"} calendar`, "Its unit dates move when the master calendar is saved."],
               [true, "Its own calendar", newBatch.regularId ? "Starts as a copy of the first batch's dates: set its start date and each unit's weeks below, as on the master calendar." : "Starts as a copy of the master's dates: change them on the batch once it is made."]] as const).map(([v, label, help]) =>
-              <label key={String(v)} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 text-sm ${!!nb.own === v ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
-                <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy} checked={!!nb.own === v} onChange={() => { setNb((s) => ({ ...s, own: v })); setDraft([]); }} />
+              <label key={String(v)} title={v ? "Off for now: a new batch keeps the master unit calendar; change its weekly timetable below" : undefined} className={`flex items-start gap-2 rounded-lg border p-2 text-sm ${v ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${!!nb.own === v ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
+                {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a new batch keeps the master unit calendar; its own calendar is off for now; no configurable value. */}
+                <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy || v} checked={!!nb.own === v} onChange={() => { setNb((s) => ({ ...s, own: v })); setDraft([]); }} />
                 <span><b>{label}</b><span className="block text-xs text-foreground-600">{help}</span></span></label>)}
           </fieldset> : null}
           {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-OWN-CALENDAR-EDITOR): the new batch's own unit dates, saved when it is made; the server checks them. No configurable value. */}
@@ -1594,7 +1603,8 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
           {canManage && cohort.type === "regular" && !masterOnly && !cohort.members && !move ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setMove({ start: cohort.start?.slice(0, 10) ?? "", reason: "", clash: false })}>Change start</button> : null}</p>
           <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p>
           {masterOnly ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Follows the master {cohort.calendar?.toUpperCase() ?? ""} calendar.
-            {canManage ? <> <button type="button" disabled={busy} className="font-semibold text-primary-700 hover:underline"
+            {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
+            {canManage ? <> <button type="button" disabled title="Off for now: every Regular batch follows the master calendar" className="cursor-not-allowed font-semibold text-foreground-400"
               onClick={() => { if (window.confirm("Give this batch its own calendar? Its unit dates stay as they are now and no longer move when the master calendar is saved; you change them on this batch.")) void chooseCalendar(true); }}>Use its own calendar</button></> : null}</p> : null}
           {ownRegular ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Its own calendar (not the master).
             {canManage ? <> <button type="button" disabled={busy} className="font-semibold text-primary-700 hover:underline"

@@ -3151,5 +3151,14 @@
     "fingerprints": [
       "77a52ccda887ec5f6052fd704198bf24bd358318aefaba4b468709a9c0aae9ec"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "new-batch-when-full",
+    "reason": "NEW-BATCH-WHEN-FULL + REGULAR-MASTER-CALENDAR-ONLY (owner 2026-12-07): + Batch is off while an active Regular / PreReq batch of the side has a free seat (seats as shown, Allowed / Filled); a Regular batch follows the master unit calendar, its own calendar greyed out for now (a new batch changes only its weekly timetable). Layout only, no configurable value.",
+    "fingerprints": [
+      "b578bb9d7011694bd66544f6b0b2d8592a6d7bbae69ce980cb8ba17f4e49fce2",
+      "0b1a01c06f14604add95afeb40bc3d5edabf5700bcd9fd0519b45602af3b5daa"
+    ]
   }
 ]

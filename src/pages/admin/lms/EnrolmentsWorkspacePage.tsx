@@ -1232,8 +1232,8 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
         <td className="px-3 py-2 text-right">{ro || u.state === "finished" || ended ? null : <div className="flex flex-col items-end gap-1">
           {paused && pausedUnit(u) ? <button type="button" className={`${btn} whitespace-nowrap`} onClick={() => onStartReturn?.()}>Start return</button>
-            : <>{u.state === "placed" && !preUnits.has(u.unitId) ? <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => void moveNext(u)} data-testid="unit-move-next"
-                title="Move this unit to the next batch that runs it, after its current dates">Move to next batch</button> : null}
+            // CHANGE-CURRENT-NEXT-CYCLE (owner, 2026-12-07: "remove Move to next batch completely"): Change… is the one action
+            : <>
               {/* // rule-policy: technical next-cycle-move 2026-12-04 owner (NEXT-CYCLE-MOVE): next run from the master calendar after the current batch, move there, Start return only for the deferred units; no configurable value. */}
               {paused ? null : <button type="button" className={`${btn} whitespace-nowrap`} disabled={busy} onClick={() => openPick(u.unitId)}>Change…</button>}</>}</div>}</td>
         {/* // rule-policy: technical enrolment-unit-status 2026-12-02 owner (ENROLMENT-UNIT-STATUS): status shown only, read from the database; no configurable value. */}
@@ -1315,21 +1315,30 @@ function EnrolmentCalendar({ enrolmentId, cal, status, qualification, extra, onS
         <div className="text-sm" data-testid="unit-batch-options">
         {(() => {
           const others = (opts ?? []).filter((o) => !o.current);
-          const nextRegular = u.label === "Regular" ? others.filter((o) => o.type === "regular" && o.start > (u.start ?? "")).sort((x, y) => x.start.localeCompare(y.start))[0] : undefined;
-          const catchUps = others.filter((o) => o.type === "catch_up");
+          // CHANGE-CURRENT-NEXT-CYCLE (owner, 2026-12-07: "a unit can only go to the next cycle, 2nd to Cycle 3, Cycle 3 to Cycle 1; Change means
+          // changing between only the current and the next cycle, not anywhere else"): the next cycle is the master calendar's next run (nextRun).
+          // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value.
+          const nextCycle = u.label === "Regular" && !preUnits.has(u.unitId) ? nextRun(u) : null;
+          const curCycle = master[u.unitId]?.find((r) => r.start === u.start)?.cycle ?? null;
+          // a catch-up batch only for a unit a deferral made the student miss (CATCH-UP-DEFERRED-ONLY); no other batch is offered
+          // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value.
+          const catchUps = cuEligible(u.unitId) ? others.filter((o) => o.type === "catch_up") : [];
           const choice = "flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-background-200 bg-white px-3 py-2 text-left hover:border-primary-400 disabled:opacity-50";
           return <div className="max-w-2xl space-y-2">
             <div className="flex items-center justify-between gap-2">
               {/* // rule-policy: technical change-popup 2026-12-02 owner (CHANGE-POPUP): the unit and its missed hours, shown only; no configurable value. */}
               <p className="font-semibold text-foreground-900">{u.name}{missOf(u.unitId) ? <span className="font-normal text-red-700"> · {hrs(missOf(u.unitId)!.missedHours)} missed</span> : null}</p>
             </div>
-            <p className="rounded-md bg-background-100 px-3 py-2 text-xs">Now: <b>{u.state === "placed" ? `${u.label} · ${fmtD(u.start)} – ${fmtD(u.end)}` : "not in a class"}</b></p>
+            {/* // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value. */}
+            <p className="rounded-md bg-background-100 px-3 py-2 text-xs">Current cycle: <b>{u.state === "placed" ? `${curCycle ? `Cycle ${curCycle} · ` : ""}${u.label} · ${fmtD(u.start)} – ${fmtD(u.end)}` : "not in a class"}</b></p>
             {opts === null ? <LoadingState variant="list" rows={3} label="Loading the options" /> : <>
               {u.regularStart && u.label !== "Regular" ? <button type="button" className={choice} disabled={busy} onClick={() => void toRegular(u.unitId, u.code, u.regularStart, u.regularEnd)}>
                 <span><b>Back to Regular</b><span className="block text-xs text-foreground-600">{fmtD(u.regularStart)} – {fmtD(u.regularEnd)}</span></span><i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
-              {nextRegular ? <button type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, nextRegular)}>
-                <span><b>Take it in the next cycle</b><span className="block text-xs text-foreground-600">Regular · {fmtD(nextRegular.start)} – {fmtD(nextRegular.end)} · {nextRegular.classes} classes{nextRegular.clashes ? ` · ${nextRegular.clashes} clash(es)` : ""}</span></span>
-                <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+              {/* // rule-policy: technical change-current-next-cycle 2026-12-07 owner (CHANGE-CURRENT-NEXT-CYCLE): a unit changes only between its current cycle and the next cycle of the master calendar; no configurable value. */}
+              {nextCycle ? <button type="button" className={choice} disabled={busy} onClick={() => { setPicking(null); void moveNext(u); }} data-testid="unit-next-cycle-move">
+                <span><b>Move to the next cycle{nextCycle.cycle ? ` (Cycle ${nextCycle.cycle})` : ""}</b><span className="block text-xs text-foreground-600">{fmtD(nextCycle.start)} – {fmtD(nextCycle.end)}</span></span>
+                <i className="ri-arrow-right-line" aria-hidden="true" /></button>
+                : u.label === "Regular" && !preUnits.has(u.unitId) ? <p className="text-xs text-foreground-500">No next cycle in the master calendar yet.</p> : null}
               {catchUps.map((o) => <button key={o.unitBatchId} type="button" className={choice} disabled={busy} onClick={() => void moveTo(u.code, o)}>
                 <span><b>Join {o.batch}</b><span className="block text-xs text-foreground-600">Catch-up · {fmtD(o.start)} – {fmtD(o.end)} · {o.classes} classes, {hrs(o.hours)}{o.clashes ? ` · ${o.clashes} clash(es)` : ""}</span></span>
                 <i className="ri-arrow-right-line" aria-hidden="true" /></button>)}

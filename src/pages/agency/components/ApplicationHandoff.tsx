@@ -17,13 +17,15 @@ const when = (value: string | null | undefined) => (value ? new Date(value).toLo
  * The declarations the student (or the parent / guardian) reads and ticks one by one. The texts come from the server, and what is
  * recorded is the hash of the exact text shown (onChange gets { key: hash } of the ticked ones; complete when every one is ticked).
  */
-export function DeclarationTicks({ who, onChange, declarations: given }: {
+export function DeclarationTicks({ who, onChange, declarations: given, initial }: {
   who: "student" | "guardian";
   onChange: (ticked: Record<string, string>, complete: boolean) => void;
   declarations?: Declaration[];
+  /** SIGN-KEEP (owner, 2026-12-07): the ticks already made, kept when the student goes to a step and comes back to sign. */
+  initial?: Record<string, string>;
 }) {
   const [declarations, setDeclarations] = useState<Declaration[]>(given ?? []);
-  const [ticked, setTicked] = useState<Record<string, string>>({});
+  const [ticked, setTicked] = useState<Record<string, string>>(() => ({ ...(initial ?? {}) }));
   const [error, setError] = useState("");
   useEffect(() => {
     if (given) { setDeclarations(given); return; }

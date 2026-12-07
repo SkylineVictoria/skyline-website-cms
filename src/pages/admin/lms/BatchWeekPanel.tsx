@@ -124,7 +124,9 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
       })}
     </div> : draft ? <>
       <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">Changing this week changes the course&rsquo;s {data.calendar === "voe" ? "VoE" : "CoE"} week: the Regular batch&rsquo;s classes are laid out again from tomorrow. Today&rsquo;s and past classes, hand-changed ones and attendance stay.</p>
-      <WeekClassesTable week={draft} onChange={setDraft} av={av} disabled={saving} />
+      {/* // rule-policy: technical week-no-hours-no-add 2026-12-07 owner (WEEK-NO-HOURS-NO-ADD): + is off when the CoE week has no hours left (COE-WEEK-CAP); no configurable value. */}
+      <WeekClassesTable week={draft} onChange={setDraft} av={av} disabled={saving}
+        noAdd={data.calendar === "coe" && target != null && total >= target - 0.001 ? `No hours left: a CoE week is ${target} h at most and this week has ${total} h. Shorten or remove a session first.` : ""} />
       {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <button type="button" disabled={saving} onClick={() => { setDraft(editsHere && data ? fromSaved(data) : null); setError(""); }} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100">{editsHere ? "Undo changes" : "Cancel"}</button>

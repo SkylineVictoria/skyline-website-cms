@@ -35,7 +35,7 @@ export function InvoiceCard({ invoice, showStudent = false, onChanged, forStuden
       </dl>
     </div>
     {invoice.items.length ? <table className="mt-3 w-full text-sm"><thead className="text-xs text-foreground-500"><tr><th className="py-1 text-left">Item</th><th className="text-left">Fee type</th><th className="text-right">Qty</th><th className="text-right">Amount</th></tr></thead>
-      <tbody>{invoice.items.map((i, n) => <tr key={n} className="border-t border-background-200"><td className="py-1">{i.description}</td><td>{feeTypeLabel(i.feeType)}</td><td className="text-right">{i.quantity}</td><td className="text-right">{formatMoney(i.totalCents, "AUD")}</td></tr>)}</tbody></table> : null}
+      <tbody>{invoice.items.map((i, n) => <tr key={n} className="border-t border-background-200"><td className={`py-1 ${i.waived ? "text-foreground-500 line-through" : ""}`}>{i.description}</td><td>{feeTypeLabel(i.feeType)}{i.waived ? " · waived" : ""}</td><td className="text-right">{i.quantity}</td><td className={`text-right ${i.waived ? "text-foreground-500 line-through" : ""}`}>{formatMoney(i.totalCents, "AUD")}</td></tr>)}</tbody></table> : null}
     {invoice.creditedCents ? <p className="mt-2 text-sm text-foreground-600">Credited: {formatMoney(invoice.creditedCents, "AUD")}</p> : null}
     <div className="mt-3">
       <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Payments</p>
@@ -45,7 +45,7 @@ export function InvoiceCard({ invoice, showStudent = false, onChanged, forStuden
     </div>
     {invoice.source === "manual" && onChanged ? <div className="mt-3 flex flex-wrap gap-2" data-testid="invoice-actions">
       {invoice.status !== "void" && invoice.balanceCents > 0 ? <Button size="sm" icon="ri-bank-card-line" onClick={() => setPaying(true)} data-testid="invoice-record-payment">Record payment</Button> : null}
-      {invoice.status !== "void" ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setEditing(true)}>Edit</Button> : null}
+      {invoice.status !== "void" && !invoice.planInstalmentId ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setEditing(true)}>Edit</Button> : null}
       <Button size="sm" variant="outline" onClick={() => void toggleVoid()}>{invoice.status === "void" ? "Restore" : "Void"}</Button>
     </div> : invoice.source === "axcelerate" && !forStudent ? <p className="mt-3 text-xs text-foreground-500">Read only: change it or record payments in aXcelerate; Refresh from aXcelerate brings them.</p> : null}
     {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}

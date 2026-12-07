@@ -273,13 +273,15 @@ test("document PDF: the header and footer repeat on every page with the right pa
   assert.deepEqual([literal.fields.length, (await pdfText(literal.bytes)).some((t) => t.text.includes("[Guardian Name]"))], [0, true]);
 });
 
-test("Mark as enrolled (2026-11-21): only from CoE / VoE issued in the menu and the database; the mailbox step reuses Create Email and never blocks enrolment", () => {
+test("Mark as enrolled (2026-11-21, retired 2026-12-07 for Awaiting induction): only from CoE / VoE issued in the database; the mailbox step reuses Create Email and never blocks enrolment", () => {
   const menu = read("src/components/shared/application-status/TakeActionMenu.tsx"), dialog = read("src/components/shared/application-status/EnrolMailboxDialog.tsx");
   const form = read("src/pages/admin/components/CreateEmailSection.tsx"), list = read("src/pages/admin/components/EnrolledWithoutMailbox.tsx"), fn = read("supabase/functions/student-office365/index.ts");
-  const sql = read("supabase/migrations/20261121051517_enrolled_guard_and_mailbox.sql");
-  // Earlier statuses: shown disabled with the reason; after Enrol succeeds (the status is saved) the mailbox step opens.
-  assert.ok(menu.includes('const BEFORE_COE = ["draft", "submitted", "under_review", "action_required", "offer_issued", "offer_accepted"]') && menu.includes('aria-disabled="true" title="Issue the CoE/VoE first"'));
-  assert.ok(menu.includes("onDone={(result) => { changed(result); setMailbox(true); }}") && menu.includes("<EnrolMailboxDialog applicationId={application.id} studentId={application.studentId}"));
+  const sql = read("supabase/migrations/20261121051517_enrolled_guard_and_mailbox.sql"), awaiting = read("supabase/migrations/20261207220000_awaiting_induction_status_dialogs.sql");
+  // AWAITING-INDUCTION (owner 2026-12-07): "Mark as enrolled" is retired (no disabled item any more); after Issue CoE / VoE moves the
+  // application to Awaiting induction (the status is saved) the mailbox step opens.
+  assert.ok(!menu.includes("BEFORE_COE") && !menu.includes("Issue the CoE/VoE first"));
+  assert.ok(menu.includes('if (result.status === "awaiting_induction" || result.status === "enrolled") setMailbox(true);') && menu.includes("<EnrolMailboxDialog applicationId={application.id} studentId={application.studentId}"));
+  assert.ok(awaiting.includes("check (to_status is distinct from 'awaiting_induction' or from_status = 'coe_issued')") && awaiting.includes("if old.status = new.status or old.status = 'coe_issued' then return new; end if;"));
   // The same Create Email form, Student and the linked profile locked, the outcome logged on the application; Skip logs and closes.
   assert.ok(dialog.includes('<CreateEmailForm initialKind="student" personId={student}') && dialog.includes("locked applicationId={applicationId}") && dialog.includes('logApplicationMailbox(applicationId, "skipped"'));
   // 2026-11-23: a caller without the student (the Applications list row) still gets the form: the dialog reads the application's own

@@ -10,6 +10,9 @@ import AddressSearch from "@/components/shared/wizard/AddressSearch";
 import { useLocation, useNavigate } from "react-router-dom";
 import { openDeclarationKey } from "@/pages/agency/lib/wizardConfig";
 import { avetmissYear } from "@/pages/agency/lib/wizardFinish";
+import { useAvetmissCodes } from "@/lib/avetmissCodes";
+import { PriorEducationInput } from "@/pages/admin/components/avetmiss/AvetmissInputs";
+import { parsePriorEducation, serializePriorEducation } from "@/pages/admin/components/avetmiss/avetmissValues";
 import CourseSearchField from "@/pages/agency/components/CourseSearchField";
 import { formatStoredValue } from "../../../../supabase/functions/_shared/validation/identifiers";
 import type { AppField, AppSection } from "@/data/applicationForms";
@@ -337,6 +340,11 @@ export default function ApplicationWorkspace({
   // Student identifier answers already filled (or defaulted) when the form opens: green, with Edit.
   const [prefilledFields] = useState<Set<string>>(() => new Set(PREFILL_LOCK_FIELDS.filter((name) => String(mergedInitial[name] ?? "").trim())));
 
+  // PRIOR-EDUCATION-LIST (owner, 2026-12-07: "Add the prior qualification(s)" could not be done on the application form): "Yes" to prior
+  // education opens the list of prior qualifications (level, recognition, name), kept in the form as prior_education like the wizard does.
+  // rule-policy: technical prior-education-list 2026-12-07 owner (PRIOR-EDUCATION-LIST): the prior qualifications list on the application form, as in the wizard; the database checks the codes; no configurable value.
+  const { codes: avetCodes } = useAvetmissCodes();
+  const [priorEdu, setPriorEdu] = useState(() => { const raw = mergedInitial.prior_education; return typeof raw === "string" ? raw : raw ? JSON.stringify(raw) : ""; });
   const [values, setValues] = useState<Record<string, string>>(() => {
     const out: Record<string, string> = {};
     Object.entries(mergedInitial).forEach(([key, val]) => {
@@ -644,6 +652,14 @@ export default function ApplicationWorkspace({
       void enqueueSave().catch(() => undefined);
     }, DEBOUNCE_MS);
   }, [readOnly, enqueueSave]);
+
+  // PRIOR-EDUCATION-LIST: a change to the list is saved like any other answer
+  const priorEduSaved = useRef(priorEdu);
+  useEffect(() => {
+    if (priorEduSaved.current === priorEdu) return;
+    priorEduSaved.current = priorEdu;
+    scheduleSave(true);
+  }, [priorEdu, scheduleSave]);
 
   const flushSave = useCallback(async () => {
     if (timerRef.current) {
@@ -1351,10 +1367,19 @@ export default function ApplicationWorkspace({
   const ready = hydrated && (attachmentsLoaded || Boolean(documentMessage));
   const initialEditDone = useRef(false);
   useEffect(() => {
-    if (!ready || !one || !initialEdit || initialEditDone.current || readOnly) return;
+    // ?focus=usi (Issue CoE / VoE › Open the USI panel) only brings the USI panel into view, so it opens on a read-only application too.
+    if (!ready || !one || !initialEdit || initialEditDone.current || (readOnly && initialEdit !== "usi_number")) return;
     initialEditDone.current = true;
     const index = sections.findIndex((section) => section.fields.some((field) => field.name === initialEdit));
     if (index >= 0) openSectionRef.current(index, initialEdit);
+    if (index >= 0 && initialEdit === "usi_number") {
+      // The panel renders after its step opens: look for it for a few seconds, then scroll it to the middle of the view.
+      let tries = 0;
+      const timer = window.setInterval(() => {
+        const panel = formRef.current?.querySelector<HTMLElement>('[data-testid="usi-panel"], [data-testid="usi-panel-error"]');
+        if (panel || ++tries > 20) { window.clearInterval(timer); panel?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      }, 300);
+    }
   }, [ready, one, initialEdit, readOnly, sections]);
   useEffect(() => { if (ready) stageOpenedRef.current(); }, [stage, ready]);
   const startOnSignDone = useRef(false);
@@ -1702,6 +1727,24 @@ export default function ApplicationWorkspace({
           {renderFieldBody(field, locked, autoFilled, fixedAustralia, marks, false)}
           <UsiPanel applicationId={application.id} usi={values.usi_number ?? ""} onUsi={fillUsi} readOnly={readOnly} beforeCall={readOnly ? undefined : flushSave}
             documentPrefill={() => ({ visa: { PassportNumber: fieldValue("passport_number") } })} />
+        </Fragment>
+      );
+    }
+    if (field.name === "prior_ed") {
+      const rows = parsePriorEducation(priorEdu);
+      // rule-policy: technical prior-education-list 2026-12-07 owner (PRIOR-EDUCATION-LIST): the prior qualifications list on the application form, as in the wizard; the database checks the codes; no configurable value.
+      const yes = values.prior_ed === "Yes";
+      return (
+        <Fragment key={field.name}>
+          {renderFieldBody(field, locked, autoFilled, fixedAustralia, marks, hiddenField(field.name))}
+          <input type="hidden" name="prior_education" value={yes ? priorEdu : ""} readOnly />
+          {yes && !hiddenField(field.name) && !readOnly ? (
+            <fieldset className="sm:col-span-2" data-field="prior_education" data-testid="workspace-prior-education">
+              <legend className={`${FORM_LABEL} mb-1`}>Prior qualifications completed <span className="text-primary-600">*</span></legend>
+              <PriorEducationInput codes={avetCodes} rows={rows.length ? rows : [{ code: "", recognition: "", name: "" }]}
+                onChange={(next) => setPriorEdu(serializePriorEducation(next))} />
+            </fieldset>
+          ) : null}
         </Fragment>
       );
     }

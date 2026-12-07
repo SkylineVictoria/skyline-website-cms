@@ -9,6 +9,8 @@
 //   confirm  {token}                 after the redirect back: re-reads the session from Stripe and records it (link holder)
 //   refresh  {paymentId}             same as confirm, for an administrator
 //   webhook_sync {tenantId}          creates or updates the Stripe webhook endpoint with the payment events (integration administrator)
+//   invoice_checkout {invoiceId, returnUrl}  PAYMENT-PLANS: a Stripe Checkout URL for the full balance of the signed-in student's plan invoice
+//   invoice_confirm {paymentId}      after the redirect back: re-reads that payment from Stripe and records it (the student who owns it)
 // Secrets come from Vault through integration_credential_read and never leave this function. Amounts come only from public.payments.
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
@@ -203,6 +205,66 @@ Deno.serve(async (req) => {
     if (!authorization.startsWith("Bearer ")) throw new Fail("Sign in required.", 401);
     const { data: user, error: userError } = await caller.auth.getUser();
     if (userError || !user.user) throw new Fail("Sign in required.", 401);
+
+    // PAYMENT-PLANS (owner 2026-12-07): the signed-in student pays a payment plan invoice by card, the full balance only.
+    if (action === "invoice_checkout" || action === "invoice_confirm") {
+      if (action === "invoice_confirm") {
+        if (typeof body.paymentId !== "string" || !UUID.test(body.paymentId)) throw new Fail("Select a payment.");
+        const owns = await caller.rpc("portal_owns_payment", { p_payment: body.paymentId });
+        if (owns.error || owns.data !== true) throw new Fail("Payment not found.", 404);
+        const p = await loadPayment("id", body.paymentId);
+        if (!p) throw new Fail("Payment not found.", 404);
+        const after = await syncFromStripe(p);
+        return json({ status: after.status, receiptUrl: after.receipt_url ?? null });
+      }
+      if (typeof body.invoiceId !== "string" || !UUID.test(body.invoiceId)) throw new Fail("Select an invoice.");
+      const back = returnUrlAllowed(body.returnUrl);
+      if (!back) throw new Fail("Invalid return address.", 400);
+      // The database checks the invoice is the student's, open and part of a plan, and gives the payment for its full balance.
+      const prepared = await caller.rpc("portal_invoice_payment", { p_invoice: body.invoiceId });
+      if (prepared.error || typeof prepared.data !== "string") throw new Fail(prepared.error?.message ?? "The payment could not be started.", 409);
+      const p = await loadPayment("id", prepared.data);
+      if (!p) throw new Fail("The payment could not be started.", 500);
+      const connection = (await stripeConnection(p.tenant_id)) ?? (p.tenant_id ? await stripeConnection(null) : null);
+      if (!connection) throw new Fail("Online payment is not set up yet. Please contact us.", 503);
+      if (p.status === "open" && p.checkout_url && p.connection_id === connection.id && p.checkout_expires_at && Date.parse(p.checkout_expires_at) > Date.now() + 120000) {
+        return json({ url: p.checkout_url });
+      }
+      const success = new URL(back.href); success.searchParams.set("payment", "success"); success.searchParams.set("paymentId", p.id);
+      const cancel = new URL(back.href); cancel.searchParams.set("payment", "cancelled");
+      const form = new URLSearchParams({
+        mode: "payment",
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": p.currency,
+        "line_items[0][price_data][unit_amount]": String(p.amount_cents),
+        "line_items[0][price_data][product_data][name]": p.description.slice(0, 250),
+        client_reference_id: p.id,
+        "metadata[payment_id]": p.id,
+        "metadata[subject_type]": p.subject_type,
+        "metadata[subject_id]": p.subject_id,
+        "payment_intent_data[metadata][payment_id]": p.id,
+        "payment_intent_data[metadata][subject_id]": p.subject_id,
+        "payment_intent_data[description]": p.description.slice(0, 500),
+        success_url: success.href,
+        cancel_url: cancel.href,
+        expires_at: String(Math.floor(Date.now() / 1000) + 31 * 60),
+      });
+      if (p.payer_email) form.set("customer_email", p.payer_email);
+      const attempt = p.checkout_count + 1;
+      const session = await stripe(connection.id, "POST", "checkout/sessions", form, `skyline-checkout-${p.id}-${attempt}-${p.amount_cents}-${p.currency}`);
+      if (typeof session.url !== "string" || typeof session.id !== "string") throw new Fail("Stripe returned an unexpected response. Please try again.", 502);
+      const { data: claimed, error: ue } = await db.from("payments").update({ status: "open", connection_id: connection.id, stripe_checkout_session_id: session.id,
+        checkout_url: session.url, checkout_expires_at: new Date(Number(session.expires_at) * 1000).toISOString(), checkout_count: attempt,
+        livemode: session.livemode === true, failure_reason: null, updated_at: new Date().toISOString() })
+        .eq("id", p.id).eq("checkout_count", p.checkout_count).neq("status", "paid").select("id");
+      if (ue) throw new Fail("The payment could not be started. Please try again.", 500);
+      if (!claimed?.length) {
+        const latest = await loadPayment("id", p.id);
+        if (latest?.checkout_url) return json({ url: latest.checkout_url });
+        throw new Fail("The payment changed. Please reload the page.", 409);
+      }
+      return json({ url: session.url });
+    }
 
     if (action === "refresh") {
       const admin = await caller.rpc("cms_is_admin");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { AdminError, Modal } from "@/pages/admin/components/ui";
@@ -85,7 +85,16 @@ async function saveDraftCalendar(batchId: string, draft: DraftDates[]) {
   return saved.error ? saved.error.message : null;
 }
 
-export default function CohortsPage() {
+/** STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open a new page, only a drawer"): `focusBatch` = shown in a drawer, opened on that batch. */
+export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}) {
+  const focus = useRef(focusBatch);
+  // COHORTS-DRAWER-OPEN (owner, 2026-12-07: "don't deactivate all, let it be open"; replaces COHORTS-DRAWER-LOCKED): in the Students list's drawer
+  // the clicked batch (its course and CoE / VoE) is shown first; every other course and batch can still be picked.
+  // rule-policy: technical cohorts-drawer-open 2026-12-07 owner (COHORTS-DRAWER-OPEN): the drawer opens on the clicked batch; everything stays clickable; layout only, no configurable value.
+  // COHORTS-DRAWER-COURSE-LOCKED (owner, 2026-12-07: "don't allow the admin to click any other course other than the current course and the selected
+  // CoE / VoE"): in the drawer the other courses and the other CoE / VoE side are greyed out; the batches of this side stay clickable.
+  // rule-policy: technical cohorts-drawer-course-locked 2026-12-07 owner (COHORTS-DRAWER-COURSE-LOCKED): in the Students list's batch drawer only the clicked batch's course and CoE / VoE can be picked; its batches stay clickable; layout only, no configurable value.
+  const locked = focusBatch ?? "";
   const [rows, setRows] = useState<Cohort[]>([]);
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [selected, setSelected] = useState("");
@@ -141,6 +150,21 @@ export default function CohortsPage() {
     return { g, code, cal, canRegular: !of("regular"), showPre: !!hasPrereq[courseId], canPre: !of("prerequisite"), catchUps,
       regularId: of("regular")?.id, prereqId: of("prerequisite")?.id, end: of("regular")?.end ?? null, parallelCount: (g.parallels ?? []).length };
   };
+  // ENROL-ACTIVATE-OR-CREATE (owner, 2026-12-07): Enrol in batch's "Create a Regular batch" opens /admin/lms/cohorts?newBatch=<course>&cal=<coe|voe>:
+  // the course is shown and its New batch window opens once the page has loaded.
+  // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value.
+  const askedNew = useRef(false);
+  useEffect(() => {
+    if (askedNew.current || !cohortGroups.length || !courses.length) return;
+    const q = new URLSearchParams(window.location.search);
+    const courseId = q.get("newBatch"); const cal = q.get("cal") === "voe" ? "voe" : "coe";
+    if (!courseId) return;
+    askedNew.current = true;
+    setPickCourse(courseId); setPickIntake((m) => ({ ...m, [courseId]: cal }));
+    const x = newBatchFor(courseId, courses.find((c) => c.id === courseId)?.code ?? "", cal);
+    if (x) openNewBatch(x); else setError("This course has no intake for that calendar yet: finish its setup first.");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the courses and intakes have loaded
+  }, [cohortGroups, courses, rows]);
   /** The batch of that type the step just made in the intake side gets the typed name. */
   const nameNew = async (group: string, type: string, name: string) => {
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
@@ -252,9 +276,13 @@ export default function CohortsPage() {
     setRows((data ?? []) as Cohort[]);
     // RESOURCE-CALENDAR (owner 2026-12-03): "Open batch" from the Resource calendar opens /admin/lms/cohorts?batch=<id> on that batch.
     // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a link straight to a batch; no configurable value.
-    const want = new URLSearchParams(window.location.search).get("batch");
+    const want = focus.current ?? new URLSearchParams(window.location.search).get("batch");
     const hit = want ? ((data ?? []) as Cohort[]).find((r) => r.id === want) : undefined;
-    if (hit) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! })); setSelected(hit.id); }
+    if (hit) { if (hit.courseId) setPickCourse(hit.courseId); if (hit.courseId && hit.calendar) setPickIntake((m) => ({ ...m, [hit.courseId!]: hit.calendar! }));
+      // STUDENTS-BATCH-DRAWER (owner, 2026-12-07: "don't open this popup in the drawer by default, without the user clicking"): in the drawer the
+      // batch's course and intake are shown; its window opens only when the batch is clicked.
+      // rule-policy: technical students-batch-drawer 2026-12-07 owner (STUDENTS-BATCH-DRAWER): a batch chip on the Students list opens the batch in a drawer over the list; layout only, no configurable value.
+      if (!focus.current) setSelected(hit.id); }
     const list = (g.data ?? []) as CohortGroup[];
     setCohortGroups(list);
     setLoadState("done");
@@ -494,8 +522,11 @@ export default function CohortsPage() {
       ...parallelOf(g, "prerequisite").map((c) => ({ c, kind: "PreReq", follows: `Master ${name} PreReq calendar · own room and times` })),
       ...catchUps.map((c) => ({ c, kind: "Catch-up", follows: "Its own dates" })),
     ] : [];
-    const item = g ? (pickItem[g.id] && (pickItem[g.id] === "calendar" || lines.some((l) => l.c?.id === pickItem[g.id])) ? pickItem[g.id] : lines.find((l) => l.c)?.c?.id ?? "calendar") : "";
+    // rule-policy: technical cohorts-drawer-open 2026-12-07 owner (COHORTS-DRAWER-OPEN): the drawer opens on the clicked batch; everything stays clickable; layout only, no configurable value.
+    const item = g ? (pickItem[g.id] && (pickItem[g.id] === "calendar" || lines.some((l) => l.c?.id === pickItem[g.id])) ? pickItem[g.id] : locked && lines.some((l) => l.c?.id === locked) ? locked : lines.find((l) => l.c)?.c?.id ?? "calendar") : "";
     const studentsOf = (c: Cohort) => Math.max(c.members, activity[c.id]?.students ?? 0);
+    // rule-policy: technical new-batch-when-full 2026-12-07 owner (NEW-BATCH-WHEN-FULL): a new batch only once every active Regular / PreReq batch of the side is full; seats as shown (Allowed / Filled); no configurable value.
+    const freeSeats = lines.filter((l) => l.c && l.c.type !== "catch_up" && !inactive[l.c.id] && (seats[l.c.id]?.filled ?? l.c.members) < (seats[l.c.id]?.allowed ?? 10)).map((l) => l.c!.name || l.kind);
     const on = (yes: boolean, side: "coe" | "voe") => `mb-1 flex w-full flex-col rounded-lg border-l-4 px-2 py-2 text-left ${yes ? (side === "coe" ? "border-primary-500 bg-primary-50" : "border-sky-600 bg-sky-50") : "border-transparent hover:bg-background-100"}`;
     const col = "rounded-xl border border-background-200 bg-background-50 shadow-sm";
     const head = "flex items-center justify-between gap-2 border-b border-background-200 px-3 py-2 text-xs font-semibold uppercase text-foreground-500";
@@ -513,7 +544,7 @@ export default function CohortsPage() {
           const x = side === "coe" ? coe : voe;
           // rule-policy: technical intake-columns 2026-12-02 owner (INTAKE-COLUMNS): student count shown on the intake; no configurable value.
           const n = x?.homeStudents ?? 0;
-          return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={on(side === cal, side)}>
+          return <li key={side} className="relative"><button type="button" aria-current={side === cal ? "true" : undefined} disabled={!!locked && side !== cal} title={locked && side !== cal ? "Only this batch's CoE / VoE can be shown here" : undefined} onClick={() => setPickIntake((m) => ({ ...m, [courseId]: side }))} className={`${on(side === cal, side)} ${locked && side !== cal ? "cursor-not-allowed opacity-40" : ""}`}>
             <span className="flex items-center gap-1.5">{tag(side)}<span className="text-sm font-semibold text-foreground-950">{code}</span></span>
             <span className="mt-0.5 text-[11px] leading-tight text-foreground-500">{x ? <>{fmt(x.start)}<br />{n} student{n === 1 ? "" : "s"}</> : "Not set up yet"}</span>
           </button></li>;
@@ -528,9 +559,12 @@ export default function CohortsPage() {
       {shrunk.batches ? strip(`${name} batches`, () => shrink("batches", false)) : <div className={col}>
         <div className={head}><span className="flex items-center gap-1.5">{tag(cal)} Batches</span>
           <span className="flex items-center gap-1">
-            {canManage && g ? <button type="button" onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length,
+            {/* NEW-BATCH-WHEN-FULL (owner, 2026-12-07: "only allow to create a new batch when seats are filled"): + Batch is off while an active
+                Regular / PreReq batch of this side still has a free seat (the first Regular batch can always be made). */}
+            {/* // rule-policy: technical new-batch-when-full 2026-12-07 owner (NEW-BATCH-WHEN-FULL): a new batch only once every active Regular / PreReq batch of the side is full; seats as shown (Allowed / Filled); no configurable value. */}
+            {canManage && g ? <button type="button" disabled={hasRegular && freeSeats.length > 0} title={hasRegular && freeSeats.length ? `Seats are still free in ${freeSeats.join(", ")}: fill them first, then make another batch.` : undefined} onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length,
                 regularId: batchOf(g, "regular")?.id, prereqId: batchOf(g, "prerequisite")?.id, end: batchOf(g, "regular")?.end ?? null, parallelCount: (g.parallels ?? []).length })}
-              className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100">+ Batch</button> : null}
+              className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100 disabled:cursor-not-allowed disabled:opacity-40">+ Batch</button> : null}
             {foldBtn("batches")}</span></div>
         {g ? (() => {
           // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Active hides deactivated and finished batches; All shows them. No configurable value.
@@ -550,7 +584,8 @@ export default function CohortsPage() {
             && (!batchQuery.trim() || `${l.kind} ${l.c?.name ?? ""} ${l.c?.unitCode ?? ""}`.toLowerCase().includes(batchQuery.trim().toLowerCase()))).map(({ c, kind, follows }, i) => !c ? <li key={kind + i} className="px-3 py-2.5 text-sm text-foreground-500">{kind}: not made yet</li>
             : <li key={c.id} className="relative">
             {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): the card's status (top right) is the Active / Deactivated drop-down; the server checks it. */}
-            <span className="absolute right-8 top-2 z-10 flex items-center gap-1">
+            {/* COHORTS-COMPACT-STATUS (owner, 2026-12-07: "decrease size"): the batch status drop-down is a fixed small width, so the batch name shows. */}
+            <span className="absolute right-8 top-2 z-10 flex items-center gap-0.5">
               {/* BATCH-UNIT-CYCLES (owner, 2026-12-06): the small calendar icon opens the batch's units by cycle. */}
               <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name || kind}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
                 className="rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700"><i className="ri-calendar-2-line" aria-hidden="true" /></button>
@@ -561,7 +596,7 @@ export default function CohortsPage() {
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold text-foreground-950">{kind}{c.type !== "regular" && c.unitCode ? ` · ${c.unitCode}` : ""}</span>
                   {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
-                  {canManage && !endedCatchUp(c) ? <span className="w-32 shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
+                  {canManage && !endedCatchUp(c) ? <span className="w-[104px] shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
                 <span className="block text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}</span>
                 {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
                 <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>
@@ -650,9 +685,12 @@ export default function CohortsPage() {
             {detailView === "calendar" && c.type === "regular" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
               {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 p-2 text-sm" role="radiogroup" aria-label="Calendar">
+                {/* REGULAR-MASTER-CALENDAR-ONLY (owner, 2026-12-07: "for Regular disable custom calendar, only follow the master calendar always"):
+                    Custom calendar is greyed out for now; a batch that already has one can still go back to the master. */}
+                {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
                 {([[false, `Follow the master ${cal === "coe" ? "CoE" : "VoE"} calendar`], [true, "Custom calendar for this batch"]] as const).map(([own, label]) =>
-                  <label key={String(own)} className={`flex items-center gap-1.5 rounded-md px-2 py-1 ${!!ownCal[c.id] === own ? "bg-white font-semibold text-primary-800 shadow-sm" : "text-foreground-700"} ${canManage ? "cursor-pointer" : ""}`}>
-                    <input type="radio" name={`cal-${c.id}`} checked={!!ownCal[c.id] === own} disabled={!canManage || calBusy}
+                  <label key={String(own)} title={own ? "Off for now: every Regular batch follows the master calendar" : undefined} className={`flex items-center gap-1.5 rounded-md px-2 py-1 ${!!ownCal[c.id] === own ? "bg-white font-semibold text-primary-800 shadow-sm" : "text-foreground-700"} ${own ? "cursor-not-allowed opacity-50" : canManage ? "cursor-pointer" : ""}`}>
+                    <input type="radio" name={`cal-${c.id}`} checked={!!ownCal[c.id] === own} disabled={!canManage || calBusy || own}
                       onChange={() => void chooseOwn(c, own)} />{label}</label>)}
               </div>
               <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
@@ -682,9 +720,9 @@ export default function CohortsPage() {
           {/* // rule-policy: technical batch-on-hold 2026-12-01 owner (BATCH-ON-HOLD): hold / resume a batch nobody is in; the server checks it. */}
           <button type="button" className={act} onClick={() => setCyclesOf(c)} title="Units by cycle" data-testid="batch-cycles-open">
             <i className="ri-calendar-2-line" aria-hidden="true" />Units by cycle</button>
-          {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Deactivate removes the batch's students (with a warning and a reason); the server checks it. */}
-          {canManage ? <button type="button" disabled={toggling === c.id} onClick={() => held ? void setActive(c, true) : askDeactivate(c, students)} className={held ? act : `${act} text-red-700 hover:bg-red-50`}
-            title={held ? "Put its classes back" : students ? "Removes its students from it and frees its rooms and trainers" : "Its future classes wait and its rooms and trainers are free for other batches"}>
+          {/* // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value. */}
+          {canManage ? <button type="button" disabled={toggling === c.id || (!held && students > 0)} onClick={() => held ? void setActive(c, true) : askDeactivate(c, students)} className={held ? act : `${act} text-red-700 hover:bg-red-50`}
+            title={held ? "Put its classes back" : students ? `${students} student${students === 1 ? " is" : "s are"} in it: move them to another batch first` : "Its future classes wait and its rooms and trainers are free for other batches"}>
             <i className={held ? "ri-play-circle-line" : "ri-pause-circle-line"} aria-hidden="true" />{toggling === c.id ? "…" : held ? "Activate" : "Deactivate"}</button> : null}
           {canManage && !c.members ? <button type="button" className={`${act} text-red-700 hover:bg-red-50`}
             onClick={() => { if (window.confirm(`Remove ${c.name}? Nobody is in it; its classes are removed with it.`)) { leave(); void remove(c); } }}>
@@ -707,8 +745,6 @@ export default function CohortsPage() {
   // BATCH-ACTIVE-BY-STUDENTS (owner 2026-12-02: "a batch is active only when some student comes in; till then inactive"): read, never set by hand.
   const [activity, setActivity] = useState<Record<string, { students: number; runs: number; activeRuns: number }>>({});
   const [toggling, setToggling] = useState("");
-  // BATCH-DEACTIVATE (owner, 2026-12-06): deactivating a batch with students removes them, after a warning and a reason.
-  const [deact, setDeact] = useState<{ c: Cohort; students: number; reason: string; busy: boolean; error: string } | null>(null);
   // BATCH-UNIT-CYCLES (owner, 2026-12-06): the calendar icon opens the batch's units by cycle in a drawer.
   const [cyclesOf, setCyclesOf] = useState<Cohort | null>(null);
   // BATCH-OWN-CALENDAR (owner, 2026-12-06): switch a Regular batch between the master calendar and its own (custom) calendar.
@@ -726,28 +762,21 @@ export default function CohortsPage() {
     await load();
   };
   // BATCH-STATUS-SELECT (owner, 2026-12-06: "I don't see the Active / Deactivate drop-down"): the batch status as a drop-down.
-  // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Deactivate removes the batch's students (with a warning and a reason); the server checks it.
+  // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value.
   const statusSelect = (c: Cohort, students: number, small = false) => <select aria-label={`${c.name} status`} value={inactive[c.id] ? "off" : "on"} disabled={toggling === c.id}
     onClick={(e) => e.stopPropagation()} onChange={(e) => { if (e.target.value === "on") void setActive(c, true); else askDeactivate(c, students); }} data-testid="batch-status-select"
-    className={`rounded-md border font-semibold ${small ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-1 text-xs"} ${inactive[c.id] ? "border-background-300 bg-background-100 text-foreground-700" : "border-green-300 bg-green-50 text-green-800"}`}>
+    className={`rounded-md border font-semibold ${small ? "w-[76px] px-1 py-0.5 text-[10px]" : "px-2 py-1 text-xs"} ${inactive[c.id] ? "border-background-300 bg-background-100 text-foreground-700" : "border-green-300 bg-green-50 text-green-800"}`}>
     <option value="on">Active</option>
-    <option value="off">Deactivated</option>
+    {/* // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value. */}
+    <option value="off" disabled={!inactive[c.id] && students > 0}>Deactivated{!inactive[c.id] && students > 0 ? " (has students)" : ""}</option>
   </select>;
+  // BATCH-NO-DEACTIVATE-WITH-STUDENTS (owner, 2026-12-07: "don't allow deactivation of a batch as long as a student is inside the batch";
+  // replaces BATCH-DEACTIVATE's removal and REGULAR-DEACTIVATE-MOVES' move-then-deactivate): with a student in it, Deactivate is refused here and
+  // in the database (batch_deactivate / batch_set_active); the students are moved first from the batch's Students tab.
   const askDeactivate = (c: Cohort, students: number) => {
-    if (students > 0) { setDeact({ c, students, reason: "", busy: false, error: "" }); return; }
+    // rule-policy: technical batch-no-deactivate-with-students 2026-12-07 owner (BATCH-NO-DEACTIVATE-WITH-STUDENTS): a batch with a student in it is never deactivated; the database refuses it too; no configurable value.
+    if (students > 0) { setNotice(""); setError(`${students} student${students === 1 ? " is" : "s are"} in ${c.name}: it can't be deactivated. Move ${students === 1 ? "them" : "every one of them"} to another batch first (the batch's Students tab).`); return; }
     if (window.confirm(`Deactivate ${c.name}? Nobody is in it. Its future classes wait and its rooms and trainers are free for other batches.`)) void setActive(c, false);
-  };
-  const deactivate = async () => {
-    if (!deact) return;
-    setDeact({ ...deact, busy: true, error: "" });
-    const { data, error: e } = await supabase.rpc("batch_deactivate", { p_batch: deact.c.id, p_reason: deact.reason.trim() });
-    if (e) { setDeact({ ...deact, busy: false, error: e.message }); return; }
-    const res = data as { removed?: number; held?: number; kept?: number };
-    // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): reports what deactivating did; no configurable value.
-    setNotice(`${deact.c.name} is deactivated: ${res.removed ?? 0} student${res.removed === 1 ? "" : "s"} removed (they wait to be placed in another batch), ${res.held ?? 0} future classes wait${res.kept ? ` (${res.kept} kept: attendance or changes on that day)` : ""}.`);
-    setInactive((m) => ({ ...m, [deact.c.id]: true }));
-    setDeact(null);
-    await load();
   };
   // PARALLEL-BATCHES (owner, 2026-12-02: "always show Allowed / Filled"): seats per batch (its own, else its room's capacity) and students in it
   const [seats, setSeats] = useState<Record<string, { allowed: number | null; filled: number; seats: number | null; room: number | null }>>({});
@@ -796,7 +825,7 @@ export default function CohortsPage() {
     const coe = c.calendar === "coe";
     const onHold = !!inactive[c.id];
     const removable = canManage && !c.members; // any batch nobody is in (owner, 2026-11-30); its unused classes go with it
-    return <div key={c.id} className={`relative rounded-lg border ${onHold ? "border-dashed opacity-75 " : ""}${c.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
+    return <div key={c.id} className={`relative rounded-lg border ${onHold ? "border-dashed opacity-75 " : ""}${c.id === selected || c.id === focus.current ? "border-primary-500 bg-primary-50" : "border-background-200 bg-background-50 hover:border-primary-300"}`}>
       <button type="button" onClick={() => setSelected(c.id === selected ? "" : c.id)} aria-pressed={c.id === selected} className="block w-full px-3 py-2.5 pr-16 text-left">
         <div className="flex flex-wrap items-center gap-1.5">
           {c.type === "regular" ? <span className={`rounded px-1.5 py-0.5 text-[11px] font-bold text-white ${coe ? "bg-primary-600" : "bg-sky-700"}`}>{coe ? "CoE" : "VoE"}</span>
@@ -818,7 +847,7 @@ export default function CohortsPage() {
       <button type="button" title="Units by cycle" aria-label={`Units by cycle: ${c.name}`} onClick={() => setCyclesOf(c)} data-testid="batch-cycles-icon"
         className={`absolute ${removable ? "right-9" : "right-2"} top-2 rounded-md p-1 text-foreground-500 hover:bg-primary-50 hover:text-primary-700`}><i className="ri-calendar-2-line" aria-hidden="true" /></button>
       {canManage ? <div className="border-t border-background-200 px-3 py-1.5">
-        <button type="button" disabled={toggling === c.id} onClick={() => onHold ? void setActive(c, true) : askDeactivate(c, Math.max(c.members, activity[c.id]?.students ?? 0))}
+        <button type="button" disabled={toggling === c.id || (!onHold && Math.max(c.members, activity[c.id]?.students ?? 0) > 0)} title={!onHold && Math.max(c.members, activity[c.id]?.students ?? 0) > 0 ? "Students are in this batch: move them to another batch first" : undefined} onClick={() => onHold ? void setActive(c, true) : askDeactivate(c, Math.max(c.members, activity[c.id]?.students ?? 0))}
           className={`text-xs font-semibold hover:underline disabled:opacity-50 ${onHold ? "text-green-700" : "text-red-700"}`}>
           {toggling === c.id ? "…" : onHold ? "Activate (put its classes back)" : "Deactivate"}</button>
       </div> : null}
@@ -959,8 +988,8 @@ export default function CohortsPage() {
               {listed.map((c) => {
                 const on = c.id === g.id;
                 const n = toAssignOf(c.id);
-                return <li key={c.id}><button type="button" aria-current={on ? "true" : undefined} onClick={() => setPickCourse(c.id)}
-                  className={`mb-1 flex w-full items-start gap-2 rounded-lg border-l-4 px-3 py-2 text-left ${on ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
+                return <li key={c.id}><button type="button" aria-current={on ? "true" : undefined} disabled={!!locked && !on} title={locked && !on ? "Only this batch's course can be shown here" : undefined} onClick={() => setPickCourse(c.id)}
+                  className={`mb-1 flex w-full items-start gap-2 rounded-lg border-l-4 px-3 py-2 text-left ${locked && !on ? "cursor-not-allowed opacity-40 " : ""}${on ? "border-primary-500 bg-primary-50" : "border-transparent hover:bg-background-100"}`}>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-bold text-foreground-950">{c.code}</span>
                     <span className="block text-xs text-foreground-700">{c.name}</span>
@@ -1037,8 +1066,9 @@ export default function CohortsPage() {
             {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): follow the master or keep its own calendar; the server checks it. No configurable value. */}
             {([[false, `Follow the master ${newBatch.cal === "coe" ? "CoE" : "VoE"} calendar`, "Its unit dates move when the master calendar is saved."],
               [true, "Its own calendar", newBatch.regularId ? "Starts as a copy of the first batch's dates: set its start date and each unit's weeks below, as on the master calendar." : "Starts as a copy of the master's dates: change them on the batch once it is made."]] as const).map(([v, label, help]) =>
-              <label key={String(v)} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 text-sm ${!!nb.own === v ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
-                <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy} checked={!!nb.own === v} onChange={() => { setNb((s) => ({ ...s, own: v })); setDraft([]); }} />
+              <label key={String(v)} title={v ? "Off for now: a new batch keeps the master unit calendar; change its weekly timetable below" : undefined} className={`flex items-start gap-2 rounded-lg border p-2 text-sm ${v ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${!!nb.own === v ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
+                {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a new batch keeps the master unit calendar; its own calendar is off for now; no configurable value. */}
+                <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy || v} checked={!!nb.own === v} onChange={() => { setNb((s) => ({ ...s, own: v })); setDraft([]); }} />
                 <span><b>{label}</b><span className="block text-xs text-foreground-600">{help}</span></span></label>)}
           </fieldset> : null}
           {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-OWN-CALENDAR-EDITOR): the new batch's own unit dates, saved when it is made; the server checks them. No configurable value. */}
@@ -1056,8 +1086,19 @@ export default function CohortsPage() {
             <label className="block text-sm font-semibold text-foreground-900">Seats <span className="font-normal text-foreground-500">(10 unless you change it)</span>
               <input type="number" min={1} max={1000} value={pSeats} disabled={nb.busy} onChange={(e) => setPSeats(e.target.value)}
                 className="mt-1 w-32 rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
-            <ParallelWeekForm key={nb.type} sourceId={(nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string} end={newBatch.end ?? null}
-              week={pWeek} onChange={setPWeek} onProblems={setPProblems} />
+            {(() => {
+              // PARALLEL-SOURCE-HELD (owner, 2026-12-07: chose "activate the first batch"): a new batch copies the first batch's class days from its
+              // classes ahead; a deactivated first batch has them on hold, so it is activated here first (its held classes come back).
+              // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value.
+              const srcId = (nb.type === "regular" ? newBatch.regularId : newBatch.prereqId) as string;
+              const src = rows.find((r) => r.id === srcId);
+              if (inactive[srcId]) return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="parallel-source-held">
+                {/* // rule-policy: technical parallel-source-held 2026-12-07 owner (PARALLEL-SOURCE-HELD): a new batch follows the first batch's classes; while the first batch is deactivated it is activated first; the server checks it. No configurable value. */}
+                <span><b>{src?.name ?? "The first batch"}</b> is deactivated: its classes are on hold, so a new batch has no class days to follow. Activate it first; then make this batch, or simply use the first one.</span>
+                <button type="button" disabled={!src || toggling === srcId} onClick={() => { if (src) void setActive(src, true); }}
+                  className="rounded-md bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{toggling === srcId ? "Activating…" : "Activate it"}</button></div>;
+              return <ParallelWeekForm key={nb.type} sourceId={srcId} end={newBatch.end ?? null} week={pWeek} onChange={setPWeek} onProblems={setPProblems} />;
+            })()}
           </> : null}
           {nb.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{nb.error}</p> : null}
           <div className="flex justify-end gap-2">
@@ -1069,24 +1110,6 @@ export default function CohortsPage() {
       </Modal>
       <Modal open={!!current} width="max-w-5xl" onClose={() => setSelected("")} title={current ? `${current.courseCode ?? ""} · ${current.name}` : ""}>
         {current ? batchPanel(current, true) : null}
-      </Modal>
-      {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): warning and required reason before removing students; the server checks it. */}
-      <Modal open={!!deact} width="max-w-md" onClose={() => { if (!deact?.busy) setDeact(null); }} title={deact ? `Deactivate ${deact.c.name}?` : ""}>
-        {deact ? <form className="space-y-3 text-sm" onSubmit={(e) => { e.preventDefault(); void deactivate(); }} data-testid="batch-deactivate-form">
-          <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800"><b>Warning:</b> {deact.students} student{deact.students === 1 ? " is" : "s are"} in this batch.
-            Deactivating removes {deact.students === 1 ? "them" : "every one of them"} from it: they wait to be placed in another batch. Their records, results and history stay.
-            Its future classes wait and its rooms and trainers are free for other batches.</p>
-          <label className="block font-medium" htmlFor="batch-deactivate-reason">Reason (kept with each student's history)</label>
-          {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): warning and required reason before removing students; the server checks it. */}
-          <textarea id="batch-deactivate-reason" className="w-full rounded-md border border-background-300 px-3 py-2" rows={3} maxLength={500} autoFocus
-            value={deact.reason} disabled={deact.busy} onChange={(e) => setDeact({ ...deact, reason: e.target.value, error: "" })} />
-          {deact.error ? <p role="alert" className="text-red-700">{deact.error}</p> : null}
-          <div className="flex justify-end gap-2">
-            <button type="button" className={btn} disabled={deact.busy} onClick={() => setDeact(null)}>Cancel</button>
-            <button type="submit" disabled={deact.busy || !deact.reason.trim()} className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50" data-testid="batch-deactivate-confirm">
-              {deact.busy ? "Deactivating…" : `Deactivate and remove ${deact.students} student${deact.students === 1 ? "" : "s"}`}</button>
-          </div>
-        </form> : null}
       </Modal>
       {cyclesOf ? <Drawer title={`${cyclesOf.courseCode ?? ""} · ${cyclesOf.name}: units by cycle`} onClose={() => setCyclesOf(null)} testId="batch-cycles-drawer">
         <BatchUnitCycles batchId={cyclesOf.id} />
@@ -1580,7 +1603,8 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
           {canManage && cohort.type === "regular" && !masterOnly && !cohort.members && !move ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setMove({ start: cohort.start?.slice(0, 10) ?? "", reason: "", clash: false })}>Change start</button> : null}</p>
           <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p>
           {masterOnly ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Follows the master {cohort.calendar?.toUpperCase() ?? ""} calendar.
-            {canManage ? <> <button type="button" disabled={busy} className="font-semibold text-primary-700 hover:underline"
+            {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
+            {canManage ? <> <button type="button" disabled title="Off for now: every Regular batch follows the master calendar" className="cursor-not-allowed font-semibold text-foreground-400"
               onClick={() => { if (window.confirm("Give this batch its own calendar? Its unit dates stay as they are now and no longer move when the master calendar is saved; you change them on this batch.")) void chooseCalendar(true); }}>Use its own calendar</button></> : null}</p> : null}
           {ownRegular ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Its own calendar (not the master).
             {canManage ? <> <button type="button" disabled={busy} className="font-semibold text-primary-700 hover:underline"

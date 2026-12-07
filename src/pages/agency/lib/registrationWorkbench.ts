@@ -17,7 +17,8 @@ export function normaliseCoeNumber(raw: string): CoeCheck {
 
 /** coe_issued/enrolled without a verified registration is a warning for the operator, never a block. */
 export function registrationWarning(applicationStatus: string, state: RegistrationState | null | undefined): boolean {
-  return (applicationStatus === "coe_issued" || applicationStatus === "enrolled") && state !== "verified";
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  return ["coe_issued", "awaiting_induction", "enrolled"].includes(applicationStatus) && state !== "verified";
 }
 
 export function availableActions(state: RegistrationState | null | undefined): RegistrationAction[] {
@@ -30,7 +31,8 @@ export function availableActions(state: RegistrationState | null | undefined): R
 }
 
 /** Business Rules admissions.offer_accepted_or_later_states as status keys (the page passes them; these are today's). */
-export const OFFER_ACCEPTED_OR_LATER = ["offer_accepted", "coe_issued", "enrolled"] as const;
+// rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+export const OFFER_ACCEPTED_OR_LATER = ["offer_accepted", "coe_issued", "awaiting_induction", "enrolled"] as const;
 export const statusKey = (label: string) => label.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
 export interface ChecklistInput { applicationStatus: string; state: RegistrationState | null | undefined; evidenceCount: number; coeNumber: string | null | undefined; acceptedStates?: readonly string[] }
 export interface ChecklistItem { key: string; label: string; done: boolean }

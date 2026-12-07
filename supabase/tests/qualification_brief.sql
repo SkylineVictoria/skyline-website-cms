@@ -8,7 +8,16 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(65);
+select plan(92);
+-- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
+-- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
+create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
+  insert into public.application_usi(application_id, usi, status, environment)
+  select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
+   where s.id = new.student_id and nullif(btrim(s.details->>'usi_number'), '') is not null
+  on conflict (application_id) do nothing;
+  return null; end $fx$;
+create trigger zz_fx_usi_valid after insert on public.enrollment_applications for each row execute function pg_temp.fx_usi_valid();
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -38,13 +47,14 @@ insert into public.business_documents(business_id, kind, file_name, storage_path
 insert into public.enrollment_students(id, agency_id, full_name, email) values
  ('e8000000-0000-0000-0000-000000000011', 'c8000000-0000-0000-0000-000000000001', 'Zz Brief One', 'qb.student1@example.test'),
  ('e8000000-0000-0000-0000-000000000012', 'c8000000-0000-0000-0000-000000000001', 'Zz Brief Two', 'qb.student2@example.test'),
- ('e8000000-0000-0000-0000-000000000013', 'c8000000-0000-0000-0000-000000000001', 'Zz Brief Three', 'qb.student3@example.test');
+ ('e8000000-0000-0000-0000-000000000013', 'c8000000-0000-0000-0000-000000000001', 'Zz Brief Three', 'qb.student3@example.test'),
+ ('e8000000-0000-0000-0000-000000000014', 'c8000000-0000-0000-0000-000000000001', 'Zz Brief Four', 'qb.student4@example.test');
 update public.enrollment_students set sex_code = 'F', birth_country_code = '7103', home_language_code = '1201', indigenous_status_code = '4', school_level_code = '12',
   school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
   details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', 'Zz', 'last_name', split_part(full_name, ' ', 3))
     || '{"dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC", "issuing_country": "India", "citizenship": "India"}'::jsonb
- where id in ('e8000000-0000-0000-0000-000000000011', 'e8000000-0000-0000-0000-000000000012', 'e8000000-0000-0000-0000-000000000013');
-update public.enrollment_students set residency_status = 'international' where id in ('e8000000-0000-0000-0000-000000000011', 'e8000000-0000-0000-0000-000000000012', 'e8000000-0000-0000-0000-000000000013');
+ where id in ('e8000000-0000-0000-0000-000000000011', 'e8000000-0000-0000-0000-000000000012', 'e8000000-0000-0000-0000-000000000013', 'e8000000-0000-0000-0000-000000000014');
+update public.enrollment_students set residency_status = 'international' where id in ('e8000000-0000-0000-0000-000000000011', 'e8000000-0000-0000-0000-000000000012', 'e8000000-0000-0000-0000-000000000013', 'e8000000-0000-0000-0000-000000000014');
 insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('d8000000-0000-0000-0000-000000000011', 'a8000000-0000-0000-0000-000000000011', 'Zz Brief One', 'qb.student1@example.test');
 insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('d8000000-0000-0000-0000-000000000011', 'c8000000-0000-0000-0000-000000000001', 'student', 'e8000000-0000-0000-0000-000000000011');
 insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
@@ -65,11 +75,13 @@ set local session_replication_role = replica;
 insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values
  ('b8000000-0000-0000-0000-000000000001', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000011', 'Zz Brief One', 'qb.student1@example.test', 'coe_issued', '{"values":{"study_reason":"12"}}', 'ZZ-QB-1'),
  ('b8000000-0000-0000-0000-000000000002', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000012', 'Zz Brief Two', 'qb.student2@example.test', 'coe_issued', '{"values":{"study_reason":"12"}}', 'ZZ-QB-2'),
- ('b8000000-0000-0000-0000-000000000003', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000013', 'Zz Brief Three', 'qb.student3@example.test', 'offer_accepted', '{"values":{"study_reason":"12"}}', 'ZZ-QB-3');
+ ('b8000000-0000-0000-0000-000000000003', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000013', 'Zz Brief Three', 'qb.student3@example.test', 'offer_accepted', '{"values":{"study_reason":"12"}}', 'ZZ-QB-3'),
+ ('b8000000-0000-0000-0000-000000000004', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000014', 'Zz Brief Four', 'qb.student4@example.test', 'offer_accepted', '{"values":{"study_reason":"12"}}', 'ZZ-QB-4');
 insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
  ('b8000000-0000-0000-0000-000000000001', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001'),
  ('b8000000-0000-0000-0000-000000000002', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000002'),
- ('b8000000-0000-0000-0000-000000000003', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001');
+ ('b8000000-0000-0000-0000-000000000003', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001'),
+ ('b8000000-0000-0000-0000-000000000004', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001');
 insert into public.enrollment_registrations(id, application_id, state, coe_number, lodged_at, lodged_by, verified_at, verified_by) values
  ('98000000-0000-0000-0000-000000000003', 'b8000000-0000-0000-0000-000000000003', 'verified', 'E3333333', now(), 'a8000000-0000-0000-0000-000000000001', now(), 'a8000000-0000-0000-0000-000000000001');
 insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
@@ -81,6 +93,10 @@ insert into public.enrollment_application_documents(application_id, category, bu
  ('b8000000-0000-0000-0000-000000000001', 'Other', 'enrollment-documents', 'b8000000-0000-0000-0000-000000000001/validated-1.pdf', 'credit-evidence.pdf', 'application/pdf', 100, true),
  ('b8000000-0000-0000-0000-000000000001', 'Passport', 'enrollment-documents', 'b8000000-0000-0000-0000-000000000001/validated-2.pdf', 'passport.pdf', 'application/pdf', 100, true);
 set local session_replication_role = origin;
+-- USI-VERIFIED-PLACEMENT: the applications above were written with triggers off; their students' USIs count as verified too
+insert into public.application_usi(application_id, usi, status, environment)
+select a.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id
+ where nullif(btrim(s.details->>'usi_number'), '') is not null on conflict (application_id) do nothing;
 
 -- ---------------------------------------------------------------- created at Enrolled
 update public.enrollment_applications set status = 'enrolled' where id = 'b8000000-0000-0000-0000-000000000001';
@@ -152,6 +168,10 @@ set local session_replication_role = replica;
 update public.lms_unit_students set outcome_code = '20', actual_start_date = current_date, actual_end_date = current_date
  where intake_id = 'f8000000-0000-0000-0000-000000000001' and student_id = 'e8000000-0000-0000-0000-000000000011';
 set local session_replication_role = origin;
+-- USI-VERIFIED-PLACEMENT: the applications above were written with triggers off; their students' USIs count as verified too
+insert into public.application_usi(application_id, usi, status, environment)
+select a.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id
+ where nullif(btrim(s.details->>'usi_number'), '') is not null on conflict (application_id) do nothing;
 select is((select qualification_id from public.lms_unit_students where intake_id = 'f8000000-0000-0000-0000-000000000001' and student_id = 'e8000000-0000-0000-0000-000000000011'), pg_temp.v('q1'), 'LINK a unit enrolment carries its Qualification''s id');
 select ok(exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'asm_attempts' and column_name = 'qualification_id')
    and exists (select 1 from pg_trigger where tgname = 'qualification_attempt_link'), 'LINK an assessment attempt gets its Qualification''s id when it starts');
@@ -195,10 +215,99 @@ trailer<<>>
 %%EOF
 ', 'UTF8'), 'base64'), '', false)$$,
   'ONE STEP the Admin records the CoE');
-select is((select status from public.enrollment_applications where id = 'b8000000-0000-0000-0000-000000000003'), 'enrolled', 'ONE STEP recording the CoE makes the application Enrolled');
+select is((select status from public.enrollment_applications where id = 'b8000000-0000-0000-0000-000000000003'), 'awaiting_induction', 'ONE STEP recording the CoE makes the application Awaiting induction (AWAITING-INDUCTION 20261207220000)');
+select is((select string_agg(new_status || ':' || coalesce(action_key, ''), '>' order by created_at) from public.enrollment_application_status_history where application_id = 'b8000000-0000-0000-0000-000000000003'),
+  'coe_issued:issue_coe>awaiting_induction:enrol', 'ONE STEP the history reads CoE / VoE issued, then Awaiting induction');
+select is((select enrolled_on from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000003' limit 1), current_date + 10, 'ONE STEP the enrolment date is the issue date, never before its intake starts (QB later starts in 10 days)');
 select ok(exists (select 1 from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000003'), 'ONE STEP and creates its Qualification');
 select ok(pg_temp.probe($$select public.change_application_status('b8000000-0000-0000-0000-000000000003', 'enrol', '{}')$$) like 'refused:%', 'ONE STEP "Mark as enrolled" cannot be chosen any more');
 select is((select is_automatic from public.application_status_transitions where from_status = 'coe_issued' and action_key = 'enrol'), true, 'ONE STEP the enrol move is automatic (not in Take action)');
+select is((select to_status from public.application_status_transitions where from_status = 'coe_issued' and action_key = 'enrol'), 'awaiting_induction', 'AWAITING the automatic move goes to Awaiting induction, not Enrolled');
+-- COE-RECORDS-REGISTRATION (owner 2026-12-07): with no registration, Issue CoE / VoE records and verifies it from the number and the PDF.
+select is((public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000004')->>'ready')::boolean, true, 'CHECK an accepted offer with no registration is ready to issue');
+select is(public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000004')->'registration'->>'state', 'none', 'CHECK and says no registration exists yet');
+select ok(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000004', 'coe', 'E4 4', current_date, 'coe.pdf', encode(convert_to(E'%PDF-1.4
+%%EOF
+', 'UTF8'), 'base64'), '', false)$$) like 'refused:%6-20 letters%', 'REGISTRATION a number that cannot be the registration''s CoE number is refused');
+select lives_ok($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000004', 'coe', 'e4444444', current_date, 'coe4.pdf', encode(convert_to(E'%PDF-1.4
+1 0 obj<<>>endobj
+trailer<<>>
+%%EOF
+', 'UTF8'), 'base64'), '', false)$$,
+  'REGISTRATION the CoE is issued without a registration recorded first');
+select is((select state || ':' || coe_number from public.enrollment_registrations where application_id = 'b8000000-0000-0000-0000-000000000004'), 'verified:E4444444', 'REGISTRATION the issue recorded a verified registration with the CoE number');
+select is((select kind from public.enrollment_registration_evidence e join public.enrollment_registrations r on r.id = e.registration_id where r.application_id = 'b8000000-0000-0000-0000-000000000004'), 'coe_document', 'REGISTRATION the uploaded PDF is its evidence');
+select is((select string_agg(h.to_state, '>' order by h.created_at) from public.enrollment_registration_history h join public.enrollment_registrations r on r.id = h.registration_id where r.application_id = 'b8000000-0000-0000-0000-000000000004'), 'draft>lodged>verified', 'REGISTRATION created, lodged and verified in that order');
+select is((select status from public.enrollment_applications where id = 'b8000000-0000-0000-0000-000000000004'), 'awaiting_induction', 'REGISTRATION and the application is Awaiting induction');
+select is((public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000004')->>'ready')::boolean, false, 'CHECK after the issue nothing is ready to issue again');
+-- STATUS-DIALOGS (owner 2026-12-07): Offer letter issued, CoE / VoE issued and Awaiting induction only through their dialogs.
+select pg_temp.as_postgres();
+select ok(pg_temp.probe($$update public.application_status_transitions set is_active = true where action_key = 'set_offer_issued' and from_status = 'submitted'$$) like 'refused:%dialog_statuses%', 'DIALOGS a manual move to Offer letter issued cannot be turned on again');
+select ok(pg_temp.probe($$insert into public.application_status_transitions(from_status, action_key, to_status, actor, label, kind) values ('submitted', 'set_awaiting_induction', 'awaiting_induction', 'staff', 'Set to Awaiting induction', 'status')$$) like 'refused:%', 'DIALOGS no manual move into Awaiting induction can be added');
+select is((select count(*)::int from public.application_status_transitions where is_active and kind = 'status' and to_status in ('offer_issued', 'coe_issued', 'awaiting_induction')), 0, 'DIALOGS no active manual move leads to a dialog status');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select ok(pg_temp.probe($$select public.change_application_status('b8000000-0000-0000-0000-000000000004', 'set_offer_issued', '{}')$$) like 'refused:%', 'DIALOGS Set to Offer letter issued is refused by the status command');
 
+-- COE-DOMESTIC-GUARD (owner 2026-12-07): a CoE only for international students; a citizen / NZ / PR student gets a VoE.
+select pg_temp.as_postgres();
+insert into public.enrollment_students(id, agency_id, full_name, email, residency_status, details) values
+ ('e8000000-0000-0000-0000-000000000015', 'c8000000-0000-0000-0000-000000000001', 'Zz Brief Five', 'qb.student5@example.test', 'permanent_resident',
+  '{"usi_number": "ABCDE12345"}'); -- USI-VERIFIED-PLACEMENT: a verified USI (below), so the CoE check reaches the residency rule
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values
+ ('b8000000-0000-0000-0000-000000000005', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000015', 'Zz Brief Five', 'qb.student5@example.test', 'offer_accepted', '{"values":{"study_reason":"12"}}', 'ZZ-QB-5');
+insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
+ ('b8000000-0000-0000-0000-000000000005', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001');
+set local session_replication_role = origin;
+-- USI-VERIFIED-PLACEMENT: the applications above were written with triggers off; their students' USIs count as verified too
+insert into public.application_usi(application_id, usi, status, environment)
+select a.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id
+ where nullif(btrim(s.details->>'usi_number'), '') is not null on conflict (application_id) do nothing;
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000005')->>'domestic')::boolean, true, 'DOMESTIC the drawer check flags a permanent resident');
+select is(public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000005')->>'residencyNote', 'an Australian permanent resident', 'DOMESTIC and says which');
+select ok(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000005', 'coe', 'E5555555', current_date, 'coe5.pdf', encode(convert_to(E'%PDF-1.4
+1 0 obj<<>>endobj
+trailer<<>>
+%%EOF
+', 'UTF8'), 'base64'), '', false)$$) like 'refused: A CoE is only for international students: this student is recorded as an Australian permanent resident%', 'DOMESTIC a CoE for a permanent resident is refused with the reason');
+select is(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000005', 'voe', 'V5555555', current_date, 'voe5.pdf', encode(convert_to(E'%PDF-1.4
+1 0 obj<<>>endobj
+trailer<<>>
+%%EOF
+', 'UTF8'), 'base64'), '', false)$$), 'accepted', 'DOMESTIC a VoE for a permanent resident goes through');
+-- RECORD-INDUCTION (owner 2026-12-07): Tentative while the application is Awaiting induction, even once the intake has started; Record
+-- induction (date, who, note) starts it on the later of the induction date and its start date and the application becomes Active.
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.enrollment_application_courses set intake_id = 'f8000000-0000-0000-0000-000000000002' where application_id = 'b8000000-0000-0000-0000-000000000004';
+set local session_replication_role = origin;
+update public.enrollment_applications set status = 'awaiting_induction' where id = 'b8000000-0000-0000-0000-000000000004';
+select pg_temp.put('q4', (select id::text from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000004'));
+-- the course started eight days ago (as on intake 2)
+update public.intake_enrolments set course_start_date = public.course_intake_today() - 8, enrolled_on = public.course_intake_today() - 8 where id = pg_temp.v('q4');
+select is((select status from public.intake_enrolments where id = pg_temp.v('q4')) || '|' || public.qualification_start_due(null)::text || '|' || (select status from public.intake_enrolments where id = pg_temp.v('q4')),
+  'tentative|0|tentative', 'INDUCTION Awaiting induction: the Qualification stays Tentative though its intake started (the daily start skips it)');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.application_record_induction('b8000000-0000-0000-0000-000000000004', public.course_intake_today() + 1, null)$$,
+  '22023', 'The induction date cannot be in the future.', 'INDUCTION a future induction date is refused');
+select is(public.application_record_induction('b8000000-0000-0000-0000-000000000004', public.course_intake_today() - 2, 'ZZ induction')->>'status', 'active',
+  'INDUCTION Record induction makes the application Active');
+select is((select e.status || '|' || (select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active')::text
+           from public.intake_enrolments e where e.id = pg_temp.v('q4')), 'active|' || (public.course_intake_today() - 2)::text,
+  'INDUCTION the Qualification is In Progress from the later of the induction date and its start date');
+select is((select i.note || '|' || (i.recorded_by is not null)::text from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000004'),
+  'ZZ induction|true', 'INDUCTION the induction is stored with who recorded it and the note');
+-- QUALIFICATION-NO-REOPEN (owner 2026-12-07): a placement / CoE never reactivates a Cancelled Qualification
+select pg_temp.as_postgres();
+select set_config('qualification.system', 'on', true);
+update public.intake_enrolments set status = 'withdrawn', withdrawn_on = public.course_intake_today() where id = pg_temp.v('q4');
+select set_config('qualification.system', '', true);
+select ok(public.application_cancelled_qualification('b8000000-0000-0000-0000-000000000004') like '%was Cancelled: Issue CoE does not reopen it%',
+  'NO-REOPEN Issue CoE sees the Cancelled Qualification in the way');
+select set_config('rto.auto_place', 'on', true);
+select throws_ok(format($$update public.intake_enrolments set status = 'active' where id = %L$$, pg_temp.v('q4')), '23514', null,
+  'NO-REOPEN a placement never reactivates a Cancelled Qualification');
+select set_config('rto.auto_place', 'off', true);
 select * from finish();
 rollback;

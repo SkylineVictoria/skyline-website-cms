@@ -63,7 +63,10 @@ function DrawerHost({ area, target }: { area: DrawerArea; target: string }) {
     return { pathname: live.current.location.pathname, search: s ? `?${s}` : "", hash: live.current.location.hash };
   };
   const ctx = useRef<Ctx>({
-    close: (state?: unknown) => {
+    close: (given?: unknown) => {
+      // DRAWER-CLOSE-FIX (owner, 2026-12-07: "Close is not closing the drawer"): a click event handed in by a button is not a message for the
+      // screen; storing it in the history failed, so the drawer stayed open
+      const state = given && typeof given === "object" && ("nativeEvent" in given || given instanceof Event) ? undefined : given;
       const depth = depthOf(live.current.location);
       // a message for the screen (e.g. "application submitted") replaces the drawer's entry so the screen gets it
       if (state) void live.current.navigate(withoutDrawer(), { replace: true, preventScrollReset: true, state });
@@ -106,7 +109,7 @@ function DrawerHost({ area, target }: { area: DrawerArea; target: string }) {
   const kind = drawerKind(area, target);
   const [liveLocation] = useState(() => () => router.state.location);
   return (
-    <Drawer title={kind?.title(split(target).path) ?? "Record"} onClose={ctx.current.close} layer="z-[60]" testId="record-drawer"
+    <Drawer title={kind?.title(split(target).path) ?? "Record"} onClose={() => ctx.current.close()} layer="z-[60]" testId="record-drawer"
       actions={<a href={`${__BASE_PATH__.replace(/\/$/, "")}${target}`} target="_blank" rel="noreferrer" title="Open on its own page in a new tab"
         className="grid h-9 w-9 place-items-center rounded-lg text-foreground-600 hover:bg-background-100" data-testid="record-drawer-page">
         <i className="ri-external-link-line" aria-hidden="true" /><span className="sr-only">Open on its own page</span></a>}>

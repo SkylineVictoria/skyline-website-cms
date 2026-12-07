@@ -7,7 +7,7 @@ import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, PageHeader, SectionTabs } from "@/pages/admin/components/ui";
 import { EnrolmentDetail, type Row as EnrolmentRow } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
-import { listQualifications, type QualificationRow } from "@/lib/qualification";
+import { formatQualificationDate, listQualifications, qualificationLabel, qualificationTone, type QualificationRow } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentLoginCell from "@/pages/admin/components/StudentLoginCell";
 import StudentTimelinePanel from "@/pages/admin/components/StudentTimelinePanel";
@@ -29,6 +29,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import AxcelerateRefreshStudent from "@/components/axcelerate/AxcelerateRefreshStudent";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDocuments";
+import PortalDocumentsPage from "@/pages/agency/documents/page";
 import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
 import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
@@ -68,15 +69,18 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   // STUDENTS-ONE-LIST: Qualification first when the student is enrolled (or a link names an enrolment), else Profile & AVETMISS.
   const [params, setParams] = useSearchParams();
   // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
-  const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : params.get("enrolment") ? "qualification" : null);
+  // STUDENT-RECORD-PROFILE-FIRST (owner, 2026-12-07: "open Profile & applications, remove the crossed tabs (Qualification, aXcelerate) and land
+  // directly on Profile & applications"): the record opens on Profile & applications; a link that names ?tab=qualification / axcelerate still opens it.
+  // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value.
+  const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : "profile");
   const [quals, setQuals] = useState<QualificationRow[] | null>(null);
   const [enrolmentRows, setEnrolmentRows] = useState<EnrolmentRow[]>([]);
   useEffect(() => {
     let live = true;
     // ENROL-IN-BATCH (owner, 2026-12-03: "a student with no batch lands on Qualification"): the page always opens on Qualification, where
     // a student with no batch gets Enrol in batch.
-    void listQualifications({ studentId: id }).then((rows) => { if (live) { setQuals(rows); setTabState((t) => t ?? "qualification"); } },
-      () => { if (live) { setQuals([]); setTabState((t) => t ?? "qualification"); } });
+    void listQualifications({ studentId: id }).then((rows) => { if (live) { setQuals(rows); setTabState((t) => t ?? "profile"); } },
+      () => { if (live) { setQuals([]); setTabState((t) => t ?? "profile"); } });
     // the list row (intake, agent, USI, expected end) the Qualification card shows
     // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
     void supabase.rpc("enrolments_workspace").then(({ data }) => { if (live) setEnrolmentRows(((data ?? []) as EnrolmentRow[]).filter((r) => r.studentId === id)); });
@@ -167,7 +171,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
           className={`rounded-full border px-3 py-1 text-xs font-semibold ${q.id === enrolmentId ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700 hover:bg-background-100"}`}>
           {q.courseCode ?? "Course"} · {q.label}</button>)}
       </div> : null}
-      <SectionTabs tabs={STUDENT_TABS} active={tab ?? ""} onChange={setTab} />
+      {/* // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value. */}
+      <SectionTabs tabs={STUDENT_TABS.filter((t) => !["qualification", "axcelerate"].includes(t.id) || t.id === tab)} active={tab ?? ""} onChange={setTab} />
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
       {tab === "qualification" ? (enrolmentId ? <><StudentBatches key={`b-${enrolmentId}-${reload}`} enrolmentId={enrolmentId} studentName={student.name} onChanged={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /><EnrolmentDetail key={`${enrolmentId}-${reload}`} id={enrolmentId} row={enrolmentRow} compact onChanged={async () => { setStudyKey((k) => k + 1); }} /></>
         : <Card className="p-5" data-testid="student-qualifications">
@@ -184,7 +189,9 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
             <EnrolInBatch studentId={id} onProfile={() => setTab("profile")} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} />
           </div></>}
         </Card>)
-      : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <StudentImportedDocuments key={reload} studentId={id} /> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} />
+      : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <div key={reload} className="space-y-6">
+        {/* STUDENT-DOCUMENTS-TAB (owner, 2026-12-07): the documents the student submitted with their applications, then those from aXcelerate */}
+        <PortalDocumentsPage embedded studentId={id} /><StudentImportedDocuments studentId={id} /></div> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} />
       : tab === "progress" ? <>
         <StudentProgressPanel studentId={id} />
         {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}
@@ -212,6 +219,32 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
             <Row label="First recorded" value={formatDate(student.createdAt)} />
           </dl>
       </Card>
+      {/* QUALIFICATION-CARD (owner, 2026-12-07: "make the qualification a card view, like the applications"): the student's Qualifications on
+          Profile & applications; Open shows its units, calendar and office use; with none, Enrol in batch. */}
+      {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
+      <div className="mt-4" data-testid="student-qualification-card"><Card className="min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">
+          <h2 className="font-heading text-base font-semibold text-foreground-900">Qualifications <span className="font-normal text-foreground-500">{quals?.length ?? 0}</span></h2>
+          {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
+          {quals && !quals.some((q) => ["tentative", "active", "deferred", "suspended"].includes(q.status))
+            ? /* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */ <EnrolInBatch studentId={id} onProfile={() => setTab("profile")} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /> : null}
+        </div>
+        {quals === null ? <div className="p-4"><LoadingState variant="list" rows={2} label="Loading qualifications" /></div>
+          : /* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */ !quals.length ? <ListMessage icon="ri-graduation-cap-line" title="No qualification yet" text="Enrol the student in their course's batch to start their Qualification." />
+          : <ul className="divide-y divide-background-200">{quals.map((q) => <li key={q.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm"><b className="text-foreground-900">{q.courseCode ?? "Course"}</b> <span className="text-foreground-700">{q.courseName ?? ""}</span></p>
+              <p className="mt-0.5 text-xs text-foreground-600">{[q.intakeName, q.startDate ? `${formatQualificationDate(q.startDate)} – ${formatQualificationDate(q.endDate)}` : null,
+                q.coeNumber ? `CoE ${q.coeNumber}` : null, q.voeNumber ? `VoE ${q.voeNumber}` : null, q.applicationReference].filter(Boolean).join(" · ")}</p>
+            </div>
+            {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
+            <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${qualificationTone(q.status)}`}>{qualificationLabel(q.status)}</span>
+            {q.openTasks ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{q.openTasks} to do</span> : null}
+            {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
+            <button type="button" onClick={() => { pickEnrolment(q.id); setTab("qualification"); }} data-testid="student-qualification-open"
+              className="rounded-md border border-background-300 bg-background-50 px-2.5 py-1 text-xs font-semibold text-foreground-800 hover:bg-background-100">Open <i className="ri-arrow-right-line" aria-hidden="true" /></button>
+          </li>)}</ul>}
+      </Card></div>
       {/* PROFILE-APPLICATIONS-ONE-TAB (owner 2026-12-03): the student's applications under their details. An unfinished application
           is finished in Applications, not on the student page (STUDENT-ONLY-ADD). */}
       <div className="mt-4 scroll-mt-20" id="student-applications" data-testid="student-applications"><Card className="min-w-0">

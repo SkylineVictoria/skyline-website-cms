@@ -12,6 +12,14 @@ import { DeclarationTicks, SignPasswordFields, type SignPassword } from "@/pages
 import DrawSignature from "@/pages/agency/components/DrawSignature";
 import SwitchViewSignStatus from "@/components/assessment/SwitchViewSignStatus";
 import { inSwitchView } from "@/lib/viewAs";
+
+/** SUBMIT-ERROR-LINK: the form field a message of the application checks is about, or "" when it names none. */
+function errorField(message: string): string {
+  const t = message.toLowerCase();
+  const pairs: [RegExp, string][] = [[/prior qualification|prior education/, "prior_ed"], [/language spoken at home/, "language_home"],
+    [/disability type/, "disability"], [/australian state/, "au_state"], [/postcode/, "au_zip"]];
+  return pairs.find(([re]) => re.test(t))?.[1] ?? "";
+}
 import { qualificationDetail, qualificationTitle, submittedQualifications, type Qualification } from "@/pages/agency/lib/qualifications";
 
 /** APPLICATION-STUDENT-SIGNS: the student's ticked declarations ({ key: hash of the exact text shown }); complete when all ticked. */
@@ -219,8 +227,9 @@ export default function ApplicationReview({
       ) : canSubmit && studentSigns ? (
         <fieldset className="mt-4 space-y-2">
           <legend className="text-sm font-semibold text-foreground-900">Read and sign</legend>
-          <DeclarationTicks who="student" onChange={(declarations, complete) => onConsentChange({ declarations, complete })} />
-          <DrawSignature onChange={(signature) => onConsentChange({ signature })} />
+          {/* SIGN-KEEP (owner, 2026-12-07: "if you are moving, the checkboxes which are selected and the signature shouldn't be lost") */}
+          <DeclarationTicks who="student" initial={consent.declarations} onChange={(declarations, complete) => onConsentChange({ declarations, complete })} />
+          <DrawSignature initial={consent.signature} onChange={(signature) => onConsentChange({ signature })} />
           <SignPasswordFields applicationId={application.id} onChange={(password) => onConsentChange({ password })} />
           <p className="text-xs text-foreground-500">Your signature is recorded with the exact text above, the date and time, and this device. If you are under 18, a parent or guardian signs next.</p>
         </fieldset>
@@ -240,7 +249,16 @@ export default function ApplicationReview({
         </p>
       )}
 
-      {submitError ? <p className="mt-3 text-sm text-red-700" role="alert">{submitError}</p> : null}
+      {submitError ? (() => {
+        // SUBMIT-ERROR-LINK (owner, 2026-12-07: "Add the prior qualification should take you to that field"): a message of the database's
+        // application checks (avetmiss_wizard_rules) opens the step with its field.
+        const field = errorField(submitError);
+        const index = field ? sections.findIndex((s) => s.fields.some((f) => f.name === field)) : -1;
+        return index >= 0
+          ? <p className="mt-3 text-sm" role="alert"><button type="button" onClick={() => onJumpToField(index, field)} data-testid="submit-error-link"
+            className="font-medium text-red-700 underline hover:text-red-800">{submitError} <i className="ri-arrow-right-line" aria-hidden="true" /></button></p>
+          : <p className="mt-3 text-sm text-red-700" role="alert">{submitError}</p>;
+      })() : null}
     </ReviewSummary>
   );
 }

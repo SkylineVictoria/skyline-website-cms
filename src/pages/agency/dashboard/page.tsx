@@ -31,7 +31,9 @@ const CARDS: CardDef[] = [
   { key: "submitted", label: "", status: "submitted", icon: "ri-send-plane-line", tone: "bg-secondary-100 text-secondary-900" },
   { key: "offerAccepted", label: "", status: "offer_accepted", icon: "ri-checkbox-circle-line", tone: "bg-accent-100 text-accent-900" },
   { key: "actionRequired", label: "", status: "action_required", icon: "ri-alert-line", tone: "bg-primary-100 text-primary-800" },
-  { key: "enrolled", label: "", status: "enrolled", icon: "ri-graduation-cap-line", tone: "bg-accent-500 text-background-50" },
+  // AWAITING-INDUCTION (owner 2026-12-07): the card counts Awaiting induction (and older Enrolled) applications.
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  { key: "enrolled", label: "", status: "awaiting_induction", icon: "ri-graduation-cap-line", tone: "bg-accent-500 text-background-50" },
 ];
 
 function initialsOf(name: string): string {

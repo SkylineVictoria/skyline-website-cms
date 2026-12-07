@@ -84,7 +84,8 @@ export default function RegistrationWorkbenchPage() {
 
   const reg = open?.registration && open.registration.state !== "cancelled" ? open.registration : null;
   // Business Rules admissions.offer_accepted_or_later_states (the database checks the same statuses).
-  const acceptedStates = ruleList("admissions.offer_accepted_or_later_states", ["Offer accepted", "CoE issued", "Enrolled"]).map(statusKey);
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  const acceptedStates = ruleList("admissions.offer_accepted_or_later_states", ["Offer accepted", "CoE issued", "Awaiting induction", "Enrolled"]).map(statusKey);
   const accepted = acceptedStates.length ? acceptedStates : [...OFFER_ACCEPTED_OR_LATER];
   const checklist = open ? registrationChecklist({ applicationStatus: open.status, state: reg?.state, evidenceCount: detail?.evidence.length ?? reg?.evidenceCount ?? 0, coeNumber: reg?.coeNumber, acceptedStates: accepted }) : [];
   // Business Rules admissions.registration_verification_prerequisites: without "Registration lodged" a draft can be verified directly.

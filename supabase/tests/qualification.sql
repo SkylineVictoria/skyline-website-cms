@@ -7,6 +7,15 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
 select plan(105);
+-- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
+-- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
+create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
+  insert into public.application_usi(application_id, usi, status, environment)
+  select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
+   where s.id = new.student_id and nullif(btrim(s.details->>'usi_number'), '') is not null
+  on conflict (application_id) do nothing;
+  return null; end $fx$;
+create trigger zz_fx_usi_valid after insert on public.enrollment_applications for each row execute function pg_temp.fx_usi_valid();
 
 create function pg_temp.as_user(p uuid) returns void language plpgsql as $$
 begin perform set_config('role', 'authenticated', true); perform set_config('request.jwt.claim.sub', p::text, true); end $$;

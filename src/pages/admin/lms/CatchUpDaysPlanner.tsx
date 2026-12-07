@@ -8,6 +8,10 @@
 // it's exceeding"): for a CoE student, each week the student's own classes plus the catch-up go over lms.coe_weekly_study_hours (20) h is
 // listed; the Admin allows it as one of the student's 2 week exceptions (with a reason) or moves classes. The database checks it again.
 // rule-policy: technical catch-up-days 2026-12-04 owner (CATCH-UP-DAYS): catch-up classes booked one by one by the Admin; no configurable value.
+// CATCH-UP-PLAN-EASY (owner, 2026-12-07: "seems clutter, fix it so it's easy for the admin to insert hours"): three numbered steps; the class
+// form opens above the calendar (not below it, out of sight); one-click times and "Same room and trainer as the last class" fill the form only
+// when the Admin clicks them (nothing is filled in by itself); each unit shows its hours left with a bar.
+// rule-policy: technical catch-up-plan-easy 2026-12-07 owner (CATCH-UP-PLAN-EASY): layout and one-click times the Admin chooses; no configurable value.
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
@@ -29,6 +33,8 @@ const len = (a: { start: string; end: string }) => (toMin(a.end) - toMin(a.start
 const fmt = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const overlaps = (a: { start: string; end: string }, b: { start: string; end: string }) => toMin(a.start) < toMin(b.end) && toMin(b.start) < toMin(a.end);
 const control = "rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm";
+// rule-policy: technical catch-up-plan-easy 2026-12-07 owner (CATCH-UP-PLAN-EASY): one-click class times the Admin can pick (never applied by themselves); no configurable value.
+const QUICK = [["Morning", "09:00", "13:00"], ["Afternoon", "13:00", "17:00"], ["Evening", "17:00", "21:00"]] as const;
 
 export default function CatchUpDaysPlanner({ enrolmentId, studentId, coe, units, minStart, days, onChange, exceptions, onExceptions, onOverCap, disabled }: {
   enrolmentId: string; studentId: string; coe: boolean; units: PlannerUnit[]; minStart: string; days: CatchUpDay[]; onChange: (d: CatchUpDay[]) => void;
@@ -127,24 +133,61 @@ export default function CatchUpDaysPlanner({ enrolmentId, studentId, coe, units,
   const shift = (n: number) => { const d = new Date(`${month}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); setMonth(d.toISOString().slice(0, 7)); };
   const title = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
 
-  return <div className="grid gap-3 md:grid-cols-[220px_1fr]">
+  const unit = units.find((u) => u.unitId === unitId);
+  const last = days.length ? days[days.length - 1] : null;
+  const name = (list: { id: string; name: string }[], id: string) => list.find((x) => x.id === id)?.name ?? "";
+  const stepHead = (n: number, text: string, on: boolean) => <p className={`flex items-center gap-1.5 text-xs font-semibold ${on ? "text-primary-800" : "text-foreground-600"}`}>
+    <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${on ? "bg-primary-600 text-white" : "bg-background-200 text-foreground-700"}`}>{n}</span>{text}</p>;
+
+  return <div className="grid gap-3 md:grid-cols-[230px_1fr]">
     <div className="space-y-2" data-testid="catch-up-units">
-      <p className="text-xs font-semibold text-foreground-700">Missed units: pick one, then click a day</p>
+      {stepHead(1, "Pick the unit", !draft)}
       {units.map((u) => {
         const mine = sorted(days.filter((d) => d.unitId === u.unitId));
+        const done = booked(u.unitId);
+        const pct = u.missedHours > 0 ? Math.min(100, Math.round((done / u.missedHours) * 100)) : 0;
+        const leftH = Math.max(0, u.missedHours - done);
         return <div key={u.unitId} className={`rounded-lg border p-2 ${unitId === u.unitId ? "border-primary-500 bg-primary-50" : "border-background-200"}`}>
           <button type="button" disabled={disabled} onClick={() => setUnitId(u.unitId)} className="flex w-full items-start gap-2 text-left">
             <span className={`mt-1 h-3 w-3 flex-none rounded-full ${tone(u.unitId)}`} aria-hidden="true" />
-            <span className="min-w-0"><b className="block text-sm">{u.code}</b>{u.name ? <span className="block truncate text-xs text-foreground-600">{u.name}</span> : null}
-              <span className="block text-xs text-foreground-600">Missed {hrs(u.missedHours)} · booked {hrs(booked(u.unitId))}</span></span>
+            <span className="min-w-0 flex-1"><b className="block text-sm">{u.code}</b>{u.name ? <span className="block truncate text-xs text-foreground-600" title={u.name}>{u.name}</span> : null}</span>
           </button>
-          {mine.length ? <ul className="mt-1 flex flex-wrap gap-1">{mine.map((c) => <li key={c.date + c.start}>
-            <button type="button" disabled={disabled} onClick={() => remove(c)} title="Remove this class" className="rounded bg-background-100 px-1.5 py-0.5 text-[11px] hover:bg-red-100">
-              {fmt(c.date)} {c.start}–{c.end} <span aria-hidden="true">×</span></button></li>)}</ul> : null}
+          {/* // rule-policy: technical catch-up-plan-easy 2026-12-07 owner (CATCH-UP-PLAN-EASY): the missed hours shown for reference with what is booked; not enforced (CATCH-UP-DAYS); no configurable value. */}
+          <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-background-200" aria-hidden="true"><div className={`h-full ${tone(u.unitId)}`} style={{ width: `${pct}%` }} /></div>
+          <p className="mt-1 text-[11px] text-foreground-700"><b>{hrs(done)}</b> booked of {hrs(u.missedHours)} missed{leftH > 0 ? <> · <b>{hrs(leftH)}</b> left</> : <span className="font-semibold text-green-700"> · all booked</span>}</p>
+          {mine.length ? <ul className="mt-1 space-y-0.5">{mine.map((c) => <li key={c.date + c.start} className="flex items-center justify-between gap-1 rounded bg-white px-1.5 py-0.5 text-[11px]">
+            <span>{fmt(c.date)} · {c.start}–{c.end}</span>
+            <button type="button" disabled={disabled} onClick={() => remove(c)} title="Remove this class" aria-label={`Remove ${fmt(c.date)} ${c.start}`} className="rounded px-1 text-foreground-500 hover:bg-red-100 hover:text-red-700"><i className="ri-close-line" aria-hidden="true" /></button></li>)}</ul> : null}
         </div>;
       })}
     </div>
     <div className="min-w-0 space-y-2">
+      {draft ? <div className="space-y-2 rounded-lg border-2 border-primary-400 bg-primary-50 p-3" data-testid="catch-up-add">
+        {stepHead(3, `Set the time, room and trainer: ${code(unitId)} on ${fmt(draft.date)}`, true)}
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-foreground-600">Quick times:</span>
+          {QUICK.map(([label, s, e]) => <button key={label} type="button" onClick={() => setDraft({ ...draft, start: s, end: e })}
+            className={`rounded-full border px-2 py-0.5 font-semibold ${draft.start === s && draft.end === e ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:border-primary-400"}`}>{label} {s}–{e}</button>)}
+          {last ? <button type="button" onClick={() => setDraft({ ...draft, roomId: last.roomId, trainerId: last.trainerId })}
+            className="rounded-full border border-background-300 bg-white px-2 py-0.5 font-semibold text-foreground-800 hover:border-primary-400" title={`${name(rooms, last.roomId)} · ${name(staff, last.trainerId)}`}>
+            <i className="ri-repeat-line mr-0.5" aria-hidden="true" />Same room and trainer as the last class</button> : null}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-[110px_110px_1fr_1fr]">
+          <label className="text-xs">Start<input type="time" step={900} className={`${control} block w-full`} value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>
+          <label className="text-xs">End<input type="time" step={900} className={`${control} block w-full`} value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></label>
+          <label className="text-xs">Room<select className={`${control} block w-full`} value={draft.roomId} onChange={(e) => setDraft({ ...draft, roomId: e.target.value })}>
+            <option value="">Choose room</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
+          <label className="text-xs">Trainer<select className={`${control} block w-full`} value={draft.trainerId} onChange={(e) => setDraft({ ...draft, trainerId: e.target.value })}>
+            <option value="">Choose trainer</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700" onClick={add}>
+            Add {draft.start && draft.end && draft.end > draft.start ? hrs(len(draft)) : "class"}</button>
+          <button type="button" className="rounded-lg border border-background-300 bg-white px-3 py-1.5 text-sm" onClick={() => { setDraft(null); setWarn(""); }}>Cancel</button>
+          {(ownByDay.get(draft.date) ?? []).length ? <span className="text-xs text-foreground-600">Own classes that day: {(ownByDay.get(draft.date) ?? []).map((o) => `${o.start}–${o.end}`).join(", ")}</span> : null}
+        </div>
+        {warn ? <p role="alert" className="text-xs text-red-700">{warn}</p> : null}
+      </div> : stepHead(2, unit ? `Click a day for ${unit.code}` : "Pick a unit first", !!unit)}
       <div className="flex items-center justify-between gap-2">
         <button type="button" className={control} onClick={() => shift(-1)} aria-label="Previous month"><i className="ri-arrow-left-s-line" aria-hidden="true" /></button>
         <b className="text-sm">{title}</b>
@@ -158,15 +201,16 @@ export default function CatchUpDaysPlanner({ enrolmentId, studentId, coe, units,
           const mine = days.filter((c) => c.date === d);
           return <div key={d} role="button" tabIndex={closed ? -1 : 0} aria-disabled={closed}
             onClick={() => pick(d)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(d); } }}
-            className={`min-h-[72px] space-y-0.5 p-1 ${closed ? "cursor-not-allowed bg-background-100 text-foreground-400" : "cursor-pointer bg-white hover:bg-primary-50"} ${out ? "opacity-50" : ""} ${draft?.date === d ? "ring-2 ring-inset ring-primary-500" : ""}`}>
-            <div className="flex justify-between"><span className="font-semibold">{Number(d.slice(8))}</span>{onBreak(d) ? <span>Break</span> : null}</div>
+            className={`group min-h-[56px] space-y-0.5 p-1 ${closed ? "cursor-not-allowed bg-background-100 text-foreground-400" : "cursor-pointer bg-white hover:bg-primary-50"} ${out ? "opacity-40" : ""} ${draft?.date === d ? "ring-2 ring-inset ring-primary-500" : ""}`}>
+            <div className="flex justify-between"><span className="font-semibold">{Number(d.slice(8))}</span>{onBreak(d) ? <span>Break</span> : !closed && !mine.length ? <i className="ri-add-line text-foreground-300 group-hover:text-primary-600" aria-hidden="true" /> : null}</div>
             {(ownByDay.get(d) ?? []).map((o, i) => <div key={`o${i}`} className="truncate rounded bg-background-300 px-1 text-foreground-700" title="The student's own class">{o.start}–{o.end}</div>)}
             {mine.map((c) => <button key={c.start} type="button" disabled={disabled} title={`${code(c.unitId)} ${c.start}–${c.end}: click to remove`}
               onClick={(e) => { e.stopPropagation(); remove(c); }} className={`block w-full truncate rounded px-1 text-left text-white ${tone(c.unitId)}`}>{c.start}–{c.end} {code(c.unitId)}</button>)}
           </div>;
         })}
       </div>
-      <p className="text-[11px] text-foreground-500">Grey: the student&rsquo;s own classes. Coloured: catch-up classes (click to remove). Days before the return and term breaks are closed.</p>
+      <p className="flex flex-wrap gap-x-3 text-[11px] text-foreground-500"><span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-background-300" />the student&rsquo;s own classes</span>
+        <span><span className="mr-1 inline-block h-2 w-2 rounded-sm bg-sky-600" />catch-up (click to remove)</span><span>Grey days: before the return or a term break</span></p>
       {over.length ? <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm" data-testid="catch-up-over">
         <p className="font-semibold text-amber-900">Over {cap} h a week (CoE) · exceptions left for this student: {Math.max(left, 0)} of {ALLOWED}</p>
         {over.map((w) => {
@@ -184,21 +228,6 @@ export default function CatchUpDaysPlanner({ enrolmentId, studentId, coe, units,
               : <span className="text-red-700">No exceptions left: move classes out of this week.</span>}
           </div>;
         })}
-      </div> : null}
-      {draft ? <div className="space-y-2 rounded-lg border border-primary-300 bg-primary-50 p-2" data-testid="catch-up-add">
-        <p className="text-sm font-semibold">Add a {code(unitId)} class on {fmt(draft.date)}</p>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="text-xs">Start<input type="time" step={900} className={`${control} block`} value={draft.start} onChange={(e) => setDraft({ ...draft, start: e.target.value })} /></label>
-          <label className="text-xs">End<input type="time" step={900} className={`${control} block`} value={draft.end} onChange={(e) => setDraft({ ...draft, end: e.target.value })} /></label>
-          <label className="text-xs">Room<select className={`${control} block`} value={draft.roomId} onChange={(e) => setDraft({ ...draft, roomId: e.target.value })}>
-            <option value="">Choose room</option>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-          <label className="text-xs">Trainer<select className={`${control} block`} value={draft.trainerId} onChange={(e) => setDraft({ ...draft, trainerId: e.target.value })}>
-            <option value="">Choose trainer</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-          <button type="button" className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700" onClick={add}>Add class</button>
-          <button type="button" className="rounded-lg px-2 py-1.5 text-sm underline" onClick={() => { setDraft(null); setWarn(""); }}>Cancel</button>
-        </div>
-        {draft.start && draft.end && draft.end > draft.start ? <p className="text-xs text-foreground-600">{hrs(len(draft))}</p> : null}
-        {warn ? <p role="alert" className="text-xs text-red-700">{warn}</p> : null}
       </div> : null}
     </div>
   </div>;

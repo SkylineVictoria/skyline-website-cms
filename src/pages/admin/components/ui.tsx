@@ -415,9 +415,10 @@ export function Modal({
         className={`drawer-panel absolute inset-y-0 right-0 flex w-full ${width} flex-col border-l border-background-200 bg-background-50 shadow-xl`}>
         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
           <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
-          {closable ? <button type="button" onClick={onClose} aria-label="Close"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-foreground-500 hover:bg-background-100">
-            <i className="ri-close-line text-lg" aria-hidden="true" />
+          {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
+          {closable ? <button type="button" onClick={onClose} aria-label="Close" title="Close (Esc)"
+            className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100 cursor-pointer">
+            <i className="ri-close-line text-lg" aria-hidden="true" />Close
           </button> : null}
         </div>
         <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto px-5 py-4"}>{children}</div>

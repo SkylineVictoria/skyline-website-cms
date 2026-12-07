@@ -2,7 +2,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(1053);
+select plan(1054);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -312,8 +312,8 @@ select throws_ok($$select public.portal_set_application_status('43000000-0000-00
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select throws_ok($$select public.portal_set_application_status('43000000-0000-0000-0000-000000000030','submitted')$$,'42501',null,'offer_accepted cannot go back to submitted without the student''s signature (Set to Submitted, SUBMITTED-NEEDS-SIGNATURE)');
 select lives_ok($$select public.portal_set_application_status('43000000-0000-0000-0000-000000000030','coe_issued')$$,'offer_accepted -> coe_issued');
-select lives_ok($$select public.portal_set_application_status('43000000-0000-0000-0000-000000000030','enrolled')$$,'coe_issued -> enrolled');
-select throws_ok($$select public.portal_set_application_status('43000000-0000-0000-0000-000000000030','withdrawn')$$,'22023',null,'enrolled is terminal');
+select lives_ok($$select public.portal_set_application_status('43000000-0000-0000-0000-000000000030','awaiting_induction')$$,'coe_issued -> awaiting_induction (AWAITING-INDUCTION 20261207220000)');
+select throws_ok($$select public.portal_set_application_status('43000000-0000-0000-0000-000000000030','withdrawn')$$,'22023',null,'awaiting induction withdraws only with a reason');
 -- Staff mark an offer accepted (e.g. by email) with a note; a declaration mismatch needs a note to issue the letter.
 select lives_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-000000000036','template','Offer.pdf',pg_temp.loo())$$,'Send offer letter (template) to a student');
 select is(pg_temp.letter('43000000-0000-0000-0000-000000000036',$q$recipient_kind||'|'||recipient_email$q$),'student|direct.student@example.test','the letter goes to the student');
@@ -333,7 +333,7 @@ select is(pg_temp.q($q$select count(*) from public.admission_event_outbox where 
 select is((select status from public.enrollment_applications where id='43000000-0000-0000-0000-000000000035'),'action_required','a reminder keeps the status');
 select throws_ok($$select public.portal_application_reminder('43000000-0000-0000-0000-000000000036')$$,'22023',null,'no reminder outside Action required');
 reset role;
-select is(jsonb_array_length(public.application_status_workflow()->'statuses'),12,'the catalogue lists every status (Active since APP-ACTIVE-STATUS)');
+select is(jsonb_array_length(public.application_status_workflow()->'statuses'),13,'the catalogue lists every status (Active since APP-ACTIVE-STATUS, Awaiting induction since 20261207220000)');
 select is((select s->>'label' from jsonb_array_elements(public.application_status_workflow()->'statuses') s where s->>'value'='offer_issued'),'Offer letter issued','the new status label');
 select is((select string_agg(x->>'action', ',' order by (x->>'sort')::int) from jsonb_array_elements(public.application_status_workflow()->'actions') x where x->>'from'='submitted' and x->>'actor'='staff' and x->>'action' not like 'set_%'),'issue_offer,action_required,withdraw,reject','Submitted offers Issue offer letter, Action required, Withdraw, Reject (plus the Admin Set to moves)');
 select is((select count(*)::int from jsonb_array_elements_text(public.tenant_config_defaults('workflow')->'statuses') x where x='under_review'),0,'the default workflow does not list the legacy status');
@@ -483,7 +483,7 @@ set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000030';
 select ok(not ('Admin' = any(public.application_caller_roles())) and 'agent' = any(public.application_caller_roles()),'an agent''s role is agent');
 select throws_ok($$select public.change_application_status('43000000-0000-0000-0000-0000000000e3','reject',jsonb_build_object('reason_id',(select id from public.status_reasons where status='rejected' and label='Course or intake full')))$$,'42501',null,'an agent''s role is not allowed to reject');
 select throws_ok($$insert into public.status_reasons(status,label) values ('rejected','Agent reason')$$,'42501',null,'an agent cannot add a reason');
-select is((select count(*)::int from (select 1 from public.application_statuses) x),12,'an agent reads the statuses (12 with Active)');
+select is((select count(*)::int from (select 1 from public.application_statuses) x),13,'an agent reads the statuses (13 with Active and Awaiting induction)');
 update public.application_statuses set label='Hacked' where value='draft';
 select is(public.portal_status_label('draft'),'Draft','an agent''s update changes nothing');
 select is((select count(*)::int from public.status_config_audit),0,'an agent cannot read the audit');
@@ -711,7 +711,8 @@ set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select lives_ok($$select public.portal_coe_voe_issue('43000000-0000-0000-0000-000000000060','Approved by the registrar')$$,'Approve and issue');
 reset role;
-select is((select status from public.enrollment_applications where id='43000000-0000-0000-0000-000000000060'),'coe_issued','the application moved to coe_issued');
+select is((select status from public.enrollment_applications where id='43000000-0000-0000-0000-000000000060'),'awaiting_induction','the application moved to coe_issued and on to awaiting_induction');
+select is((select string_agg(new_status, '>' order by created_at) from public.enrollment_application_status_history where application_id='43000000-0000-0000-0000-000000000060' and new_status in ('coe_issued','awaiting_induction')),'coe_issued>awaiting_induction','the issue records CoE / VoE issued, then Awaiting induction');
 select is(pg_temp.q($q$select count(*) from public.admission_event_outbox where application_id='43000000-0000-0000-0000-000000000060' and event='coe_voe_issued'$q$)::int,1,'exactly one coe_voe_issued event was produced');
 select is((select string_agg(recipient_email||':'||state,',' order by recipient_email) from public.notification_deliveries where application_id='43000000-0000-0000-0000-000000000060'),'status-agent@example.test:pending,student3@example.test:pending','the agent and the student are the recipients');
 select ok((select issued_at is not null and issued_by is not null from public.enrollment_coe_documents where application_id='43000000-0000-0000-0000-000000000060' and superseded_at is null),'the document is marked issued');

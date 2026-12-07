@@ -225,7 +225,8 @@ function addToBucket(bucket: StatBucket, status: ApplicationStatus): void {
   else if (status === "submitted") bucket.submitted += 1;
   else if (status === "offer_accepted") bucket.offerAccepted += 1;
   else if (status === "action_required") bucket.actionRequired += 1;
-  else if (status === "enrolled") bucket.enrolled += 1;
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  else if (status === "awaiting_induction" || status === "enrolled") bucket.enrolled += 1;
 }
 
 /** Totals + agency-wise and agent-wise breakdowns for a set of applications. */
@@ -251,7 +252,8 @@ export function summarizeApplications(rows: ApplicationListRow[]): DashboardStat
     else if (row.status === "submitted") stats.submitted += 1;
     else if (row.status === "offer_accepted") stats.offerAccepted += 1;
     else if (row.status === "action_required") stats.actionRequired += 1;
-    else if (row.status === "enrolled") stats.enrolled += 1;
+    // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+    else if (row.status === "awaiting_induction" || row.status === "enrolled") stats.enrolled += 1;
 
     if (row.agencyId) {
       const bucket = agencies.get(row.agencyId) ?? emptyBucket(row.agencyId, row.agencyName || "Agency");
@@ -961,10 +963,37 @@ export const changeApplicationStatus = (applicationId: string, action: string, p
   rpcOrThrow<{ status: string; label: string; from?: string; undoable?: boolean }>("change_application_status", { p_application: applicationId, p_action: action, p_payload: payload });
 /** Undo (the toast, 15 seconds) of the caller's last change with a reason. */
 export const revertApplicationStatus = (applicationId: string) => rpcOrThrow<{ status: string; label: string }>("revert_application_status", { p_application: applicationId });
-/** Issue CoE / VoE in one step: the document (PDF, base64), its number and issue date, a note; the status moves to CoE / VoE issued. */
+/**
+ * Issue CoE / VoE in one step: the document (PDF, base64), its number and issue date, a note. The status moves to CoE / VoE issued and
+ * on to Awaiting induction (the Qualification is created); with no verified registration the issue records and verifies it
+ * (20261207220000).
+ */
 export const issueCoeVoe = (input: { applicationId: string; kind: "coe" | "voe"; number: string; issueDate: string; fileName: string; contentBase64: string; note: string; notify: boolean }) =>
-  rpcOrThrow<{ documentId: string; status?: string; label?: string }>("issue_coe_voe", { p_application: input.applicationId, p_kind: input.kind, p_number: input.number, p_issue_date: input.issueDate,
+  // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
+  rpcOrThrow<{ documentId: string; status?: string; label?: string; registrationRecorded?: boolean }>("issue_coe_voe", { p_application: input.applicationId, p_kind: input.kind, p_number: input.number, p_issue_date: input.issueDate,
     p_file_name: input.fileName, p_content: input.contentBase64, p_note: input.note, p_notify: input.notify });
+/** What Issue CoE / VoE still needs, before it is pressed (issue_coe_voe_check): each item with ok and why. */
+export interface CoeIssueCheck {
+  ready: boolean;
+  /** link "usi": the item is fixed on the application's USI panel (a verified USI); otherwise on the application. */
+  items: { key: string; ok: boolean; label: string; detail: string; link?: string }[];
+  registration: { id?: string; state: string; coeNumber?: string | null };
+  /** Set while no registration is verified: the number becomes the registration's CoE number and must match it. */
+  numberPattern: string | null;
+  registrationNote: string;
+  /** COE-DOMESTIC-GUARD: an Australian / NZ citizen or permanent resident gets a VoE only (residencyNote says which). */
+  domestic?: boolean;
+  residencyNote?: string | null;
+}
+export const issueCoeVoeCheck = (applicationId: string) => rpcOrThrow<CoeIssueCheck>("issue_coe_voe_check", { p_application: applicationId });
+/** What Record induction returns: the application's new status and each Qualification it started (or left to start on its start date). */
+export interface InductionResult { status: string; label: string; qualifications: { id: string; status: string; startsOn: string | null }[] }
+/**
+ * Record induction (AWAITING-INDUCTION, owner 2026-12-07): the induction date (not in the future) and an optional note. The Qualification
+ * starts on the later of the induction date and its start date and the application becomes Active (application_record_induction).
+ */
+export const recordInduction = (input: { applicationId: string; inductedOn: string; note: string }) =>
+  rpcOrThrow<InductionResult>("application_record_induction", { p_application: input.applicationId, p_inducted_on: input.inductedOn, p_note: input.note });
 
 /* --------------------------------------------------------------- Agents */
 

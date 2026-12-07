@@ -23,7 +23,8 @@ export const FEE_TYPES: Array<{ value: FeeType; label: string }> = [
   { value: "tuition", label: "Tuition" }, { value: "enrolment", label: "Enrolment" }, { value: "materials", label: "Materials" }, { value: "oshc", label: "OSHC" }, { value: "other", label: "Other" },
 ];
 export const PAYMENT_SOURCES: Array<{ value: PaymentSource; label: string }> = [{ value: "stripe", label: "Stripe" }, { value: "xero", label: "Xero" }, { value: "manual", label: "Manual" }, { value: "axcelerate", label: "aXcelerate" }];
-export const feeTypeLabel = (v?: string | null) => FEE_TYPES.find((f) => f.value === v)?.label ?? "";
+// PAYMENT-PLANS: a late payment fee line is added by the payment plan run, never in the invoice editor.
+export const feeTypeLabel = (v?: string | null) => v === "late_fee" ? "Late payment fee" : FEE_TYPES.find((f) => f.value === v)?.label ?? "";
 export const sourceLabel = (v?: string | null) => PAYMENT_SOURCES.find((f) => f.value === v)?.label ?? (v ?? "");
 export interface FinanceSummary { collectedCents: number; refundedCents: number; paid: number; pending: number; failed: number; refunded: number; total: number }
 export interface FinanceFilters { from?: string; to?: string; status?: string; courseId?: string; agencyId?: string; q?: string; feeType?: FeeType | "none"; source?: PaymentSource; sort?: "date" | "amount" | "student" | "status"; dir?: "asc" | "desc"; page?: number; pageSize?: number }

@@ -33,7 +33,8 @@ export function Drawer({ open, title, onClose, children, footer, width = "max-w-
       <div className={`drawer-in relative flex h-full w-full ${width} flex-col bg-background-50 shadow-xl`}>
         <div className="flex items-center justify-between border-b border-background-200 px-5 py-4">
           <h2 className="font-heading text-lg font-semibold text-foreground-950">{title}</h2>
-          <button type="button" onClick={onClose} className="rounded-md p-1 text-foreground-500 hover:bg-background-100" aria-label="Close"><i className="ri-close-line text-xl" aria-hidden="true" /></button>
+          {/* DRAWER-CLOSE-BUTTON (owner, 2026-12-07: "check all drawers and insert a cancel button"): a plain Close button on the right */}
+          <button type="button" onClick={onClose} className="inline-flex h-9 items-center gap-1 rounded-lg border border-background-300 bg-white px-2.5 text-sm font-semibold text-foreground-700 hover:bg-background-100" aria-label="Close" title="Close (Esc)"><i className="ri-close-line text-lg" aria-hidden="true" />Close</button>
         </div>
         <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">{children}</div>
         {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-background-200 px-5 py-3">{footer}</div> : null}

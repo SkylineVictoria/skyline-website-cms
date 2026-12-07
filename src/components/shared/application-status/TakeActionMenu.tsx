@@ -3,27 +3,18 @@ import { createPortal } from "react-dom";
 import { ConfirmDialog } from "./ActionDrawer";
 import OfferLetterDrawer, { type OfferApplication } from "./OfferLetterDrawer";
 import { FinalBadge, StatusConfigError } from "./StatusBadge";
-import { CoeVoeDrawer, EnrolDialog, ReasonDialog, type StatusResult } from "./StatusDialogs";
+import { CoeVoeDrawer, EnrolDialog, ReasonDialog, RecordInductionDrawer, type StatusResult } from "./StatusDialogs";
 import EnrolMailboxDialog from "./EnrolMailboxDialog";
 import ActivateInIntakeDialog from "./ActivateInIntakeDialog";
 import { FORM_LABEL } from "@/components/shared/application-form/Field";
 import type { ToastAction } from "@/components/shared/application-form/useToast";
-import { getAllowedActions, statusInfo, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
+import { dialogMovesFrom, getAllowedActions, isDialogAction, moveKey, staffMayPick, statusInfo, statusMoves, useApplicationStatuses, type StatusAction } from "@/lib/applicationStatuses";
 import { changeApplicationStatus, revertApplicationStatus } from "@/pages/agency/lib/portalApplications";
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { prepareOfferResend } from "@/lib/offerSigningLayout";
 
 type Variant = "menu" | "row";
-/** The statuses before CoE / VoE issued: "Mark as enrolled" shows there, disabled. */
-const BEFORE_COE = ["draft", "submitted", "under_review", "action_required", "offer_issued", "offer_accepted"];
-const enrolLaterItem = (action: StatusAction) => (
-  <div key="enrol-later" role="menuitem" aria-disabled="true" title="Issue the CoE/VoE first" data-testid="enrol-disabled" data-action={action.action}
-    className="flex w-full cursor-not-allowed items-start gap-2 px-3 py-2 text-left text-sm text-foreground-400">
-    <i className={`${action.icon || "ri-graduation-cap-line"} text-base leading-none`} aria-hidden="true" />
-    <span>{action.label}<span className="block text-xs">Issue the CoE/VoE first</span></span>
-  </div>
-);
 
 /**
  * The staff actions of one application, from the database's transitions for the current status and the user's role
@@ -62,16 +53,20 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   const menuRef = useRef<HTMLDivElement>(null);
   // QUALIFICATION (owner 2026-11-27): an application becomes Active by itself when its Qualification moves to In Progress, so no
   // action moves it to Active by hand (the database refuses it too: application_active_guard).
-  const actions = getAllowedActions(workflow, application.status).filter((a) => a.to !== "active");
+  // AWAITING-INDUCTION (owner 2026-12-07): the one way to Active from Awaiting induction is Record induction (dialogMovesFrom), offered
+  // first. STATUS-DIALOGS: Offer accepted is never a staff choice (the student or agent accepts the offer).
+  // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): Offer accepted is set only by the student or agent accepting the offer, never picked by staff; status keys only, no configurable value.
+  const actions = [...dialogMovesFrom(workflow, application.status),
+    ...getAllowedActions(workflow, application.status).filter((a) => a.to !== "active" && a.kind !== "induction" && staffMayPick(a.to))];
   const primary = variant === "row" ? actions.find((a) => a.primary) : undefined;
-  // "Set to <status>" moves (20261123151517, Admins): any status by hand, listed apart under "Change status to".
+  // "Set to <status>" moves (20261123151517, Admins): any status by hand, listed apart under "Change status to". STATUS-DIALOGS
+  // (owner 2026-12-07): the statuses with a dialog are listed there too and open it (statusMoves, the one shared mapping).
+  // "Mark as enrolled" is retired: Issue CoE / VoE moves the application on to Awaiting induction itself.
   const isManual = (a: StatusAction) => a.action.startsWith("set_");
   const listed = (primary ? actions.filter((a) => a !== primary) : actions).filter((a) => !isManual(a));
-  const manual = actions.filter(isManual).filter((a) => a !== primary);
-  // "Mark as enrolled" before CoE / VoE issued (owner 2026-11-21): shown disabled with the reason, for whoever may enrol (the database
-  // refuses it too: application_enrolled_guard).
-  const enrolAction = getAllowedActions(workflow, "coe_issued").find((a) => a.kind === "enrol");
-  const enrolLater = enrolAction && BEFORE_COE.includes(application.status) ? enrolAction : null;
+  // Only for those who may move statuses by hand (Admins): others keep the dialog actions above, without a second entry.
+  // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value.
+  const manual = actions.some(isManual) ? statusMoves(workflow, application.status).filter((a) => a.to !== "active" || a.kind === "induction") : [];
   const [mailbox, setMailbox] = useState(false);
   const dialogApp = { id: application.id, reference: application.reference, studentName: application.studentName };
 
@@ -175,14 +170,12 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   // The options, the same in the sheet (phones) and the dropdown.
   const menuBody = (
     <>
-          {listed.map((action, index) => <span key={action.action}>
-            {enrolLater && action.tone === "danger" && (index === 0 || listed[index - 1].tone !== "danger") ? enrolLaterItem(enrolLater) : null}
-            {item(action, index, listed)}</span>)}
-          {enrolLater && !listed.some((a) => a.tone === "danger") ? enrolLaterItem(enrolLater) : null}
+          {listed.map((action, index) => <span key={action.action}>{item(action, index, listed)}</span>)}
           {manual.length ? <div className={listed.length ? "mt-1 border-t border-background-200 pt-1" : ""} data-testid="change-status">
             <p className="px-3 pb-0.5 pt-1 text-2xs font-semibold uppercase tracking-wide text-foreground-500">Change status to</p>
             <div>{manual.map((action) => (
-              <button key={action.action} type="button" role="menuitem" onClick={() => choose(action)} data-action={action.action}
+              <button key={moveKey(action)} type="button" role="menuitem" onClick={() => choose(action)} data-action={action.action} data-to={action.to ?? ""}
+                title={isDialogAction(action) ? `Opens ${action.label}` : undefined}
                 className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-sm text-foreground-800 transition-colors hover:bg-background-100 focus:bg-background-100 focus:outline-none">
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: action.to ? statusInfo(workflow, action.to).color ?? "#64748b" : "#64748b" }} aria-hidden="true" />
                 {action.to ? statusInfo(workflow, action.to).label : action.label.replace(/^Set to /, "")}
@@ -248,13 +241,15 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
           onSent={() => { const to = active.to; setActive(null); if (to) onStatus?.(to); onResult?.("Offer letter sent.", true); onDone?.(); }} />
       ) : null}
       {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
-      {active?.kind === "coe" ? <CoeVoeDrawer application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); if (result.status === "enrolled") setMailbox(true); }} /> : null}
+      {active?.kind === "coe" ? <CoeVoeDrawer application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); if (result.status === "awaiting_induction" || result.status === "enrolled") setMailbox(true); }} /> : null}
+      {active?.kind === "induction" ? <RecordInductionDrawer application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
       {active && active.kind === "status" && active.requiresReason ? <ReasonDialog application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
       {isEnrol(active) && active ? <EnrolDialog application={dialogApp} action={active} onClose={close} onDone={(result) => { changed(result); setMailbox(true); }} /> : null}
       {mailbox ? <EnrolMailboxDialog applicationId={application.id} studentId={application.studentId} studentName={application.studentName} reference={application.reference}
         onClose={() => setMailbox(false)} /> : null}
       {isActivate(active) && active ? <ActivateInIntakeDialog application={dialogApp} action={active} onClose={close} onDone={changed} /> : null}
-      {active && !["offer_letter", "coe"].includes(active.kind) && !(active.kind === "status" && active.requiresReason) && !isEnrol(active) && !isActivate(active) ? (
+      {/* // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): statuses with a dialog open it; status keys and wording only, no configurable value. */}
+      {active && !isDialogAction(active) && !(active.kind === "status" && active.requiresReason) && !isEnrol(active) && !isActivate(active) ? (
         <ConfirmDialog title={`${active.label}?`} confirmLabel={active.label} tone={active.tone === "danger" ? "danger" : "primary"} busy={busy} onClose={close} onConfirm={() => void runSimple()}
           body={active.kind === "resend_offer" ? "The same offer letter is emailed again, with a new link for the student to review and sign it. Earlier links stop working." : active.kind === "reminder" ? "The student or agent is emailed what this application still needs."
             : active.to ? `${application.studentName || "The application"} moves to ${statusInfo(workflow, active.to).label}.` : undefined}>

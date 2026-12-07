@@ -1,12 +1,21 @@
-import { useRef, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import { SIGNATURE_H, SIGNATURE_W } from "@/components/signing/signatureImage";
 
 /* The signature pad and picture converter of the signing page (/sign), shared with the CMS: an administrator draws the signature
  * printed on an agent agreement (2026-11-17). The PNG is 600 x 200, base64 without the data: prefix, the one format the server accepts. */
 /** A pad to draw a signature with a finger, a pen or the mouse. Reports the PNG after every stroke, or null when it is empty. */
-export default function SignaturePad({ onChange }: { onChange: (png: string | null) => void }) {
+export default function SignaturePad({ onChange, initial }: { onChange: (png: string | null) => void;
+  /** SIGN-KEEP (owner, 2026-12-07): a signature already drawn (PNG base64, or a data: URL), shown again when the pad comes back. */
+  initial?: string | null }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
+  useEffect(() => {
+    if (!initial || !canvas.current) return;
+    const img = new Image();
+    img.onload = () => { const c = canvas.current?.getContext("2d"); if (c && canvas.current) c.drawImage(img, 0, 0, canvas.current.width, canvas.current.height); };
+    img.src = initial.startsWith("data:") ? initial : `data:image/png;base64,${initial}`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- drawn once, when the pad appears
+  }, []);
   const point = (event: ReactPointerEvent<HTMLCanvasElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: (event.clientX - box.left) * SIGNATURE_W / box.width, y: (event.clientY - box.top) * SIGNATURE_H / box.height };

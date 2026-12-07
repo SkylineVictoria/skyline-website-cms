@@ -6,12 +6,14 @@ import type { FeeType } from "@/pages/admin/lib/finance";
  * aXcelerate are read only in Skyline (the import keeps them equal to aXcelerate).
  */
 export type InvoiceStatus = "paid" | "part_paid" | "unpaid" | "overdue" | "void";
-export interface InvoiceItem { description: string; feeType: FeeType; quantity: number; unitCents: number | null; totalCents: number; gstCents: number }
+export interface InvoiceItem { description: string; feeType: FeeType; quantity: number; unitCents: number | null; totalCents: number; gstCents: number; waived?: boolean }
 export interface InvoicePayment { id: string; paidAt: string | null; amountCents: number; refundedCents: number | null; description: string; reference: string | null; source: string }
 export interface Invoice {
   id: string; studentId: string; studentName: string; studentNumber: string | null; courseId: string | null; courseCode: string | null; courseTitle: string | null;
   number: string | null; date: string | null; dueDate: string | null; totalCents: number; paidCents: number; creditedCents: number; balanceCents: number;
   source: "axcelerate" | "manual"; description: string | null; status: InvoiceStatus; items: InvoiceItem[]; payments: InvoicePayment[];
+  /** PAYMENT-PLANS: set when the invoice belongs to a payment plan (changed on Finance › Payment plans, not in the editor). */
+  planInstalmentId?: string | null;
 }
 export interface InvoiceTotals { totalCents: number; paidCents: number; balanceCents: number; overdueCents: number }
 export interface InvoiceFilters { q?: string; status?: InvoiceStatus; courseId?: string; from?: string; to?: string; page?: number; pageSize?: number }

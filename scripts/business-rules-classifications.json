@@ -3493,5 +3493,19 @@
       "3fbe6f9667173dcbb6141345c3e1d11c7597eb4a595306c2105e132175442c5f",
       "8b9acc0b1d29b0b1b014808e383543b526e1476c81e6496c64df7caf9e812e43"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "birth-country-academic-bulk-clean",
+    "reason": "BIRTH-COUNTRY-FROM-PLACE + ACADEMIC-REQUIRED + BULK-UPLOAD-CLEAN (owner 2026-12-08): a fixed place-name list naming the country of birth; academic results follow admissions.application_required_documents again (testing exception removed); the Documents step layout. No configurable value.",
+    "fingerprints": [
+      "0dec665e4faa20b716f443f2cfb5429f5bc9f753e82927b86f2fb3f60150225e",
+      "0b08173021540d800f5f02aa766963c1cd3ec9564e6c5073f4f8cca2823d85ac",
+      "34060ce0c7190da506f6f2b8eb1a3256822d713e801c0b5de89cb4f13d3b9ed7",
+      "8a0e2b353351b1d50af7b1821d8c85ffa3118f46e4b6d12e26dbbb21608f4a69",
+      "c6847c5cbc95e7310f0095e7adf38cf3b676b2499e8dd0dcd7f1e315486e2afb",
+      "b564a86493af3ebc6f7aacfe0ffbc52588dddd5f33061b3c022a301a9fb77051",
+      "a1603eba833504ea319ba22a2c07f7d2e467fa1c936d7637594bda9844bafc03"
+    ]
   }
 ]

@@ -15,6 +15,7 @@ import { autoWeek, toMin, useWeekAvailability, type Reserved, type WeekRow } fro
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
 import UnitSchedulePanel from "@/pages/admin/lms/UnitSchedulePanel";
+import { useCourseOnly } from "@/pages/admin/lib/courseLocations";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
 type Break = { label: string; startDate: string; endDate: string };
@@ -92,11 +93,13 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
     setCapMsg("");
     onChange(next);
   };
-  const fill = () => { onChange(autoWeek(av, chk.target)); };
+  // COURSE-ROOMS-ONLY: Fill with AI uses only the course's chosen rooms and trainers.
+  const own = useCourseOnly(av, { courseId });
+  const fill = () => { onChange(autoWeek(own, chk.target)); };
   const leftMin = Math.max(0, Math.round((chk.target - chk.h) * 60));
   const fullNote = leftMin <= 0 ? `This week already has its ${fmtH(chk.target)} h. Shorten or remove a session to add another.` : "";
   const [picking, setPicking] = useState(false);
-  useEffect(() => { if (fillNow && av.loaded) { onChange(autoWeek(av, chk.target)); onFilled(); } },
+  useEffect(() => { if (fillNow && av.loaded) { onChange(autoWeek(own, chk.target)); onFilled(); } },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when this card's turn in "Fill all four" comes and Bookings are read
     [fillNow, av.loaded]);
   return <section className="rounded-xl border border-background-200 bg-white" data-testid={`week-card-${cal}`}>

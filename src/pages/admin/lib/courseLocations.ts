@@ -2,9 +2,9 @@
 // Read and written only through the database (course_locations_* / course_room_candidates, Admin / RTO Manager); the nightly history
 // refresh fills "suggested" rows and never changes confirmed, removed or main.
 // rule-policy: technical course-locations 2026-12-08 owner (COURSE-LOCATIONS): display and calls of the course location RPCs; no configurable value.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { resolveCourse, type CourseRef, type CtSource, type CtStatus } from "@/pages/admin/lib/courseTrainers";
+import { resolveCourse, useCourseTrainers, type CourseRef, type CtSource, type CtStatus } from "@/pages/admin/lib/courseTrainers";
 
 export type UseFor = "theory" | "practical";
 export interface CourseLocation { locationId: string; name: string; kind: UseFor | null; active: boolean; rooms: number; status: CtStatus; isMain: boolean; classesHeld: number; lastUsed: string | null; source: CtSource }
@@ -71,4 +71,23 @@ export function orderRooms<T extends { id: string; locationId?: string | null; k
   }
   mine.sort((a, b) => a.tier - b.tier);
   return { mine, kind, others };
+}
+
+// COURSE-ROOMS-ONLY / COURSE-ONLY-PICKS (owner 2026-12-08): the rooms and trainers chosen in Course setup: the confirmed ones, else the
+// suggested ones; null when the course has none (everyone then).
+// rule-policy: technical course-rooms-only 2026-12-08 owner (COURSE-ROOMS-ONLY): which rooms and trainers are offered; no configurable value.
+function chosenIds<T>(links: T[], id: (x: T) => string, state: (x: T) => string): Set<string> | null {
+  const sure = links.filter((x) => state(x) === "confirmed"), kept = links.filter((x) => state(x) !== "removed");
+  const use = sure.length ? sure : kept;
+  return use.length ? new Set(use.map(id)) : null;
+}
+/** The availability with only the course's chosen theory rooms and trainers (for Pick the week and Fill with AI). */
+export function useCourseOnly<A extends { rooms: { id: string; locationId: string | null }[]; staff: { id: string }[] }>(av: A, ref: CourseRef | undefined): A {
+  const trainers = useCourseTrainers(ref);
+  const locs = useCourseLocations(ref);
+  return useMemo(() => {
+    const t = chosenIds(trainers, (x) => x.staffId, (x) => x.status);
+    const l = chosenIds(locs?.theory ?? [], (x) => x.locationId, (x) => x.status);
+    return { ...av, rooms: l ? av.rooms.filter((r) => !!r.locationId && l.has(r.locationId)) : av.rooms, staff: t ? av.staff.filter((x) => t.has(x.id)) : av.staff };
+  }, [av, trainers, locs]);
 }

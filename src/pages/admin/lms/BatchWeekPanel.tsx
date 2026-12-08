@@ -8,6 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { LOAD_HOURS } from "@/pages/admin/lib/rto";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
+import BatchResourcesNote from "@/pages/admin/lms/BatchResourcesNote";
 import { Modal } from "@/pages/admin/components/ui";
 import { toMin, useWeekAvailability, weekHours, weekProblems, WEEK_DAYS, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
@@ -86,6 +87,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
   // rule-policy: technical coe-week-cap 2026-12-04 owner (COE-WEEK-CAP): a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database.
   const over = data.calendar === "coe" && target != null && total > target + 0.001;
   return <div className="space-y-3">
+    <BatchResourcesNote batchId={batchId} onFixed={() => { void load(); void onSaved?.(); }} />
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2 text-sm">
       {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the week's hours, shown only; the server checks what the master needs. */}
       {!perUnit ? <span className={over ? "font-semibold text-red-700" : total === target ? "font-semibold text-green-800" : "font-semibold text-foreground-900"}>{total} h a week{target ? ` (${data.calendar === "coe" ? `CoE ${target} h at most` : `VoE ${target} h`})` : ""}{over ? ` · ${total - target} h too many: take classes off before saving` : ""}</span>

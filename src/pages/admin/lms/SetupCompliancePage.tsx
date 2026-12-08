@@ -1,10 +1,11 @@
 import LoadingState from "@/components/ui/LoadingState";
+import { resourcesConfirmedText, type ResourcesConfirmed } from "@/pages/admin/lib/courseTrainers";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 interface Setting { key: string; label: string; area: string; value_type: "integer" | "number" | "boolean" | "text"; value: unknown; unit: string | null; help: string | null; needs_verification: boolean; verified_at: string | null; updated_at: string }
-interface AuditRow { id: number; at: string; action: string; entity: string; entity_id: string | null; reason: string | null }
+interface AuditRow { id: number; at: string; action: string; entity: string; entity_id: string | null; reason: string | null; after?: ResourcesConfirmed | null }
 const input = "rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const when = (s: string) => new Date(s).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
@@ -22,7 +23,7 @@ export default function SetupCompliancePage() {
   const load = useCallback(async () => {
     const [s, a] = await Promise.all([
       supabase.from("compliance_settings").select("key, label, area, value_type, value, unit, help, needs_verification, verified_at, updated_at").order("area").order("key"),
-      supabase.from("lms_audit_log").select("id, at, action, entity, entity_id, reason").order("at", { ascending: false }).limit(15),
+      supabase.from("lms_audit_log").select("id, at, action, entity, entity_id, reason, after").order("at", { ascending: false }).limit(15),
     ]);
     if (s.error) { setError(/compliance_settings/.test(s.error.message) ? "Compliance settings need a database update that is not applied yet." : s.error.message); return; }
     setRows((s.data ?? []) as Setting[]); setAudit((a.data ?? []) as AuditRow[]); setLoaded(true);
@@ -75,7 +76,7 @@ export default function SetupCompliancePage() {
       <section className="rounded-xl border border-background-200 bg-background-50">
         <h2 className="border-b border-background-200 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-foreground-500">Recent changes (audit log, cannot be edited)</h2>
         <ul className="text-sm">{audit.map((a) => <li key={a.id} className="flex flex-wrap justify-between gap-2 border-b border-background-100 px-4 py-2 last:border-b-0">
-          <span>{a.action.replace(/_/g, " ")} · {a.entity.replace(/_/g, " ")} {a.entity_id ? <span className="text-foreground-500">{a.entity_id}</span> : null}{a.reason ? <span className="text-foreground-500"> · {a.reason}</span> : null}</span>
+          <span>{a.action === "batch_resources_confirmed" && a.after ? resourcesConfirmedText(a.after) : a.action.replace(/_/g, " ")} · {a.entity.replace(/_/g, " ")} {a.entity_id ? <span className="text-foreground-500">{a.entity_id}</span> : null}{a.reason ? <span className="text-foreground-500"> · {a.reason}</span> : null}</span>
           <span className="text-xs text-foreground-500">{when(a.at)}</span></li>)}
           {!audit.length ? <li className="px-4 py-3 text-foreground-500">No changes recorded yet.</li> : null}</ul>
       </section>

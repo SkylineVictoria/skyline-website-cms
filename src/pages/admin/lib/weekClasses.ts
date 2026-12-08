@@ -36,10 +36,11 @@ export type WeekAvailability = ReturnType<typeof useWeekAvailability>;
 /** Rooms, trainers and what is free for the week's classes between `from` and `to` (yyyy-mm-dd). */
 /** `own`: the batch's own booked week while it is being changed (BATCH-WEEK-EDIT): its own classes do not count as busy. */
 export function useWeekAvailability(week: WeekRow[], from: string, to: string, reserved: Reserved[] = [], own: Reserved[] = []) {
-  const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
+  // COURSE-LOCATIONS (owner, 2026-12-08): each room keeps its location and kind, so pickers can list the course's rooms first.
+  const [rooms, setRooms] = useState<{ id: string; name: string; locationId: string | null; kind: string | null }[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   useEffect(() => {
-    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}` }))))).catch(() => undefined);
+    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}`, locationId: x.id, kind: x.kind }))))).catch(() => undefined);
     rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined);
   }, []);
   const [roomHours, setRoomHours] = useState<Record<string, { avail: AvailabilityRow[]; uses: RoomUse[] }>>({});

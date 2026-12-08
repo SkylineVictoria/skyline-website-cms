@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import { rto, shortDate, type RtoCourse } from "@/pages/admin/lib/rto";
-import { CoursesMultiSelect, SourceBadge, SuggestedTag, staffCoursesGet, staffCoursesSet, forgetCourseTrainers, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
+import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
+import { CoursesMultiSelect, SourceBadge, SuggestedTag } from "@/pages/admin/lib/courseTrainersUi";
 
 export default function StaffCoursesCard({ profileId, onSaved }: { profileId: string; onSaved?: (message: string) => void }) {
   const [rows, setRows] = useState<StaffCourse[] | null>(null);
@@ -19,6 +20,23 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
       .catch((e) => { setRows([]); setError(e instanceof Error ? e.message : "The courses could not be read."); });
   }, [profileId]);
   useEffect(() => { load(); }, [load]);
+  // AUTO-TRAINER (owner, 2026-12-08): the most teaching hours a week (trainer_workload_set) and this week's hours; automatic trainer
+  // swaps never go over it. No row = 38 h.
+  // rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): the limit is stored per trainer (0-60, checked by the database).
+  const [week, setWeek] = useState<WeekHours | null>(null);
+  const [maxDraft, setMaxDraft] = useState("");
+  const [savingMax, setSavingMax] = useState(false);
+  useEffect(() => {
+    trainersWeekHours([profileId]).then((r) => { setWeek(r[0] ?? null); setMaxDraft(r[0] ? String(r[0].maxHours) : ""); }).catch(() => setWeek(null));
+  }, [profileId]);
+  const saveMax = async () => {
+    const n = Number(maxDraft);
+    if (!maxDraft.trim() || !Number.isFinite(n) || n < 0 || n > 60) { setError("Teaching hours per week must be between 0 and 60."); return; }
+    setSavingMax(true); setError("");
+    try { const r = await trainerWorkloadSet(profileId, n); setWeek(r); setMaxDraft(String(r.maxHours)); forgetCourseTrainers(); onSaved?.("Teaching hours per week saved."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Not saved."); }
+    finally { setSavingMax(false); }
+  };
 
   const open = () => {
     setEditing((rows ?? []).filter((r) => r.status !== "removed").map((r) => r.courseId));
@@ -39,6 +57,14 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
       <Button size="sm" variant="outline" onClick={open} disabled={rows === null} data-testid="employee-courses-edit">Edit</Button>
     </div>
     {error ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+    <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-background-200 bg-background-50 px-3 py-2" data-testid="employee-workload">
+      <label className="text-sm font-semibold text-foreground-800">Teaching hours per week
+        <input type="number" inputMode="decimal" min={0} max={60} step={0.5} value={maxDraft} onChange={(e) => setMaxDraft(e.target.value)} disabled={savingMax || week === null}
+          className="mt-1 block w-28 rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm font-normal" data-testid="employee-workload-hours" /></label>
+      <Button size="sm" variant="outline" disabled={savingMax || week === null || maxDraft === String(week?.maxHours ?? "")} onClick={() => void saveMax()} data-testid="employee-workload-save">{savingMax ? "Saving…" : "Save"}</Button>
+      <span className={`text-xs ${week && week.weekHours > week.maxHours ? "font-semibold text-amber-800" : "text-foreground-600"}`} data-testid="employee-workload-week">
+        {week ? `This week: ${hoursText(week).replace(" / ", " of ")}${week.isDefault ? " (default limit)" : ""}` : "Loading…"}</span>
+    </div>
     {rows === null ? <p className="text-sm text-foreground-500">Loading…</p> : live.length ? <ul className="divide-y divide-background-200 rounded-md border border-background-200">
       {live.map((r) => <li key={r.courseId} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
         {r.isMain ? <i className="ri-star-fill text-amber-500" title="Main trainer" aria-label="Main trainer" /> : null}

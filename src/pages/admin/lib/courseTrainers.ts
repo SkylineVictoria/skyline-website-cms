@@ -2,7 +2,7 @@
 // teach many courses. Read and written only through the database (course_trainers_* / staff_courses_*, Admin / RTO Manager); the nightly
 // history refresh fills "suggested" rows and never changes confirmed or removed ones.
 // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): display and calls of the course trainer RPCs; no configurable value.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 export type CtStatus = "suggested" | "confirmed" | "removed";
@@ -23,20 +23,6 @@ export const courseTrainersReview = () => call<CourseReview[]>("course_trainers_
 export const staffCoursesGet = (staff: string) => call<StaffCourse[]>("staff_courses_get", { p_staff: staff }).then((r) => r ?? []);
 export const staffCoursesSet = (staff: string, courses: string[], source: "manual" | "onboarding" = "manual") =>
   call<StaffCourse[]>("staff_courses_set", { p_staff: staff, p_courses: courses, p_source: source }).then((r) => r ?? []);
-
-const SOURCE: Record<CtSource, { label: string; tone: string }> = {
-  axcelerate: { label: "aXcelerate", tone: "bg-sky-50 text-sky-800 ring-sky-200" },
-  skyline: { label: "Skyline", tone: "bg-primary-50 text-primary-800 ring-primary-200" },
-  manual: { label: "Manual", tone: "bg-background-100 text-foreground-700 ring-background-300" },
-  onboarding: { label: "Onboarding", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
-};
-export function SourceBadge({ source }: { source: CtSource }) {
-  const s = SOURCE[source] ?? SOURCE.manual;
-  return <span className={`inline-flex shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${s.tone}`}>{s.label}</span>;
-}
-export function SuggestedTag() {
-  return <span className="inline-flex shrink-0 rounded-full border border-dashed border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Suggested</span>;
-}
 
 /** A course's trainers, read once per course for the trainer pickers (empty on any error: pickers never wait or block on it). */
 const rankCache = new Map<string, Promise<CourseTrainer[]>>();
@@ -81,38 +67,54 @@ export function useCourseTrainers(ref: CourseRef | undefined): CourseTrainer[] {
   }, [key]);
   return list;
 }
-/** Picker options: "This course's trainers" first, then "Other trainers" (owner, 2026-12-08: never block picking other trainers). */
-export function TrainerOptions<T extends { id: string; name: string }>({ list, course, extra }: { list: T[]; course: CourseTrainer[]; extra?: (t: T) => { suffix?: string; title?: string } }) {
-  const { mine, others } = orderByCourse(list, course);
-  const opt = (t: T, tag = "") => { const x = extra?.(t) ?? {}; return <option key={t.id} value={t.id} title={x.title}>{t.name}{tag}{x.suffix ?? ""}</option>; };
-  if (!mine.length) return <>{list.map((t) => opt(t))}</>;
-  return <><optgroup label="This course's trainers">{mine.map((t) => opt(t, trainerTag(t.ct)))}</optgroup>
-    {others.length ? <optgroup label="Other trainers">{others.map((t) => opt(t))}</optgroup> : null}</>;
+// AUTO-TRAINER (owner, 2026-12-08): weekly teaching limits and this week's hours, and the free trainers of a course for a class.
+// rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): display and calls of the workload RPCs; the limit is per trainer in the database.
+export interface WeekHours { staffId: string; weekHours: number; maxHours: number; isDefault: boolean }
+export interface TrainerCandidate { staffId: string; name: string; tier: number; weekHours: number; maxHours: number }
+export const trainersWeekHours = (staff: string[], date: string | null = null) => call<WeekHours[]>("trainers_week_hours", { p_staff: staff, p_date: date }).then((r) => r ?? []);
+export const trainerWorkloadSet = (staff: string, hours: number) => call<WeekHours>("trainer_workload_set", { p_staff: staff, p_hours: hours });
+export const courseTrainerCandidates = (course: string, date: string, start: string, end: string) =>
+  call<TrainerCandidate[]>("course_trainer_candidates", { p_course: course, p_date: date, p_start: start, p_end: end }).then((r) => r ?? []);
+export const hoursText = (h: { weekHours: number; maxHours: number } | undefined) => (h ? `${fmtHours(h.weekHours)} / ${fmtHours(h.maxHours)} h` : "");
+const fmtHours = (n: number) => String(Math.round(Number(n) * 10) / 10);
+/** This week's hours and limits of some trainers ({} until read, or on any error). */
+export function useTrainerHours(ids: string[], date: string | null = null): Record<string, WeekHours> {
+  const [map, setMap] = useState<Record<string, WeekHours>>({});
+  const key = [...new Set(ids)].sort().join(",") + "|" + (date ?? "");
+  useEffect(() => {
+    let live = true;
+    const list = key.split("|")[0].split(",").filter(Boolean);
+    if (!list.length) { setMap({}); return; }
+    trainersWeekHours(list, date).then((r) => { if (live) setMap(Object.fromEntries(r.map((x) => [x.staffId, x]))); }).catch(() => { if (live) setMap({}); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the ids and date are the key
+  }, [key]);
+  return map;
+}
+
+export function splitTrainers<T extends { id: string }>(list: T[], course: CourseTrainer[], o: { all?: T[]; hours?: Record<string, WeekHours>; classHours?: number; freeIds?: Set<string> } = {}) {
+  const inList = new Set(list.map((t) => t.id));
+  const pool = [...list, ...(o.all ?? []).filter((t) => !inList.has(t.id))];
+  const { mine, others } = orderByCourse(pool, course);
+  const free: (T & { ct: CourseTrainer })[] = [], busy: (T & { ct: CourseTrainer; why: string })[] = [];
+  for (const t of mine) {
+    const hw = o.hours?.[t.id], over = !!hw && hw.weekHours + (o.classHours ?? 0) > hw.maxHours;
+    const isFree = inList.has(t.id) && (!o.freeIds || o.freeIds.has(t.id));
+    if (isFree && !over) free.push(t); else busy.push({ ...t, why: isFree ? "over hours" : "busy then" });
+  }
+  return { free, busy, others: others.filter((t) => inList.has(t.id)) };
 }
 export const trainerTag = (t: CourseTrainer) => (t.isMain ? " ★ main trainer" : t.status === "suggested" ? " · suggested" : "");
 
-/** Searchable checklist of courses; `suggested` ids show a Suggested tag. */
-export function CoursesMultiSelect({ courses, value, onChange, suggested = [], disabled }: {
-  courses: { id: string; code: string; name: string }[]; value: string[]; onChange: (ids: string[]) => void; suggested?: string[]; disabled?: boolean;
-}) {
-  const [q, setQ] = useState("");
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    const list = s ? courses.filter((c) => `${c.code} ${c.name}`.toLowerCase().includes(s)) : courses;
-    return [...list].sort((a, b) => Number(!value.includes(a.id)) - Number(!value.includes(b.id)) || a.code.localeCompare(b.code));
-  }, [courses, q, value]);
-  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
-  return <div className="rounded-xl border border-background-300 bg-white" data-testid="courses-multiselect">
-    <label className="relative block border-b border-background-200"><span className="sr-only">Search courses</span>
-      <i className="ri-search-line absolute left-3 top-2.5 text-foreground-400" aria-hidden="true" />
-      <input value={q} onChange={(e) => setQ(e.target.value)} disabled={disabled} placeholder="Search code or name" className="w-full rounded-t-xl bg-transparent py-2 pl-9 pr-2 text-sm focus:outline-none" /></label>
-    <ul className="max-h-60 overflow-auto p-1">
-      {shown.length ? shown.map((c) => <li key={c.id}><label className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-background-100">
-        <input type="checkbox" className="mt-0.5" checked={value.includes(c.id)} disabled={disabled} onChange={() => toggle(c.id)} />
-        <span className="min-w-0 flex-1"><b className="text-foreground-950">{c.code}</b> <span className="text-foreground-600">{c.name}</span></span>
-        {suggested.includes(c.id) ? <SuggestedTag /> : null}</label></li>)
-        : <li className="px-2 py-3 text-center text-xs text-foreground-500">No matching courses</li>}
-    </ul>
-    <p className="border-t border-background-200 px-3 py-1.5 text-xs text-foreground-500">{value.length ? `${value.length} selected` : "None selected (optional)"}</p>
-  </div>;
+// AUTO-TRAINER: the batch_resources_confirmed audit entry (batch_soft_sync) in words.
+export interface ResourcesConfirmed {
+  confirmed?: number; roomsSwapped?: number; trainersSwapped?: number;
+  roomStillBusy?: string[]; trainerBusy?: string[]; roomStillBusyIds?: string[]; trainerBusyIds?: string[];
+}
+const n = (x: number | undefined, one: string, many: string) => `${x ?? 0} ${(x ?? 0) === 1 ? one : many}`;
+
+/** The one-line summary (also used by the audit log list). */
+export function resourcesConfirmedText(r: ResourcesConfirmed): string {
+  const fix = (r.roomStillBusy?.length ?? 0) + (r.trainerBusy?.length ?? 0);
+  return `Booked when the first student joined: ${n(r.confirmed, "class", "classes")} · ${n(r.roomsSwapped, "room", "rooms")} moved · ${n(r.trainersSwapped, "trainer", "trainers")} replaced · ${fix} need${fix === 1 ? "s" : ""} a fix`;
 }

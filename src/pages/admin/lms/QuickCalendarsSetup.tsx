@@ -3,6 +3,7 @@
 // repeats automatically, so the user only inputs 2 values"). One step: the start date (a Monday) and the cycles; it saves the CoE master
 // calendar (units in the course order, your RTO hours / 20 a week) with its cycles and the VoE master calendar (automatic allocation, same start,
 // same cycles). The CoE and VoE PreReq calendars follow those cycles by themselves (a run of the prerequisite units at each cycle's start).
+import CourseLocationFields from "./CourseLocationFields";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
@@ -283,6 +284,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         {!badCycles ? <p className="mt-1">With {cycles} cycle{cycles === 1 ? "" : "s"} the <b>Master CoE calendar ends {coeTill ? shortDate(coeTill) : "—"}</b> and the <b>Master VoE calendar ends {voeTill ? shortDate(voeTill) : "—"}</b>.</p> : null}
         <p className="mt-1 text-xs text-foreground-500">Change the start date or the cycles to move the end.</p>
       </div> : start && !cycleEnd ? <p className="text-xs text-foreground-500">Working out the dates…</p> : null}
+      {/* COURSE-LOCATIONS (owner, 2026-12-08): where theory and practical classes are held; their rooms are offered first below. */}
+      <CourseLocationFields courseId={course.id} disabled={!!busy} />
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-foreground-800">3. Weekly timetables</h3>
         <span className="text-xs text-foreground-500">Only the week&rsquo;s hours count (CoE {fmtH(weeklyTarget("coe"))} h, VoE {fmtH(weeklyTarget("voe"))} h at most), not hours a day</span>

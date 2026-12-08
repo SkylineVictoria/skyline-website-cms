@@ -6,7 +6,8 @@ import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { rto, shortDate, type StaffOption } from "@/pages/admin/lib/rto";
-import { courseTrainersList, courseTrainersSet, forgetCourseTrainers, SourceBadge, SuggestedTag, type CourseTrainer } from "@/pages/admin/lib/courseTrainers";
+import { courseTrainersList, courseTrainersSet, forgetCourseTrainers, hoursText, useTrainerHours, type CourseTrainer } from "@/pages/admin/lib/courseTrainers";
+import { SourceBadge, SuggestedTag } from "@/pages/admin/lib/courseTrainersUi";
 
 const btn = "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50";
 
@@ -17,6 +18,8 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged }: { co
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [showRemoved, setShowRemoved] = useState(false);
+  // AUTO-TRAINER (owner, 2026-12-08): this week's teaching hours of each trainer against their weekly limit.
+  const hours = useTrainerHours((rows ?? []).filter((r) => r.status !== "removed").map((r) => r.staffId));
 
   const load = useCallback(() => {
     setError("");
@@ -46,6 +49,7 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged }: { co
           {r.staffStatus && r.staffStatus !== "active" ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] font-semibold capitalize text-foreground-600">{r.staffStatus}</span> : null}
         </p>
         <p className="mt-0.5 text-xs text-foreground-600">{r.classesTaught} class{r.classesTaught === 1 ? "" : "es"} taught · last {r.lastTaught ? shortDate(r.lastTaught) : "never"}</p>
+        {hours[r.staffId] ? <p className={`mt-0.5 text-xs ${hours[r.staffId].weekHours >= hours[r.staffId].maxHours ? "font-semibold text-amber-800" : "text-foreground-600"}`} data-testid="course-trainer-week">This week: {hoursText(hours[r.staffId])}</p> : null}
         <div className="mt-1 flex flex-wrap items-center gap-1.5"><SourceBadge source={r.source} />
           {r.status === "suggested" ? <><SuggestedTag /><span className="text-xs text-amber-900">Suggested from history</span></>
             : r.status === "confirmed" ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-semibold text-green-800">Confirmed</span>

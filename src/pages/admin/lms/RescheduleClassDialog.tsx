@@ -8,7 +8,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { toMin, useWeekAvailability, WEEK_DAYS } from "@/pages/admin/lib/weekClasses";
-import { TrainerOptions, useCourseTrainers } from "@/pages/admin/lib/courseTrainers";
+import { courseTrainerCandidates, resolveCourse, splitTrainers, useCourseTrainers, useTrainerHours } from "@/pages/admin/lib/courseTrainers";
+import { TrainerOptions } from "@/pages/admin/lib/courseTrainersUi";
+import { courseRoomCandidates, kindOfClass, useCourseLocations } from "@/pages/admin/lib/courseLocations";
+import { RoomOptions } from "@/pages/admin/lib/courseLocationsUi";
 
 interface Slot { date: string; start: string; end: string; rooms: string[]; trainers: string[] }
 interface Session { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; unitCode: string | null; unitEnds?: string | null }
@@ -53,12 +56,32 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   }, [sessionId]);
   // COURSE-TRAINERS (owner, 2026-12-08): the class's course trainers listed first; every other trainer can still be picked.
   const [classBatch, setClassBatch] = useState<string | null>(null);
-  useEffect(() => { void supabase.from("class_sessions").select("batch_id").eq("id", sessionId).maybeSingle().then(({ data: b }) => setClassBatch((b as { batch_id: string | null } | null)?.batch_id ?? null)); }, [sessionId]);
+  const [classType, setClassType] = useState<string | null>(null);
+  useEffect(() => { void supabase.from("class_sessions").select("batch_id, session_type").eq("id", sessionId).maybeSingle().then(({ data: b }) => {
+    const x = b as { batch_id: string | null; session_type: string | null } | null; setClassBatch(x?.batch_id ?? null); setClassType(x?.session_type ?? null); }); }, [sessionId]);
   const courseTrainers = useCourseTrainers(classBatch ? { batchId: classBatch } : undefined);
+  // COURSE-LOCATIONS / AUTO-TRAINER (owner, 2026-12-08): rooms ordered by course_room_candidates and trainers split by
+  // course_trainer_candidates for the picked date and time ("Free – this course" with hours, "Busy or over hours", "Other trainers").
+  // rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): picker order and warnings only; the database checks the move.
+  const courseLocs = useCourseLocations(classBatch ? { batchId: classBatch } : undefined);
+  const [courseId, setCourseId] = useState<string | null>(null);
+  useEffect(() => { if (classBatch) void resolveCourse({ batchId: classBatch }).then(setCourseId); }, [classBatch]);
 
   // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): the same length, so the same hours; no configurable value.
   const minutes = s ? toMin(hhmm(s.end)) - toMin(hhmm(s.start)) : 0;
   const end = start ? plus(start, minutes) : "";
+  const [cands, setCands] = useState<{ key: string; rooms: string[]; trainers: Set<string> } | null>(null);
+  const candKey = mode === "once" && courseId && date && start ? `${courseId}|${date}|${start}|${end}|${classType ?? ""}` : "";
+  useEffect(() => {
+    if (!candKey || !courseId) return;
+    let live = true;
+    void Promise.all([courseRoomCandidates(courseId, classType ?? "theory", date, start, end).catch(() => null), courseTrainerCandidates(courseId, date, start, end).catch(() => null)])
+      .then(([rc, tc]) => { if (live) setCands({ key: candKey, rooms: (rc ?? []).map((x) => x.roomId), trainers: new Set((tc ?? []).map((x) => x.staffId)) }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the key holds the course, date, times and kind
+  }, [candKey]);
+  const cand = cands && cands.key === candKey ? cands : null;
+  const trainerHours = useTrainerHours(courseTrainers.filter((t) => t.status !== "removed").map((t) => t.staffId), mode === "once" && date ? date : null);
   const wd = mode === "once" ? (date ? isoDow(date) : 1) : weekday;
   const day = mode === "once" ? date : s?.date ?? "";
   // the class's own place is not busy while it is moved
@@ -143,6 +166,14 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   const sharedLabel = (kind: "room" | "trainer", id: string) => (shared(kind, id) ? " ✎ Shared · may be taken" : "");
   const roomList = [...roomList0].sort((a, b) => Number(shared("room", a.id)) - Number(shared("room", b.id)));
   const trainerList = [...trainerList0].sort((a, b) => Number(shared("trainer", a.id)) - Number(shared("trainer", b.id)));
+  // Rooms with their location (for the course's rooms first), in course_room_candidates order when the date is known.
+  const roomInfo = new Map(av.rooms.map((r) => [r.id, r]));
+  const candRank = new Map((cand?.rooms ?? []).map((id, k) => [id, k]));
+  const roomsShown = (roomId && !roomList.some((r) => r.id === roomId) ? [...av.rooms.filter((r) => r.id === roomId), ...roomList] : roomList)
+    .map((r) => ({ ...r, locationId: roomInfo.get(r.id)?.locationId ?? null, kind: roomInfo.get(r.id)?.kind ?? null }))
+    .sort((a, b) => (candRank.get(a.id) ?? 1e6) - (candRank.get(b.id) ?? 1e6));
+  const trainersShown = trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList;
+  const trainerBusy = trainerId ? splitTrainers(trainersShown.filter((x) => trainerList.some((y) => y.id === x.id)), courseTrainers, { all: av.staff, hours: trainerHours, classHours: minutes / 60, freeIds: cand?.trainers }).busy.find((t) => t.id === trainerId) : undefined;
   const reasonLabel = reasons.find((r) => r.key === reason)?.label ?? reason;
   const tooLate = mode === "once" && !!s?.unitEnds && !!date && date > s.unitEnds.slice(0, 10);
   const ready = !tooLate && !!s && !!start && !!roomId && !!trainerId && (mode === "once" ? !!date && !!reason : !!reasonLabel.trim());
@@ -233,10 +264,11 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs font-semibold text-foreground-700">Room<select className={field} value={roomId} onChange={(e) => pickRoom(e.target.value)}>
             <option value="">{roomList.length ? "Pick a free room" : "No room free then"}</option>
-            {(roomId && !roomList.some((r) => r.id === roomId) ? [...av.rooms.filter((r) => r.id === roomId), ...roomList] : roomList).map((r) => <option key={r.id} value={r.id}>{r.name}{sharedLabel("room", r.id)}</option>)}</select></label>
+            <RoomOptions list={roomsShown} course={courseLocs} useFor={kindOfClass(classType)} extra={(r) => ({ suffix: sharedLabel("room", r.id) })} /></select></label>
           <label className="text-xs font-semibold text-foreground-700">Trainer<select className={field} value={trainerId} disabled={!roomId} onChange={(e) => { setTrainerId(e.target.value); setError(""); }}>
             <option value="">{!roomId ? "Pick the room first" : trainerList.length ? "Pick a free trainer" : "No trainer free then"}</option>
-            <TrainerOptions list={trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList} course={courseTrainers} extra={(x) => ({ suffix: sharedLabel("trainer", x.id) })} /></select></label>
+            <TrainerOptions list={trainersShown} all={av.staff} hours={trainerHours} classHours={minutes / 60} freeIds={cand?.trainers} course={courseTrainers} extra={(x) => ({ suffix: sharedLabel("trainer", x.id) })} /></select>
+            {trainerBusy ? <span className="mt-1 block text-[11px] font-normal text-amber-800" role="status"><i className="ri-alert-line mr-0.5" aria-hidden="true" />{trainerBusy.why === "over hours" ? "Over their weekly teaching hours that week." : "Busy then. You can still pick them; the save checks it."}</span> : null}</label>
         </div>
       </section> : null}
 

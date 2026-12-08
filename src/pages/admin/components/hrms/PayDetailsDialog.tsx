@@ -6,7 +6,7 @@ import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
 import { adminListStaff, adminSavePayDetails, type OnboardingPayDetails, type PayDetailsForm, type StaffListRow, type StaffOnboarding } from "@/lib/staffApi";
 import { payDetailsProblems, type PayDetailsInput } from "@/lib/staffStatus";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
-import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainers";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 

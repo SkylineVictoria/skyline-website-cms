@@ -1,0 +1,74 @@
+// COURSE-LOCATIONS (owner, 2026-12-08, step 2 of resource links): where a course's theory (and assessment) and practical classes are held.
+// Read and written only through the database (course_locations_* / course_room_candidates, Admin / RTO Manager); the nightly history
+// refresh fills "suggested" rows and never changes confirmed, removed or main.
+// rule-policy: technical course-locations 2026-12-08 owner (COURSE-LOCATIONS): display and calls of the course location RPCs; no configurable value.
+import { useEffect, useState } from "react";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { resolveCourse, type CourseRef, type CtSource, type CtStatus } from "@/pages/admin/lib/courseTrainers";
+
+export type UseFor = "theory" | "practical";
+export interface CourseLocation { locationId: string; name: string; kind: UseFor | null; active: boolean; rooms: number; status: CtStatus; isMain: boolean; classesHeld: number; lastUsed: string | null; source: CtSource }
+export interface CourseLocations { courseId: string; practicalHours: boolean; theory: CourseLocation[]; practical: CourseLocation[]; warning?: string | null }
+export interface LocationReview { courseId: string; code: string; title: string; theoryConfirmed: number; practicalConfirmed: number; suggested: number; practicalHours: boolean }
+export interface RoomCandidate { roomId: string; name: string; locationId: string; locationName: string; tier: number }
+
+async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) throw new Error(error.message);
+  return data as T;
+}
+const EMPTY = (courseId: string): CourseLocations => ({ courseId, practicalHours: false, theory: [], practical: [] });
+export const courseLocationsList = (course: string) => call<CourseLocations>("course_locations_list", { p_course: course }).then((r) => r ?? EMPTY(course));
+export const courseLocationsSet = (course: string, location: string, useFor: UseFor, status: "confirmed" | "removed" | null, main: boolean | null = null) =>
+  call<CourseLocations>("course_locations_set", { p_course: course, p_location: location, p_use_for: useFor, p_status: status, p_main: main }).then((r) => r ?? EMPTY(course));
+export const courseLocationsReview = () => call<LocationReview[]>("course_locations_review").then((r) => r ?? []);
+export const courseRoomCandidates = (course: string, sessionType: string, date: string, start: string, end: string, seats: number | null = null) =>
+  call<RoomCandidate[]>("course_room_candidates", { p_course: course, p_session_type: sessionType, p_date: date, p_start: start, p_end: end, p_seats: seats }).then((r) => r ?? []);
+
+/** "Theory ✓ · Practical –" for the courses list (practical shown as not needed when the course's units have no practical hours). */
+export function locationsSummary(r: LocationReview | undefined): string {
+  if (!r) return "";
+  return `Theory ${r.theoryConfirmed ? "✓" : "–"} · Practical ${r.practicalConfirmed ? "✓" : r.practicalHours ? "–" : "not needed"}`;
+}
+
+const cache = new Map<string, Promise<CourseLocations>>();
+export function courseLocationsCached(course: string | null | undefined): Promise<CourseLocations | null> {
+  if (!course) return Promise.resolve(null);
+  if (!cache.has(course)) cache.set(course, courseLocationsList(course).catch(() => EMPTY(course)));
+  return cache.get(course)!;
+}
+const listeners = new Set<() => void>();
+/** Drops the cached list (after a change) and lets open room pickers read it again. */
+export function forgetCourseLocations(course?: string) { if (course) cache.delete(course); else cache.clear(); listeners.forEach((f) => f()); }
+
+/** The locations of the course a room picker is for (null when unknown). */
+export function useCourseLocations(ref: CourseRef | undefined): CourseLocations | null {
+  const [list, setList] = useState<CourseLocations | null>(null);
+  const [version, setVersion] = useState(0);
+  useEffect(() => { const f = () => setVersion((v) => v + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
+  const key = `${ref?.courseId ?? ""}|${ref?.batchId ?? ""}|${ref?.unitBatchId ?? ""}|${ref?.courseUnitId ?? ""}|${version}`;
+  useEffect(() => {
+    let live = true;
+    void resolveCourse(ref).then((c) => courseLocationsCached(c)).then((l) => { if (live) setList(l); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the ref's ids are the key
+  }, [key]);
+  return list;
+}
+
+/** theory also covers assessment classes. */
+export const kindOfClass = (sessionType: string | null | undefined): UseFor => (sessionType === "practical" ? "practical" : "theory");
+
+/** Rooms ordered for a course's class: "This course's rooms" (main location, confirmed, suggested), "Other rooms of this kind", "Other rooms".
+ *  Every room stays pickable (owner, 2026-12-08: never block other rooms). */
+export function orderRooms<T extends { id: string; locationId?: string | null; kind?: string | null }>(list: T[], course: CourseLocations | null, useFor: UseFor) {
+  const links = course ? course[useFor] : [];
+  const tier = new Map(links.filter((l) => l.status !== "removed").map((l) => [l.locationId, l.status === "confirmed" ? (l.isMain ? 1 : 2) : 3]));
+  const mine: (T & { tier: number })[] = [], kind: T[] = [], others: T[] = [];
+  for (const r of list) {
+    const t = r.locationId ? tier.get(r.locationId) : undefined;
+    if (t) mine.push({ ...r, tier: t }); else if (r.kind === useFor) kind.push(r); else others.push(r);
+  }
+  mine.sort((a, b) => a.tier - b.tier);
+  return { mine, kind, others };
+}

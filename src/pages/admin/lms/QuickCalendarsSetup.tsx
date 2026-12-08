@@ -10,11 +10,12 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, MAX_YEARS, cyclesCall, maxCyclesFor as cyclesThatFit, planTill, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, type VoeUnit } from "@/pages/admin/lib/masterDates";
-import { defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
+import { OFF_LABELS, OFF_PANE, defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
 import { autoWeek, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
 import UnitSchedulePanel from "@/pages/admin/lms/UnitSchedulePanel";
+import BreaksStep from "@/pages/admin/lms/HolidaysStep";
 import { useCourseOnly } from "@/pages/admin/lib/courseLocations";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
@@ -139,6 +140,10 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const [breaks, setBreaks] = useState<Break[]>([]);
   const [prereq, setPrereq] = useState<{ code: string }[] | null>(null);
   const [busy, setBusy] = useState("");
+  // HOLIDAYS-STEP (owner 2026-12-08): after the weekly timetables, a clean step for the course's holidays; the calendars are rebuilt around
+  // any change before the batches are made.
+  const [pane, setPane] = useState<"main" | typeof OFF_PANE>("main");
+  const [offChanged, setOffChanged] = useState(false);
   // CALENDARS-ONE-SCREEN: the four weekly timetables (saved ones, else empty) and what each calendar already keeps (units' own, changed days).
   const [weeks, setWeeks] = useState<Partial<Record<MasterCalendar, WeekRow[]>>>({});
   const [weekSets, setWeekSets] = useState<Partial<Record<MasterCalendar, MasterWeekSet>>>({});
@@ -256,7 +261,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     try { await saveWeeks(); onDone(); } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
   };
 
-  const create = async () => {
+  const create = async (n: number = cycles) => {
     setError(""); setBusy("Creating the Master CoE calendar…");
     try {
       const got = await supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId: course.id } });
@@ -265,7 +270,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       const saved = await supabase.rpc("rto_master_timetable", { p_action: "save", p_data: { courseId: course.id, startDate: start, rows: order } });
       if (saved.error) throw new Error(saved.error.message);
       const master = saved.data as { rows: MasterRow[]; endDate: string | null };
-      try { await cyclesCall("set", { courseId: course.id, cycles }); } catch (e) { if (!(e instanceof CyclesUnavailable)) throw e; }
+      try { await cyclesCall("set", { courseId: course.id, cycles: n }); } catch (e) { if (!(e instanceof CyclesUnavailable)) throw e; }
 
       setBusy("Creating the Master VoE calendar…");
       const isBreak = (d: string) => breaks.some((b) => d >= b.startDate && d <= b.endDate);
@@ -273,14 +278,14 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       const units: VoeUnit[] = master.rows.filter((r) => (r.hours ?? 0) > 0).map((r) => ({ unitId: r.unitId, code: r.code, hours: r.hours ?? 0, rate, prerequisites: r.prerequisites ?? [] }));
       const all: { cycle: number; rows: ReturnType<typeof voeLayout>["rows"] }[] = [];
       let from = start;
-      for (let k = 1; k <= cycles; k++) {
+      for (let k = 1; k <= n; k++) {
         const laid = voeLayout(units, from, isBreak, "automatic").rows;
         all.push({ cycle: k, rows: laid });
         const end = laid.reduce((m, r) => (r.endDate > m ? r.endDate : m), "");
         if (!end) break;
         from = addDay(end, 1);
       }
-      const voe = await supabase.rpc("rto_voe_calendar", { p_action: "save", p_data: { courseId: course.id, method: "automatic", startDate: start, cyclesPlanned: cycles,
+      const voe = await supabase.rpc("rto_voe_calendar", { p_action: "save", p_data: { courseId: course.id, method: "automatic", startDate: start, cyclesPlanned: n,
         rows: all.flatMap((c) => c.rows.map((r) => ({ unitId: r.unitId, cycle: c.cycle, rates: r.rates, startDate: r.startDate, endDate: r.endDate }))) } });
       if (voe.error) throw new Error(voe.error.message);
       await rollCourseIntakes(course.id); // BATCHES-ROLL-WITH-MASTER
@@ -288,9 +293,21 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       await saveWeeks();
       const coeEnd = (await supabase.rpc("master_last_end", { p_course: course.id, p_calendar: "coe" })).data as string | null;
       setResult({ coeEnd: coeEnd ?? master.endDate ?? "", voeEnd });
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : "The calendars were not created.");
+      return false;
     } finally { setBusy(""); }
+  };
+
+  const finishAfterBreaks = async () => {
+    if (!offChanged) { await next(); return; }
+    setError("");
+    let n = cycles;
+    try { n = (await cyclesCall("get", { courseId: course.id })).cyclesPlanned || cycles; } catch { /* the cycles on screen */ }
+    if (!(await create(n))) return;
+    setOffChanged(false);
+    onDone();
   };
 
   const list = [
@@ -304,19 +321,26 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
 
   // FOOTER (owner, 2026-12-01: "move Back: hours to the left; the other two are fine; rename to Create Master Calendars with AI").
   const footer = <div className="flex flex-wrap items-center justify-between gap-2">
-    <div className="flex flex-wrap gap-2">{backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
+    <div className="flex flex-wrap gap-2">{pane === OFF_PANE ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={() => setPane("main")}>Back: weekly timetables</Button>
+      : backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={!!busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
       {later ? <Button variant="outline" icon="ri-time-line" disabled={!!busy} onClick={later}>Save and finish later</Button> : null}</div>
     <div className="flex flex-wrap items-center gap-3">
       {/* REVIEW-CALENDARS (owner, 2026-12-01: "after the AI screen I can't open the master calendars; allow each screen going back"). */}
       <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button>
       {weekNotes.length && !result ? <span className="text-xs text-amber-800">{weekNotes.join(" · ")}</span> : null}
-      {result ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => void next()}>{finishLabel}</Button>
+      {result && pane === OFF_PANE ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => void finishAfterBreaks()}>{offChanged ? "Update the calendars and finish" : finishLabel}</Button>
+        : result ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => setPane(OFF_PANE)}>{OFF_LABELS.next}</Button>
         : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles || weekBlock} onClick={() => void create()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
     </div>
   </div>;
 
-  return <Modal open keepOpen closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Calendars · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose(); }} footer={footer}>
-    <div className="space-y-4">
+  return <Modal open keepOpen closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}${pane === OFF_PANE ? OFF_LABELS.title : "Calendars"} · ${course.code}`} width={pane === OFF_PANE ? "max-w-2xl" : "max-w-5xl"} onClose={() => { if (!busy) onClose(); }} footer={footer}>
+    {pane === OFF_PANE ? <div className="space-y-3">
+      <BreaksStep courseId={course.id} courseCode={course.code} from={start} onChanged={(rows) => { setBreaks(rows.map((r) => ({ label: r.label, startDate: r.startDate, endDate: r.endDate }))); setOffChanged(true); }} />
+      {offChanged ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{OFF_LABELS.rebuilt}</p> : null}
+      {busy ? <p aria-live="polite" className="text-sm text-foreground-600">{busy}</p> : null}
+      {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+    </div> : <div className="space-y-4">
       <p className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900"><i className="ri-magic-line mr-1" aria-hidden="true" />One screen for the calendars of <b>{course.code}</b>: the start date, the cycles and each weekly timetable (by hand or with AI). <b>Create the calendars</b> lays out {list.map((c) => c.name.replace(" calendar", "")).join(", ")} with every unit&rsquo;s dates; its batches inherit them, cycle after cycle.</p>
       {prereq && !prereq.length ? <p className="text-xs text-foreground-500">{course.code} has no prerequisite units, so it has no PreReq calendars.</p> : null}
       <div className="flex flex-wrap items-end gap-6 rounded-lg border border-primary-200 bg-primary-50/60 p-4">
@@ -361,6 +385,6 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       </div> : null}
       {result ? <UnitSchedulePanel courseId={course.id} reloadKey={listKey} disabled={!!busy}
         onChange={(cal) => { if (cal === "coe" || !onOpenCalendar) onDetailed(start, cycles); else onOpenCalendar(cal); }} /> : null}
-    </div>
+    </div>}
   </Modal>;
 }

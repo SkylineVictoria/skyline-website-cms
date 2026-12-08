@@ -345,3 +345,9 @@ export async function masterWeekCall(action: "get" | "save", data: Record<string
   const days = Object.fromEntries(Object.entries(set.days ?? {}).map(([d, list]) => [d, (list ?? []).map((s) => ({ ...s, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "", unitId: s.unitId ?? undefined }))]));
   return { canEdit: set.canEdit, week: set.week ? norm(set.week) : null, units: (set.units ?? []).map((u) => ({ ...norm(u), unitId: u.unitId })), days };
 }
+
+// HOLIDAYS-STEP (owner, 2026-12-08): the course setup step after the weekly timetables (labels used by QuickCalendarsSetup).
+// rule-policy: technical holidays-step 2026-12-08 owner (HOLIDAYS-STEP): screen labels only; no configurable value.
+export const OFF_PANE = "holidays" as const;
+// rule-policy: technical holidays-step 2026-12-08 owner (HOLIDAYS-STEP): screen labels only; no configurable value.
+export const OFF_LABELS = { title: "Holidays", next: "Next: holidays", rebuilt: "The calendars will be rebuilt around these days when you finish." } as const;

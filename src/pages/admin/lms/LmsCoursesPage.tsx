@@ -707,14 +707,42 @@ export default function LmsCoursesPage() {
       </ul>
       <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
     </Modal>
-    <Modal open={!!liveReport} title={liveReport?.active ? "The course is live" : "The course is not live yet"} width="max-w-lg" onClose={() => setLiveReport(null)}
+    {/* // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box shows the public course page, a link and Pause enrolments; no configurable value. */}
+    <Modal open={!!liveReport} title={liveReport?.active ? "Your course is live on the website" : "The course is not live yet"} width={liveReport?.active ? "max-w-2xl" : "max-w-lg"} onClose={() => setLiveReport(null)}
       footer={<div className="flex flex-wrap justify-end gap-2">
         {liveReport && !liveReport.active ? <Button variant="outline" onClick={() => { setLiveReport(null); setAutoSetup(true); setReloadKey(k => k + 1); }}>Continue setup</Button> : null}
-        <Button onClick={() => setLiveReport(null)}>OK</Button>
+        {liveReport?.active ? <Button variant="outline" icon="ri-pause-circle-line" onClick={() => {
+          setLiveReport(null);
+          // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box wording and its Pause link; no configurable value.
+          window.setTimeout(() => { const el = document.querySelector<HTMLElement>("[data-testid='course-enrolments']"); el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.querySelector<HTMLElement>("button")?.focus(); }, 150);
+        }}>Pause enrolments</Button> : null}
+        <Button onClick={() => setLiveReport(null)}>{liveReport?.active ? "Keep it live" : "OK"}</Button>
       </div>}>
       {/* // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): go-live report wording; fixed, no configurable value. */}
-      {liveReport?.active
-        ? <p className="text-sm text-foreground-800"><b>{courses.find(c => c.id === liveReport.courseId)?.code ?? "The course"}</b> is set up and active: students can be enrolled.</p>
+      {liveReport?.active ? (() => {
+        const c = courses.find(x => x.id === liveReport.courseId);
+        const url = c?.slug ? `/courses/${encodeURIComponent(c.slug)}` : "/courses";
+        return <div className="space-y-3" data-testid="course-live-box">
+          <div className="flex items-start gap-3 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-900">
+            <i className="ri-checkbox-circle-fill text-2xl text-green-600" aria-hidden="true" />
+            <div><p className="font-semibold">{c?.code ?? "The course"}{c?.name ? ` · ${c.name}` : ""} is now live on the main website.</p>
+              {/* // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box wording and its Pause link; no configurable value. */}
+              <p className="mt-0.5">Students can find it, apply and be enrolled from now on.</p></div>
+          </div>
+          <figure className="overflow-hidden rounded-lg border border-background-300 bg-white shadow-sm">
+            <div className="flex items-center gap-1.5 border-b border-background-200 bg-background-100 px-2 py-1.5 text-[11px] text-foreground-500">
+              <span className="h-2 w-2 rounded-full bg-red-400" /><span className="h-2 w-2 rounded-full bg-amber-400" /><span className="h-2 w-2 rounded-full bg-green-400" />
+              <span className="ml-2 truncate">{window.location.host}{url}</span></div>
+            <div className="relative h-64 overflow-hidden">
+              <iframe title={`${c?.code ?? "Course"} on the website`} src={url} loading="lazy" tabIndex={-1} aria-hidden="true"
+                className="pointer-events-none absolute left-0 top-0 origin-top-left border-0" style={{ width: "250%", height: "250%", transform: "scale(0.4)" }} />
+            </div>
+            <figcaption className="border-t border-background-200 px-3 py-2 text-xs text-foreground-600">What students see now. <a href={url} target="_blank" rel="noreferrer" className="font-semibold text-primary-700 hover:underline">Open it on the website ↗</a></figcaption>
+          </figure>
+          {/* // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box wording and its Pause link; no configurable value. */}
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><b>Not ready to take students yet?</b> Press <b>Pause enrolments</b>: the course stays set up, but no new enrolments are taken until you open them again.</p>
+        </div>;
+      })()
         : <>
           <p className="text-sm text-foreground-800">The setup is saved, but <b>{courses.find(c => c.id === liveReport?.courseId)?.code ?? "the course"}</b> stays inactive until this is done:</p>
           <ul className="mt-2 list-disc space-y-1 pl-6 text-sm text-foreground-800">
@@ -775,6 +803,8 @@ export default function LmsCoursesPage() {
         // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
         backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
         // BATCHES-AFTER-CALENDARS (owner, 2026-12-01: "once the calendars are created we must select the batches; no need to create the calendars again").
+        // UNIT-SCHEDULE (owner 2026-12-08): Change on the unit schedule opens that calendar's editor; its Next comes back here.
+        onOpenCalendar={(cal) => { if (cal === "voe") { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } else setWizard({ courseId: wizard.courseId, step: cal === "voe_prereq" ? "prereqcal-voe" : "prereqcal-coe" }); }}
         onDone={() => { setReloadKey(k => k + 1); void finishFromWeekly(wizard.courseId); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" later={saveLater} initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
@@ -795,7 +825,8 @@ export default function LmsCoursesPage() {
         // The last step: the wizard ends; rooms, trainers and class times are set later from the course ("Continue setup").
         // Next: the daily timetables, the CoE intake's weekly classes then the VoE intake's (owner, 2026-11-21); or finish here.
         nextStep={hasPre ? { label: "Save and next: CoE PreReq calendar", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "prereqcal-coe" }); } }
-          : { label: "Save and next: CoE batch", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); } }} /> : null}
+          // WEEKLY-IS-BATCH-WEEK: after the calendars comes the calendars step with the weekly timetables and Finish (no batch screens).
+          : { label: "Save and next: weekly timetables", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick" }); } }} /> : null}
     {/* Last step, in the wizard itself: the intake's class timetable (the same form as Timetable › Create timetable). */}
     {/* Weekly classes, one screen for CoE then one for VoE: kind, room, trainer and times on one row, booked together. */}
     {wizard?.step === "classes" && (wizard.intakeId || wizard.startDate) && canEdit ? <WeeklyClassBookingDialog key={wizard.intakeId ?? `${wizard.courseId}-${wizard.load}`}
@@ -838,7 +869,7 @@ export default function LmsCoursesPage() {
         backStep={wizard.step === "prereqcal-coe" ? { label: "Back: VoE master calendar", onClick: () => { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } }
           : { label: "Back: CoE PreReq calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereqcal-coe" }) }}
         nextStep={wizard.step === "prereqcal-coe" ? { label: "Next: VoE PreReq calendar", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereqcal-voe" }) }
-          : { label: "Next: CoE batch", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); } }} /> : null}
+          : { label: "Next: weekly timetables", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick" }); } }} /> : null}
     {(wizard?.step === "prereq-coe" || wizard?.step === "prereq-voe") && canEdit && selected?.id === wizard.courseId
       ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereq-voe" ? "voe" : "coe"} stepLabel="Course setup" later={saveLater}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}

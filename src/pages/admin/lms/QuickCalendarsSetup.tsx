@@ -14,6 +14,7 @@ import { defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTar
 import { autoWeek, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
+import UnitSchedulePanel from "@/pages/admin/lms/UnitSchedulePanel";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
 type Break = { label: string; startDate: string; endDate: string };
@@ -33,6 +34,8 @@ interface Props {
    *  last time (shown again), and each change (kept by the wizard for the Master CoE calendar). */
   picked?: { start: string; cycles: number };
   onPick?: (start: string, cycles: number) => void;
+  /** UNIT-SCHEDULE: open one calendar's editor to change its unit dates (the CoE master goes through onDetailed). */
+  onOpenCalendar?: (cal: MasterCalendar) => void;
 }
 
 // CALENDARS-ONE-SCREEN (owner, 2026-12-03: "the calendar wizard takes long: one screen asking the start date and cycles, and on the same page
@@ -43,6 +46,7 @@ const WEEK_CALS: { cal: MasterCalendar; name: string; pre: boolean }[] = [
   { cal: "coe", name: "Weekly CoE timetable", pre: false }, { cal: "coe_prereq", name: "Weekly CoE PreReq timetable", pre: true },
   { cal: "voe", name: "Weekly VoE timetable", pre: false }, { cal: "voe_prereq", name: "Weekly VoE PreReq timetable", pre: true },
 ];
+const AFTER_CREATE = "Check every unit's dates below and change any calendar if you want. Then set the weekly timetables and press Finish: the batches take those timetables.";
 const isVoeCal = (cal: MasterCalendar) => cal === "voe" || cal === "voe_prereq";
 const weekHrs = (w: WeekRow[]) => w.reduce((n, x) => n + (x.start && x.end && x.end > x.start ? (toMin(x.end) - toMin(x.start)) / 60 : 0), 0);
 const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
@@ -109,7 +113,7 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
   </section>;
 }
 
-export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick , later }: Props) {
+export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick , later, onOpenCalendar }: Props) {
   const [start, setStart] = useState(picked?.start ?? "");
   const [cycles, setCycles] = useState(picked?.cycles ?? 10);
   useEffect(() => { onPick?.(start, cycles); }, [start, cycles, onPick]);
@@ -208,6 +212,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   const shownCals = WEEK_CALS.filter((c) => !c.pre || !!prereq?.length);
   // WEEKLY-IS-BATCH-WEEK (owner 2026-12-08): the weekly timetables are the batch weeks, so this step finishes the setup.
   const changed = weeksDirty;
+  const listKey = result ? [result.coeEnd, result.voeEnd].join("|") : "";
   const finishLabel = changed ? "Save and finish: create the batches" : "Finish: create the batches";
   const weekBlock = shownCals.some((c) => weekCheck(c.cal, weeks[c.cal] ?? []).block);
   const weekNotes = shownCals.filter((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return !(weeks[c.cal] ?? []).length || !k.ok || k.missing > 0; })
@@ -330,8 +335,10 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {result ? <div role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
         <p className="font-semibold">The calendars are created from {shortDate(start)}, {cycles} cycle{cycles === 1 ? "" : "s"}.</p>
         <p>Master CoE calendar until {result.coeEnd ? shortDate(result.coeEnd) : "—"} · Master VoE calendar until {result.voeEnd ? shortDate(result.voeEnd) : "—"}{prereq?.length ? " · the PreReq calendars follow them" : ""}.</p>
-        <p className="mt-1 text-xs">Next: each batch's week of classes (CoE, VoE, then the PreReq batches). The calendars are under Cohorts › batches if you want to check them.</p>
+        <p className="mt-1 text-xs">{AFTER_CREATE}</p>
       </div> : null}
+      {result ? <UnitSchedulePanel courseId={course.id} reloadKey={listKey} disabled={!!busy}
+        onChange={(cal) => { if (cal === "coe" || !onOpenCalendar) onDetailed(start, cycles); else onOpenCalendar(cal); }} /> : null}
     </div>
   </Modal>;
 }

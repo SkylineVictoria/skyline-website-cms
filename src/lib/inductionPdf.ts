@@ -31,6 +31,8 @@ export interface InductionOshc { provider: string | null; policyNumber: string |
 export interface InductionForm {
   applicationId: string; reference: string | null; status: string; statusLabel: string; viewer: "student" | "staff";
   canSign: boolean; qualificationReady: boolean; domestic: boolean; today: string;
+  /** INDUCTION-PLACEMENT: inducted, but the Qualification has not started yet (staff task open); the reason only for staff. */
+  placementPending?: boolean; placementProblem?: string | null;
   template: { version: number; content: InductionContent; headerHtml: string | null; footerHtml: string | null };
   letterValues: Record<string, LetterValue>;
   details: InductionDetails; initials: string; oshc: InductionOshc;

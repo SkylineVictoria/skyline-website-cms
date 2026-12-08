@@ -77,7 +77,7 @@ export interface QualificationDocument {
 
 export interface QualificationTask {
   id: string;
-  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change";
+  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement";
   event: string | null;
   title: string;
   detail: string | null;
@@ -266,6 +266,7 @@ export const DOCUMENT_KIND_LABELS: Record<string, string> = {
 export const TASK_KIND_LABELS: Record<QualificationTask["kind"], string> = {
   place_manually: "Place student manually", prisms_report: "Report in PRISMS", refund_check: "Check for a refund", resume_check: "Resume or extend",
   induction_change: "Induction: details to correct",
+  induction_placement: "Induction done: placement needs attention",
 };
 
 export const formatQualificationDate = (iso: string | null | undefined) =>

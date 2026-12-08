@@ -1003,7 +1003,11 @@ export interface CoeIssueCheck {
 }
 export const issueCoeVoeCheck = (applicationId: string) => rpcOrThrow<CoeIssueCheck>("issue_coe_voe_check", { p_application: applicationId });
 /** What Record induction returns: the application's new status and each Qualification it started (or left to start on its start date). */
-export interface InductionResult { status: string; label: string; qualifications: { id: string; status: string; startsOn: string | null }[] }
+export interface InductionResult {
+  status: string; label: string; qualifications: { id: string; status: string; startsOn: string | null }[];
+  /** INDUCTION-PLACEMENT: recorded, but a Qualification could not start (staff task "Induction done: placement needs attention"). */
+  placementPending?: boolean; placementProblem?: string | null;
+}
 /**
  * Record induction (AWAITING-INDUCTION, owner 2026-12-07): the induction date (not in the future) and an optional note. The Qualification
  * starts on the later of the induction date and its start date and the application becomes Active (application_record_induction).

@@ -188,7 +188,8 @@ export default function InductionDialog({ applicationId, onClose, onDone }: { ap
         </> : null}
 
         {form && step === "done" ? <>
-          <p className="rounded-md bg-green-50 px-3 py-2 text-green-900" role="status"><i className="ri-checkbox-circle-line" aria-hidden="true" /> Your induction is complete{form.submission ? ` (signed ${auDate(form.submission.signedOn)})` : form.inducted ? ` (recorded ${auDate(form.inducted.on)})` : ""}. Your enrolment is now active.</p>
+          <p className="rounded-md bg-green-50 px-3 py-2 text-green-900" role="status"><i className="ri-checkbox-circle-line" aria-hidden="true" /> {form.placementPending ? "Thanks, your induction is complete. We'll confirm your class timetable shortly." : <>Your induction is complete{form.submission ? ` (signed ${auDate(form.submission.signedOn)})` : form.inducted ? ` (recorded ${auDate(form.inducted.on)})` : ""}. Your enrolment is now active.</>}</p>
+          {form.viewer === "staff" && form.placementProblem ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900" role="alert"><b>Induction done: placement needs attention.</b> {form.placementProblem}</p> : null}
           {form.submission?.documents.filter((x) => x.kind === "induction").slice(0, 1).map((x) => <button key={x.id} type="button" className="text-sm font-semibold text-primary-700 underline" onClick={() => void openQualificationDocument(x.id)}>Download your signed induction form</button>)}
           {c?.afterSteps.length ? <div><h3 className="font-semibold">Next steps</h3>
             <ol className="mt-1 list-decimal space-y-1 pl-5 text-xs">{c.afterSteps.map((s) => <li key={s.title}><b>{s.title}</b>{s.text ? `: ${s.text}` : ""}{s.link ? <> <a className="text-primary-700 underline" href={s.link} target="_blank" rel="noopener noreferrer">Open</a></> : null}</li>)}</ol></div> : null}

@@ -305,6 +305,7 @@ export function RecordInductionDrawer({ application, action, onClose, onDone }: 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [placement, setPlacement] = useState("");
   const future = Boolean(date) && date > today;
   const ready = Boolean(date) && !future && !busy;
   const confirm = async () => {
@@ -312,6 +313,8 @@ export function RecordInductionDrawer({ application, action, onClose, onDone }: 
     setBusy(true); setError("");
     try {
       const result = await recordInduction({ applicationId: application.id, inductedOn: date, note: note.trim() });
+      // INDUCTION-PLACEMENT (owner 2026-12-09): recorded, but the Qualification could not start: the reason shows here and the drawer stays open
+      if (result.placementPending) { setPlacement(result.placementProblem || "The Qualification could not start."); setBusy(false); return; }
       onDone({ status: result.status, label: result.label });
     } catch (e) { setError(e instanceof Error ? e.message : "The induction could not be recorded."); setBusy(false); }
   };
@@ -339,6 +342,8 @@ export function RecordInductionDrawer({ application, action, onClose, onDone }: 
           <textarea id="induction-note" rows={3} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} data-testid="induction-note" className={INPUT} />
         </div>
         {error ? <p className="text-sm text-red-700" role="alert" data-testid="dialog-error">{error}</p> : null}
+        {placement ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert" data-testid="induction-placement">
+          <b>Induction recorded; placement needs attention.</b> {placement} The application stays Awaiting induction; a task "Induction done: placement needs attention" is open.</p> : null}
       </div>
     </ActionDrawer>
   );

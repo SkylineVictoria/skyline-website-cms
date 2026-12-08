@@ -6,6 +6,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+- ONLY-AVAILABLE (frontend; owner: "Only allow what is available plz. room trainer and theory admin will pick it up"): the weekly-timetable session pop-up (Course setup › Calendars step 3, and every week grid) takes Day, Starts and Ends one at a time with only free times, then shows Type, Room and Trainer together for the admin to pick; each lists only what is free then, a busy or over-hours trainer is shown with the reason but cannot be picked (TrainerOptions onlyFree), and changing Type, Room or Trainer no longer clears the others. Files: src/pages/admin/lms/WeekClassesEditor.tsx, src/pages/admin/lib/courseTrainersUi.tsx. No migration, no function.
+
 ### ENROL-USI-FIRST (frontend)
 - Enrol in batch checks the USI rule when it opens (student_usi_needs_verified / student_usi_verified, the same as USI-VERIFIED-PLACEMENT in intake_enrolments_avetmiss_required): a student who needs a Registry-verified USI and has none sees "Verify the student's USI before enrolling" with the USI panel of their application, Check again and Open the application; Enrol stays off with "Verify the student's USI first". The database rule is unchanged.
 - Checks: type-check, lint (0), build, business rules, AVETMISS gate, 11 offline tests PASS. Not clicked through in a browser; no live USI call made.

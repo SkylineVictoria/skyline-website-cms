@@ -22,17 +22,20 @@ export function SuggestedTag() {
  *  week's hours), "Busy or over hours" (this course's trainers who are busy then or would pass their weekly limit; still selectable, with
  *  a warning), then "Other trainers". `list` = the trainers free then; `all` = everyone (to name busy course trainers);
  *  `freeIds` = when given, only these course trainers count as free (course_trainer_candidates). */
-export function TrainerOptions<T extends { id: string; name: string }>({ list, course, extra, all, hours, classHours = 0, freeIds }: {
+// rule-policy: technical only-available 2026-12-08 owner (ONLY-AVAILABLE): busy trainers cannot be picked where asked; no configurable value.
+export function TrainerOptions<T extends { id: string; name: string }>({ list, course, extra, all, hours, classHours = 0, freeIds, onlyFree = false }: {
   list: T[]; course: CourseTrainer[]; extra?: (t: T) => { suffix?: string; title?: string };
   all?: T[]; hours?: Record<string, WeekHours>; classHours?: number; freeIds?: Set<string>;
+  /** ONLY-AVAILABLE (owner 2026-12-08): busy or over-hours trainers are shown with the reason but cannot be picked. */ onlyFree?: boolean;
 }) {
   const { free, busy, others } = splitTrainers(list, course, { all, hours, classHours, freeIds });
-  const opt = (t: T, tag = "", cls?: string) => { const x = extra?.(t) ?? {}; return <option key={t.id} value={t.id} title={x.title} className={cls}>{t.name}{tag}{x.suffix ?? ""}</option>; };
+  const opt = (t: T, tag = "", cls?: string, off = false) => { const x = extra?.(t) ?? {}; return <option key={t.id} value={t.id} title={x.title} className={cls} disabled={off}>{t.name}{tag}{x.suffix ?? ""}</option>; };
   if (!free.length && !busy.length) return <>{list.map((t) => opt(t))}</>;
   const h = (id: string) => (hours?.[id] ? ` · ${hoursText(hours[id])}` : "");
   return <>
     {free.length ? <optgroup label="Free – this course">{free.map((t) => opt(t, trainerTag(t.ct) + h(t.id)))}</optgroup> : null}
-    {busy.length ? <optgroup label="Busy or over hours">{busy.map((t) => opt(t, `${trainerTag(t.ct)} · ⚠ ${t.why}${h(t.id)}`, "text-foreground-400"))}</optgroup> : null}
+    {/* // rule-policy: technical only-available 2026-12-08 owner (ONLY-AVAILABLE): busy trainers cannot be picked where asked; no configurable value. */}
+    {busy.length ? <optgroup label="Busy or over hours">{busy.map((t) => opt(t, `${trainerTag(t.ct)} · ⚠ ${t.why}${h(t.id)}`, "text-foreground-400", onlyFree))}</optgroup> : null}
     {others.length ? <optgroup label="Other trainers">{others.map((t) => opt(t))}</optgroup> : null}
   </>;
 }

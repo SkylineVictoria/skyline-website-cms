@@ -258,6 +258,27 @@ test("USI service: identity documents and the application's answers", async () =
   assert.deepEqual(sent({ first_name: "  purva ", last_name: "Patel", dob: "12/3/2001" }), { firstName: "purva", familyName: "Patel", dateOfBirth: "2001-03-12" });
   assert.deepEqual(sent({ first_name: "", last_name: "Testsinglename", dob: "1985-01-01" }), { singleName: "Testsinglename", dateOfBirth: "1985-01-01" });
   assert.deepEqual(sent({ first_name: "-Jo`e-", last_name: "D'Souza  Jr.", dob: "1990-12-31T00:00:00" }), { firstName: "Jo'e", familyName: "D'Souza Jr", dateOfBirth: "1990-12-31" });
+  // USI-REGISTRY-NAME: the name in LocateUSI's ContactDetailsMessage (spec form "First/Family", the spec's sample "First Family").
+  const reg = person.usiRegistryName;
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Reiel Draz. This USI account is currently Activated.", "HEY5DBYZHX"), { firstName: "Reiel", familyName: "Draz" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Reiel/Draz . This USI account is currently NonActivated", "HEY5DBYZHX"), { firstName: "Reiel", familyName: "Draz" });
+  assert.deepEqual(reg("  The USI is  HEY5DBYZHX for   Mary Ann / O'Brien-Smith  .   This USI account is currently Activated. ", "hey5dbyzhx"), { firstName: "Mary Ann", familyName: "O'Brien-Smith" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Anne/St. John. This USI account is currently Activated.", "HEY5DBYZHX"), { firstName: "Anne", familyName: "St. John" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Testsinglename. This USI account is currently Activated.", "HEY5DBYZHX"), { singleName: "Testsinglename" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for /Testsinglename . This USI account is currently Activated.", "HEY5DBYZHX"), { singleName: "Testsinglename" });
+  assert.deepEqual(reg("The USI is HEY5DBYZHX for Testsinglename/ . This USI account is currently Activated.", null), { singleName: "Testsinglename" });
+  assert.equal(reg("The USI is HEY5DBYZHX for Mary Ann Smith. This USI account is currently Activated.", "HEY5DBYZHX"), null, "three words, no slash: shown raw");
+  assert.equal(reg("The USI is HEY5DBYZHX for A/B/C. This USI account is currently Activated.", "HEY5DBYZHX"), null, "two slashes");
+  assert.equal(reg("The USI is HEY5DBYZHX for Reiel Draz. This USI account is currently Activated.", "BNGH7C75FN"), null, "names another USI");
+  assert.equal(reg("The USI is HEY5DBYZHX for José Draz. This USI account is currently Activated.", "HEY5DBYZHX"), null, "not USI name characters");
+  assert.equal(reg("The USI is HEY5DBYZHX for /. This USI account is currently Activated.", "HEY5DBYZHX"), null, "no name");
+  assert.equal(reg("Multiple matches found.", null), null);
+  assert.equal(reg(null, null), null);
+  // Verified only when every field sent came back Match.
+  assert.equal(person.usiAllSentMatch({ firstName: "Match", familyName: "Match", singleName: null, dateOfBirth: "Match" }, { firstName: "A", familyName: "B", dateOfBirth: "2000-01-01" }), true);
+  assert.equal(person.usiAllSentMatch({ firstName: "Match", familyName: null, singleName: null, dateOfBirth: "Match" }, { firstName: "A", familyName: "B", dateOfBirth: "2000-01-01" }), false, "a field sent but not answered");
+  assert.equal(person.usiAllSentMatch({ firstName: null, familyName: null, singleName: "Match", dateOfBirth: "NoMatch" }, { singleName: "A", dateOfBirth: "2000-01-01" }), false);
+  assert.equal(person.usiAllSentMatch({ firstName: "Match", familyName: "Match", singleName: null, dateOfBirth: "Match" }, null), true);
   // The rows and the sentence the wizard and the staff panel show for a mismatch (values sent, never the Registry's).
   const check = await import("../src/lib/usiCheck.ts");
   const rows = check.usiCheckedFields({ firstName: "Match", familyName: "NoMatch", singleName: null, dateOfBirth: "Match" }, { firstName: "Purva", familyName: "Patel", dateOfBirth: "2001-03-12" });
@@ -267,6 +288,17 @@ test("USI service: identity documents and the application's answers", async () =
   assert.equal(check.usiMismatchText(two, true), "The USI exists, but the first name and date of birth don't match. Check the spelling exactly as on your USI account (usi.gov.au), then press Verify again.");
   // A check from before the values were kept: the fields answered, without values.
   assert.deepEqual(check.usiCheckedFields({ firstName: null, familyName: null, singleName: "NoMatch", dateOfBirth: "Match" }, null).map((r) => r.label + "|" + r.value), ["Single name|", "Date of birth|"]);
+  // USI-REGISTRY-NAME: the "Name as on your USI account" fields start from the saved USI name, else the passport first name + surname.
+  assert.deepEqual(check.usiNameDraft(null, { first_name: " Himani  Girishkumar ", last_name: "Patel" }), { first: "Himani Girishkumar", family: "Patel", single: "", only: false });
+  assert.deepEqual(check.usiNameDraft(null, { first_name: "", last_name: "Testsinglename" }), { first: "", family: "", single: "Testsinglename", only: true });
+  assert.deepEqual(check.usiNameDraft({ firstName: "Himani", familyName: "Patel" }, { first_name: "X", last_name: "Y" }), { first: "Himani", family: "Patel", single: "", only: false });
+  assert.deepEqual(check.usiDraftName({ first: " Reiel ", family: "Draz", single: "ignored", only: false }), { firstName: "Reiel", familyName: "Draz" });
+  assert.deepEqual(check.usiDraftName({ first: "a", family: "b", single: " Solo ", only: true }), { singleName: "Solo" });
+  assert.equal(check.usiDraftProblem({ first: "Reiel", family: "", single: "", only: false }), "Enter both the first name and the family name, or tick \"Only one name\".");
+  assert.equal(check.usiDraftProblem({ first: "", family: "", single: "Solo", only: true }), "");
+  assert.equal(check.usiNameText({ firstName: "Reiel", familyName: "Draz" }), "Reiel Draz");
+  assert.equal(check.sameUsiName({ firstName: "Reiel", familyName: "Draz" }, { firstName: "Reiel", familyName: "Draz", dateOfBirth: "1999-04-02" } as never), true);
+  assert.equal(check.sameUsiName({ singleName: "Reiel Draz" }, { firstName: "Reiel", familyName: "Draz" }), false);
 });
 
 test("phone (PHONE-AU): normalizePhone accepts every way of writing an Australian or foreign number", async () => {

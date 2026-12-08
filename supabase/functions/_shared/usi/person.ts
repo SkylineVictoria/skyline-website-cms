@@ -106,3 +106,40 @@ export function usiVerifyInput(v: Values): { names: UsiPersonNames; dateOfBirth:
   if (!dateOfBirth) problems.push("the date of birth");
   return { names, dateOfBirth, problems };
 }
+
+/** USI-REGISTRY-NAME (owner 2026-12-08): Verified only when every field sent came back Match (a field sent but not answered is not a
+ *  match). Without the values sent (a check from before they were kept), no field may be NoMatch. */
+export function usiAllSentMatch(matches: Record<string, unknown>, sent?: Record<string, unknown> | null): boolean {
+  if (!sent) return !Object.values(matches).includes("NoMatch");
+  const keys = Object.keys(sent).filter((k) => sent[k] != null && sent[k] !== "");
+  return keys.length > 0 && keys.every((k) => matches[k] === "Match");
+}
+
+/** The name LocateUSI's ContactDetailsMessage gives for an Exact result (USI-REGISTRY-NAME). The specification's form is
+ *  "The USI is nnnnnnnnnn for <first name>/<family name> . This USI account is currently NonActivated"; its sample is "The USI is
+ *  HEY5DBYZHX for Reiel Draz. This USI account is currently Activated." Accepted: "First/Family", "First Family", one name ("/Name",
+ *  "Name/" or "Name"), extra spaces. Null when it does not parse cleanly (the message must name the USI found; more than two words
+ *  without a slash, more than one slash or characters a USI name cannot have): the caller then shows the raw message, never a guess. */
+export function usiRegistryName(message: unknown, usi?: string | null): { firstName?: string; familyName?: string; singleName?: string } | null {
+  const t = String(message ?? "").replace(/\s+/g, " ").trim();
+  const m = /^The USI is ([A-Za-z0-9]{10}) for (.+?) ?\. ?This USI account\b/i.exec(t);
+  if (!m) return null;
+  if (usi && m[1].toUpperCase() !== usi.toUpperCase()) return null;
+  const clean = (x: string) => x.trim();
+  const ok = (x: string) => x.length > 0 && x.length <= 40 && usiNamePart(x) === x;
+  const raw = m[2].trim();
+  let first = "", family = "";
+  if (raw.includes("/")) {
+    const parts = raw.split("/");
+    if (parts.length !== 2) return null;
+    [first, family] = parts.map(clean);
+  } else {
+    const words = raw.split(" ");
+    if (words.length === 1) family = words[0];
+    else if (words.length === 2) [first, family] = words;
+    else return null;
+  }
+  if (first && family) return ok(first) && ok(family) ? { firstName: first, familyName: family } : null;
+  const single = first || family;
+  return single && ok(single) ? { singleName: single } : null;
+}

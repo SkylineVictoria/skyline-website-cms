@@ -23,7 +23,7 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import { isServiceCaller } from '../_shared/service-role.ts';
 import { createBodyWithoutDocument, faultText, redactUsiXml, UsiClient, UsiError, type Country, type UsiConfig, type UsiCreate, type VerifyResult } from '../_shared/usi/soap.ts';
 import { livesInAustralia, usiAustralianMobile, usiCountryCode, usiCreateMobile, usiDate, usiEmail, usiGender, usiInternationalAddress, usiNames,
-  usiNationalAddress, usiTownOfBirth, usiVerifyInput, usiVerifySent, type Values } from '../_shared/usi/person.ts';
+  usiNationalAddress, usiTownOfBirth, usiVerifyInput, usiVerifySent, usiAllSentMatch, usiRegistryName, type Values } from '../_shared/usi/person.ts';
 import { usiDocument, usiDocumentProblems, usiDocumentXml } from '../_shared/validation/usi-documents.ts';
 import { normalizeUsi, validateUsi } from '../_shared/validation/identifiers.ts';
 
@@ -70,10 +70,11 @@ async function countries(client: UsiClient): Promise<Country[]> {
 
 /* ------------------------------------------------------------------ results */
 type Outcome = 'valid' | 'mismatch' | 'not_found' | 'deactivated';
-function verifyOutcome(r: VerifyResult): Outcome {
+// USI-REGISTRY-NAME (owner 2026-12-08): valid only when every field sent came back Match.
+function verifyOutcome(r: VerifyResult, sent?: Record<string, unknown>): Outcome {
   if (r.usiStatus === 'Invalid') return 'not_found';
   if (r.usiStatus === 'Deactivated') return 'deactivated';
-  return [r.firstName, r.familyName, r.singleName, r.dateOfBirth].includes('NoMatch') ? 'mismatch' : 'valid';
+  return usiAllSentMatch({ firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth }, sent) ? 'valid' : 'mismatch';
 }
 const LOCATE: Record<string, string> = { Exact: 'exact', MultipleExact: 'multiple', NoMatch: 'no_match', SingleNoContactMatch: 'contact_mismatch', MultipleNoContactMatch: 'contact_mismatch', NoIdenticalStrongPartial: 'partial' };
 const errorCode = (e: unknown) => e instanceof UsiError ? (e.fault?.detailCode || e.fault?.subcode || e.stage) : 'internal';
@@ -147,7 +148,7 @@ async function runVerify(service: SupabaseClient, client: UsiClient, callId: num
     // USI-MISMATCH-DETAIL (owner 2026-12-08): the exact values sent are kept with the per-field results (the Registry never returns its own).
     const sent = usiVerifySent(input.names, input.dateOfBirth);
     const r = await client.verify({ usi: usiNumber, ...input.names, dateOfBirth: input.dateOfBirth });
-    const outcome = verifyOutcome(r);
+    const outcome = verifyOutcome(r, sent);
     const matches = { firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth };
     await record(service, client, callId, { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, sent });
     // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
@@ -235,12 +236,18 @@ async function locateAction(caller: SupabaseClient, service: SupabaseClient, bod
     const r = await client.locate({ userReference: `skyline-${grant!.callId}`, gender: usiGender(v), ...names, dateOfBirth, townCityOfBirth: town || undefined, email: email || undefined, mobile: mobile ?? undefined });
     const outcome = LOCATE[r.result] ?? (r.errors.length ? 'error' : 'no_match');
     const found = outcome === 'exact' && r.usi && !validateUsi(r.usi) ? r.usi : null;
-    const recorded = await record(service, client, grant!.callId, { outcome, usi: found, locateResult: r.result, pending, errorCode: r.errors[0]?.code, error: r.errors.map((e) => e.message).join(' ') || undefined });
+    // USI-REGISTRY-NAME (owner 2026-12-08): the Registry's ContactDetailsMessage is kept as received with the check, and the name in it
+    // when it parses cleanly (null: the screens show the message itself). Nothing personal is logged to the console.
+    const contactMessage = r.message ? r.message.slice(0, 500) : undefined;
+    const registryName = found ? usiRegistryName(r.message, found) : null;
+    const recorded = await record(service, client, grant!.callId, { outcome, usi: found, locateResult: r.result, pending, errorCode: r.errors[0]?.code, error: r.errors.map((e) => e.message).join(' ') || undefined,
+      contactMessage, registryName: registryName ?? undefined });
     // USI-CONSENT-DEFAULT (owner 2026-12-08): the permission was unticked while the search ran: nothing found is used or shown.
     if (recorded?.withdrawn) return json({ outcome: 'withdrawn', usi: null, pending: false, masked: false, environment: client.environment });
     const verified = found && !pending ? await followUpVerify(caller, service, client, applicationId, found) : null;
     const masked = !!found && pending && grant!.role === 'agent';
-    return json({ outcome, usi: found && masked ? maskUsi(found) : found, pending: !!found && pending, masked, message: r.message, errors: r.errors, verified,
+    const message = r.message && masked && found ? r.message.split(found).join(maskUsi(found)) : r.message;
+    return json({ outcome, usi: found && masked ? maskUsi(found) : found, pending: !!found && pending, masked, message, registryName, errors: r.errors, verified,
       // What the search used, so the wizard can name what is missing (no values).
       searched: { middleName: !!names.middleName, townOfBirth: !!town, email: !!email, mobile: !!mobile }, environment: client.environment });
   } catch (e) {
@@ -392,7 +399,8 @@ async function selftest() {
   ];
   for (const s of samples) {
     const { expect, ...input } = s;
-    await run(`verify ${s.usi} ${s.singleName ?? `${s.firstName} ${s.familyName}`} ${s.dateOfBirth}`, expect, () => client.verify(input).then((r) => ({ ...r, outcome: verifyOutcome(r) })), (r) => r?.outcome === expect);
+    const { usi: _usi, ...sentFields } = input;
+    await run(`verify ${s.usi} ${s.singleName ?? `${s.firstName} ${s.familyName}`} ${s.dateOfBirth}`, expect, () => client.verify(input).then((r) => ({ ...r, outcome: verifyOutcome(r, sentFields) })), (r) => r?.outcome === expect);
   }
   const list = (await run('GetCountries', 'list with Australia 1101 and India 7103', () => client.countries(),
     (r) => Array.isArray(r) && r.some((c: Country) => c.code === '1101') && r.some((c: Country) => c.code === '7103'))) as Country[] | null;
@@ -423,7 +431,7 @@ async function selftest() {
     await run('locate by town of birth instead of email', `Exact ${created.usi}`,
       () => client.locate({ userReference: 'skyline-selftest', gender: 'X', firstName: ok.firstName, familyName: ok.familyName, dateOfBirth: ok.dateOfBirth, townCityOfBirth: 'Mumbai' }),
       (r) => r?.result === 'Exact' && r?.usi === created.usi);
-    await run('verify the created USI', 'valid', () => client.verify({ usi: created.usi!, firstName: ok.firstName, familyName: ok.familyName, dateOfBirth: ok.dateOfBirth }).then((r) => ({ ...r, outcome: verifyOutcome(r) })),
+    await run('verify the created USI', 'valid', () => client.verify({ usi: created.usi!, firstName: ok.firstName, familyName: ok.familyName, dateOfBirth: ok.dateOfBirth }).then((r) => ({ ...r, outcome: verifyOutcome(r, { firstName: ok.firstName, familyName: ok.familyName, dateOfBirth: ok.dateOfBirth }) })),
       (r) => r?.outcome === 'valid');
   }
   await run('locate someone who does not exist', 'NoMatch',
@@ -467,7 +475,7 @@ async function smoke(body: Record<string, unknown>) {
   } catch (e) { steps.push({ step: 'GetCountries', ok: false, detail: { code: errorCode(e), error: errorText(e) } }); }
   try {
     const r = await client.verify({ usi: usiNumber, ...names, dateOfBirth });
-    const outcome = verifyOutcome(r);
+    const outcome = verifyOutcome(r, { ...names, dateOfBirth });
     // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
     steps.push({ step: 'Verify', ok: outcome === 'valid', detail: { outcome, usiStatus: r.usiStatus, matches: { firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth } } });
   } catch (e) { steps.push({ step: 'Verify', ok: false, detail: { code: errorCode(e), error: errorText(e) } }); }

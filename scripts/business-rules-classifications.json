@@ -3649,5 +3649,32 @@
       "ec47b992eb26f050162bd8d8df265e26a09aa4f985c8307800a32bbd3693cebf",
       "fef43326dca21dc9218352a721ab7729bb96d78665b62315b91eabe1c3a4b5d1"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "usi-registry-name",
+    "reason": "USI-REGISTRY-NAME (owner 2026-12-08): the name as on the USI account (typed, or the Registry's from Find) used by Verify / Find, kept with the check; copied USI access, record, state, re-check, trigger and NAT name bodies only, no configurable value.",
+    "fingerprints": [
+      "0886c46bfa45cb9d9ee58dcfc393e6c7f8caa4345dc34e338674a578f4d19617",
+      "0f98df603549f3cd8e502bba6badd316f5c9d979888d7fcece15fa1ccd82159b",
+      "14a92321597e31854dde075995abbb762e35d52264867e7a1b3ad3ff005a31b8",
+      "1e56869272897d8b704c357dde6ca1302e42667280ea1a4f5a51cac67b814583",
+      "2190e7ebd617106a9a627fe4ada223e192b83c5d149f0133325c5c619a9ff8ec",
+      "2e9f78e82bfe724c102f307103426f020cbdb7afef3e971d3e5cc6fc1f93c8a4",
+      "2f9a345e8744575ffe5388a307297264e39ad9af4417ca6fc62ac0de447a9456",
+      "349f36b16c480abfaefb8545bfc46acf5b4573b6721cb933ca7549f6d32237d1",
+      "5dc3f1455a52a581a78e5a737e257b1fd6fd3e2e1d1316e2732780010d895ac0",
+      "65d58a02e8b96a2c14313d8c84b33a1058ae43def901625b6473e0a84cfaa6df",
+      "749cd5e14f93b39bf5211d44cafe7c88fd02eb3a27b90286679160b83e71d9f5",
+      "7a1ad4c10442d046f946f175d2536aefbc4a4ff7dbfe3338969451ad5af0eafc",
+      "8c5afa5cdc785ee3571b0c2ee9c2eb5a3b584c7d1b58f7e9b1b54e676d7d52e4",
+      "8dd0c85aefd2afc9d13cf38ae997d14a951e8d9fe20b042d47fedbd892c7ff8e",
+      "a511c8d1218bbe78e2e08c059c50be60ebbf647386a4765b098d93490906276b",
+      "a540ae5799ea9593dfc89bf081918f5f58bb9d7f7f64a6a7d21fcd2b037fd5a4",
+      "b4e332ff622c9a5ad81bde35f83d2464fce8a8a6116a6552687fbf971300e728",
+      "b5ab429202cdeb7a906ad70ffdc7132ebeb98e7286f62df0e6757c67120228ae",
+      "e7ed78dde44130f4f66265928d42fc747d5bb7be29a8d833f0dd64ccfd7d1f96",
+      "e864dd258a9a06c69913b034a6988e684551bfce6a736b1d2f14263753e2bac4"
+    ]
   }
 ]

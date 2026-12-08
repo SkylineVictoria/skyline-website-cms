@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(31);
+select plan(34);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -110,5 +110,21 @@ select set_config('student.test_sync', 'on', true);
 select throws_ok($$update public.enrollment_students set is_test = true where student_number = 'ZZNATM1'$$,
   '23514', 'This student has a real (not TEST) application, so they cannot be marked TEST.', 'a student with a real application is never marked TEST');
 select set_config('student.test_sync', '', true);
+-- USI-REGISTRY-NAME (owner 2026-12-08, 20261208220000): NAT00080 / NAT00085 given and family names are the name the USI was verified with
+-- (the latest valid check that used the name as on the USI account, for the USI in the student's details); otherwise the student's details.
+set local session_replication_role = replica;
+update public.enrollment_students set details = '{"first_name":"Adult","middle_name":"Kim","last_name":"Signs","usi_number":"HEY5DBYZHX"}' where student_number = 'ZZNATR1';
+insert into public.application_usi(application_id, usi, status, verified_at, sent, usi_first_name, usi_family_name, usi_name_source) values
+  ('7c000000-0000-0000-0000-00000000000b', 'HEY5DBYZHX', 'valid', now(), '{"firstName":"Reiel","familyName":"Draz","dateOfBirth":"1999-04-02"}', 'Reiel', 'Draz', 'registry');
+set local session_replication_role = origin;
+create function pg_temp.nat_name() returns text language sql as $$
+  select (x ->> 'given') || '|' || (x ->> 'family') from (select public.avetmiss_nat_extra('2026-01-01', '2026-12-31', '{"NAT00080":[{"client_id":"ZZNATR1"}]}') -> 'clients' -> 'ZZNATR1' x) y $$;
+select is(pg_temp.nat_name(), 'Reiel Kim|Draz', 'NAT00080 name: the name the USI was verified with (the middle name kept)');
+update public.application_usi set sent = '{"singleName":"Testsinglename","dateOfBirth":"1999-04-02"}', usi_first_name = null, usi_family_name = null, usi_single_name = 'Testsinglename'
+ where application_id = '7c000000-0000-0000-0000-00000000000b';
+select is(coalesce(pg_temp.nat_name(), (public.avetmiss_nat_extra('2026-01-01', '2026-12-31', '{"NAT00080":[{"client_id":"ZZNATR1"}]}') #>> '{clients,ZZNATR1,family}') || ' only'),
+  'Testsinglename only', 'NAT00080 name: verified with a single name -> family name only');
+update public.application_usi set usi = 'BNGH7C75FN' where application_id = '7c000000-0000-0000-0000-00000000000b';
+select is(pg_temp.nat_name(), 'Adult Kim|Signs', 'NAT00080 name: a check of another USI is not used (the student''s details)');
 select * from finish();
 rollback;

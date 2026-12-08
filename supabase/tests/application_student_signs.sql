@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(214);
+select plan(238);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -628,5 +628,63 @@ select is((select detail ->> 'permissionWithdrawn' from public.portal_audit_log 
 select is((select version || '|' || (body like '%I permit Skyline Institute of Technology to find or create my USI with the USI Registry using the details in this application.')::text
   from public.application_declaration_texts where key = 'usi_permission' and active), '2026-12-08|true', 'USI-CONSENT-DEFAULT the student''s USI declaration carries the wizard''s permission sentence');
 select is((select active::text from public.application_declaration_texts where key = 'usi_permission' and version = '2026-11-25'), 'false', 'USI-CONSENT-DEFAULT the earlier text is kept (inactive) for earlier signatures');
+-- USI-REGISTRY-NAME (owner 2026-12-08, 20261208220000): Find's Registry message and the name in it are kept with the check; "Use this
+-- name for the USI" / "Name as on your USI account" are the name Verify and Find use (usi_check_values), never the passport name;
+-- Create keeps the application's name.
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000c3', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-000000000002', 'draft', true, '{"values":{"first_name":"Adult","middle_name":"Kim","last_name":"Signs","dob":"1999-04-02","place_of_birth":"Pune"}}');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c3', true)$$, 'REGISTRY-NAME permission given');
+insert into usi_t values ('reg_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c3', 'locate')->>'callId')::bigint);
+insert into usi_t values ('reg_verify', (public.usi_access('e5100000-0000-0000-0000-0000000000c3', 'verify')->>'callId')::bigint);
+reset role;
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'reg_verify'), '{"outcome":"error","environment":"test","registryName":{"firstName":"Reiel","dateOfBirth":"1999-04-02"}}')$$,
+  '22023', 'Unexpected USI Registry name', 'REGISTRY-NAME only a name is stored as the Registry''s name');
+select is(public.usi_record((select v from usi_t where k = 'reg_locate'), '{"outcome":"exact","usi":"HEY5DBYZHX","environment":"test","locateResult":"Exact",
+  "contactMessage":"The USI is HEY5DBYZHX for Reiel Draz. This USI account is currently Activated.","registryName":{"firstName":"Reiel","familyName":"Draz"}}')->>'pending', 'true',
+  'REGISTRY-NAME an Exact result with the Registry''s message');
+select is((select contact_message || '|' || (registry_name ->> 'familyName') from public.usi_calls where id = (select v from usi_t where k = 'reg_locate')),
+  'The USI is HEY5DBYZHX for Reiel Draz. This USI account is currently Activated.|Draz', 'REGISTRY-NAME the raw message and the parsed name are kept with the check');
+select is((select registry_usi || '|' || (registry_name ->> 'firstName') || '|' || (registry_message like 'The USI is HEY5DBYZHX%')::text from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c3'),
+  'HEY5DBYZHX|Reiel|true', 'REGISTRY-NAME ...and on the application''s USI record with the USI they name');
+select is((select detail -> 'registryName' ->> 'familyName' from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c3' and action = 'usi_locate'), 'Draz',
+  'REGISTRY-NAME the audit entry has the Registry''s name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s -> 'registryName' ->> 'firstName') || '|' || (s ->> 'registryMessage' like '%' || chr(8226) || 'YZHX%')::text || '|' || (s ->> 'registryMessage' like '%HEY5DBYZHX%')::text
+  from (select public.usi_state('e5100000-0000-0000-0000-0000000000c3') s) x), 'Reiel|true|false', 'REGISTRY-NAME the agent sees the name, the USI in the message masked while it waits for Yes');
+select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Someone', 'Else', null, 'registry')$$, '22023', 'That is not the name the USI Registry gave for this USI.',
+  'REGISTRY-NAME a Registry name must be the Registry''s');
+select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Reiel', null, null)$$, '23514', null, 'REGISTRY-NAME first name without family name refused');
+select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Reiel', 'Draz', 'Reiel')$$, '23514', null, 'REGISTRY-NAME first + family or one name, not both');
+select is(public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Reiel', 'Draz', null, 'registry') -> 'usiName' ->> 'source', 'registry', 'REGISTRY-NAME Use this name for the USI');
+select is((select public.usi_access('e5100000-0000-0000-0000-0000000000c3', 'verify') -> 'values' ->> 'first_name'), 'Reiel', 'REGISTRY-NAME Verify sends the USI name');
+reset role;
+select is((select public.usi_check_values('e5100000-0000-0000-0000-0000000000c3') ->> 'last_name') || '|' || (public.usi_check_values('e5100000-0000-0000-0000-0000000000c3') ->> 'middle_name')
+  || '|' || (public.usi_values('e5100000-0000-0000-0000-0000000000c3') ->> 'first_name'), 'Draz||Adult', 'REGISTRY-NAME Verify / Find use it (no middle name); Create keeps the application''s name');
+select is((select details ->> 'first_name' || ' ' || (details ->> 'middle_name') || ' ' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-000000000002'), 'Adult Kim Signs',
+  'REGISTRY-NAME the passport name on the application (the student''s details) is not changed');
+select is(public.usi_record((select max(id) from public.usi_calls where application_id = 'e5100000-0000-0000-0000-0000000000c3' and op = 'verify' and finished_at is null),
+  '{"outcome":"valid","usi":"HEY5DBYZHX","environment":"test","usiStatus":"Valid","matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},
+  "sent":{"firstName":"Reiel","familyName":"Draz","dateOfBirth":"1999-04-02"}}')->>'outcome', 'valid', 'REGISTRY-NAME verified with the Registry''s name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_state('e5100000-0000-0000-0000-0000000000c3') s) x), 'valid|false', 'REGISTRY-NAME not changed against the name used');
+select is(public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', null, null, ' Testsinglename ') -> 'usiName' ->> 'singleName', 'Testsinglename', 'REGISTRY-NAME one name only (typed)');
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c3') ->> 'detailsChanged', 'true', 'REGISTRY-NAME a changed USI name shows as changed since the check');
+reset role;
+select is((select public.usi_check_values('e5100000-0000-0000-0000-0000000000c3') ->> 'first_name') || '|' || (public.usi_check_values('e5100000-0000-0000-0000-0000000000c3') ->> 'last_name'), '|Testsinglename',
+  'REGISTRY-NAME a single name is sent without a first name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select ok(public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', '', '', '') -> 'usiName' = 'null'::jsonb, 'REGISTRY-NAME cleared: the application''s name again');
+select lives_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'Reiel', 'Draz', null, 'registry')$$, 'REGISTRY-NAME the Registry''s name again');
+reset role;
+select is((select count(*) filter (where action = 'usi_name_set' and detail ->> 'source' = 'registry') || '/' || count(*) filter (where action = 'usi_name_set')
+  || '/' || count(*) filter (where action = 'usi_name_cleared') from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c3'), '2/3/1',
+  'REGISTRY-NAME every change of the USI name is in the audit log');
+update public.enrollment_students set details = details || '{"first_name":"Adulto"}' where id = 'd5100000-0000-0000-0000-000000000002';
+select is((select status from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c3'), 'valid', 'REGISTRY-NAME a passport name change does not make a check with the USI name stale');
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'A', 'B', null)$$, '42501', null, 'REGISTRY-NAME refused in Switch view');
+reset role;
 select * from finish();
 rollback;

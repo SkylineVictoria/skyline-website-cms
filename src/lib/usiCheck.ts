@@ -30,3 +30,32 @@ export const USI_NAME_HINTS = [
   "Middle names aren't checked: the given name should be the first given name only (any other given names go in Middle name).",
   "A student with only one name uses Single name on their USI account.",
 ];
+
+/* USI-REGISTRY-NAME (owner 2026-12-08): the name as on the USI account (typed, or the Registry's from Find). */
+export interface UsiNameDraft { first: string; family: string; single: string; only: boolean }
+type NameLike = { firstName?: string; familyName?: string; singleName?: string } | null | undefined;
+const t = (x: unknown) => String(x ?? "").replace(/\s+/g, " ").trim();
+
+/** "Reiel Draz", or the single name. */
+export const usiNameText = (n: NameLike) => n ? (n.singleName ? t(n.singleName) : [n.firstName, n.familyName].map(t).filter(Boolean).join(" ")) : "";
+
+/** The fields' starting values: the saved USI name, else the application's first name and surname (the middle name is not checked). */
+export function usiNameDraft(saved: NameLike, legal: { first_name?: string; last_name?: string }): UsiNameDraft {
+  if (saved?.singleName) return { first: "", family: "", single: t(saved.singleName), only: true };
+  if (saved?.firstName || saved?.familyName) return { first: t(saved.firstName), family: t(saved.familyName), single: "", only: false };
+  const first = t(legal.first_name), last = t(legal.last_name);
+  return first && last ? { first, family: last, single: "", only: false } : { first: "", family: "", single: last || first, only: true };
+}
+
+/** The draft as the name to save (empty fields left out). */
+export const usiDraftName = (d: UsiNameDraft): { firstName?: string; familyName?: string; singleName?: string } =>
+  d.only ? (t(d.single) ? { singleName: t(d.single) } : {}) : { ...(t(d.first) ? { firstName: t(d.first) } : {}), ...(t(d.family) ? { familyName: t(d.family) } : {}) };
+
+/** Same name (case and spacing as typed matter to the Registry, so only surrounding / repeated spaces are ignored). */
+export const sameUsiName = (a: NameLike, b: NameLike) => usiNameText(a) === usiNameText(b) && !!a?.singleName === !!b?.singleName;
+
+/** What is missing before the draft can be saved ("" when it can). */
+export function usiDraftProblem(d: UsiNameDraft): string {
+  if (d.only) return t(d.single) ? "" : "Enter the name as on the USI account.";
+  return t(d.first) && t(d.family) ? "" : "Enter both the first name and the family name, or tick \"Only one name\".";
+}

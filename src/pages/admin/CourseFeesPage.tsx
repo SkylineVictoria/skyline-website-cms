@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
@@ -45,18 +45,21 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
   const [typed, setTyped] = useState<Partial<Record<BoxKey, string>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // A course without fees starts with the suggested non-tuition fees (Business rule finance.course_fee_suggestions), ready to save.
+  const [savedOk, setSavedOk] = useState(false);
+  // FEES-AUTOSAVE (owner 2026-12-08: "remove Save fees"): the fees save on their own shortly after typing stops; typing during a save is kept.
+  const edits = useRef(0);
+  // A course without fees starts with the suggested non-tuition fees (Business rule finance.course_fee_suggestions), saved on their own.
   useEffect(() => {
     setItems(saved);
-    setTyped(saved.length || !canEdit ? {} : {
+    setTyped((prev) => (saved.length && edits.current ? prev : saved.length || !canEdit ? {} : {
       application: dollars(DEFAULT_FEE_CENTS.application ?? 0) || "0",
       registration: dollars(DEFAULT_FEE_CENTS.registration ?? 0) || "0",
       material: dollars(DEFAULT_FEE_CENTS.material ?? 0) || "0",
-    });
+    }));
   }, [saved, canEdit]);
   const dirty = Object.keys(typed).length > 0;
   const shown = (key: BoxKey) => typed[key] ?? dollars(sum(items, BOXES.find(b => b.key === key)?.types ?? []));
-  const change = (key: BoxKey, value: string) => { setTyped(t => ({ ...t, [key]: value })); setError(""); };
+  const change = (key: BoxKey, value: string) => { edits.current += 1; setSavedOk(false); setTyped(t => ({ ...t, [key]: value })); setError(""); };
 
   const build = (): FeeItem[] | string => {
     let next = items;
@@ -75,16 +78,29 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
   const save = async () => {
     const next = build();
     if (typeof next === "string") { setError(next); return; }
+    const at = edits.current;
     setBusy(true); setError("");
-    try { await rto("fees_save", { courseId, items: next }); setTyped({}); onSaved(); }
+    try {
+      await rto("fees_save", { courseId, items: next });
+      if (edits.current === at) { edits.current = 0; setTyped({}); setSavedOk(true); }
+      onSaved();
+    }
     catch (e) { setError(e instanceof Error ? e.message : "The fees were not saved."); }
     finally { setBusy(false); }
   };
+  const valid = typeof preview !== "string";
+  const typedKey = JSON.stringify(typed);
+  useEffect(() => {
+    if (!dirty || !canEdit || busy || !valid) return undefined;
+    const t = window.setTimeout(() => { void save(); }, 900);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- saves the latest typing once it stops
+  }, [typedKey, dirty, canEdit, busy, valid]);
 
   const input = (key: BoxKey, label: string, main = false) => <label key={key} className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}
     <span className="mt-1 flex items-center gap-1 normal-case tracking-normal">
       <span className="text-sm font-semibold text-foreground-700">$</span>
-      <input inputMode="decimal" aria-label={label} disabled={!canEdit || busy} value={shown(key)} placeholder="0" onChange={e => change(key, e.target.value)}
+      <input inputMode="decimal" aria-label={label} disabled={!canEdit} value={shown(key)} placeholder="0" onChange={e => change(key, e.target.value)}
         className={"w-28 rounded-md bg-white px-2 py-1.5 text-right text-sm tabular-nums text-foreground-950 placeholder:text-foreground-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-200 disabled:bg-background-100 " + (main ? "border-2 border-primary-300 font-semibold" : "border-2 border-background-300 font-semibold")} />
     </span>
   </label>;
@@ -105,14 +121,12 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
       </div>
     </div>
     <p className="px-4 pb-3 text-xs text-foreground-500">Total fees = tuition fee + non-tuition fees. Business (agent) commission is paid on the tuition fee only{tuition ? ` (${money(tuition)})` : ""}; non-tuition fees earn no commission.</p>
-    {dirty ? <div className="flex flex-wrap items-center justify-between gap-3 border-t border-primary-200 bg-primary-50 px-4 py-2.5">
-      <span className="text-sm text-foreground-800">{typeof preview === "string" ? <span className="font-semibold text-red-700">{preview}</span>
-        : !saved.length ? <>Suggested starting fees: check them and save. New total <b>{money(feeTotal(preview))}</b></> : <>New total <b>{money(feeTotal(preview))}</b></>}{error ? <span className="ml-2 font-semibold text-red-700">{error}</span> : null}</span>
-      <span className="flex gap-2">
-        <button type="button" disabled={busy} onClick={() => { setTyped({}); setError(""); }} className="rounded-lg border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">Cancel</button>
-        <button type="button" disabled={busy || typeof preview === "string"} onClick={() => void save()} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save fees"}</button>
-      </span>
-    </div> : null}
+    {canEdit ? <p className="flex items-center gap-1.5 border-t border-background-200 px-4 py-2 text-xs" aria-live="polite" data-testid="fees-save-state">
+      {typeof preview === "string" ? <span className="font-semibold text-red-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{preview}</span>
+        : error ? <span className="font-semibold text-red-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{error}</span>
+        : busy || dirty ? <span className="text-foreground-500"><i className="ri-loader-4-line mr-1 animate-spin" aria-hidden="true" />Saving…</span>
+        : savedOk || saved.length ? <span className="text-green-700"><i className="ri-check-line mr-1" aria-hidden="true" />Saved automatically</span> : null}
+    </p> : null}
   </div>;
 }
 

@@ -14,7 +14,7 @@ import CourseLocationsTab from "./CourseLocationsTab";
 
 type Part = "fees" | "payments" | "trainers" | "locations";
 const PARTS: { id: Part; label: string; icon: string; hint: string }[] = [
-  { id: "fees", label: "Fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees, then Save fees." },
+  { id: "fees", label: "Fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees; they save on their own." },
   // COURSE-PAYMENT-OPTIONS (owner 2026-12-08): right after Fees, the course's payment options (instalment plans) the admin offers students.
   { id: "payments", label: "Payments", icon: "ri-bank-card-line", hint: "Non-tuition fees are paid with the offer letter. Add a plan for the tuition fee." },
   { id: "trainers", label: "Trainers", icon: "ri-user-star-line", hint: "Add the trainers who teach this course. Star the main one." },
@@ -29,7 +29,7 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
   const nextPart = PARTS[at + 1], prevPart = PARTS[at - 1];
   return <Modal open keepOpen closable={false} title={`${stepLabel} · ${courseCode}`} width="max-w-4xl" onClose={onClose}
     footer={<div className="flex items-center gap-2">
-      <Button variant="outline" icon="ri-arrow-left-line" onClick={() => (prevPart ? setPart(prevPart.id) : onBack())}>{prevPart ? "Back" : "Back: step 3"}</Button>
+      <Button variant="outline" icon="ri-arrow-left-line" onClick={() => (prevPart ? setPart(prevPart.id) : onBack())}>Back</Button>
       {later ? <Button variant="ghost" onClick={later}>Finish later</Button> : <Button variant="ghost" onClick={onClose}>Cancel</Button>}
       <span className="ml-auto" />
       {nextPart ? <Button icon="ri-arrow-right-line" onClick={() => setPart(nextPart.id)}>Next: {nextPart.label}</Button>

@@ -15,6 +15,7 @@ import { courseWeeksLabel, generateClassSessions, HOURS_PER_WEEK, intakeDefaultN
 import TrainingGovCourseImport, { TrainingGovOverview } from "./TrainingGovCourseImport";
 import CricosOverview from "./CricosOverview";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
+import CourseInstalments from "@/pages/admin/finance/CourseInstalments";
 import { CourseFacts } from "@/pages/admin/components/rto/CourseSteps";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button, DangerDialog, Modal } from "@/pages/admin/components/ui";
@@ -1053,6 +1054,9 @@ export default function LmsCoursesPage() {
               {/* Fees sit in the Overview (owner, 2026-11-30), above the Training.gov.au and CRICOS details. */}
               {shownTab === "overview" && detail && selected ? <section className="mb-4"><h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-money-dollar-circle-line text-primary-600" aria-hidden="true" />Fees</h3>
                 <CourseFeesPage key={selectedId + ":fees:" + reloadKey} courseId={selectedId} /></section> : null}
+              {/* // rule-policy: technical course-payment-options 2026-12-08 owner (COURSE-PAYMENT-OPTIONS): the course's payment options sit right after its fees; no configurable value. */}
+              {shownTab === "overview" && detail && selected ? <section className="mb-4"><h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-bank-card-line text-primary-600" aria-hidden="true" />Payment options</h3>
+                <CourseInstalments key={selectedId + ":pay:" + reloadKey} fixedCourseId={selectedId} /></section> : null}
               {shownTab === "overview" && detail && selected ? <TrainingGovOverview key={selectedId + ":" + reloadKey} courseId={selectedId} courseCode={selected.code} units={detail.units} /> : null}
               {shownTab === "overview" && detail && selected ? <div className="mt-4"><CricosOverview key={selectedId + ":cricos:" + reloadKey} courseId={selectedId} cricosCode={selected.cricos ?? ""} /></div> : null}
               {shownTab === "trainers" && selectedId ? <CourseTrainersTab key={selectedId} courseId={selectedId} canEdit={canEdit} onChanged={loadReview} /> : null}

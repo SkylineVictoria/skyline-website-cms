@@ -50,9 +50,13 @@ function layOut(steps: PlanStep[], totalCents: number, start: string) {
   });
 }
 
-export default function CourseInstalments({ onOpen }: { onOpen: (planId: string) => void }) {
+// COURSE-PAYMENT-OPTIONS (owner 2026-12-08: "attach fees with course after fees so admin can create payment option for student"): with
+// fixedCourseId the panel is the course's own (Course setup after Fees, and the course page under its fees): no course picker.
+// rule-policy: technical course-payment-options 2026-12-08 owner (COURSE-PAYMENT-OPTIONS): the panel fixed to one course; no configurable value.
+export default function CourseInstalments({ onOpen, fixedCourseId }: { onOpen?: (planId: string) => void; fixedCourseId?: string }) {
   const [courses, setCourses] = useState<{ id: string; code: string | null; name: string | null }[]>([]);
-  const [courseId, setCourseId] = useState("");
+  const [pickedCourseId, setCourseId] = useState("");
+  const courseId = fixedCourseId ?? pickedCourseId;
   const [data, setData] = useState<Overview | null>(null); const [error, setError] = useState("");
   const [edit, setEdit] = useState<CoursePlan | "new" | null>(null); const [assignFor, setAssignFor] = useState<CourseStudent | null>(null);
   const { push } = useToast();
@@ -68,8 +72,9 @@ export default function CourseInstalments({ onOpen }: { onOpen: (planId: string)
   const course = courses.find((c) => c.id === courseId);
   const own = (data?.plans ?? []).filter((p) => p.schedule === "custom" && !p.forAllCourses);
   return <div className="space-y-4">
-    <Field label="Course"><Select value={courseId} onChange={(e) => setCourseId(e.target.value)} data-testid="course-instalments-course">
-      <option value="">Choose a course…</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}</Select></Field>
+    {/* // rule-policy: technical course-payment-options 2026-12-08 owner (COURSE-PAYMENT-OPTIONS): no course picker when the panel is the course's own; no configurable value. */}
+    {fixedCourseId ? null : <Field label="Course"><Select value={courseId} onChange={(e) => setCourseId(e.target.value)} data-testid="course-instalments-course">
+      <option value="">Choose a course…</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}</Select></Field>}
     {error ? <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error}</p> : null}
     {courseId && !data && !error ? <LoadingState label="Loading the course…" /> : null}
     {data ? <>
@@ -103,7 +108,7 @@ export default function CourseInstalments({ onOpen }: { onOpen: (planId: string)
               <td className="px-3 py-2"><span className="font-semibold">{s.studentName}</span> <span className="text-xs text-foreground-500">{[s.studentNumber, s.type, s.status].filter(Boolean).join(" · ")}</span></td>
               <td className="px-3 py-2">{day(s.commencementDate)}</td>
               <td className="px-3 py-2">{money(s.invoicedCents)} / {money(s.paidCents)}</td>
-              <td className="px-3 py-2">{s.plan ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => onOpen(s.plan!.id)}>{s.plan.name}</button> : <span className="text-amber-800">No plan</span>}
+              <td className="px-3 py-2">{s.plan ? onOpen ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => onOpen(s.plan!.id)}>{s.plan.name}</button> : <span className="font-semibold">{s.plan.name}</span> : <span className="text-amber-800">No plan</span>}
                 {s.plan ? <span className="block text-xs text-foreground-500">{PLAN_STATUS[s.plan.status]} · {money(s.plan.totalCents)}</span> : null}</td>
               <td className="px-3 py-2">{s.plan?.next ? `${money(s.plan.next.amountCents)} · ${day(s.plan.next.dueDate)}` : "—"}</td>
               <td className="px-3 py-2 text-right">{!s.plan ? <Button size="sm" disabled={!own.some((p) => p.active)} title={own.some((p) => p.active) ? undefined : "Add an instalment plan for this course first"}

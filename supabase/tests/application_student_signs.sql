@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(238);
+select plan(251);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -685,6 +685,43 @@ update public.enrollment_students set details = details || '{"first_name":"Adult
 select is((select status from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c3'), 'valid', 'REGISTRY-NAME a passport name change does not make a check with the USI name stale');
 select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
 select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'A', 'B', null)$$, '42501', null, 'REGISTRY-NAME refused in Switch view');
+reset role;
+-- STUDENT-NAME-CORRECT (owner 2026-12-08, 20261208230000): Admin / RTO Manager correct the name of a submitted (signed) student with a
+-- reason; the student record (where the applications keep their name answers) changes, the signed application itself is not written,
+-- the change is logged old -> new, and a check verified with the old name becomes stale (re-verified).
+insert into public.enrollment_students(id, agency_id, full_name, email, status, details) values
+ ('d5100000-0000-0000-0000-000000000009', 'a5100000-0000-0000-0000-000000000001', 'Hima Giri Zzpatel', 'namefix.signs@example.test', 'Active',
+  '{"first_name":"Hima Giri","middle_name":"","last_name":"Zzpatel","dob":"1995-03-13","usi_number":"BNGH7C75FN"}');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000c9', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-000000000009', 'submitted', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = origin;
+insert into public.application_usi(application_id, usi, status, environment, verified_at, person_hash) values
+ ('e5100000-0000-0000-0000-0000000000c9', 'BNGH7C75FN', 'valid', 'test', now(), public.usi_person_hash('{"first_name":"Hima Giri","last_name":"Zzpatel","dob":"1995-03-13"}'));
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', 'Giri', 'Zzpatel', null, 'USI')$$, '42501', null, 'NAME-CORRECT an agent cannot correct a name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is(public.student_name_current('d5100000-0000-0000-0000-000000000009') ->> 'firstName', 'Hima Giri', 'NAME-CORRECT the form opens with the current name');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', 'Giri', 'Zzpatel', null, ' ')$$, '23514', 'Give the reason for the correction.', 'NAME-CORRECT a reason is required');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', null, null, null, 'USI')$$, '23514', null, 'NAME-CORRECT first and family name, or a single name');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', null, 'Zzpatel', 'Hima', 'USI')$$, '23514', null, 'NAME-CORRECT not both a single name and first / family');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima1', null, 'Zzpatel', null, 'USI')$$, '23514', null, 'NAME-CORRECT letters, spaces, hyphens, apostrophes and full stops only');
+select is((select r ->> 'fullName' || '|' || (r ->> 'verifyApplicationId') || '|' || (r ->> 'usi') from (select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null,
+  ' Hima ', 'Giri', 'Zzpatel', null, 'The USI Registry checks only the first given name') r) x),
+  'Hima Giri Zzpatel|e5100000-0000-0000-0000-0000000000c9|BNGH7C75FN', 'NAME-CORRECT corrected on a submitted application; says which application to verify');
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', 'Giri', 'Zzpatel', null, 'again')$$, '22023', null, 'NAME-CORRECT nothing to correct when unchanged');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') || '|' || full_name from public.enrollment_students where id = 'd5100000-0000-0000-0000-000000000009'),
+  'Hima|Giri|Zzpatel|Hima Giri Zzpatel', 'NAME-CORRECT the student record has the corrected name');
+select is((select (data -> 'values')::text || '|' || status from public.enrollment_applications where id = 'e5100000-0000-0000-0000-0000000000c9'),
+  '{"preferred_intake": "Feb 2027"}|submitted', 'NAME-CORRECT the signed application itself is not written; its status stays');
+select is((select (detail -> 'old' ->> 'firstName') || '|' || (detail -> 'old' ->> 'middleName') || ' -> ' || (detail -> 'new' ->> 'firstName') || '|' || (detail -> 'new' ->> 'middleName')
+  || '|' || (detail ->> 'reason') from public.portal_audit_log where action = 'student_name_corrected' and target_id = 'd5100000-0000-0000-0000-000000000009'),
+  'Hima Giri| -> Hima|Giri|The USI Registry checks only the first given name', 'NAME-CORRECT logged old -> new with the reason');
+select is((select status from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c9'), 'stale', 'NAME-CORRECT the check verified with the old name is stale (verified again)');
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', null, 'Zzpatel', null, 'USI')$$, '42501', null, 'NAME-CORRECT refused in Switch view');
 reset role;
 select * from finish();
 rollback;

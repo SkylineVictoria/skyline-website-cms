@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(111);
+select plan(118);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -386,5 +386,47 @@ select is(public.induction_office_use_save('b8000000-0000-0000-0000-000000000006
 select is((select count(*)::int from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q6') and kind = 'induction'), 2, 'OFFICE USE a new stored copy; the signed one kept');
 select ok(pg_temp.probe($$select public.induction_media_consent_withdraw('b8000000-0000-0000-0000-000000000006', 'events', public.course_intake_today(), 'letter')$$) like 'refused: The student does not consent%',
   'MEDIA nothing to withdraw when the student did not consent');
+
+-- TEST-USI-PLACEMENT (owner 2026-12-08, 20261208230000): while the USI test environment is not configured, a TEST student is placed
+-- without a Registry-verified USI (logged "TEST student, USI test environment not configured"); a real student still needs one.
+select pg_temp.as_postgres();
+insert into public.enrollment_students(id, agency_id, full_name, email, residency_status, sex_code, birth_country_code, home_language_code, indigenous_status_code,
+  school_level_code, school_level_year, at_school_flag, labour_force_code, disability_flag, prior_education_flag, details) values
+ ('e8000000-0000-0000-0000-000000000017', 'c8000000-0000-0000-0000-000000000001', 'Zz Test Seven', 'qb.student7@example.test', 'international', 'F', '7103', '1201', '4',
+  '12', '2017', 'N', '01', 'N', 'N',
+  '{"first_name": "Zz", "last_name": "Seven", "dob": "2000-01-01", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC", "issuing_country": "India", "citizenship": "India"}'),
+ ('e8000000-0000-0000-0000-000000000018', 'c8000000-0000-0000-0000-000000000001', 'Zz Real Eight', 'qb.student8@example.test', 'international', 'F', '7103', '1201', '4',
+  '12', '2017', 'N', '01', 'N', 'N',
+  '{"first_name": "Zz", "last_name": "Eight", "dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC", "issuing_country": "India", "citizenship": "India"}');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, is_test, data, reference) values
+ ('b8000000-0000-0000-0000-000000000007', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000017', 'Zz Test Seven', 'qb.student7@example.test', 'coe_issued', true, '{"values":{"study_reason":"12"}}', 'ZZ-QB-7'),
+ ('b8000000-0000-0000-0000-000000000008', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000018', 'Zz Real Eight', 'qb.student8@example.test', 'coe_issued', false, '{"values":{"study_reason":"12"}}', 'ZZ-QB-8');
+insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
+ ('b8000000-0000-0000-0000-000000000007', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001'),
+ ('b8000000-0000-0000-0000-000000000008', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001');
+insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000007', 'coe', 'coe7.pdf', 8, repeat('7', 64), '\x255044462d312e34'::bytea, now(), 'E7777777', current_date),
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000008', 'coe', 'coe8.pdf', 8, repeat('8', 64), '\x255044462d312e34'::bytea, now(), 'E8888888', current_date);
+set local session_replication_role = origin;
+-- (written with triggers off: the student follows their applications as the trigger would)
+select public.student_test_sync('e8000000-0000-0000-0000-000000000017');
+select is((select string_agg(is_test::text, '|' order by id) from public.enrollment_students where id in ('e8000000-0000-0000-0000-000000000017', 'e8000000-0000-0000-0000-000000000018')),
+  'true|false', 'TEST-USI fixture: a TEST student (no USI) and a real student whose USI is not verified');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (x->>'ok') || '|' || (x->>'detail') from jsonb_array_elements(public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000007')->'items') x where x->>'key' = 'usi'),
+  'true|TEST student, USI test environment not configured: placed without a verified USI (logged)', 'TEST-USI the Issue check passes the USI item for a TEST student and says why');
+select is((select x->>'ok' from jsonb_array_elements(public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000008')->'items') x where x->>'key' = 'usi'),
+  'false', 'TEST-USI a real student still needs a verified USI before Issue');
+select pg_temp.as_postgres();
+update public.enrollment_applications set status = 'enrolled' where id = 'b8000000-0000-0000-0000-000000000007';
+select is((select status from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000007' and archived_at is null), 'tentative',
+  'TEST-USI the TEST student is placed without a verified USI');
+select is((select detail ->> 'note' from public.portal_audit_log where action = 'usi_test_exempt' and target_id = 'e8000000-0000-0000-0000-000000000017'),
+  'TEST student, USI test environment not configured', 'TEST-USI the placement is logged');
+update public.enrollment_applications set status = 'enrolled' where id = 'b8000000-0000-0000-0000-000000000008';
+select is((select count(*)::int from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000008'), 0, 'TEST-USI a real student is not placed without a verified USI');
+select ok(exists (select 1 from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000008' and kind = 'place_manually'
+  and detail like '%a USI verified with the USI Registry%'), 'TEST-USI ...the refusal (a USI verified with the USI Registry) is a Place student manually task');
 select * from finish();
 rollback;

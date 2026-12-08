@@ -26,6 +26,8 @@ const DEFAULT_MINUTES = 240;
 export interface SessionLabel { room?: string | null; trainer?: string | null; unit?: string | null }
 const KIND: Record<string, string> = { theory: "Theory", practical: "Practical", assessment: "Assessment" };
 const KIND_TONE: Record<string, string> = { theory: "border-sky-300 bg-sky-50", practical: "border-emerald-300 bg-emerald-50", assessment: "border-amber-300 bg-amber-50" };
+// SHARED-COLOUR (owner 2026-12-08): a box whose picked room or trainer is pencilled (shared) shows in violet, dashed.
+const SHARED_TONE = { borderStyle: "dashed", borderColor: "#a78bfa", backgroundColor: "#f5f3ff" } as const;
 // rule-policy: technical session-week-periods 2026-12-03 owner (SESSION-WEEK-GRID): Morning before 12:00, Afternoon to 17:00, Evening from 17:00 place a box on the grid; display only. No configurable value.
 const PERIODS = [{ key: "morning", label: "Morning", from: 0, start: "09:00" }, { key: "afternoon", label: "Afternoon", from: 12 * 60, start: "13:00" }, { key: "evening", label: "Evening", from: 17 * 60, start: "18:00" }];
 const periodOf = (w: WeekRow) => { const m = w.start ? toMin(w.start) : 0; return m >= PERIODS[2].from ? 2 : m >= PERIODS[1].from ? 1 : 0; };
@@ -198,12 +200,17 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
   };
   const box = (w: WeekRow, i: number) => {
     const sel = open === i, lab = labels?.(i);
-    return <button key={i} type="button" onClick={() => show(i)} aria-expanded={sel} data-testid="week-session-box"
+    const bs = toMin(w.start), be = toMin(w.end), timedBox = be > bs;
+    const sharedRoom = timedBox && !!w.roomId && av.pencilled("room", w.roomId, w.weekday, bs, be);
+    const sharedTrainer = timedBox && !!w.trainerId && av.pencilled("trainer", w.trainerId, w.weekday, bs, be);
+    const shared = sharedRoom || sharedTrainer;
+    return <button key={i} type="button" onClick={() => show(i)} aria-expanded={sel} data-testid="week-session-box" data-shared={shared ? "1" : undefined} title={shared ? TENTATIVE_TIP : undefined} style={shared ? SHARED_TONE : undefined}
       className={`w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight shadow-sm transition ${KIND_TONE[w.type] ?? "border-background-300 bg-background-50"} ${sel ? "ring-2 ring-primary-500" : "hover:ring-1 hover:ring-primary-300"}`}>
       <span className="block font-semibold text-foreground-900">{clock(w.start)}–{clock(w.end)}</span>
       <span className="block truncate text-foreground-700">{lab?.unit ?? KIND[w.type] ?? w.type}</span>
-      <span className={`block truncate ${roomName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{roomName(w, i) ?? (editable ? "Pick a room" : "No room")}</span>
-      <span className={`block truncate ${trainerName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{trainerName(w, i) ?? (editable ? "Pick a trainer" : "No trainer")}</span>
+      <span className={`block truncate ${roomName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{roomName(w, i) ?? (editable ? "Pick a room" : "No room")}{sharedRoom ? " ✎" : ""}</span>
+      <span className={`block truncate ${trainerName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{trainerName(w, i) ?? (editable ? "Pick a trainer" : "No trainer")}{sharedTrainer ? " ✎" : ""}</span>
+      {shared && <span className="mt-0.5 block font-semibold text-violet-700">✎ Shared · may be taken</span>}
     </button>;
   };
   const slot = (day: number, p: number) => {

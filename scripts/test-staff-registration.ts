@@ -5119,6 +5119,14 @@ test("Birth country from the passport (2026-11-25): Were you born in {issuing co
   assert.equal(lib.pickPassportCountry("india", [{ code: "7103", label: "India" }, { code: "9999", label: "British Indian Ocean Territory" }]), "India");
   assert.equal(lib.pickPassportCountry("Turkey", [{ code: "4215", label: "Türkiye" }]), "Türkiye", "the only hit (alias)");
   assert.equal(lib.pickPassportCountry("Korea", [{ code: "6202", label: "Korea, Democratic People's Republic of (North)" }, { code: "6203", label: "Korea, Republic of (South)" }]), "", "unsure: the search field only");
+  // BIRTH-COUNTRY-FROM-PLACE (2026-12-08): the country from the passport place of birth; unsure = nothing
+  assert.equal(lib.countryFromPlaceOfBirth("AHMEDABAD, GUJARAT"), "India");
+  assert.equal(lib.countryFromPlaceOfBirth("LONDON, UNITED KINGDOM"), "United Kingdom");
+  assert.equal(lib.countryFromPlaceOfBirth("KATHMANDU"), "Nepal");
+  assert.equal(lib.countryFromPlaceOfBirth("PUNJAB"), "", "India or Pakistan: unsure");
+  assert.equal(lib.countryFromPlaceOfBirth("PUNJAB", ["Pakistan"]), "Pakistan", "citizenship breaks the tie");
+  assert.equal(lib.countryFromPlaceOfBirth("SPRINGFIELD"), "");
+  assert.equal(lib.countryFromPlaceOfBirth(""), "");
   assert.equal(lib.pickPassportCountry("", [{ code: "7103", label: "India" }]), "");
   const field = read("src/pages/agency/components/BirthCountryField.tsx"), wizard = read("src/pages/agency/components/ApplicationWizard.tsx"), steps = read("src/pages/agency/components/WizardFinishSteps.tsx");
   assert.ok(read("src/lib/countrySearch.ts").includes('supabase.rpc("avetmiss_code_search", { p_set: "country", p_query: query, p_limit: limit })'));

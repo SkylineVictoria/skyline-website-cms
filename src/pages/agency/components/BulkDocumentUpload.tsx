@@ -120,34 +120,54 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the checklist shows once a file is chosen or attached; no configurable value.
   const started = staged.length > 0 || steps.some((s) => s.docs.length > 0 || s.pending.length > 0);
 
+  // BULK-UPLOAD-CLEAN (owner, 2026-12-08: "UI seems clutter; once we upload docs only show what is missing to upload again; clean design"):
+  // before anything is uploaded, the list of what to upload and one button; after, only what is still missing (big), the optional ones
+  // (one quiet line) and the uploaded ones folded into one line of chips; "Upload more files" stays a small button.
+  // rule-policy: technical bulk-upload-clean 2026-12-08 owner (BULK-UPLOAD-CLEAN): layout only; which documents are required stays with the wizard steps; no configurable value.
+  const rows = steps.map((s) => {
+    const reading = s.pending.some((p) => !p.error) || s.docs.some((d) => d.extraction === "queued" || d.extraction === "processing");
+    const have = s.docs.length > 0 || !!s.metOtherwise;
+    const state: "reading" | "done" | "missing" | "optional" = reading ? "reading" : have ? "done" : s.required ? "missing" : "optional";
+    return { s, state };
+  });
+  const todo = rows.filter((r) => r.state === "missing" || r.state === "reading" || (r.state !== "done" && (r.s.problem || r.s.pending.some((p) => p.error))));
+  const optional = rows.filter((r) => r.state === "optional" && !todo.includes(r));
+  const done = rows.filter((r) => r.state === "done" && !todo.includes(r));
+  const uploadButton = (s: (typeof steps)[number], label: string, strong = false) => (
+    <label className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold ${strong ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 bg-white text-primary-700 hover:bg-background-100"} ${locked ? "pointer-events-none opacity-50" : ""}`}>
+      <i className="ri-upload-2-line mr-1" aria-hidden="true" />{label}
+      <input type="file" className="hidden" multiple={s.step.multiple} accept={DOCUMENT_ACCEPT} disabled={locked} data-testid={`bulk-missing-${s.step.id}`}
+        onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onUpload(s.step.id, files); }} />
+    </label>
+  );
+  const fileInput = <input ref={input} type="file" multiple accept={DOCUMENT_ACCEPT} className="hidden" data-testid="bulk-files"
+    onChange={(e) => { stage(e.target.files); e.target.value = ""; }} />;
+
   return (
-    <div className="space-y-5" data-testid="bulk-documents">
-      {/* BULK-UPLOAD-SIMPLE (owner 2026-12-06: "remove find my documents ... ask user to upload his passport, Aus DL, academic marksheets,
-          English results, visa copy ... only one button; once uploaded open the card view"): what to upload, one button; the checklist
-          and the residency question show once something is uploaded, and the application then goes on to the card view by itself. */}
-      {/* // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): files may also be dropped on the box; no configurable value. */}
-      <div className="rounded-xl border border-background-300 bg-white p-4 sm:p-5" data-testid="bulk-intro"
-        onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={drop}>
-        {/* // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the documents asked for, one upload button; no configurable value. */}
-        <h2 className="text-lg font-semibold text-foreground-950">Upload your documents</h2>
-        <p className="mt-1 text-sm text-foreground-600">Select all your documents together. We read each file and attach it to the right document for you.</p>
-        <ul className="mt-3 space-y-2 text-sm text-foreground-800" data-testid="bulk-needed">
-          {UPLOAD_LIST.filter((item) => item.id !== "visa" || known.has("visa")).map((item) => (
-            <li key={item.id} className="flex gap-2">
-              <i className={`${item.icon} mt-0.5 text-primary-600`} aria-hidden="true" />
-              <span><strong className="font-semibold text-foreground-950">{item.title}</strong>{item.optional ? <span className="text-foreground-500"> (optional)</span> : null}: {item.what}</span>
-            </li>
-          ))}
-        </ul>
-        <div className={`mt-4 rounded-lg border-2 border-dashed p-4 text-center ${dragging ? "border-primary-500 bg-primary-50" : "border-background-300 bg-background-50"}`}>
-          <button type="button" disabled={locked} onClick={() => input.current?.click()} data-testid="bulk-choose"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50 sm:w-auto">
-            <i className="ri-upload-cloud-2-line text-lg" aria-hidden="true" /> {started ? "Upload more documents" : "Upload documents"}</button>
-          <input ref={input} type="file" multiple accept={DOCUMENT_ACCEPT} className="hidden" data-testid="bulk-files"
-            onChange={(e) => { stage(e.target.files); e.target.value = ""; }} />
-          <p className="mt-2 text-2xs text-foreground-500">Clear photos or scans: PDF, JPG or PNG, up to 10 MB each.</p>
+    <div className={`space-y-4 ${dragging ? "rounded-xl ring-2 ring-primary-400" : ""}`} data-testid="bulk-documents"
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={drop}>
+      {!started ? (
+        // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the documents asked for, one upload button; no configurable value.
+        <div className="rounded-xl border border-background-300 bg-white p-4 sm:p-5" data-testid="bulk-intro">
+          <h2 className="text-lg font-semibold text-foreground-950">Upload your documents</h2>
+          <p className="mt-1 text-sm text-foreground-600">Select all your documents together. We read each file and attach it to the right document for you.</p>
+          <ul className="mt-3 space-y-2 text-sm text-foreground-800" data-testid="bulk-needed">
+            {UPLOAD_LIST.filter((item) => item.id !== "visa" || known.has("visa")).map((item) => (
+              <li key={item.id} className="flex gap-2">
+                <i className={`${item.icon} mt-0.5 text-primary-600`} aria-hidden="true" />
+                <span><strong className="font-semibold text-foreground-950">{item.title}</strong>{item.optional ? <span className="text-foreground-500"> (optional)</span> : null}: {item.what}</span>
+              </li>
+            ))}
+          </ul>
+          <div className={`mt-4 rounded-lg border-2 border-dashed p-4 text-center ${dragging ? "border-primary-500 bg-primary-50" : "border-background-300 bg-background-50"}`}>
+            <button type="button" disabled={locked} onClick={() => input.current?.click()} data-testid="bulk-choose"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50 sm:w-auto">
+              <i className="ri-upload-cloud-2-line text-lg" aria-hidden="true" /> Upload documents</button>
+            {fileInput}
+            <p className="mt-2 text-2xs text-foreground-500">Clear photos or scans: PDF, JPG or PNG, up to 10 MB each. You can also drop files here.</p>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {staged.some((x) => x.origin === "pick") ? (
         <section className="space-y-2 rounded-lg border border-background-300 p-3" data-testid="bulk-staged">
@@ -178,29 +198,17 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
         </section>
       ) : null}
 
-      {started ? <section className="space-y-2" data-testid="bulk-checklist">
-        <h3 className="text-sm font-semibold text-foreground-900">Documents</h3>
-        {steps.map((s) => {
-          const reading = s.pending.some((p) => !p.error) || s.docs.some((d) => d.extraction === "queued" || d.extraction === "processing");
-          const have = s.docs.length > 0 || !!s.metOtherwise;
-          const state = reading ? "reading" : have ? "done" : s.required ? "missing" : "optional";
-          return (
-            <div key={s.step.id} className={`rounded-lg border p-3 text-sm ${state === "missing" ? "border-amber-300 bg-amber-50" : "border-background-200"}`} data-testid={`bulk-item-${s.step.id}`} data-state={state}>
+      {started ? <section className="space-y-3" data-testid="bulk-checklist">
+        {todo.length ? <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-foreground-900">Still to upload <span className="font-normal text-foreground-500">({todo.length})</span></h3>
+          {todo.map(({ s, state }) => (
+            <div key={s.step.id} className={`rounded-lg border p-3 text-sm ${state === "reading" ? "border-primary-200 bg-primary-50" : "border-amber-300 bg-amber-50"}`} data-testid={`bulk-item-${s.step.id}`} data-state={state}>
               <div className="flex flex-wrap items-center gap-2">
-                <i className={`${state === "done" ? "ri-checkbox-circle-fill text-emerald-600" : state === "reading" ? "ri-loader-4-line animate-spin text-primary-600" : state === "missing" ? "ri-error-warning-line text-amber-700" : "ri-checkbox-blank-circle-line text-foreground-400"}`} aria-hidden="true" />
-                <span className="font-medium text-foreground-900">{s.step.title}</span>
-                <span className="text-xs text-foreground-600">{state === "done" ? (s.metOtherwise ?? s.docs.map((d) => d.filename).join(", ")) : state === "reading" ? "Uploading and reading…" : state === "missing" ? "Still needed" : "Optional"}</span>
+                <i className={state === "reading" ? "ri-loader-4-line animate-spin text-primary-600" : "ri-error-warning-line text-amber-700"} aria-hidden="true" />
+                <span className="font-semibold text-foreground-900">{s.step.title}</span>
+                <span className="text-xs text-foreground-600">{state === "reading" ? "Uploading and reading…" : state === "optional" ? "Optional" : "Required"}</span>
                 <span className="flex-1" />
-                {s.docs.map((d) => (
-                  <button key={d.id} type="button" disabled={locked} onClick={() => void onRemove(d)} className="text-xs font-semibold text-foreground-600 hover:underline">Remove {d.filename}</button>
-                ))}
-                {state === "missing" || state === "optional" || (s.step.multiple && state === "done") ? (
-                  <label className="cursor-pointer rounded-md border border-background-300 bg-white px-2.5 py-1 text-xs font-semibold text-primary-700 hover:bg-background-100">
-                    {state === "done" ? "Add another" : `Upload ${s.step.noun}`}
-                    <input type="file" className="hidden" multiple={s.step.multiple} accept={DOCUMENT_ACCEPT} disabled={locked} data-testid={`bulk-missing-${s.step.id}`}
-                      onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onUpload(s.step.id, files); }} />
-                  </label>
-                ) : null}
+                {state !== "reading" ? uploadButton(s, `Upload ${s.step.noun}`, true) : null}
               </div>
               {s.problem ? <p role="alert" className="mt-1 text-xs text-red-700">{s.problem}</p> : null}
               {s.pending.filter((p) => p.error).map((p) => <p key={p.key} role="alert" className="mt-1 text-xs text-red-700">{p.file.name}: {p.error}</p>)}
@@ -210,8 +218,39 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
                 </button>
               ) : null}
             </div>
-          );
-        })}
+          ))}
+        </div> : <p className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800" data-testid="bulk-all-in">
+          <i className="ri-checkbox-circle-fill" aria-hidden="true" />Every required document is uploaded.</p>}
+
+        {optional.length ? <div className="flex flex-wrap items-center gap-2 text-sm text-foreground-700">
+          <span className="text-xs font-semibold uppercase text-foreground-500">Optional</span>
+          {optional.map(({ s, state }) => <span key={s.step.id} className="flex items-center gap-2" data-testid={`bulk-item-${s.step.id}`} data-state={state}>
+            {s.step.title}{uploadButton(s, "Upload")}</span>)}
+        </div> : null}
+
+        {done.length ? <div className="rounded-lg border border-background-200 bg-background-50 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="mr-1 font-semibold uppercase text-foreground-500">Uploaded</span>
+            {done.map(({ s, state }) => (
+              <span key={s.step.id} className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-white py-0.5 pl-2 pr-1 text-foreground-800" data-testid={`bulk-item-${s.step.id}`} data-state={state}
+                title={s.metOtherwise ?? s.docs.map((d) => d.filename).join(", ")}>
+                <i className="ri-checkbox-circle-fill text-emerald-600" aria-hidden="true" />{s.step.title}{s.docs.length > 1 ? ` (${s.docs.length})` : ""}
+                {s.docs.map((d) => <button key={d.id} type="button" disabled={locked} onClick={() => void onRemove(d)} aria-label={`Remove ${d.filename}`} title={`Remove ${d.filename}`}
+                  className="rounded-full p-0.5 text-foreground-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"><i className="ri-close-line" aria-hidden="true" /></button>)}
+              </span>
+            ))}
+            <span className="flex-1" />
+            {done.filter(({ s }) => s.step.multiple).map(({ s }) => <span key={`more-${s.step.id}`}>{uploadButton(s, `Add another ${s.step.noun}`)}</span>)}
+          </div>
+        </div> : null}
+
+        <div className="flex items-center gap-2">
+          <button type="button" disabled={locked} onClick={() => input.current?.click()} data-testid="bulk-choose"
+            className="inline-flex items-center gap-1.5 rounded-md border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">
+            <i className="ri-upload-cloud-2-line" aria-hidden="true" /> Upload more files</button>
+          {fileInput}
+          <span className="text-2xs text-foreground-500">or drop them here; each file is read and put in the right place.</span>
+        </div>
       </section> : null}
 
       {residency ? <section className="rounded-lg border border-background-300 p-3">{residency}</section> : null}

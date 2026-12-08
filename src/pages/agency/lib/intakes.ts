@@ -17,6 +17,8 @@ export const intakeKey = (id: string | null | undefined, label: string | null | 
 const cache = new Map<string, Promise<OpenIntake[]>>();
 /** Drops a course's cached list (an intake was just added), so the next load asks the database again. */
 export const forgetIntakes = (courseId: string) => { cache.delete(courseId.trim()); };
+/** FRESH-STARTS (owner 2026-12-08): every course's list is asked again (the wizard's course step opens), so a change in the LMS shows without a page reload. */
+export const forgetAllIntakes = () => { cache.clear(); };
 /** Open intakes of a course (its CMS id, or its slug for the static course list). Cached per page load; a failure is not cached. */
 export function openIntakes(courseId: string): Promise<OpenIntake[]> {
   const key = courseId.trim();

@@ -35,7 +35,7 @@ import { academicPrefill } from "@/pages/agency/lib/educationLevels";
 import { addressProblems, emailProblem } from "../../../../supabase/functions/_shared/validation/person";
 import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { NO_INTAKES_MESSAGE } from "@/pages/agency/components/IntakeSelect";
-import { intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
+import { forgetAllIntakes, intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import { ENGLISH_LANGUAGE_CODE, OTHER_LANGUAGE, WIZARD_QUESTIONS, type WizardQuestion } from "@/pages/agency/lib/wizardConfig";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
@@ -257,6 +257,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const [institutionCourses, setInstitutionCourses] = useState<ApplicationCourseRow[] | null>(null);
   // PAUSED-NOT-LISTED: which courses are offered now, per calendar side (portal_course_options), read when the wizard and the course step open.
   // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): the sides as portal_course_options reports them; no configurable value.
+  // FRESH-STARTS: the start dates are asked again each time the wizard opens (before the start picker mounts).
+  useState(() => { forgetAllIntakes(); return 0; });
   const [offerSides, setOfferSides] = useState<Map<string, { available: boolean; coe?: boolean; voe?: boolean }> | null>(null);
   // Staff: the courses of Learning Management (rto_admin course_list, every status) by their CMS id; RTO Managers may add an intake from here.
   const [staffCourses, setStaffCourses] = useState<RtoCourse[] | null>(null);
@@ -925,7 +927,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (!staffCourses) setInstitutionCourses(rows);
       setOfferSides(sidesOf(rows));
     }).catch(() => undefined);
-    return () => { live = false; };
+    // FRESH-STARTS: the start dates are asked again next time (the start picker reads them as it mounts, before this effect).
+    return () => { live = false; forgetAllIntakes(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read again each time the course step opens
   }, [onCourseStep]);
   const listedNow = (courseId: string) => {

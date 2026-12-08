@@ -23,7 +23,7 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import { isServiceCaller } from '../_shared/service-role.ts';
 import { createBodyWithoutDocument, faultText, redactUsiXml, UsiClient, UsiError, type Country, type UsiConfig, type UsiCreate, type VerifyResult } from '../_shared/usi/soap.ts';
 import { livesInAustralia, usiAustralianMobile, usiCountryCode, usiCreateMobile, usiDate, usiEmail, usiGender, usiInternationalAddress, usiNames,
-  usiNationalAddress, usiTownOfBirth, usiVerifyInput, type Values } from '../_shared/usi/person.ts';
+  usiNationalAddress, usiTownOfBirth, usiVerifyInput, usiVerifySent, type Values } from '../_shared/usi/person.ts';
 import { usiDocument, usiDocumentProblems, usiDocumentXml } from '../_shared/validation/usi-documents.ts';
 import { normalizeUsi, validateUsi } from '../_shared/validation/identifiers.ts';
 
@@ -143,12 +143,14 @@ async function runVerify(service: SupabaseClient, client: UsiClient, callId: num
     return { status: 422, body: { error: `Add ${input.problems.join(' and ')} to the application first.`, code: 'missing_details', missing: input.problems } };
   }
   try {
+    // USI-MISMATCH-DETAIL (owner 2026-12-08): the exact values sent are kept with the per-field results (the Registry never returns its own).
+    const sent = usiVerifySent(input.names, input.dateOfBirth);
     const r = await client.verify({ usi: usiNumber, ...input.names, dateOfBirth: input.dateOfBirth });
     const outcome = verifyOutcome(r);
     const matches = { firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth };
-    await record(service, client, callId, { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches });
+    await record(service, client, callId, { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, sent });
     // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-    return { status: 200, body: { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, environment: client.environment } };
+    return { status: 200, body: { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, sent, environment: client.environment } };
   } catch (e) {
     await record(service, client, callId, { outcome: 'error', errorCode: errorCode(e), error: errorText(e) });
     console.error('verify failed', errorCode(e));

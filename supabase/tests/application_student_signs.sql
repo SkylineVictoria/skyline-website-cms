@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(188);
+select plan(202);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -559,5 +559,44 @@ select is((select located_usi from public.application_usi where application_id =
 select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
 select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '42501', null, 'USI-WIZARD-LOCATE Yes is refused in Switch view');
 reset role;
+-- USI-MISMATCH-DETAIL (owner 2026-12-08, 20261208200000): each check keeps the values sent and the per-field results; "Details changed"
+-- compares with the values sent. public.usi_sent_values gives what usiVerifySent gives (scripts/test-document-extraction.ts, same answers).
+select is(public.usi_sent_values('{"first_name":"José Maria","middle_name":"Ann","last_name":"O’Brien-Smith","dob":"2001-03-12"}'),
+  '{"firstName":"Jose Maria","familyName":"O''Brien-Smith","dateOfBirth":"2001-03-12"}'::jsonb, 'MISMATCH-DETAIL sent values: accents dropped, curly apostrophe, no middle name');
+select is(public.usi_sent_values('{"first_name":"  purva ","last_name":"Patel","dob":"12/3/2001"}'), '{"firstName":"purva","familyName":"Patel","dateOfBirth":"2001-03-12"}'::jsonb,
+  'MISMATCH-DETAIL sent values: trimmed, a day / month / year date');
+select is(public.usi_sent_values('{"first_name":"","last_name":"Testsinglename","dob":"1985-01-01"}'), '{"singleName":"Testsinglename","dateOfBirth":"1985-01-01"}'::jsonb,
+  'MISMATCH-DETAIL sent values: one name is a single name');
+select is(public.usi_sent_values('{"first_name":"-Jo`e-","last_name":"D''Souza  Jr.","dob":"1990-12-31T00:00:00"}'), '{"firstName":"Jo''e","familyName":"D''Souza Jr","dateOfBirth":"1990-12-31"}'::jsonb,
+  'MISMATCH-DETAIL sent values: leading / trailing marks dropped, spaces collapsed');
+select is(public.usi_sent_values('{"first_name":"Anna","last_name":"X","dob":"1999-02-30"}') ? 'dateOfBirth', false, 'MISMATCH-DETAIL sent values: no impossible date');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+insert into usi_t values ('student_verify', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'verify')->>'callId')::bigint);
+reset role;
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'student_verify'), '{"outcome":"mismatch","usi":"BP6LKB3C7X","environment":"test","matches":{"familyName":"Maybe"}}')$$,
+  '22023', 'Unexpected USI check details', 'MISMATCH-DETAIL only Match / NoMatch per field is stored');
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'student_verify'), '{"outcome":"mismatch","usi":"BP6LKB3C7X","environment":"test","sent":{"email":"x@y.z"}}')$$,
+  '22023', 'Unexpected USI check details', 'MISMATCH-DETAIL only the fields Verify sends are stored as sent');
+select is(public.usi_record((select v from usi_t where k = 'student_verify'), '{"outcome":"mismatch","usi":"BP6LKB3C7X","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"NoMatch","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Adult","familyName":"Signs","dateOfBirth":"1999-04-02"}}')->>'outcome',
+  'mismatch', 'MISMATCH-DETAIL a mismatch is recorded');
+select is((select c.usi || '|' || c.environment || '|' || c.outcome || '|' || c.usi_status || '|' || (c.sent ->> 'familyName') || '|' || (c.matches ->> 'familyName') || '|' || c.actor_role
+  from public.usi_calls c where c.id = (select v from usi_t where k = 'student_verify')), 'BP6LKB3C7X|test|mismatch|Valid|Signs|NoMatch|student',
+  'MISMATCH-DETAIL the check keeps the USI, environment, outcome, values sent, per-field results and who');
+select is((select detail -> 'sent' ->> 'firstName' || '|' || (detail -> 'matches' ->> 'familyName') || '|' || (detail ->> 'usi')
+  from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c1' and action = 'usi_verify' order by created_at desc limit 1), 'Adult|NoMatch|BP6LKB3C7X',
+  'MISMATCH-DETAIL the audit entry has them too');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s -> 'sent' ->> 'familyName') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_state('e5100000-0000-0000-0000-0000000000c1') s) x),
+  'Signs|mismatch|false', 'MISMATCH-DETAIL the agent sees the values sent with the result (our own data)');
+reset role;
+update public.enrollment_applications set data = jsonb_set(data, '{values,last_name}', '"Sign"') where id = 'e5100000-0000-0000-0000-0000000000c1';
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1') ->> 'detailsChanged', 'true', 'MISMATCH-DETAIL a corrected family name shows as changed since the check');
+reset role;
+update public.enrollment_applications set data = jsonb_set(data, '{values,last_name}', '" Signs "') where id = 'e5100000-0000-0000-0000-0000000000c1';
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1') ->> 'detailsChanged', 'false', 'MISMATCH-DETAIL spaces around a name are not a change (the values sent are compared)');
+select ok(public.usi_details_changed(jsonb_populate_record(null::public.application_usi, jsonb_build_object('person_hash', public.usi_person_hash('{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02"}'))),
+  '{"first_name":"Adult","last_name":"Other","dob":"1999-04-02"}'), 'MISMATCH-DETAIL a check from before the values were kept still compares its hash');
 select * from finish();
 rollback;

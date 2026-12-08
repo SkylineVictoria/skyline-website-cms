@@ -93,6 +93,12 @@ export function usiCountryCode(name: unknown, countries: { code: string; name: s
   return (list.find((c) => norm(c.name) === target) ?? list.find((c) => norm(c.name).startsWith(target + " ")) ?? list.find((c) => norm(c.name) === want))?.code ?? "";
 }
 
+/** Exactly what VerifyUSI is sent (USI-MISMATCH-DETAIL): first + family name, or a single name, and the date of birth; the middle
+ *  name is not sent (Verify does not check it). Stored per check; public.usi_sent_values is the database copy of this. */
+export function usiVerifySent(names: UsiPersonNames, dateOfBirth: string): { firstName?: string; familyName?: string; singleName?: string; dateOfBirth: string } {
+  return names.singleName ? { singleName: names.singleName, dateOfBirth } : { firstName: names.firstName, familyName: names.familyName, dateOfBirth };
+}
+
 /** What Verify needs from the answers; problems in plain words when something is missing. */
 export function usiVerifyInput(v: Values): { names: UsiPersonNames; dateOfBirth: string; problems: string[] } {
   const names = usiNames(v), dateOfBirth = usiDate(v.dob), problems: string[] = [];

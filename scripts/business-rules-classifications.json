@@ -3609,5 +3609,28 @@
       "f178425e571d1ef9cf22d96f89008d9af5996a9e4acdc458e14adc214732bc68",
       "f66e841a2d9c28cf0b3e12284b670e1a825a335cd1da58e6c57975e68d65d6f5"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "usi-mismatch-detail",
+    "reason": "USI-MISMATCH-DETAIL (owner 2026-12-08): per-field USI check rows with the values sent, stored per check; display, storage and copied USI record body only, no configurable value.",
+    "fingerprints": [
+      "0c17df54a53668b413a5e5f72506f7c23709a72ac0c290e212b63f699c27c6ab",
+      "11d8b563a26a4ca938943733dc3b361d272fba89954abd0ced6e200c2712a4b2",
+      "2030726df3b8b986a6c371fc478781ff492dd46c3b56790f55a2a4f2e4f2aad3",
+      "29af4bf00f7a535cdbd436d90b5e2abbea19ffb7de8cce90b953dd760f9c6583",
+      "32c59ba281be51866f16cf53b6eb0943daad83f018830395db7d918fb27f318d",
+      "3ce079156a257a6bb161fd49a053543571402d9cbbed99d77a709f5dc9af18c2",
+      "3d3db0660536dccfc036efb33b2a948efb44067390efd11a4a4116eae70b72e0",
+      "4229f8e62b2035948890f89069f657bcd003042bff617492913fa27dfb6b995e",
+      "5f5fd5da5730e28c183388cccbafcc0f39516478227d8f975157e4df6f0e236a",
+      "81beb2f6cc6d338ff0fc46a42d48352cd171e566e586374857d48df68573bd06",
+      "91f09d4a3073c584e8dc90a627fa33db1d20376d4f15bfcb04ed793934814622",
+      "9b3e92489ebc35a0a4db83d9b68fe0f43c42251f598ede301155c3124b824cc8",
+      "9d21b673fc50ac80f0fb06f0be8eb1bed7ab313b3bddfa479690d4fb1be00459",
+      "a0e7390cb9945fcac09dfc0db1824deb7c1f88ad802126b61503cae3743c450f",
+      "db1b24362ea86512ccee39dbdda4daf29ad1d698754a7c97de3a6f3417fbaf8c",
+      "e4603f6bbc1ee0e3017c6b29d9aa9a07492652379b3ae6930b32067f688e2f77"
+    ]
   }
 ]

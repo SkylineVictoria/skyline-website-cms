@@ -91,3 +91,14 @@ export function useCourseOnly<A extends { rooms: { id: string; locationId: strin
     return { ...av, rooms: l ? av.rooms.filter((r) => !!r.locationId && l.has(r.locationId)) : av.rooms, staff: t ? av.staff.filter((x) => t.has(x.id)) : av.staff };
   }, [av, trainers, locs]);
 }
+/** COURSE-ROOMS-ONLY / COURSE-TRAINERS-ONLY: the course's chosen trainer ids and location ids (theory and practical); null = none chosen (everyone). */
+export function useCourseChoice(ref: CourseRef | undefined): { trainers: Set<string> | null; places: Set<string> | null } {
+  const trainers = useCourseTrainers(ref);
+  const locs = useCourseLocations(ref);
+  return useMemo(() => {
+    const t = chosenIds(trainers, (x) => x.staffId, (x) => x.status);
+    const th = chosenIds(locs?.theory ?? [], (x) => x.locationId, (x) => x.status), pr = chosenIds(locs?.practical ?? [], (x) => x.locationId, (x) => x.status);
+    const places = th || pr ? new Set([...(th ?? []), ...(pr ?? [])]) : null;
+    return { trainers: t, places };
+  }, [trainers, locs]);
+}

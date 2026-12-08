@@ -15,6 +15,7 @@ import { onRules, ruleNumber, ruleObject, weekdayIndex } from "@/lib/businessRul
 import { supabase } from "@/pages/admin/lib/supabase";
 import { roomAvailability, trainerAvailability, type AvailabilityRow, type RoomUse } from "@/lib/bookingApi";
 import { loadCourseNeed, type CourseNeed } from "@/pages/admin/lib/coursePlan";
+import { useCourseChoice } from "@/pages/admin/lib/courseLocations";
 import {
   DAYS, LOAD_HOURS, clashText, generateClassSessions, loadIntakeLoads, rto, rtoFlow, setIntakeLoad,
   type Clash, type GenerateResult, type IntakeDetail, type LocationRooms, type SessionType, type StaffOption, type StudyLoad,
@@ -92,7 +93,10 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
   const alreadyBooked = !draft && !!intakeId && (detail?.batches[0]?.sessions ?? []).length > 0;
   const canEdit = canEditProp && !alreadyBooked;
   const [locations, setLocations] = useState<LocationRooms[]>([]);
-  const [staff, setStaff] = useState<StaffOption[]>([]);
+  const [allStaff, setStaff] = useState<StaffOption[]>([]);
+  // COURSE-ROOMS-ONLY / COURSE-TRAINERS-ONLY (owner 2026-12-08): only the rooms and trainers chosen for the course in Course setup.
+  const choice = useCourseChoice({ courseId });
+  const staff = useMemo(() => (choice.trainers ? allStaff.filter((x) => choice.trainers?.has(x.id)) : allStaff), [allStaff, choice.trainers]);
   const [need, setNeed] = useState<CourseNeed | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [roomHours, setRoomHours] = useState<Record<string, Hours>>({});
@@ -141,7 +145,8 @@ export function WeeklyClassBooking({ intakeId, courseId, load, canEdit: canEditP
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload only for another intake, course or start date
   }, [intakeId, courseId, draft?.startDate]);
 
-  const rooms = useMemo(() => locations.flatMap(l => l.rooms.filter(r => r.isActive).map(r => ({ id: r.id, kind: l.kind, label: `${r.name}${l.name ? ` · ${l.name}` : ""}${r.capacity ? ` (${r.capacity} seats)` : ""}`, capacity: r.capacity }))), [locations]);
+  // rule-policy: technical course-rooms-only 2026-12-08 owner (COURSE-ROOMS-ONLY): only the course's chosen rooms are offered; no configurable value.
+  const rooms = useMemo(() => locations.filter(l => !choice.places || (!!l.id && choice.places.has(l.id))).flatMap(l => l.rooms.filter(r => r.isActive).map(r => ({ id: r.id, kind: l.kind, label: `${r.name}${l.name ? ` · ${l.name}` : ""}${r.capacity ? ` (${r.capacity} seats)` : ""}`, capacity: r.capacity }))), [locations, choice.places]);
   // Open hours and other intakes' classes of the rooms and trainers in use (Bookings); unreadable ones count as free.
   const roomKey = rooms.map(r => r.id).join(","), trainerKey = staff.map(x => x.id).join(",");
   useEffect(() => {

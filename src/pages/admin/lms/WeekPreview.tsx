@@ -4,7 +4,7 @@
 // block's next date) and a block can be removed. Blocks without a room or trainer show why; they are fixed or removed before saving.
 // rule-policy: technical suggest-week 2026-12-08 owner (SUGGEST-WEEK): suggestion of rooms, trainers and times from the course's links; no configurable value.
 import { useState } from "react";
-import { courseRoomCandidates, type RoomCandidate } from "@/pages/admin/lib/courseLocations";
+import { courseRoomCandidates, useCourseChoice, type RoomCandidate } from "@/pages/admin/lib/courseLocations";
 import { courseTrainerCandidates, type TrainerCandidate } from "@/pages/admin/lib/courseTrainers";
 import { DAY_NAMES, blockHours, nextDateFor, type WeekBlock } from "@/pages/admin/lib/weekSuggest";
 
@@ -40,10 +40,15 @@ function BlockCard({ block, courseId, from, seats, disabled, onChange, onRemove 
       .finally(() => setLoading(false));
   };
   const setTime = (k: "start" | "end", v: string) => { setRooms(null); setTrainers(null); onChange({ ...block, [k]: v, status: "changed", clashDates: [] }); };
-  const roomOpts = [...(block.roomId && !rooms?.some((r) => r.roomId === block.roomId) ? [{ roomId: block.roomId, name: block.roomName || "Current room", locationName: "", tier: 0 }] : []),
-    ...(rooms ?? [])];
-  const trOpts = [...(block.trainerId && !trainers?.some((t) => t.staffId === block.trainerId) ? [{ staffId: block.trainerId, name: block.trainerName || "Current trainer", weekHours: 0, maxHours: 0, tier: 0 }] : []),
-    ...(trainers ?? [])];
+  // COURSE-ROOMS-ONLY / COURSE-TRAINERS-ONLY (owner 2026-12-08): only the rooms and trainers chosen for the course in Course setup.
+  const choice = useCourseChoice({ courseId });
+  const ownRooms = (rooms ?? []).filter((r) => !choice.places || (!!r.locationId && choice.places.has(r.locationId)));
+  const ownTrainers = (trainers ?? []).filter((t) => !choice.trainers || choice.trainers.has(t.staffId));
+  const roomOpts = [...(block.roomId && !ownRooms.some((r) => r.roomId === block.roomId) ? [{ roomId: block.roomId, name: block.roomName || "Current room", locationName: "", tier: 0 }] : []),
+    ...ownRooms];
+  // rule-policy: technical course-rooms-only 2026-12-08 owner (COURSE-ROOMS-ONLY): only the course's chosen rooms are offered; no configurable value.
+  const trOpts = [...(block.trainerId && !ownTrainers.some((t) => t.staffId === block.trainerId) ? [{ staffId: block.trainerId, name: block.trainerName || "Current trainer", weekHours: 0, maxHours: 0, tier: 0 }] : []),
+    ...ownTrainers];
   const missing = !block.roomId || !block.trainerId;
   const input = "w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm disabled:bg-background-100";
   return <li className={"rounded-lg border p-2.5 " + (missing || block.status === "clash" ? "border-red-200 bg-red-50/40" : "border-background-200 bg-white")} data-testid="week-block">
@@ -74,8 +79,8 @@ function BlockCard({ block, courseId, from, seats, disabled, onChange, onRemove 
       </label>
     </div>
     {block.reason && missing ? <p className="mt-1.5 text-xs text-red-700">{block.reason}</p> : null}
-    {rooms && !rooms.length ? <p className="mt-1.5 text-xs text-amber-800">No room of the course is free on {shortDate(date)} at this time.</p> : null}
-    {trainers && !trainers.length ? <p className="mt-1.5 text-xs text-amber-800">No course trainer is free on {shortDate(date)} at this time.</p> : null}
+    {rooms && !ownRooms.length ? <p className="mt-1.5 text-xs text-amber-800">No room of the course is free on {shortDate(date)} at this time.</p> : null}
+    {trainers && !ownTrainers.length ? <p className="mt-1.5 text-xs text-amber-800">No course trainer is free on {shortDate(date)} at this time.</p> : null}
     {error ? <p role="alert" className="mt-1.5 text-xs text-red-700">{error}</p> : null}
     {!disabled ? <div className="mt-1.5 text-right"><button type="button" className="text-xs font-semibold text-red-700 hover:underline" onClick={onRemove}>Remove</button></div> : null}
   </li>;

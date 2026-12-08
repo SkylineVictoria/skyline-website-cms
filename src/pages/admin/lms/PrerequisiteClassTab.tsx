@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { Button, Select, TextInput } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError, rto, rtoFlow, shortDate, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
+import { useCourseChoice } from "@/pages/admin/lib/courseLocations";
 
 interface Time { weekday: number; start: string; end: string; type: "theory" | "practical" | "assessment"; roomId: string | null }
 interface Member {
@@ -46,7 +47,10 @@ export default function PrerequisiteClassTab({ courseId, canEdit, onStudent }: {
     return () => { live = false; };
   }, [courseId]);
 
-  const rooms = locations.flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, label: `${l.name} · ${r.name}` })));
+  // COURSE-ROOMS-ONLY / COURSE-TRAINERS-ONLY (owner 2026-12-08): only the rooms and trainers chosen for the course in Course setup.
+  const choice = useCourseChoice({ courseId });
+  const ownStaff = choice.trainers ? staff.filter((x) => choice.trainers?.has(x.id)) : staff;
+  const rooms = locations.filter((l) => !choice.places || (!!l.id && choice.places.has(l.id))).flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, label: `${l.name} · ${r.name}` })));
   const setTime = (i: number, patch: Partial<Time>) => setTimes((t) => t.map((x, n) => (n === i ? { ...x, ...patch } : x)));
   const bad = times.some((t) => !t.start || !t.end || t.end <= t.start);
   // FREE-ONLY-EVERYWHERE (owner, 2026-12-03): each class time is saved only when its room and the trainer are free then (Bookings, other
@@ -82,7 +86,7 @@ export default function PrerequisiteClassTab({ courseId, canEdit, onStudent }: {
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm font-medium">Trainer
             <Select className="mt-1" value={trainerId} disabled={!canEdit || busy} onChange={(e) => setTrainerId(e.target.value)}>
-              <option value="">Choose a trainer</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              <option value="">Choose a trainer</option>{ownStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </Select></label>
           <label className="text-sm font-medium">Room
             <Select className="mt-1" value={roomId} disabled={!canEdit || busy} onChange={(e) => setRoomId(e.target.value)}>

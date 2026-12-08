@@ -207,7 +207,8 @@ export default function UsersPage() {
     await refreshUsers();
     reload();
     logActivity("Removed", pendingDelete.name, "Users");
-    push("User removed", "info");
+    // CMS-USER-REMOVE (owner 2026-12-08): the CMS user is deleted; its sign-in too unless another role still uses it
+    push(res.data?.signInRemoved === true ? "User removed. Their sign-in was deleted too." : "User removed. Their sign-in stays because they also use it elsewhere (staff or portal).", "info");
     setPendingDelete(null);
   };
 
@@ -445,7 +446,7 @@ export default function UsersPage() {
       <ConfirmDialog
         open={!!pendingDelete}
         title="Remove user"
-        message={`Remove "${pendingDelete?.name}"? Their Supabase sign-in will be deleted and they will lose access to the CMS.`}
+        message={`Remove "${pendingDelete?.name}"? They are deleted from the CMS users and lose access to the CMS. Their sign-in is deleted too, unless they also use it as staff or in the portal. To keep them but block access, turn off Account active instead.`}
         confirmLabel="Remove user"
         onConfirm={confirmDelete}
         onCancel={() => setPendingDelete(null)}

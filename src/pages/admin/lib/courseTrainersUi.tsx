@@ -18,7 +18,7 @@ export function SuggestedTag() {
   return <span className="inline-flex shrink-0 rounded-full border border-dashed border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Suggested</span>;
 }
 
-/** Picker options (owner, 2026-12-08: never block picking other trainers): "Free – this course" (main, confirmed, suggested, with this
+/** Picker options (owner, 2026-12-08, COURSE-TRAINERS-ONLY: only the course's trainers when it has any): "Free – this course" (main, confirmed, suggested, with this
  *  week's hours), "Busy or over hours" (this course's trainers who are busy then or would pass their weekly limit; still selectable, with
  *  a warning), then "Other trainers". `list` = the trainers free then; `all` = everyone (to name busy course trainers);
  *  `freeIds` = when given, only these course trainers count as free (course_trainer_candidates). */
@@ -28,15 +28,24 @@ export function TrainerOptions<T extends { id: string; name: string }>({ list, c
   all?: T[]; hours?: Record<string, WeekHours>; classHours?: number; freeIds?: Set<string>;
   /** ONLY-AVAILABLE (owner 2026-12-08): busy or over-hours trainers are shown with the reason but cannot be picked. */ onlyFree?: boolean;
 }) {
-  const { free, busy, others } = splitTrainers(list, course, { all, hours, classHours, freeIds });
+  const split = splitTrainers(list, course, { all, hours, classHours, freeIds });
+  // COURSE-TRAINERS-ONLY (owner 2026-12-08: "I have selected only 2 so it should be only 2 in drop down"): when the course has trainers
+  // (Course setup step 3), only they are listed: the confirmed ones, else the suggested ones; no other trainer.
+  // rule-policy: technical course-trainers-only 2026-12-08 owner (COURSE-TRAINERS-ONLY): which trainers a picker lists; no configurable value.
+  const sure = course.some((t) => t.status === "confirmed");
+  const keep = <X extends { ct: CourseTrainer }>(x: X[]) => (sure ? x.filter((t) => t.ct.status === "confirmed") : x);
+  const free = keep(split.free), busy = keep(split.busy);
+  // rule-policy: technical course-trainers-only 2026-12-08 owner (COURSE-TRAINERS-ONLY): a course with trainers lists only them; no configurable value.
+  const restricted = course.some((t) => t.status !== "removed");
+  const others = restricted ? [] : split.others;
   const opt = (t: T, tag = "", cls?: string, off = false) => { const x = extra?.(t) ?? {}; return <option key={t.id} value={t.id} title={x.title} className={cls} disabled={off}>{t.name}{tag}{x.suffix ?? ""}</option>; };
-  if (!free.length && !busy.length) return <>{list.map((t) => opt(t))}</>;
+  if (!free.length && !busy.length) return restricted ? <option value="" disabled>None of this course's trainers is free then</option> : <>{list.map((t) => opt(t))}</>;
   const h = (id: string) => (hours?.[id] ? ` · ${hoursText(hours[id])}` : "");
   return <>
     {free.length ? <optgroup label="Free – this course">{free.map((t) => opt(t, trainerTag(t.ct) + h(t.id)))}</optgroup> : null}
     {/* // rule-policy: technical only-available 2026-12-08 owner (ONLY-AVAILABLE): busy trainers cannot be picked where asked; no configurable value. */}
     {busy.length ? <optgroup label="Busy or over hours">{busy.map((t) => opt(t, `${trainerTag(t.ct)} · ⚠ ${t.why}${h(t.id)}`, "text-foreground-400", onlyFree))}</optgroup> : null}
-    {others.length ? <optgroup label="Other trainers · picking one adds this course to them">{others.map((t) => opt(t))}</optgroup> : null}
+    {others.length ? <optgroup label="Other trainers">{others.map((t) => opt(t))}</optgroup> : null}
   </>;
 }
 /** Searchable checklist of courses; `suggested` ids show a Suggested tag. */

@@ -2140,6 +2140,26 @@ do $sw$ declare d text; begin
  perform pg_temp.chk('suggest-week', 'anon cannot run them', not has_function_privilege('anon', 'public.parallel_batch_auto_create(uuid,text)', 'execute')
   and not has_function_privilege('anon', 'public.master_week_suggest(text,text,jsonb)', 'execute'));
 end $sw$;
+-- COURSE-ENROLMENT-PAUSE (owner 2026-12-08): pause a side, new students refused, the rest unaffected, reopen date
+do $ep$
+declare c text; ok boolean;
+begin
+ perform pg_temp.chk('enrolment-pause', 'one open pause per course side', exists (select 1 from pg_indexes where indexname = 'course_enrolment_pauses_open'));
+ perform pg_temp.chk('enrolment-pause', 'the guards are wired (submit, course, new Qualification)', (select count(*) from pg_trigger where tgname in ('a000_enrolment_pause_submit', 'a000_enrolment_pause_course', 'zz0_enrolment_pause')) = 3);
+ perform pg_temp.chk('enrolment-pause', 'anon cannot pause, reopen or call the guard', not has_function_privilege('anon', 'public.course_enrolment_pause(text,text,text,date)', 'execute')
+   and not has_function_privilege('anon', 'public.course_enrolment_reopen(text,text)', 'execute') and not has_function_privilege('authenticated', 'public.course_enrolment_guard(text,text,uuid,uuid,text)', 'execute'));
+ select id into c from public.cms_courses order by id limit 1;
+ if c is not null then
+  insert into public.course_enrolment_pauses(course_id, calendar, reason, reopen_on) values (c, 'coe', 'Suite', current_date - 1);
+  perform pg_temp.chk('enrolment-pause', 'paused CoE is closed, VoE stays open', not public.course_enrolment_open(c, 'coe') and public.course_enrolment_open(c, 'voe') and public.course_enrolment_open(c, null));
+  begin perform public.course_enrolment_guard(c, 'coe', gen_random_uuid(), null, 'enrol'); ok := false;
+  exception when others then ok := sqlerrm like 'Not taking new enrolments right now%'; end;
+  perform pg_temp.chk('enrolment-pause', 'a new student is refused with the message', ok);
+  perform pg_temp.chk('enrolment-pause', 'the reopen date reopens through the daily job', public.course_enrolment_reopen_due() >= 1 and public.course_enrolment_open(c, 'coe'));
+  delete from public.course_enrolment_pauses where course_id = c and reason = 'Suite';
+ end if;
+end $ep$;
+
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

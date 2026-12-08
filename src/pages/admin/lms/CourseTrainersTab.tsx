@@ -3,6 +3,7 @@
 // confirmed. The database checks every change (course_trainers_set) and the nightly refresh never undoes it.
 // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): display and course_trainers_set calls; no configurable value.
 import { useCallback, useEffect, useState } from "react";
+import MasterResourcesPanel from "@/pages/admin/lms/MasterResourcesPanel";
 import LoadingState from "@/components/ui/LoadingState";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { rto, shortDate, type StaffOption } from "@/pages/admin/lib/rto";
@@ -71,6 +72,7 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged }: { co
   return <div className="space-y-3" data-testid="course-trainers">
     <p className="text-sm text-foreground-600">Trainers who teach this course (the whole course). Suggested ones come from aXcelerate and Skyline class history; confirm the right ones.{toReview ? <b className="text-amber-900"> {toReview} to review.</b> : null}</p>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+    <MasterResourcesPanel courseId={courseId} kind="trainer" canEdit={canEdit} onChanged={() => { load(); onChanged?.(); }} />
     {canEdit ? <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
       <SearchableSelect aria-label="Add trainer" className="w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm sm:flex-1" value={adding} onChange={(e) => setAdding(e.target.value)} data-testid="course-trainer-add">
         <option value="">Add trainer…</option>

@@ -11,7 +11,6 @@ import {
   getDocumentSignedUrl,
   listApplicationDocuments,
   listInstitutionCourses,
-  pickableCourses,
   queueDocumentExtraction,
   saveWizardDraft,
   submitApplication,
@@ -103,6 +102,10 @@ const stageRanges = ["documents", "about", "course", "submit"].flatMap((id) => {
   const idx = ALL_STEPS.map((item, i) => ((STAGE_OF[item.id] ?? "documents") === id ? i : -1)).filter((i) => i >= 0);
   return idx.length ? [{ id, title: STAGE_TITLES[id], from: idx[0], to: idx[idx.length - 1] }] : [];
 });
+
+// PAUSED-NOT-LISTED: per course, whether it is offered now and on which calendar side (portal_course_options).
+// rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): the sides as portal_course_options reports them; no configurable value.
+const sidesOf = (rows: ApplicationCourseRow[]) => new Map(rows.map((row) => [row.courseId, { available: row.available !== false, coe: row.enrolment?.coe, voe: row.enrolment?.voe }]));
 
 function wizardStepKey(applicationId: string): string {
   return `slit-portal-wizard-step:${portalScopeCacheKey()}:${applicationId}`;
@@ -252,6 +255,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const [avetmissKeys, setAvetmissKeys] = useState<string[]>([]);
   const [checkSummary, setCheckSummary] = useState<{ label: string; screen: string }[]>([]);
   const [institutionCourses, setInstitutionCourses] = useState<ApplicationCourseRow[] | null>(null);
+  // PAUSED-NOT-LISTED: which courses are offered now, per calendar side (portal_course_options), read when the wizard and the course step open.
+  // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): the sides as portal_course_options reports them; no configurable value.
+  const [offerSides, setOfferSides] = useState<Map<string, { available: boolean; coe?: boolean; voe?: boolean }> | null>(null);
   // Staff: the courses of Learning Management (rto_admin course_list, every status) by their CMS id; RTO Managers may add an intake from here.
   const [staffCourses, setStaffCourses] = useState<RtoCourse[] | null>(null);
   const [rtoManager, setRtoManager] = useState(false);
@@ -419,8 +425,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         const me = await rto<{ rtoManager: boolean; admin: boolean }>("me").catch(() => null);
         if (me) {
           // Only courses with an active intake on offer (the same list agents and students get).
-          const offeredIds = new Set(pickableCourses(await listInstitutionCourses().catch(() => [])).map((row) => row.courseId));
-          const list = (await rto<RtoCourse[]>("course_list").catch(() => null))?.filter((c) => offeredIds.has(c.id)) ?? null;
+          // PAUSED-NOT-LISTED: every course is kept here; what is offered is read again each time the course step opens (offerSides).
+          const offered = await listInstitutionCourses().catch(() => []);
+          if (active) setOfferSides(sidesOf(offered));
+          const list = (await rto<RtoCourse[]>("course_list").catch(() => null)) ?? null;
           if (active) {
             setRtoManager(Boolean(me.rtoManager));
             if (list) setStaffCourses(list.filter((c) => c.code?.trim() && c.name?.trim()));
@@ -429,8 +437,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         // Agents and students: the courses open for applications (portal_course_options: Published, or with an open intake). No static list.
         if (!me) {
           // COURSE-ENROLMENT-PAUSE: a fully paused course is not offered.
-          const offered = pickableCourses(await listInstitutionCourses().catch(() => []));
-          if (active) setInstitutionCourses(offered);
+          const all = await listInstitutionCourses().catch(() => []);
+          if (active) { setInstitutionCourses(all); setOfferSides(sidesOf(all)); }
         }
       } catch (error) {
         if (active) setLoadError(error instanceof Error ? error.message : "We could not load this draft.");
@@ -908,21 +916,21 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // PAUSED-NOT-LISTED (owner, 2026-12-08: "a paused course shouldn't be displayed in the drop-down at all"): the offer is read again each
   // time the course step opens, and a course paused for the student's calendar (CoE / VoE), or on both, is left out.
   // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): a course paused for the student's calendar (or both) is not in the wizard's course list, read again when the course step opens; the pauses themselves stay with COURSE-ENROLMENT-PAUSE, no configurable value.
-  const [offerSides, setOfferSides] = useState<Map<string, { available: boolean; coe?: boolean; voe?: boolean }> | null>(null);
   const onCourseStep = question?.id === "course";
   useEffect(() => {
     if (!onCourseStep) return undefined;
     let live = true;
     void listInstitutionCourses().then((rows) => {
       if (!live) return;
-      // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): the sides as portal_course_options reports them; no configurable value.
-      setOfferSides(new Map(rows.map((row) => [row.courseId, { available: row.available !== false, coe: row.enrolment?.coe, voe: row.enrolment?.voe }])));
+      if (!staffCourses) setInstitutionCourses(rows);
+      setOfferSides(sidesOf(rows));
     }).catch(() => undefined);
     return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read again each time the course step opens
   }, [onCourseStep]);
   const listedNow = (courseId: string) => {
     const side = offerSides?.get(courseId);
-    if (!offerSides) return true;
+    if (!offerSides) return false;
     if (!side || !side.available) return false;
     return !studyLoad || side[studyLoad] !== false;
   };

@@ -16,6 +16,8 @@ export interface UsiState {
   /** USI-WIZARD-LOCATE: a found USI waiting for "Yes, use this USI" (masked for an agent). */
   locatedUsi: string | null; locatedMasked: boolean; createdAt: string | null; createDocumentType: string | null;
   consentAt: string | null; consentByName: string | null; consentRole: string | null; createRequestedAt: string | null;
+  /** USI-CONSENT-DEFAULT: the permission was unticked on purpose (the wizard then leaves it unticked). */
+  consentWithdrawnAt?: string | null; consentWithdrawnByName?: string | null;
   lastError: string | null; lastErrorAt: string | null;
   reverifyPending: boolean; reverifyStopped: boolean; reverifyLastError: string | null;
 }
@@ -57,8 +59,8 @@ export async function usiState(applicationId: string): Promise<UsiState> {
   if (error) throw new Error(error.message || "The USI details could not be loaded.");
   return data as UsiState;
 }
-export async function usiConsent(applicationId: string, given: boolean, requestCreate = false): Promise<UsiState> {
-  const { data, error } = await supabase.rpc("usi_consent_set", { p_application: applicationId, p_given: given, p_request_create: requestCreate });
+export async function usiConsent(applicationId: string, given: boolean, requestCreate = false, byDefault = false): Promise<UsiState> {
+  const { data, error } = await supabase.rpc("usi_consent_set", { p_application: applicationId, p_given: given, p_request_create: requestCreate, ...(byDefault ? { p_default: true } : {}) });
   if (error) throw new Error(error.message || "The permission could not be saved.");
   return data as UsiState;
 }

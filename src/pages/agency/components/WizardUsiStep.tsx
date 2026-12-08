@@ -55,6 +55,8 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   const [saveProblem, setSaveProblem] = useState("");
   // USI-MISMATCH-DETAIL: a checked field (name or date of birth) was edited here since the last check (saved or not).
   const [edited, setEdited] = useState(false);
+  // USI-CONSENT-DEFAULT: the box follows the click at once while the permission is saved.
+  const [ticking, setTicking] = useState<boolean | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [result, setResult] = useState<{ outcome: string; reply?: UsiLocateReply; missing?: string[]; error?: string } | null>(null);
   const [declined, setDeclined] = useState(false);
@@ -86,19 +88,36 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   const canSearch = registryOpen && !!state?.canVerify;
   const their = isStudent ? "your" : "the student's";
 
+  /* ---------------------------------------------------------------- permission ticked by default */
+  // USI-CONSENT-DEFAULT (owner 2026-12-08): the permission starts ticked (recorded like a tick: who / when), so the search starts straight
+  // away; once someone unticks it on purpose it stays unticked. The student confirms it again in their declaration when they sign.
+  const defaultTicked = useRef(false);
+  useEffect(() => {
+    if (defaultTicked.current || !applicationId || !state || busy) return;
+    if (!state.canConsent || state.consentAt || state.consentWithdrawnAt) return;
+    defaultTicked.current = true;
+    void setPermission(true, false, true);
+  });
+
   /* ---------------------------------------------------------------- Locate */
+  // USI-CONSENT-DEFAULT (owner 2026-12-08): unticking the permission stops any search: a search still running is ignored when it answers
+  // (the database keeps nothing from it either, usi_record).
+  const searchRun = useRef(0);
   const locate = useCallback(async () => {
     if (!applicationId) return;
+    const run = ++searchRun.current;
     setBusy("locate"); setNote(null); setResult(null); setFound(null); setDeclined(false);
     try {
       const r = await usiLocate(applicationId, true);
+      if (run !== searchRun.current) return;
       if (r.outcome === "exact" && r.usi) setFound({ usi: r.usi, masked: !!r.masked });
-      else setResult({ outcome: r.outcome, reply: r });
+      else if (r.outcome !== "withdrawn") setResult({ outcome: r.outcome, reply: r });
     } catch (e) {
+      if (run !== searchRun.current) return;
       const err = e as UsiCallError;
       const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
       setResult({ outcome: err.code === "missing_details" ? "missing" : "error", missing, error: err.message });
-    } finally { setBusy(""); void reload(); }
+    } finally { if (run === searchRun.current) { setBusy(""); void reload(); } }
   }, [applicationId, reload]);
 
   // Once permitted, with the USI field empty and the Registry open, search by itself (once per visit, and never again after a search
@@ -153,12 +172,13 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   }, [canSearch, busy, current, formatProblem, state, verify]);
 
   /* ---------------------------------------------------------------- permission, Yes / No, I don't have a USI */
-  const setPermission = async (given: boolean, requestCreate = false) => {
+  const setPermission = async (given: boolean, requestCreate = false, byDefault = false) => {
     if (!applicationId) return;
-    setBusy("consent"); setNote(null);
-    try { setState(await usiConsent(applicationId, given, requestCreate)); }
+    if (!given) { searchRun.current += 1; setFound(null); setResult(null); }
+    setBusy("consent"); setNote(null); setTicking(given);
+    try { setState(await usiConsent(applicationId, given, requestCreate, byDefault)); }
     catch (e) { setNote({ tone: "bad", text: (e as Error).message }); }
-    finally { setBusy(""); }
+    finally { setBusy(""); setTicking(null); }
   };
   const answer = async (accept: boolean) => {
     if (!applicationId) return;
@@ -232,11 +252,12 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
     <div className="space-y-4" data-testid="wizard-usi" data-usi-gate={svc ? (registryOpen ? "open" : "closed") : svcError ? "closed" : "loading"}>
       {applicationId && state && state.role !== "viewer" ? (
         <label className="flex items-start gap-2 rounded-lg border border-background-200 bg-background-100/60 p-3 text-sm text-foreground-800">
-          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-500" checked={permitted} disabled={!!busy || !state.canConsent} onChange={(e) => void setPermission(e.target.checked)} data-testid="usi-consent" />
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-500" checked={ticking ?? permitted} disabled={(!!busy && busy !== "locate") || !state.canConsent} onChange={(e) => void setPermission(e.target.checked)} data-testid="usi-consent" />
           <span>
             {isStudent ? "I permit Skyline Institute of Technology to find or create my USI with the USI Registry using the details in this application."
               : "The student permits Skyline Institute of Technology to find or create their USI with the USI Registry using the details in this application."}
             {permitted && state.consentByName ? <span className="block text-xs text-foreground-500">Recorded {when(state.consentAt)} by {state.consentByName}.</span> : null}
+            {!permitted && state.consentWithdrawnAt ? <span className="block text-xs text-foreground-500" data-testid="usi-consent-withdrawn">Unticked {when(state.consentWithdrawnAt)}{state.consentWithdrawnByName ? ` by ${state.consentWithdrawnByName}` : ""}: no search is made.</span> : null}
           </span>
         </label>
       ) : null}

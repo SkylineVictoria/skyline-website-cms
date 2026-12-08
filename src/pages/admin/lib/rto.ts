@@ -63,6 +63,7 @@ export interface RtoCourse {
   campus: string | null; tgaUrl: string | null; isActive: boolean; status: string; featured: boolean; homepageCarousel: boolean; displayOrder: number;
   showFees: boolean; feeNote: string | null; seoTitle: string | null; seoDescription: string | null; image: string; shortDescription: string;
   totalCents: number; units: number; activeUnits: number; openIntakes: number; nextIntake: string | null;
+  /** COURSE-ENROLMENT-PAUSE: new enrolments open / paused per side. */ enrolment?: import("./enrolmentPause").EnrolmentState;
 }
 export interface RtoUnit {
   id?: string; code: string; name: string; unitType: "core" | "elective"; category?: string; defaultWeeks: number; nominalHours: number | null;

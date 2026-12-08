@@ -14,7 +14,7 @@ export const TEMPLATE_ASSETS_BUCKET = "template-assets";
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message);
+  if (error) throw Object.assign(new Error(error.message), { hint: error.hint ?? null });
   return data as T;
 }
 
@@ -83,7 +83,9 @@ export interface OfferDepositInput { amount: number; currency: string; descripti
 export const issueTemplateLetter = (input: {
   applicationId: string; templateId: string; templateVersion: number; fileName: string; contentBase64: string; manual: ManualFill[]; conditions: string; message: string; overrideNote: string;
   payment?: OfferDepositInput | null;
+  /** COURSE-ENROLMENT-PAUSE: an Admin's "Enrol anyway" reason (override overload, audited). */ overrideReason?: string;
 }) => rpc<{ id: string }>("portal_offer_letter_issue_template", {
+  ...(input.overrideReason ? { p_override_reason: input.overrideReason } : {}),
   p_payment: input.payment ?? null,
   p_application: input.applicationId, p_template: input.templateId, p_template_version: input.templateVersion, p_file_name: input.fileName, p_content_base64: input.contentBase64,
   p_manual: input.manual, p_conditions: input.conditions, p_message: input.message, p_override_note: input.overrideNote,

@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
+import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import { useEffect, useMemo, useState } from "react";
 import ActionDrawer from "./ActionDrawer";
 import SegmentedControl from "@/components/shared/application-form/SegmentedControl";
@@ -77,6 +79,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const [override, setOverride] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [paused, setPaused] = useState("");
   // CC: the agent (or the agency's main email) gets a copy, on by default; recorded in the status history.
   const cc = useCcDefault(application.id);
   const [ccOn, setCcOn] = useState(true);
@@ -223,17 +226,17 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const templateReady = Boolean(template && letter && values && registry) && blocking.length === 0 && !orientationProblem && depositOk && conditionsDraft === null;
   const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && (mode === "template" ? templateReady : Boolean(file));
 
-  const send = async () => {
+  const send = async (overrideReason?: string) => {
     if (!ready) return;
-    setBusy("send"); setError(""); setOrientationServerError("");
+    setBusy("send"); setError(""); setOrientationServerError(""); setPaused("");
     try {
       let issued: { id: string; bytes: Uint8Array; placed?: BuiltLetter["placed"] } | null = null;
       if (mode === "upload" && file) {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        issued = { id: (await issueOfferLetter({ applicationId: application.id, source: "upload", fileName: file.name, contentBase64: toBase64(bytes), templateId: null, message: message.trim(), overrideNote: needsOverride ? override.trim() : "" })).id, bytes };
+        issued = { id: (await issueOfferLetter({ applicationId: application.id, source: "upload", fileName: file.name, contentBase64: toBase64(bytes), templateId: null, message: message.trim(), overrideNote: needsOverride ? override.trim() : "", overrideReason })).id, bytes };
       } else if (template && letter) {
         issued = { id: (await issueTemplateLetter({ applicationId: application.id, templateId: template.id, templateVersion: template.version, fileName, contentBase64: toBase64(letter.bytes),
-          manual: orientationFills, conditions, message: message.trim(), overrideNote: needsOverride ? override.trim() : "", payment: depositInput() })).id, bytes: letter.bytes, placed: letter.placed };
+          manual: orientationFills, conditions, message: message.trim(), overrideNote: needsOverride ? override.trim() : "", payment: depositInput(), overrideReason })).id, bytes: letter.bytes, placed: letter.placed };
       }
       if (ccOn) await sendCc(application.id, "offer_letter_issued", cc);
       // The student signs online: where (initials, signature, date) is read from the letter and stored before the email goes
@@ -242,7 +245,10 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
       onSent();
     } catch (e) {
       const text = e instanceof Error ? e.message : "The offer letter could not be sent.";
-      if (/orientation date/i.test(text)) { setOrientationServerError(text); focusOrientation(); } else setError(text);
+      // COURSE-ENROLMENT-PAUSE: a paused course shows its message; an Admin may send anyway with a reason.
+      const pausedText = pausedRefusal(e as { hint?: string; message?: string });
+      if (pausedText) setPaused(pausedText);
+      else if (/orientation date/i.test(text)) { setOrientationServerError(text); focusOrientation(); } else setError(text);
       setBusy("");
     }
   };
@@ -489,6 +495,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
             <textarea id="offer-message" rows={3} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Added to the email with the letter" className={INPUT} />
           </div>
           {error ? <p className="text-sm text-red-700" role="alert">{error}</p> : null}
+          {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value. */}
+          {paused ? <EnrolAnyway message={paused} busy={busy === "send"} onOverride={(reason) => send(reason)} /> : null}
         </div>
 
         {mode === "template" ? (

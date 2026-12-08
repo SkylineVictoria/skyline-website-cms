@@ -29,6 +29,7 @@ import {
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import {
   listInstitutionCourses,
+  pickableCourses,
   flushApplicationEdits,
   getApplication,
   type ApplicationCourseRow,
@@ -259,12 +260,15 @@ export default function ApplicationWorkspace({
   // The courses on offer, by their CMS id: rto_admin course_list for staff (every status), portal_course_options for agents and students
   // (Published, or with an open intake). null while loading. No static catalogue.
   const [courseChoices, setCourseChoices] = useState<{ label: string; row: ApplicationCourseRow }[] | null>(null);
+  const [closedCourses, setClosedCourses] = useState<string[]>([]);
   useEffect(() => {
     let live = true;
     void (async () => {
       // Staff, agents and students all see the same list: only courses with an active intake on offer.
-      const choices = (await listInstitutionCourses()).map(row => ({ label: `${row.code} - ${row.title}`, row }));
-      if (live) setCourseChoices(choices);
+      const all = await listInstitutionCourses();
+      // COURSE-ENROLMENT-PAUSE: a fully paused course is listed as not taking enrolments and cannot be picked.
+      const choices = pickableCourses(all).map(row => ({ label: `${row.code} - ${row.title}`, row }));
+      if (live) { setCourseChoices(choices); setClosedCourses(all.filter(row => row.available === false).map(row => `${row.code} - ${row.title}`)); }
     })().catch(e => { if (live) { setCourseChoices([]); setSaveError(e instanceof Error ? e.message : "The courses could not be loaded."); } });
     return () => { live = false; };
   }, []);
@@ -1809,7 +1813,7 @@ export default function ApplicationWorkspace({
             onDelete={deleteAttachment}
           />
         ) : field.name === COURSE_FIELD ? (
-          <CourseSearchField name={field.name} options={field.options ?? []} legacy={legacyCourses} disabled={locked} single
+          <CourseSearchField name={field.name} options={field.options ?? []} legacy={legacyCourses} unavailable={closedCourses} disabled={locked} single
             emptyMessage={courseChoices === null ? "Loading courses…" : "No courses are open for applications yet. Contact admissions."} />
         ) : field.name === "preferred_intake" ? (
           <WorkspaceIntakeField formId={FORM_ID} courseField={COURSE_FIELD} disabled={locked} className={baseFieldClass}

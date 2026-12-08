@@ -14,6 +14,8 @@ import { Link } from "react-router-dom";
 import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetmissPanel";
 import AddBatchDrawer, { type MadeBatch } from "@/pages/admin/lms/AddBatchDrawer";
 import { suggestionFromError } from "@/pages/admin/lib/weekSuggest";
+import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
+import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
@@ -193,6 +195,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const wantPick = useRef("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [paused, setPaused] = useState("");
   const [done, setDone] = useState("");
 
   useEffect(() => {
@@ -352,14 +355,16 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     : batches && !regBatch ? (batches.regular.some((b) => ready(b, true, canWait)) ? "Pick a Regular batch." : "No Regular batch with a timetable was found.") : needsPre && batches && batches.prerequisite.length > 0 && !preBatch ? "Pick an active PreReq batch with a free seat."
     : needsPre && !preStart ? "Pick the PreReq batch first." : !reg ? "No Regular start ahead." : "";
 
-  const submit = async () => {
+  const submit = async (overrideReason?: string) => {
     if (!st || !side || why || st.missing.length) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setPaused("");
     // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
     const { data, error: e } = await supabase.rpc("intake_enrol_student", { p_group: side.groupId, p_student: studentId, p_regular_from: reg || null, p_prereq_from: preStart?.date ?? null,
-      p_regular_batch: regBatch || null, p_prereq_batch: needsPre ? preBatch || null : null });
+      p_regular_batch: regBatch || null, p_prereq_batch: needsPre ? preBatch || null : null, ...(overrideReason ? { p_override_reason: overrideReason } : {}) });
     setBusy(false);
     // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): a full Regular batch refused with the suggested extra batch; no configurable value.
+    // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): a paused course side shows its message; an Admin may enrol anyway with a reason; no configurable value.
+    if (e && pausedRefusal(e)) { setPaused(pausedRefusal(e) ?? ""); return; }
     if (e) { setSuggestFull(suggestionFromError(e)); setError(friendlyDbError(e)); return; }
     const r = data as { prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number; waitingPrereq?: boolean };
     const n = (r.regular ?? 0) + (r.nextCycle ?? 0);
@@ -498,6 +503,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             <p className="text-xs text-foreground-500"><i className="ri-information-line mr-1" aria-hidden="true" />Catch-up batches are not offered here: add one from the student's units once they are enrolled.</p>
           </> : null}
         </> : null}
+        {paused ? <EnrolAnyway message={paused} busy={busy} onOverride={(reason) => submit(reason)} /> : null}
         {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}
           {suggestFull && side ? <button type="button" onClick={() => setAddOpen(true)} data-testid="enrol-suggested-batch"
             className="mt-2 block rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-0.5" aria-hidden="true" />Add batch</button> : null}</div> : null}

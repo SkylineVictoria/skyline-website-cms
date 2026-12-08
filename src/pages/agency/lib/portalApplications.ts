@@ -65,7 +65,13 @@ export interface ApplicationCourseRow {
   intakeId?: string;
   /** Discount on this course's fees in the offer letter, 0 to 100 (enrollment_application_courses.discount_percent). */
   discountPercent?: number;
+  /** COURSE-ENROLMENT-PAUSE (portal_course_options): false when both sides are paused; the course is shown but cannot be picked. */
+  available?: boolean;
+  unavailableReason?: string | null;
 }
+
+/** Courses that can be picked now (not fully paused). */
+export const pickableCourses = (rows: ApplicationCourseRow[]) => rows.filter((row) => row.available !== false);
 
 export interface ApplicationListRow {
   id: string;
@@ -909,16 +915,18 @@ export const setDepositAutoRemind = (applicationId: string, on: boolean) => rpcO
 
 const rpcOrThrow = async <T>(name: string, args: Record<string, unknown>): Promise<T> => {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message);
+  // The hint travels with the error (COURSE-ENROLMENT-PAUSE: 'enrolment_paused' offers an Admin "Enrol anyway").
+  if (error) throw Object.assign(new Error(error.message), { hint: error.hint ?? null });
   return data as T;
 };
 
 /** Who the offer letter will go to and why, and whether the declaration needs a staff note (staff only). */
 export const offerLetterRecipient = (applicationId: string) => rpcOrThrow<OfferRecipient>("portal_offer_letter_recipient", { p_application: applicationId });
 /** Send offer letter: the PDF (template or upload, base64), an optional message and, for a declaration mismatch, the staff note. */
-export const issueOfferLetter = (input: { applicationId: string; source: "template" | "upload"; fileName: string; contentBase64: string; templateId?: string | null; message?: string; overrideNote?: string }) =>
+// COURSE-ENROLMENT-PAUSE: overrideReason (Admin "Enrol anyway") calls the override overload, audited as enrolment_pause_override.
+export const issueOfferLetter = (input: { applicationId: string; source: "template" | "upload"; fileName: string; contentBase64: string; templateId?: string | null; message?: string; overrideNote?: string; overrideReason?: string }) =>
   rpcOrThrow<{ id: string }>("portal_offer_letter_issue", { p_application: input.applicationId, p_source: input.source, p_file_name: input.fileName, p_content_base64: input.contentBase64,
-    p_template: input.templateId ?? null, p_message: input.message ?? "", p_override_note: input.overrideNote ?? "" });
+    p_template: input.templateId ?? null, p_message: input.message ?? "", p_override_note: input.overrideNote ?? "", ...(input.overrideReason ? { p_override_reason: input.overrideReason } : {}) });
 export const resendOfferLetter = (applicationId: string, note = "") => rpcOrThrow<void>("portal_offer_letter_resend", { p_application: applicationId, p_note: note });
 export const currentOfferLetter = (applicationId: string) => rpcOrThrow<OfferLetter | null>("portal_offer_letter_current", { p_application: applicationId });
 export const offerLetterList = (applicationId: string) =>
@@ -968,10 +976,10 @@ export const revertApplicationStatus = (applicationId: string) => rpcOrThrow<{ s
  * on to Awaiting induction (the Qualification is created); with no verified registration the issue records and verifies it
  * (20261207220000).
  */
-export const issueCoeVoe = (input: { applicationId: string; kind: "coe" | "voe"; number: string; issueDate: string; fileName: string; contentBase64: string; note: string; notify: boolean }) =>
+export const issueCoeVoe = (input: { applicationId: string; kind: "coe" | "voe"; number: string; issueDate: string; fileName: string; contentBase64: string; note: string; notify: boolean; overrideReason?: string }) =>
   // rule-policy: technical awaiting-induction 2026-12-07 owner (AWAITING-INDUCTION): Awaiting induction sits with CoE / VoE issued and Enrolled; status keys only, no configurable value.
   rpcOrThrow<{ documentId: string; status?: string; label?: string; registrationRecorded?: boolean }>("issue_coe_voe", { p_application: input.applicationId, p_kind: input.kind, p_number: input.number, p_issue_date: input.issueDate,
-    p_file_name: input.fileName, p_content: input.contentBase64, p_note: input.note, p_notify: input.notify });
+    p_file_name: input.fileName, p_content: input.contentBase64, p_note: input.note, p_notify: input.notify, ...(input.overrideReason ? { p_override_reason: input.overrideReason } : {}) });
 /** What Issue CoE / VoE still needs, before it is pressed (issue_coe_voe_check): each item with ok and why. */
 export interface CoeIssueCheck {
   ready: boolean;

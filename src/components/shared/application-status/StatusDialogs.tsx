@@ -15,6 +15,8 @@ import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { ruleNumber } from "@/lib/businessRules";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
+import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 
 /** Business Rules admissions.registration_coe_voe_pdf_mib (3 MB today), never above the 3 MB the database stores. */
 const coeMaxMib = () => Math.min(3, ruleNumber("admissions.registration_coe_voe_pdf_mib", 3));
@@ -180,6 +182,7 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
   const [recipient, setRecipient] = useState<OfferRecipient | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [paused, setPaused] = useState("");
   const cc = useCcDefault(application.id);
   const [ccOn, setCcOn] = useState(true);
   const [check, setCheck] = useState<CoeIssueCheck | null>(null);
@@ -208,19 +211,24 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
   const numberBad = Boolean(check?.numberPattern && number.trim() && !new RegExp(check.numberPattern).test(number.trim().toUpperCase()));
   const coeRefused = Boolean(check?.domestic && kind === "coe");
   const ready = Boolean(number.trim() && issueDate && file && check?.ready) && !numberBad && !coeRefused && !busy;
-  const confirm = async () => {
+  const confirm = async (overrideReason?: string) => {
     if (!ready || !file) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setPaused("");
     try {
       const result = await issueCoeVoe({ applicationId: application.id, kind, number: number.trim(), issueDate, fileName: file.name.replace(/[^A-Za-z0-9 ._()-]+/g, " ").trim() || "CoE.pdf",
-        contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())), note: note.trim(), notify });
+        contentBase64: toBase64(new Uint8Array(await file.arrayBuffer())), note: note.trim(), notify, overrideReason });
       if (ccOn && notify) await sendCc(application.id, "coe_voe_issued", cc);
       // QUALIFICATION-BRIEF (owner 2026-11-27) / AWAITING-INDUCTION (owner 2026-12-07): recording the CoE / VoE makes the application
       // Awaiting induction and creates its Qualification: the application's files are copied onto it here
       // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
       if (result.status === "awaiting_induction" || result.status === "enrolled") await copyApplicationDocumentsToQualifications(application.id).catch(() => undefined);
       onDone({ status: result.status ?? action.to ?? "", label: result.label ?? action.label });
-    } catch (e) { setError(e instanceof Error ? e.message : "The CoE / VoE could not be issued."); setBusy(false); }
+    } catch (e) {
+      // COURSE-ENROLMENT-PAUSE: a paused course side shows its message; an Admin may issue anyway with a reason.
+      const pausedText = pausedRefusal(e as { hint?: string; message?: string });
+      if (pausedText) setPaused(pausedText); else setError(e instanceof Error ? e.message : "The CoE / VoE could not be issued.");
+      setBusy(false);
+    }
   };
   return (
     <ActionDrawer title={action.label} testId="coe-drawer" busy={busy} onClose={onClose}
@@ -277,6 +285,7 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
         </div>
         {notifyBox(notify, setNotify)}
         {error ? <p className="text-sm text-red-700" role="alert" data-testid="dialog-error">{error}</p> : null}
+        {paused ? <EnrolAnyway message={paused} busy={busy} onOverride={(reason) => confirm(reason)} /> : null}
       </div>
     </ActionDrawer>
   );

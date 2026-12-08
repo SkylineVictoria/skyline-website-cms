@@ -11,6 +11,7 @@ import {
   getDocumentSignedUrl,
   listApplicationDocuments,
   listInstitutionCourses,
+  pickableCourses,
   queueDocumentExtraction,
   saveWizardDraft,
   submitApplication,
@@ -418,7 +419,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         const me = await rto<{ rtoManager: boolean; admin: boolean }>("me").catch(() => null);
         if (me) {
           // Only courses with an active intake on offer (the same list agents and students get).
-          const offeredIds = new Set((await listInstitutionCourses().catch(() => [])).map((row) => row.courseId));
+          const offeredIds = new Set(pickableCourses(await listInstitutionCourses().catch(() => [])).map((row) => row.courseId));
           const list = (await rto<RtoCourse[]>("course_list").catch(() => null))?.filter((c) => offeredIds.has(c.id)) ?? null;
           if (active) {
             setRtoManager(Boolean(me.rtoManager));
@@ -427,7 +428,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         }
         // Agents and students: the courses open for applications (portal_course_options: Published, or with an open intake). No static list.
         if (!me) {
-          const offered = await listInstitutionCourses().catch(() => []);
+          // COURSE-ENROLMENT-PAUSE: a fully paused course is not offered.
+          const offered = pickableCourses(await listInstitutionCourses().catch(() => []));
           if (active) setInstitutionCourses(offered);
         }
       } catch (error) {

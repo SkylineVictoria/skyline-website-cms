@@ -18,7 +18,10 @@ export interface RegistrationDetail {
 }
 
 /** Server messages for these commands are fixed strings with no personal data, so they are safe to show. */
-function fail(error: { code?: string; message?: string }): never {
+function fail(error: { code?: string; message?: string; hint?: string | null }): never {
+  // COURSE-ENROLMENT-PAUSE: the paused course's own message, with its hint for "Enrol anyway".
+  // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value.
+  if (error.hint === "enrolment_paused") throw Object.assign(new Error(error.message), { hint: error.hint });
   if (error.code === "42501") throw new Error("You do not have permission to do that.");
   if (error.code === "22023" || error.code === "23505" || error.code === "P0002") throw new Error(error.message || "That request was not accepted.");
   throw new Error("The change could not be saved. Please try again.");
@@ -87,8 +90,8 @@ export async function uploadCoeDocument(registrationId: string, kind: "coe" | "v
   const { error } = await supabase.rpc("portal_coe_document_upload", { p_registration: registrationId, p_kind: kind, p_file_name: fileName, p_content: contentBase64 });
   if (error) fail(error);
 }
-export async function issueCoeVoe(applicationId: string, note: string): Promise<void> {
-  const { error } = await supabase.rpc("portal_coe_voe_issue", { p_application: applicationId, p_note: note });
+export async function issueCoeVoe(applicationId: string, note: string, overrideReason?: string): Promise<void> {
+  const { error } = await supabase.rpc("portal_coe_voe_issue", { p_application: applicationId, p_note: note, ...(overrideReason ? { p_override_reason: overrideReason } : {}) });
   if (error) fail(error);
 }
 export async function readCoeDocumentContent(applicationId: string): Promise<{ kind: string; fileName: string; contentBase64: string } | null> {

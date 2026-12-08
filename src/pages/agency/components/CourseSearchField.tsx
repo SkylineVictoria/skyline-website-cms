@@ -12,13 +12,16 @@ interface Props {
   legacy?: string[];
   /** Shown instead of the search box when there is nothing to choose from. */
   emptyMessage?: string;
+  /** COURSE-ENROLMENT-PAUSE: courses shown in the search with "Not taking new enrolments right now", never pickable. */
+  unavailable?: string[];
 }
 
 /**
  * Searchable course picker. The real inputs stay hidden checkboxes (one per course), so saving, restoring a draft and
  * the required-field check keep working unchanged; this only replaces the long tick list with a search box and chips.
  */
-export default function CourseSearchField({ name, options, disabled, single, legacy = [], emptyMessage = "No active courses are available" }: Props) {
+// rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value.
+export default function CourseSearchField({ name, options, disabled, single, legacy = [], emptyMessage = "No active courses are available", unavailable = [] }: Props) {
   const current = useMemo(() => options.filter((option) => !legacy.includes(option)), [options, legacy]);
   const boxRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -57,6 +60,10 @@ export default function CourseSearchField({ name, options, disabled, single, leg
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return current.filter((option) => !selected.includes(option) && words.every((word) => option.toLowerCase().includes(word))).slice(0, 12);
   }, [current, query, selected]);
+  const closed = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return unavailable.filter((option) => !current.includes(option) && words.every((word) => option.toLowerCase().includes(word))).slice(0, 6);
+  }, [unavailable, current, query]);
 
   const choose = (option: string) => {
     if (single) for (const box of boxes()) if (box.checked && box.value !== option) setChecked(box.value, false);
@@ -106,7 +113,7 @@ export default function CourseSearchField({ name, options, disabled, single, leg
             disabled={!current.length}
             data-testid={`${name}-search`}
             role="combobox"
-            aria-expanded={open && matches.length > 0}
+            aria-expanded={open && matches.length + closed.length > 0}
             aria-controls={`${name}-results`}
             aria-autocomplete="list"
             onChange={(event) => { setQuery(event.target.value); setOpen(true); setActive(0); }}
@@ -121,7 +128,7 @@ export default function CourseSearchField({ name, options, disabled, single, leg
             }}
             className="w-full rounded-md border border-background-300 bg-background-50 py-2.5 pl-9 pr-3 text-sm text-foreground-950 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40"
           />
-          {open && matches.length > 0 ? (
+          {open && matches.length + closed.length > 0 ? (
             <ul id={`${name}-results`} role="listbox" className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-md border border-background-200 bg-background-50 py-1 shadow-lg">
               {matches.map((option, index) => (
                 <li key={option} role="option" aria-selected={index === active}>
@@ -134,6 +141,14 @@ export default function CourseSearchField({ name, options, disabled, single, leg
                     <i className="ri-book-open-line mt-0.5 text-primary-600" aria-hidden="true" />
                     <span>{option}</span>
                   </button>
+                </li>
+              ))}
+              {closed.map((option) => (
+                <li key={option} role="option" aria-selected={false} aria-disabled="true" data-testid="course-option-unavailable"
+                  className="flex items-start gap-2 px-3 py-2 text-left text-sm text-foreground-500">
+                  <i className="ri-forbid-line mt-0.5" aria-hidden="true" />
+                  {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value. */}
+                  <span>{option}<span className="block text-xs text-amber-800">Not taking new enrolments right now</span></span>
                 </li>
               ))}
             </ul>

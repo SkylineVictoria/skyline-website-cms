@@ -24,6 +24,9 @@ import CourseFromDocuments from "@/pages/admin/components/rto/CourseFromDocument
 import LmsUnitsPage from "./LmsUnitsPage";
 import CourseTrainersTab from "./CourseTrainersTab";
 import CourseLocationsTab from "./CourseLocationsTab";
+import CourseEnrolmentControl from "./CourseEnrolmentControl";
+import { enrolmentTag } from "@/pages/admin/lib/enrolmentPause";
+import { useAuth } from "@/pages/admin/lib/authContext";
 import { courseLocationsReview, locationsSummary, type LocationReview } from "@/pages/admin/lib/courseLocations";
 import { courseTrainersReview, type CourseReview } from "@/pages/admin/lib/courseTrainers";
 import UnitHoursEditor from "./UnitHoursEditor";
@@ -132,6 +135,9 @@ export default function LmsCoursesPage() {
   const [query, setQuery] = useState("");
   const [campus, setCampus] = useState("");
   const [activeOnly, setActiveOnly] = useState(false);
+  // COURSE-ENROLMENT-PAUSE: filter by Enrolments (Open / CoE paused / VoE paused / Paused)
+  const [enrolFilter, setEnrolFilter] = useState("");
+  const isAdmin = useAuth().user?.role === "Admin";
   // COURSE-TRAINERS (owner, 2026-12-08): confirmed / to-review counts per course (course_trainers_review; Admin / RTO Manager, else empty).
   // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): counts and a review filter on the course list; no configurable value.
   const [review, setReview] = useState<Record<string, CourseReview>>({});
@@ -506,8 +512,10 @@ export default function LmsCoursesPage() {
   const campuses = useMemo(() => Array.from(new Set(courses.map(c => c.campus).filter((x): x is string => !!x))).sort(), [courses]);
   const visible = useMemo(() => courses.filter(c =>
     (!activeOnly || c.isActive) && (!campus || c.campus === campus) && (!needsReview || toReview(c.id) > 0) &&
+    // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value.
+    (!enrolFilter || (enrolFilter === "paused" ? enrolmentTag(c.enrolment) !== "Open" : enrolmentTag(c.enrolment) === enrolFilter)) &&
     (c.label + " " + c.code).toLowerCase().includes(query.trim().toLowerCase())
-  ), [courses, query, campus, activeOnly, needsReview, toReview]);
+  ), [courses, query, campus, activeOnly, needsReview, toReview, enrolFilter]);
   const selected = courses.find(c => c.id === selectedId);
   // Inactive units (electives not delivered) do not count toward the course.
   const units = (detail?.units ?? []).filter(unit => unit.isActive);
@@ -851,6 +859,13 @@ export default function LmsCoursesPage() {
             className={"rounded-full border px-2.5 py-1 font-semibold " + (activeOnly ? "border-primary-500 bg-primary-50 text-primary-700" : "border-background-300 text-foreground-600")}>Active only</button>
           {courses.some(c => toReview(c.id) > 0) ? <button type="button" aria-pressed={needsReview} onClick={() => setNeedsReview(v => !v)} data-testid="courses-needs-review"
             className={"rounded-full border px-2.5 py-1 font-semibold " + (needsReview ? "border-amber-500 bg-amber-50 text-amber-900" : "border-background-300 text-foreground-600")}>Needs review ({courses.filter(c => toReview(c.id) > 0).length})</button> : null}
+          {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): filter by the Enrolments switch; no configurable value. */}
+          <select aria-label="Enrolments" value={enrolFilter} onChange={e => setEnrolFilter(e.target.value)} data-testid="courses-enrolment-filter"
+            className="rounded-full border border-background-300 bg-transparent px-2 py-1 font-semibold text-foreground-600">
+            {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value. */}
+            <option value="">All enrolments</option><option value="Open">Open</option><option value="paused">Any paused</option>
+            <option value="CoE paused">CoE paused</option><option value="VoE paused">VoE paused</option><option value="Paused">Paused</option>
+          </select>
           {campuses.length ? <SearchableSelect aria-label="Campus" className="rounded-full border border-background-300 bg-transparent px-2 py-1 text-foreground-600" value={campus} onChange={e => setCampus(e.target.value)}>
             <option value="">All campuses</option>{campuses.map(x => <option key={x} value={x}>{x}</option>)}
           </SearchableSelect> : null}
@@ -865,6 +880,8 @@ export default function LmsCoursesPage() {
               <span className={"mt-1.5 h-2 w-2 shrink-0 rounded-full " + (c.isActive ? "bg-green-500" : "bg-background-300")} title={c.isActive ? "Active" : "Inactive"} />
               <span className="min-w-0"><span className="block text-sm font-semibold text-foreground-950">{c.code}</span>
                 <span className="line-clamp-2 block text-xs text-foreground-600">{c.name}</span>
+                {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): the Enrolments value per course; no configurable value. */}
+                {enrolmentTag(c.enrolment) !== "Open" ? <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" data-testid="course-enrolment-tag">Enrolments: {enrolmentTag(c.enrolment)}</span> : null}
                 {review[c.id] ? <span className="mt-0.5 block text-[11px] text-foreground-500" data-testid="course-trainer-count">{review[c.id].confirmed} confirmed{review[c.id].suggested ? <> · <b className="text-amber-800">{review[c.id].suggested} to review</b></> : null}</span> : null}
                 {locReview[c.id] ? <span className="block text-[11px] text-foreground-500" data-testid="course-location-summary">{locationsSummary(locReview[c.id])}{locReview[c.id].suggested ? <> · <b className="text-amber-800">{locReview[c.id].suggested} location{locReview[c.id].suggested === 1 ? "" : "s"} to review</b></> : null}</span> : null}</span>
             </button>)}
@@ -888,6 +905,8 @@ export default function LmsCoursesPage() {
                   title={canEdit ? `Next: ${SETUP_TEXT[setupStep]}. Click to continue the setup.` : `Next: ${SETUP_TEXT[setupStep]}.`}
                   className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 hover:bg-amber-200 disabled:cursor-default disabled:hover:bg-amber-100">Setup not finished{canEdit ? <i className="ri-arrow-right-line" aria-hidden="true" /> : null}</button> : null}
               </div>
+              <CourseEnrolmentControl courseId={selected.id} status={selected.status} state={selected.enrolment} isAdmin={isAdmin}
+                onChanged={enrolment => setCourses(list => list.map(c => c.id === selected.id ? { ...c, enrolment } : c))} />
             </div>
             {canEdit ? <div className="relative flex shrink-0 items-center gap-2">
               {editing ? <span className="text-xs text-foreground-500" role="status">{saving ? "Saving…" : savedAt ? "Saved " + savedAt : "Changes save automatically"}</span> : null}

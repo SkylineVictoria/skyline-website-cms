@@ -6,6 +6,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+- FEES-DEPOSIT-PLAN (frontend; owner: "Non-tuition fees is for deposit, regular fees should get plan", screenshot: Payment options said "No fees saved" although the Fees step had them): the course's Payment options read the fees from the course's fee lines (course_fee_items, the course price; course_instalments_admin overview read the older course_fee_setups, kept as the fallback) and show three boxes: Deposit = the non-tuition fees (application, enrolment, registration, material), paid first before the start; Tuition fee = what the plan spreads out; Total. A New instalment plan starts with "Deposit (non-tuition fees)" at that amount 2 weeks before the start and "Tuition fee" as the rest; the ready-made scenarios take the same deposit. File: src/pages/admin/finance/CourseInstalments.tsx. No migration, no function.
+
 - FEES-TAB (frontend; owner: "Make fees as separate tab on course, don't mix with overview"): the course page has a Fees tab (after Overview) holding the course's Fees and Payment options; the Overview keeps the Training.gov.au and CRICOS details only. File: src/pages/admin/lms/LmsCoursesPage.tsx. No migration, no function.
 
 ### USI-CONSENT-DEFAULT (owner 2026-12-08: "the permission checkbox is ticked by default, so the automatic search starts straight away ... let it be unticked (unticking stops any search). Also add the same USI permission sentence to the student's declaration at submission"): migration 20261208210000 + usi-service v13 + frontend

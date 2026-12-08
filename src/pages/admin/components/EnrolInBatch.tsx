@@ -309,13 +309,27 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     setAddOpen(false); setSuggestFull(false); setError(""); setNote(null); setBatchKey((k) => k + 1);
   };
 
-  // PreReq first: the PreReq runs of the next 3 months (the next one when none); nothing preselected, the admin picks one.
+  // STUDENT-PICKED-DATES (owner 2026-12-08: "the student has picked the PreReq and Regular dates: give that selection to the admin and allow
+  // the admin to change both"): the application's PreReq run and start are preselected when still
+  // offered; the admin can pick any other run or start below.
+  // rule-policy: technical student-picked-dates 2026-12-08 owner (STUDENT-PICKED-DATES): the application's dates preselected, the admin may change both; no configurable value.
+  // (intake_enrol_options › chosen: the latest application's choices per course, ASSIGN-PREFILL)
+  const studentPre = (courseId && st?.chosen?.[courseId]?.prereq) || "", studentReg = (courseId && st?.chosen?.[courseId]?.start) || "";
+  // PreReq first: the PreReq runs of the next 3 months (the next one when none), plus the student's run when it is later.
   const pres = useMemo(() => {
     const all = side?.hasPrereq ? side.prereqStarts : [];
     const inWindow = all.filter((x) => x.date <= in3(today));
-    return inWindow.length ? inWindow : all.slice(0, 1);
-  }, [side, today]);
+    const shown = inWindow.length ? inWindow : all.slice(0, 1);
+    const mine = all.find((x) => x.date === studentPre);
+    return mine && !shown.includes(mine) ? [...shown, mine] : shown;
+  }, [side, today, studentPre]);
   const needsPre = pres.length > 0;
+  const usedStudentPre = useRef("");
+  useEffect(() => {
+    if (!studentPre || usedStudentPre.current === `${courseId}|${studentPre}` || !pres.some((x) => x.date === studentPre)) return;
+    usedStudentPre.current = `${courseId}|${studentPre}`;
+    setPre(studentPre);
+  }, [pres, studentPre, courseId]);
   const preStart = pres.find((x) => x.date === pre);
   // Regular: only the unit starts after the chosen PreReq run ends; the next 3 months from then (the next one when none).
   const regs = useMemo(() => {
@@ -323,9 +337,11 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     const from = preStart?.end && preStart.end > today ? preStart.end : today;
     const all = (side?.regularStarts ?? []).filter((x) => x.date >= today && (!preStart?.end || x.date > preStart.end));
     const inWindow = all.filter((x) => x.date <= in3(from));
-    return inWindow.length ? inWindow : all.slice(0, 1);
-  }, [side, needsPre, preStart, today]);
-  useEffect(() => { setReg(regs[0]?.date ?? ""); }, [regs]);
+    const shown = inWindow.length ? inWindow : all.slice(0, 1);
+    const mine = all.find((x) => x.date === studentReg);
+    return mine && !shown.includes(mine) ? [...shown, mine] : shown;
+  }, [side, needsPre, preStart, today, studentReg]);
+  useEffect(() => { setReg(regs.some((x) => x.date === studentReg) ? studentReg : regs[0]?.date ?? ""); }, [regs, studentReg]);
 
   // rule-policy: technical enrol-sets-active 2026-12-05 owner (ENROL-SETS-ACTIVE): the application of the course (else the latest) is set to Active after enrolling; Completed, Withdrawn and Rejected stay as they are; no configurable value.
   const app = (apps ?? []).find((a) => !!courseId && a.courses.includes(courseId)) ?? (apps ?? [])[0];
@@ -462,7 +478,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               {step(1, "PreReq batch", "pick the batch, then its run")}
               {batches ? <div className="mb-2"><BatchPicker kind="PreReq" batches={batches.prerequisite} picked={preBatch} onPick={setPreBatch} disabled={busy || !!done} onActivate={(b) => activate(b, "PreReq")} toggling={toggling} onView={setView} note={note} /></div> : null}
               {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
-              <div className="grid gap-2">{pres.map((x) => option("enrol-pre", x, pre === x.date, () => setPre(x.date), "PreReq"))}</div>
+              {studentPre ? <p className="mb-1.5 text-xs text-foreground-600" data-testid="enrol-student-pre"><i className="ri-user-line mr-1" aria-hidden="true" />The student picked the PreReq run of <b>{day(studentPre)}</b>{pres.some((x) => x.date === studentPre) ? ": selected. Pick another to change it." : ", which is no longer offered: pick one."}</p> : null}
+              <div className="grid gap-2">{pres.map((x) => option("enrol-pre", x, pre === x.date, () => setPre(x.date), x.date === studentPre ? "PreReq · student's pick" : "PreReq"))}</div>
             </section> : null}
             <section>
               {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
@@ -496,7 +513,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               {batches && !regBatch ? <p className="rounded-lg border border-dashed border-background-300 px-3 py-4 text-center text-xs text-foreground-500" data-testid="enrol-starts-hidden">The start dates show once a Regular batch with a timetable is active and picked.</p>
                 : needsPre && !preStart ? <p className="rounded-lg border border-dashed border-background-300 px-3 py-4 text-center text-xs text-foreground-500">Pick the PreReq batch above: the Regular starts after it ends show here.</p>
                 // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
-                : regs.length ? <div className="grid max-h-72 gap-2 overflow-y-auto pr-1">{regs.map((x) => option("enrol-reg", x, reg === x.date, () => setReg(x.date), "Regular"))}</div>
+                : regs.length ? <>{studentReg ? <p className="mb-1.5 text-xs text-foreground-600" data-testid="enrol-student-reg"><i className="ri-user-line mr-1" aria-hidden="true" />The student picked the start of <b>{day(studentReg)}</b>{regs.some((x) => x.date === studentReg) ? ": selected. Pick another to change it." : ", which is not offered after this PreReq run: pick one."}</p> : null}
+                  <div className="grid max-h-72 gap-2 overflow-y-auto pr-1">{regs.map((x) => option("enrol-reg", x, reg === x.date, () => setReg(x.date), x.date === studentReg ? "Regular · student's pick" : "Regular"))}</div></>
                 : <p className="text-xs text-foreground-500">No Regular start ahead: use Keep running on the course's batches in Cohorts.</p>}
             </section>
             {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}

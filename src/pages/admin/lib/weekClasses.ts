@@ -117,6 +117,21 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
     if (h && overlapsUse(h.uses, wd, s, e, mine)) return false;
     return !overlapsBusy(busyWin?.trainers[id], wd, s, e, mine, "trainer", id);
   };
+  // PICK-ROOM-TRAINER (owner 2026-12-08: "give me the option to select room and trainer with validation, and change it"): why a room or
+  // trainer cannot take a class then (null = free), so the pickers list everyone and grey out the rest with the reason.
+  // rule-policy: technical pick-room-trainer 2026-12-08 owner (PICK-ROOM-TRAINER): reasons only, the same checks as roomFree / trainerFree; no configurable value.
+  const whyNot = (key: "roomId" | "trainerId", id: string, i: number, wd: number, s: number, e: number): string | null => {
+    if (week.some((o, k) => k !== i && o[key] === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s)) return "in another session this week";
+    if (heldBy(key, id, wd, s, e)) return "in another timetable then";
+    const h = key === "roomId" ? roomHours[id] : trainerHours[id];
+    if (!h || !busyWin) return "still reading Bookings";
+    if (!h.avail.length) return "no available hours in Bookings";
+    if (!covers(h.avail, wd, s, e)) return "not available then (Bookings hours)";
+    const open = key === "roomId" ? roomOpen(id, wd, s, e) : trainerOpen(id, wd, s, e);
+    return open ? null : "booked then";
+  };
+  const roomWhy = (id: string, i: number, wd: number, s: number, e: number) => whyNot("roomId", id, i, wd, s, e);
+  const trainerWhy = (id: string, i: number, wd: number, s: number, e: number) => whyNot("trainerId", id, i, wd, s, e);
   const roomFree = (id: string, i: number, wd: number, s: number, e: number) =>
     !week.some((o, k) => k !== i && o.roomId === id && o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s) && roomOpen(id, wd, s, e);
   const trainerFree = (id: string, i: number, wd: number, s: number, e: number) =>
@@ -136,7 +151,7 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   // Every room's and trainer's Bookings and the other cohorts' weeks are read: auto-fill waits for them.
   // rule-policy: technical auto-week Auto-fill picks a week of classes from what Bookings show as free.
   const loaded = busyWin !== null && rooms.length > 0 && staff.length > 0 && rooms.every((r) => roomHours[r.id]) && staff.every((s) => trainerHours[s.id]);
-  return { rooms, staff, roomFree, trainerFree, roomOpen, trainerOpen, startTimes, endTimes, loaded, pencilled };
+  return { rooms, staff, roomFree, trainerFree, roomOpen, trainerOpen, startTimes, endTimes, loaded, pencilled, roomWhy, trainerWhy };
 }
 
 /** What stops the week from being saved: times, overlaps, and each class's room and trainer picked and free. */

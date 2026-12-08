@@ -172,8 +172,8 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
       className={`w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight shadow-sm transition ${KIND_TONE[w.type] ?? "border-background-300 bg-background-50"} ${sel ? "ring-2 ring-primary-500" : "hover:ring-1 hover:ring-primary-300"}`}>
       <span className="block font-semibold text-foreground-900">{clock(w.start)}–{clock(w.end)}</span>
       <span className="block truncate text-foreground-700">{lab?.unit ?? KIND[w.type] ?? w.type}</span>
-      <span className="block truncate text-foreground-600">{roomName(w, i) ?? "No room"}</span>
-      <span className="block truncate text-foreground-600">{trainerName(w, i) ?? "No trainer"}</span>
+      <span className={`block truncate ${roomName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{roomName(w, i) ?? (editable ? "Pick a room" : "No room")}</span>
+      <span className={`block truncate ${trainerName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{trainerName(w, i) ?? (editable ? "Pick a trainer" : "No trainer")}</span>
     </button>;
   };
   const slot = (day: number, p: number) => {
@@ -221,6 +221,21 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     const withCurrent = (list: string[], v: string) => (v && !list.includes(v) && !autoFit ? [v, ...list] : list);
     const field = (label: string, el: ReactNode) => <label className="block text-xs font-semibold text-foreground-700">{label}<span className="mt-1 block font-normal">{el}</span></label>;
     const freeDays = WEEK_DAYS.map((_, k) => k + 1).filter((d) => d === w.weekday || av.startTimes({ ...w, weekday: d, start: "", end: "", roomId: "", trainerId: "" }, i).length > 0);
+    // PICK-ROOM-TRAINER (owner 2026-12-08): every room and trainer is listed; the ones that cannot take this class are greyed out with the
+    // reason (validation), so the admin sees why and picks a free one. The one already chosen stays listed so it can be changed.
+    const busyRooms = timed ? av.rooms.filter((r) => !freeRooms.some((x) => x.id === r.id)) : [];
+    // Trainers stay pickable with a warning (owner 2026-12-08: never block picking other trainers); this course's busy trainers are already
+    // listed by TrainerOptions ("Busy or over hours"), so they are not listed twice. Rooms that are not free cannot be picked (AVAILABILITY-ONLY).
+    const listedBusy = new Set(timed ? splitTrainers(freeStaff, courseTrainers, { all: av.staff, hours: trainerHours, classHours: (e - s) / 60 }).busy.map((t) => t.id) : []);
+    const busyStaff = timed ? av.staff.filter((t) => !freeStaff.some((x) => x.id === t.id) && !listedBusy.has(t.id)) : [];
+    const notFree = (list: { id: string; name: string }[], why: (id: string) => string | null, current: string, pickable = false) => list.length
+      ? <optgroup label={pickable ? "Busy then (pick with care)" : "Not free then"}>{list.map((x) => <option key={x.id} value={x.id} disabled={!pickable && x.id !== current}>{x.name} · {pickable ? "⚠" : "✕"} {why(x.id) ?? "not free"}</option>)}</optgroup> : null;
+    const pickHint = (what: "room" | "trainer", freeCount: number, chosen: string, why: string | null) => chosen && why
+      ? <p className={`mt-1 text-[11px] font-semibold ${what === "room" ? "text-red-700" : "text-amber-800"}`} role="alert">This {what} is {why}: {what === "room" ? "pick a free one." : "check before keeping them."}</p>
+      : !freeCount && timed ? <p className="mt-1 text-[11px] text-amber-800">No {what} is free {WEEK_DAYS[w.weekday - 1]} {clock(w.start)}–{clock(w.end)}. Change the time, or set {what === "room" ? "the rooms'" : "the trainers'"} available hours in Bookings (Resources).</p>
+      : <p className="mt-1 text-[11px] text-foreground-500">{what === "room" ? "Only free rooms can be picked; greyed ones show why not." : "Free trainers first; busy ones show why."}</p>;
+    const roomWhyNow = w.roomId && timed ? av.roomWhy(w.roomId, i, w.weekday, s, e) : null;
+    const trainerWhyNow = w.trainerId && timed ? av.trainerWhy(w.trainerId, i, w.weekday, s, e) : null;
     const steps: { key: keyof WeekRow; label: string; shown: string | null; select: ReactNode }[] = [
       { key: "weekday", label: "Day", shown: WEEK_DAYS[w.weekday - 1] ?? null, select: <select aria-label="Day" className={input} value={w.weekday} onChange={(ev) => { setRow(i, { weekday: Number(ev.target.value) }); setStep(null); }}>{freeDays.map((d) => <option key={d} value={d}>{WEEK_DAYS[d - 1]}</option>)}</select> },
       { key: "type", label: "Type", shown: KIND[w.type] ?? w.type, select: <select aria-label="Kind" className={input} value={w.type} onChange={(ev) => { setRow(i, { type: ev.target.value as WeekRow["type"] }); setStep(null); }}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select> },
@@ -228,10 +243,12 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
           <option value="">{starts.length ? "Pick a start" : "No free time this day"}</option>{withCurrent(starts, w.start).map((t) => <option key={t} value={t}>{t}</option>)}</select> },
       { key: "end", label: "Ends", shown: w.end ? clock(w.end) : null, select: <select aria-label="End time" className={input} value={w.end} onChange={(ev) => { setRow(i, { end: ev.target.value }); setStep(null); }}>
           <option value="">{ends.length ? "Pick an end" : "No free end"}</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select> },
-      { key: "roomId", label: "Location", shown: w.roomId ? roomName(w, i) ?? "Room" : null, select: <select aria-label="Room" className={input} value={w.roomId} onChange={(ev) => { setRow(i, { roomId: ev.target.value }); setStep(null); }}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
-          <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select> },
+      { key: "roomId", label: "Room", shown: w.roomId ? roomName(w, i) ?? "Room" : null, select: <><select aria-label="Room" className={input} value={w.roomId} onChange={(ev) => { setRow(i, { roomId: ev.target.value }); setStep(null); }}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
+          <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} />
+          {notFree(busyRooms, (id) => av.roomWhy(id, i, w.weekday, s, e), w.roomId)}</select>{pickHint("room", freeRooms.length, w.roomId, roomWhyNow)}</> },
       { key: "trainerId", label: "Trainer", shown: w.trainerId ? trainerName(w, i) ?? "Trainer" : null, select: <><select aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => { setRow(i, { trainerId: ev.target.value }); setStep(null); }}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
-          <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} extra={(t) => timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}</> },
+          <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} extra={(t) => timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} />
+          {notFree(busyStaff, (id) => av.trainerWhy(id, i, w.weekday, s, e), w.trainerId, true)}</select>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}{pickHint("trainer", freeStaff.length, w.trainerId, trainerWhyNow)}</> },
     ];
     const current = step ?? steps.find((x) => !x.shown)?.key ?? null;
     const at = current ? steps.findIndex((x) => x.key === current) : steps.length;

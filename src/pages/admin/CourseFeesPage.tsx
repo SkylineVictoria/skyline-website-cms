@@ -83,9 +83,9 @@ function CoursePriceEditor({ courseId, items: saved, canEdit, onSaved }: { cours
 
   const input = (key: BoxKey, label: string, main = false) => <label key={key} className="text-xs font-medium uppercase tracking-wide text-foreground-500">{label}
     <span className="mt-1 flex items-center gap-1 normal-case tracking-normal">
-      <span className="text-sm text-foreground-500">$</span>
+      <span className="text-sm font-semibold text-foreground-700">$</span>
       <input inputMode="decimal" aria-label={label} disabled={!canEdit || busy} value={shown(key)} placeholder="0" onChange={e => change(key, e.target.value)}
-        className={"w-28 rounded-md bg-background-50 px-2 py-1.5 text-right text-sm tabular-nums " + (main ? "border-2 border-primary-300 font-semibold" : "border border-background-300")} />
+        className={"w-28 rounded-md bg-white px-2 py-1.5 text-right text-sm tabular-nums text-foreground-950 placeholder:text-foreground-500 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-200 disabled:bg-background-100 " + (main ? "border-2 border-primary-300 font-semibold" : "border-2 border-background-300 font-semibold")} />
     </span>
   </label>;
   return <div>

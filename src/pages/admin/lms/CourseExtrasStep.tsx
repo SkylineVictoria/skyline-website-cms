@@ -2,15 +2,26 @@
 // picked from a drop-down"): the course wizard's last step. It shows the course's own Fees, Trainers and Locations panels (the same ones
 // as on the course page, each saving as it does there), then Finish asks about the calendars as before.
 // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): fees, trainers and locations as the last setup step; no configurable value.
+// EXTRAS-TABS (owner 2026-12-08: "seems clutter, fix the view of adding fees, trainer and room"): one part at a time in tabs.
+import { useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import CourseTrainersTab from "./CourseTrainersTab";
 import CourseLocationsTab from "./CourseLocationsTab";
 
+type Part = "fees" | "trainers" | "locations";
+const PARTS: { id: Part; label: string; icon: string; hint: string }[] = [
+  { id: "fees", label: "Fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees, then Save fees." },
+  { id: "trainers", label: "Trainers", icon: "ri-user-star-line", hint: "Pick a trainer from the list and Add trainer. Star the main one." },
+  { id: "locations", label: "Locations and rooms", icon: "ri-map-pin-line", hint: "Pick the locations and rooms from the lists and confirm them. Star the main one." },
+];
+
 export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onClose, onBack, onFinish, later }: {
   courseId: string; courseCode: string; stepLabel: string; onClose: () => void; onBack: () => void; onFinish: () => void; later?: () => void;
 }) {
-  const heading = "mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900";
+  const [part, setPart] = useState<Part>("fees");
+  const at = PARTS.findIndex((p) => p.id === part);
+  const nextPart = PARTS[at + 1];
   return <Modal open keepOpen closable={false} title={`${stepLabel} · Fees, trainers and locations · ${courseCode}`} width="max-w-5xl" onClose={onClose}
     footer={<div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex gap-2">
@@ -19,17 +30,23 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
       </div>
       <div className="flex gap-2">
         {later ? <Button variant="outline" icon="ri-time-line" onClick={later}>Save and finish later</Button> : null}
-        <Button icon="ri-check-line" onClick={onFinish}>Finish and save course</Button>
+        {nextPart ? <Button icon="ri-arrow-right-line" onClick={() => setPart(nextPart.id)}>Next: {nextPart.label.toLowerCase()}</Button>
+          : <Button icon="ri-check-line" onClick={onFinish}>Finish and save course</Button>}
       </div>
     </div>}>
-    <div className="space-y-6" data-testid="course-extras-step">
-      <p className="text-sm text-foreground-600">Set the fees, then pick the trainers and locations from the lists. Each part saves on its own; you can change them later on the course page.</p>
-      <section><h3 className={heading}><i className="ri-money-dollar-circle-line" aria-hidden="true" />Fees: tuition and non-tuition</h3>
-        <CourseFeesPage courseId={courseId} /></section>
-      <section><h3 className={heading}><i className="ri-user-star-line" aria-hidden="true" />Trainers</h3>
-        <CourseTrainersTab courseId={courseId} canEdit /></section>
-      <section><h3 className={heading}><i className="ri-map-pin-line" aria-hidden="true" />Locations</h3>
-        <CourseLocationsTab courseId={courseId} canEdit /></section>
+    <div className="space-y-4" data-testid="course-extras-step">
+      <div role="tablist" aria-label="Fees, trainers and locations" className="grid grid-cols-3 gap-1 rounded-xl bg-background-100 p-1">
+        {PARTS.map((p, i) => <button key={p.id} type="button" role="tab" aria-selected={part === p.id} onClick={() => setPart(p.id)} data-testid={`extras-tab-${p.id}`}
+          className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition ${part === p.id ? "bg-white text-primary-800 shadow-sm" : "text-foreground-600 hover:bg-white/60"}`}>
+          <span className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] ${part === p.id ? "bg-primary-600 text-white" : "bg-background-300 text-foreground-700"}`}>{i + 1}</span>
+          <i className={p.icon} aria-hidden="true" /><span className="hidden sm:inline">{p.label}</span></button>)}
+      </div>
+      <p className="text-sm text-foreground-600">{PARTS[at].hint} Each part saves on its own; you can change it later on the course page.</p>
+      <div role="tabpanel">
+        {part === "fees" ? <CourseFeesPage courseId={courseId} />
+          : part === "trainers" ? <CourseTrainersTab courseId={courseId} canEdit />
+          : <CourseLocationsTab courseId={courseId} canEdit />}
+      </div>
     </div>
   </Modal>;
 }

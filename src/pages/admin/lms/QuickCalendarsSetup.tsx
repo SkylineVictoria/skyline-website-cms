@@ -47,11 +47,15 @@ const weekHrs = (w: WeekRow[]) => w.reduce((n, x) => n + (x.start && x.end && x.
 const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
 /** The week's hours against its calendar: CoE exactly 20, VoE exactly 40 (Business Rules lms.coe / voe_weekly_study_hours; WEEK-HOURS-EXACT). */
 // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
+// PICK-ROOM-TRAINER (owner 2026-12-08: "select room and trainer with validation"): every session needs a room and a trainer before the
+// calendars are made; `missing` counts the sessions without one.
+// rule-policy: technical pick-room-trainer 2026-12-08 owner (PICK-ROOM-TRAINER): a session without a room or trainer holds Create back; no configurable value.
 const weekCheck = (cal: MasterCalendar, w: WeekRow[]) => {
   const h = weekHrs(w), target = weeklyTarget(cal);
-  if (!w.length) return { h, target, ok: false, block: false };
+  const missing = w.filter((x) => !x.roomId || !x.trainerId).length;
+  if (!w.length) return { h, target, ok: false, block: false, missing };
   const ok = Math.abs(h - target) < 0.01;
-  return { h, target, ok, block: !ok };
+  return { h, target, ok, block: !ok || missing > 0, missing };
 };
 
 function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, fillNow, onFilled, disabled, courseId }: {
@@ -84,13 +88,14 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
           <span className="block text-xs text-foreground-500">{isVoeCal(cal) ? `VoE · ${fmtH(chk.target)} h a week` : `CoE · ${fmtH(chk.target)} h a week`} · {rows.length} session{rows.length === 1 ? "" : "s"}</span></span>
       </button>
       <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (!rows.length ? "bg-background-100 text-foreground-500" : chk.block ? "bg-red-100 text-red-800" : chk.ok ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900")}>
-        {!rows.length ? "Not set" : chk.ok ? `${fmtH(chk.h)} h ✓` : `${fmtH(chk.h)} h of ${fmtH(chk.target)}`}</span>
+        {!rows.length ? "Not set" : chk.ok && chk.missing ? `${fmtH(chk.h)} h · ${chk.missing} to finish` : chk.ok ? `${fmtH(chk.h)} h ✓` : `${fmtH(chk.h)} h of ${fmtH(chk.target)}`}</span>
       <button type="button" disabled={disabled || !av.loaded} onClick={fill} title={av.loaded ? "Free rooms and trainers from Bookings" : from ? "Reading Bookings…" : "Pick the start date first"}
         className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />Fill with AI</button>
     </header>
     {open ? <div className="border-t border-background-200 p-2.5">
       {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}
-      {chk.block ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
+      {chk.block && !chk.ok ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
+      {rows.length && chk.missing ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800" data-testid={`week-missing-${cal}`}>{chk.missing} session{chk.missing === 1 ? " has" : "s have"} no room or trainer yet. Tap a session marked in red and pick them.</p> : null}
       {capMsg ? <p role="alert" className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid={`week-cap-${cal}`}>{capMsg}</p> : null}
       <WeekClassesTable week={rows} onChange={change} av={av} autoFit={false} readOnly={disabled} course={{ courseId }} />
     </div> : null}
@@ -195,8 +200,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
 
   const shownCals = WEEK_CALS.filter((c) => !c.pre || !!prereq?.length);
   const weekBlock = shownCals.some((c) => weekCheck(c.cal, weeks[c.cal] ?? []).block);
-  const weekNotes = shownCals.filter((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return !(weeks[c.cal] ?? []).length || !k.ok; })
-    .map((c) => `${c.name.replace("Weekly ", "").replace(" timetable", "")} ${(weeks[c.cal] ?? []).length ? "hours off" : "not set"}`);
+  const weekNotes = shownCals.filter((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return !(weeks[c.cal] ?? []).length || !k.ok || k.missing > 0; })
+    .map((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return `${c.name.replace("Weekly ", "").replace(" timetable", "")} ${!(weeks[c.cal] ?? []).length ? "not set" : !k.ok ? "hours off" : "needs rooms / trainers"}`; });
   const reservedFor = (cal: MasterCalendar): Reserved[] => shownCals.filter((c) => c.cal !== cal).flatMap((c) => (weeks[c.cal] ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId })));
   /** Saves every weekly timetable that has sessions (each calendar's units' own timetables and changed days kept). */
   const saveWeeks = async () => {

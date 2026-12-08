@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### PICK-ROOM-TRAINER + EXTRAS-TABS + STUDENT-PICKED-DATES (frontend)
+- Calendars step, session pop-up: every room and trainer is listed; rooms that are not free are greyed out with the reason (in another session, another timetable, no Bookings hours, not available then, booked); busy trainers stay pickable with a warning. Boxes without a room / trainer show "Pick a room" / "Pick a trainer" in red, and Create the calendars / Next waits until every session has both (chips change them).
+- Step 4 (fees, trainers, locations) is three tabs with Next between them; fee boxes are white with dark text (non-tuition no longer looks greyed out).
+- Enrol in batch preselects the PreReq run and start the student picked on the application (intake_enrol_options › chosen), tagged "student's pick", even beyond the 3-month window; the admin can pick any other run or start.
+- Checks: type-check, lint (0), build, business rules, AVETMISS gate PASS; offline tests 11 PASS, test:e2e FAIL (needs the local lab; no Docker here). Not clicked through in a browser.
+
 ### STUDENT-APPLICATION-ONLY + STUDENT-ONE-APPLICATION (owner 2026-12-08)
 - A student without a Qualification (portal_my_qualifications empty) sees only My applications; other student pages send them back there (notifications stay). Once enrolled, the full student menu shows; a failed read shows the full menu.
 - No New Application for a student: the header and empty-list buttons are gone (the first application still starts from "Yes, start my application" when they have none); /agency/applications/new sends a student who already has an application back to My applications. Unfinished applications open in the wizard as before.

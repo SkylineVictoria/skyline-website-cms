@@ -301,7 +301,14 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     toList(next);
     setReload((n) => n + 1);
   }, [toList]);
-  const open = (i: Item) => { if (i.studentId) openStudent(i.studentId, i.enrolment ? { enrolment: i.enrolment.id } : {}); };
+  // DRAFT-WIZARD-ONLY (owner, 2026-12-08: "without finishing the full application don't open this screen; the same wizard"): a student whose
+  // only applications are unfinished drafts opens that application's wizard, not the student record.
+  // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
+  const open = (i: Item) => {
+    const draft = i.student && !i.enrolment && draftsOnly(i.student) ? i.student.applicationRows?.[0] : null;
+    if (draft) { navigate(`/admin/applications/${draft.id}?wizard=1`); return; }
+    if (i.studentId) openStudent(i.studentId, i.enrolment ? { enrolment: i.enrolment.id } : {});
+  };
   const panelOrder = useMemo(() => {
     const seen = new Set<string>();
     return ordered.flatMap((i) => i.studentId && !seen.has(i.studentId) ? (seen.add(i.studentId), [{ id: i.studentId, name: nameOf(i) || "Student" }]) : []);

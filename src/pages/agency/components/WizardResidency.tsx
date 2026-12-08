@@ -21,8 +21,10 @@ function YesNo({ name, label, value, error, onChange }: { name: string; label: s
  * Shown under the passport once it is uploaded (owner, 2026-11-25): an Australian / New Zealand passport needs no residency
  * question (Domestic); any other passport is asked about permanent residency (Yes: PR evidence next; No: the visa next).
  */
-export function ResidencyQuestions({ issuingCountry, answers, errors, onChange }: {
+export function ResidencyQuestions({ issuingCountry, answers, errors, onChange, prSubclass }: {
   issuingCountry: string;
+  /** PR-FROM-VISA: the permanent visa subclass read from the uploaded visa: the question is not asked. */
+  prSubclass?: string;
   answers: Record<string, string>;
   errors: Record<string, string>;
   onChange: (name: string, value: string) => void;
@@ -31,6 +33,17 @@ export function ResidencyQuestions({ issuingCountry, answers, errors, onChange }
     return (
       <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-domestic">
         <i className="ri-checkbox-circle-line" aria-hidden="true" /> {issuingCountry.trim()} passport: a domestic student. No visa is needed.
+      </p>
+    );
+  }
+  // PR-FROM-VISA (owner, 2026-12-08: "if a PR copy was uploaded as the visa don't ask whether they are a permanent resident; for any other
+  // visa it's fine to ask"): the uploaded PR visa answers it.
+  // rule-policy: technical pr-from-visa 2026-12-08 owner (PR-FROM-VISA): a permanent visa subclass read from the uploaded visa answers the permanent-resident question; the subclass list is Home Affairs', no configurable value.
+  if (prSubclass) {
+    return (
+      <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-residency-pr-visa">
+        {/* // rule-policy: technical pr-from-visa 2026-12-08 owner (PR-FROM-VISA): the note shown instead of the question; wording only, no configurable value. */}
+        <i className="ri-checkbox-circle-line" aria-hidden="true" /> Permanent visa (subclass {prSubclass}) uploaded: an Australian permanent resident, a <strong>domestic</strong> student. SLIT verifies it before approval.
       </p>
     );
   }

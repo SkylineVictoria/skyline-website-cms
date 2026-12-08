@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import CountrySearch from "@/components/shared/CountrySearch";
 import { searchCountries } from "@/lib/countrySearch";
-import { BORN_IN_PASSPORT_COUNTRY, PASSPORT_COUNTRY_LABEL, pickPassportCountry } from "@/pages/agency/lib/birthCountry";
+import { BORN_IN_PASSPORT_COUNTRY, PASSPORT_COUNTRY_LABEL, countryFromPlaceOfBirth, pickPassportCountry } from "@/pages/agency/lib/birthCountry";
 import { FieldError, WIZARD_LABEL as LABEL } from "@/components/shared/wizard/fields";
 
 async function resolvePassportCountry(scanned: string): Promise<string> {
@@ -45,7 +45,36 @@ export default function BirthCountryField({ passportCountry, answers, errors, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [label, value]);
 
+  // BIRTH-COUNTRY-AUTO (owner, 2026-12-08: "now we have the country of birth, why does the wizard still ask it?"): the country the passport's
+  // place of birth names (BIRTH-COUNTRY-FROM-PLACE) is filled in; the question is not asked. Change reopens it.
+  // rule-policy: technical birth-country-auto 2026-12-08 owner (BIRTH-COUNTRY-AUTO): the country of birth found from the place of birth is filled in and shown with Change instead of the question; no configurable value.
+  const place = answers.place_of_birth ?? "";
+  const [fromPlace, setFromPlace] = useState("");
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (value || editing || !place.trim()) return;
+    const guess = countryFromPlaceOfBirth(place, [passportCountry, answers.citizenship ?? ""].filter(Boolean));
+    if (!guess) return;
+    let active = true;
+    void resolvePassportCountry(guess).then((resolved) => {
+      if (!active || !resolved) return;
+      onChange("birth_country", resolved);
+      if (label) onChange(BORN_IN_PASSPORT_COUNTRY, resolved === label ? "Yes" : "No");
+      setFromPlace(place.trim());
+    }).catch(() => undefined);
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per place of birth while no country is chosen
+  }, [place, value, editing, label]);
+
   if (resolving) return <p className="text-sm text-foreground-600 sm:col-span-2">Checking the passport country…</p>;
+  if (value && !editing && (fromPlace || born || !label)) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-background-200 bg-background-100/60 px-3 py-2 text-sm sm:col-span-2" data-testid="wizard-birth-country-known">
+        <span><span className="text-foreground-600">Country of birth:</span> <b className="text-foreground-950">{value}</b>{fromPlace ? <span className="text-foreground-500"> · from the place of birth ({fromPlace})</span> : null}</span>
+        <button type="button" onClick={() => setEditing(true)} className="text-xs font-semibold text-primary-700 hover:underline">Change</button>
+      </div>
+    );
+  }
 
   const pick = (answer: "Yes" | "No") => {
     onChange(BORN_IN_PASSPORT_COUNTRY, answer);

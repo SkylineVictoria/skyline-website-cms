@@ -120,6 +120,11 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
     setStaged((prev) => prev.filter((item) => !sent.has(item.key) && item.origin !== "find"));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the scanning of a batch finishes
   }, [scanning, staged.length, staged.map((item) => item.status + item.type).join()]);
+  // BULK-SCAN-HOLD (owner, 2026-12-08: "hold this screen and hide the uploading things below until all are uploaded; don't add clutter"):
+  // while files are scanned or uploaded, only their reading cards show; the checklist and the residency question come back after.
+  // rule-policy: technical bulk-scan-hold 2026-12-08 owner (BULK-SCAN-HOLD): while files are scanned and uploaded only their reading cards show; layout only, no configurable value.
+  const uploading = steps.flatMap((s) => s.pending.filter((p) => !p.error));
+  const holding = scanning || uploading.length > 0;
   const drop = (event: DragEvent) => { event.preventDefault(); setDragging(false); stage(event.dataTransfer.files); };
   const titleOf = (id: string) => steps.find((s) => s.step.id === id)?.step.title ?? id;
   // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the checklist shows once a file is chosen or attached; no configurable value.
@@ -210,7 +215,12 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
         </section>
       ) : null}
 
-      {started ? <section className="space-y-3" data-testid="bulk-checklist">
+      {/* // rule-policy: technical bulk-scan-hold 2026-12-08 owner (BULK-SCAN-HOLD): while files are scanned and uploaded only their reading cards show; layout only, no configurable value. */}
+      {!scanning && uploading.length ? <section className="space-y-2 rounded-lg border border-background-300 p-3" data-testid="bulk-uploading">
+        <p className="text-sm font-semibold">Attaching {uploading.length} document{uploading.length === 1 ? "" : "s"}…</p>
+        <div className="grid gap-2 sm:grid-cols-2">{uploading.map((p) => <DocumentReadingState key={p.key} filename={p.file.name} file={p.file} phase="uploading" />)}</div>
+      </section> : null}
+      {started && !holding ? <section className="space-y-3" data-testid="bulk-checklist">
         {todo.length ? <div className="space-y-2">
           <h3 className="text-sm font-semibold text-foreground-900">Still to upload <span className="font-normal text-foreground-500">({todo.length})</span></h3>
           {todo.map(({ s, state }) => (
@@ -265,7 +275,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
         </div>
       </section> : null}
 
-      {residency ? <section className="rounded-lg border border-background-300 p-3">{residency}</section> : null}
+      {residency && !holding ? <section className="rounded-lg border border-background-300 p-3">{residency}</section> : null}
 
     </div>
   );

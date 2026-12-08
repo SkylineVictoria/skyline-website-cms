@@ -27,7 +27,7 @@ import WizardQuestionStep from "@/pages/agency/components/WizardQuestionStep";
 import { BORN_IN_PASSPORT_COUNTRY, PASSPORT_COUNTRY_LABEL } from "@/pages/agency/lib/birthCountry";
 import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
-import { PR_ANSWER, isDomesticPassport, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
+import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
 import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, OSHC_SELF_CONFIRM, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
@@ -734,6 +734,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // The start-date calendar follows the passport, PR answer and visa read from the documents: the student never chooses it.
   const studyLoad = studyLoadFor(kind, acceptableVisa.filter((doc) => doc.extraction === "done").map((doc) => String(doc.extracted?.visa_subclass ?? "")));
   // PR evidence checked: a subclass read from the upload that is not a permanent visa is flagged.
+  // PR-FROM-VISA (owner, 2026-12-08): a visa read as a permanent subclass answers "Are you an Australian permanent resident?" with Yes.
+  // rule-policy: technical pr-from-visa 2026-12-08 owner (PR-FROM-VISA): a permanent visa subclass read from the uploaded visa answers the permanent-resident question; the subclass list is Home Affairs', no configurable value.
+  const prVisaSubclass = isDomesticPassport(passportCountry) ? "" : visaDocuments.filter((doc) => doc.extraction === "done")
+    .map((doc) => String(doc.extracted?.visa_subclass ?? "").replace(/\D/g, "")).find(isPermanentSubclass) ?? "";
+  useEffect(() => {
+    if (prVisaSubclass && (answers[PR_ANSWER] ?? "") !== "Yes") setAnswer(PR_ANSWER, "Yes");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when a permanent visa is read
+  }, [prVisaSubclass]);
   const temporaryPrVisa = need === "pr" ? acceptableVisa.find((doc) => doc.extraction === "done" && notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : undefined;
   const skipStep = (item: WizardStep | WizardQuestion | undefined) => item?.id === "visa" && need === "none";
   const stepRequired = (item: WizardStep) => (item.id !== "visa" ? Boolean(item.required) : need === "pr" || (need === "visa" && Boolean(item.required)));
@@ -1407,7 +1415,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             person={answers.first_name?.trim() && answers.last_name?.trim() ? { firstName: answers.first_name, lastName: answers.last_name }
               : { firstName: studentFullName.split(" ")[0] ?? "", lastName: studentFullName.split(" ").length > 1 ? studentFullName.split(" ").slice(-1)[0] : "" }}
             onOneByOne={(at) => chooseMode("steps", at)}
-            residency={hasPassport ? <ResidencyQuestions issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} /> : null} />
+            residency={hasPassport ? <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} /> : null} />
         </>
       );
     }
@@ -1517,7 +1525,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           }
         />
         {current.id === "passport" && hasPassport ? (
-          <ResidencyQuestions issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+          <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
         ) : null}
         {current.id === "english" && AUS_STUDY_STEP && !hasFile && (alternatives.ausStudy || alternatives.cambridge) ? (
           <div className="mt-5 rounded-lg border border-dashed border-background-300 bg-background-100/60 px-4 py-3 text-sm text-foreground-700">
@@ -1560,11 +1568,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         </>
       }
       footerEnd={
-        chooseView ? null : bulkView ? (!bulkStarted ? null :
+        // DRAFT-WIZARD-ONLY (owner, 2026-12-08: "once all docs are uploaded allow Next"): the Next button is always there on the
+        // documents screen, greyed with what is still needed until every required document is in.
+        // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
+        chooseView ? null : bulkView ? (
           <button type="button" onClick={() => void continueFromBulk()} disabled={savingResidency || bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone}
-            title={bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : undefined}
+            title={bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : bulkBusy ? "Wait until the documents are read" : undefined}
             className={primaryClass} data-testid="bulk-continue">
-            {savingResidency ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Continue to the details <i className="ri-arrow-right-line" aria-hidden="true" /></>}
+            {savingResidency ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Next <i className="ri-arrow-right-line" aria-hidden="true" /></>}
           </button>
         ) : ready && !submittedRef ? (
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center">

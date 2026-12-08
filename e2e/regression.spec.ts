@@ -146,13 +146,12 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   await expect(wizard.getByTestId("bulk-item-english")).toHaveAttribute("data-state", "done", { timeout: 30_000 });
   await expect(page.getByTestId("bulk-continue")).toBeEnabled();
   await page.getByTestId("bulk-continue").click();
-  // The card view: every section as a card, what is missing marked, then sign and submit.
-  await expect(page.getByTestId("one-page-cards")).toBeVisible({ timeout: 60_000 });
-  // STUDENT-PHONE-OPTIONAL: the mobile is not shown or asked.
-  await expect(page.getByTestId("one-page-cards")).not.toContainText("Mobile");
+  // DRAFT-WIZARD-ONLY (owner 2026-12-08, replaces the card view after the bulk upload): the same wizard goes on to the questions.
+  await expect(wizard.getByText("Personal details", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId("one-page-cards")).toHaveCount(0);
   expect(sql(`select (a.data->'wizard'->>'bulkDone') || '/' || (s.details->>'holds_visa') || '/' || (s.details->>'english_pathway') from public.enrollment_applications a
     join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("true/Yes/English test");
-  await page.screenshot({ path: "test-results/bulk-cards.png", fullPage: true });
+  await page.screenshot({ path: "test-results/bulk-wizard-next.png", fullPage: true });
 });
 
 // DOCUMENT-FINDER (owner 2026-11-28): the student gives first and last name at sign-up; on the bulk screen "Find my documents" asks

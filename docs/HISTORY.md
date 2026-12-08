@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### DRAFT-WIZARD-ONLY + PR-FROM-VISA + BIRTH-COUNTRY-AUTO (owner 2026-12-08): frontend
+- DRAFT-WIZARD-ONLY ("without finishing the full application don't open this screen; when the agent or student comes again the same wizard"): Students list: a student whose only applications are unsubmitted drafts opens that application's wizard (/admin/applications/<id>?wizard=1), not the student record. Application page: an unsubmitted draft with no hand-off opens in the wizard for staff, agents and students at the step they left (replaces "student only while blank" and the card view after the bulk upload; the agent's hand-off to the student still opens as the cards, STUDENT-SIGN-CARDS). Bulk Documents step: Next is always shown, greyed with what is still needed ("once all docs are uploaded allow Next").
+- Found on hosted: at 04:48 UTC five files were scanned (document-classify 200 x5) but no validated-document-upload followed (that draft was deleted 04:51); SLIT-2026-0251 (himani patel) holds only the passport. Not reproduced here (no Docker for the lab); the bulk e2e test now expects the wizard after Next, NOT RUN.
+- PR-FROM-VISA ("if a PR copy was uploaded for the visa don't ask whether they are a permanent resident; for other visas it's fine"): a visa read as a permanent subclass (Home Affairs list) answers Yes and the question is replaced by a note.
+- BULK-SCAN-HOLD ("hold this screen and hide the uploading things below until all are uploaded"): while files are scanned or uploaded only their reading cards show ("Attaching N documents…" while uploading); the checklist and the residency question come back after.
+- BIRTH-COUNTRY-AUTO ("now we have country of birth, why does the wizard still ask it?"): Personal details fills the country of birth from the place of birth (BIRTH-COUNTRY-FROM-PLACE) and shows it with Change instead of "Were you born in …?".
+
 ### BULK-SCAN-LOOK (owner 2026-12-08: "show proper passport scanning, like the single document scanner"): frontend
 - New application › Documents (bulk upload): each file being scanned shows the single upload's reading card (page 1 / the picture with the scan line, the stages, the progress bar) in a two-column grid, instead of a "Scanning…" line. Files that end not attached keep their one-line rows.
 

@@ -235,8 +235,19 @@ export default function ApplicationDetailPage() {
   // STUDENT-SIGN-CARDS (owner 2026-12-06, replaces STUDENT-INVITE-DOCUMENTS: "for student sign page should only give cards view"): a
   // student opening an application their agent sent never gets the wizard, not even with a document missing; the cards show it and
   // take the upload there.
-  const studentBlank = role === "student" && !!application && needsInitialWizard(application) && handoffLoaded && !bulkDone
-    && !handoff?.state && !String((application.data?.values as Record<string, unknown> | undefined)?.first_name ?? "").trim();
+  // DRAFT-WIZARD-ONLY (owner, 2026-12-08, replaces "only while blank" and the cards after BULK-DOCUMENTS: "without finishing the full
+  // application don't open this screen; when the agent or student comes again the same wizard is shown"): until it is submitted, an
+  // application the student or agent is filling in opens in the wizard, at the step they left; the agent's hand-off to the student
+  // (STUDENT-SIGN-CARDS) still opens as the cards.
+  // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
+  const draftWizard = !!application && needsInitialWizard(application) && handoffLoaded && !handoff?.state;
+  const studentBlank = role === "student" && draftWizard;
+  const autoOpened = useRef(false);
+  useEffect(() => {
+    if (!draftWizard || role === "student" || autoOpened.current) return;
+    autoOpened.current = true;
+    openWizard();
+  }, [draftWizard, role, openWizard]);
 
   // PREVIOUS-DATA-REVIEW (owner 2026-11-27): a student applying again opens their new application in a popup "We have your details from
   // your previous application" with the one-page cards (Edit on each); the signature comes after they confirm the details. Once per
@@ -299,11 +310,11 @@ export default function ApplicationDetailPage() {
     return (
       <ApplicationWizard key={`${application.id}:${carryKey}`} applicationId={application.id}
         agencyName={application.agencyName || agency?.name || ""}
-        onFinish={() => void handleWizardFinish()} onCards={toCards} onCancel={() => { closeWizard(); navigate(paths.list, { replace: true }); }} />
+        onFinish={() => void handleWizardFinish()} onCancel={() => { closeWizard(); navigate(paths.list, { replace: true }); }} />
     );
   }
   const returningStudent = role === "student";
-  if (needsInitialWizard(application) && !handoff?.state && !returningStudent && !bulkDone) {
+  if (needsInitialWizard(application) && !handoff?.state && !returningStudent) {
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -315,7 +326,7 @@ export default function ApplicationDetailPage() {
           onDeleted={(message) => { closeWizard(); toast.show(message); navigate(paths.list, { replace: true }); }} />
         {wizardOpen ? <ApplicationWizard key={`${application.id}:${carryKey}`} applicationId={application.id}
           agencyName={application.agencyName || agency?.name || ""}
-          onFinish={() => void handleWizardFinish()} onCards={toCards} onCancel={() => { closeWizard(); void load(); }} /> : null}
+          onFinish={() => void handleWizardFinish()} onCancel={() => { closeWizard(); void load(); }} /> : null}
         <Toast message={toast.message} onDismiss={toast.dismiss} />
       </div>
     );

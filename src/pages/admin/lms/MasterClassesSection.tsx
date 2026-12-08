@@ -11,6 +11,7 @@ import { rto, rtoFlow, shortDate, type LocationRooms, type StaffOption } from "@
 import { listHolidays } from "@/lib/hrmsApi";
 import { addDays, defaultWeekFor, isVoe, weeklyTarget, weekHoursOf, layoutMaster, masterWeekCall, sameWeek, type DaySession, type MasterCalendar, type MasterWeek } from "@/pages/admin/lib/masterWeek";
 import MasterWeekBar, { UnitClassesPanel } from "./MasterWeekBar";
+import SuggestWeekButton from "./SuggestWeekButton";
 import MasterDayDialog from "./MasterDayDialog";
 
 interface Unit { unitId: string; code: string; name: string; hours: number | null; startDate: string | null; endDate: string | null }
@@ -135,7 +136,8 @@ export default function MasterClassesSection({ courseId, calendar, weekOnly = fa
       calendarDates={[...new Set<string>([...layout.values()].flatMap((l) => l.classes.map((c: { date: string }) => c.date)).filter((d: string) => sameDow(d, dayOpen.date)))]}
       onApply={(dates, sessions) => { setDayClasses((cur) => { const out = { ...cur }; for (const d of dates) { if (sessions) out[d] = sessions; else delete out[d]; } return out; }); touch(); }}
       onClose={() => setDayOpen(null)} /> : null}
-    <MasterWeekBar week={week} onChange={(w) => { setWeek(w); touch(); }} rooms={rooms} staff={staff} disabled={disabled} target={weeklyTarget(calendar)} voe={isVoe(calendar)} />
+    <MasterWeekBar week={week} onChange={(w) => { setWeek(w); touch(); }} rooms={rooms} staff={staff} disabled={disabled} target={weeklyTarget(calendar)} voe={isVoe(calendar)}
+      action={canEdit ? <SuggestWeekButton courseId={courseId} calendar={calendar} disabled={busy || dirty} onSaved={(set) => { setWeek(set.week ?? defaultWeekFor(calendar)); setDayClasses(set.days ?? {}); setDirty(false); setNotice("Suggested week saved."); }} /> : null} />
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}

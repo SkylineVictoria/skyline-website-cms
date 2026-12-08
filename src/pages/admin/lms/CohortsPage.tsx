@@ -13,6 +13,7 @@ import BatchCalendarEditor, { type DraftDates } from "./BatchCalendarEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchDelivery from "@/pages/admin/lms/BatchDelivery";
 import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
+import AddBatchDrawer from "@/pages/admin/lms/AddBatchDrawer";
 import BatchStudentsDialog from "@/pages/admin/lms/BatchStudentsDialog";
 import CohortStudentSearch, { type SearchBatch } from "@/pages/admin/lms/CohortStudentSearch";
 import SessionPlanner from "@/pages/admin/lms/SessionPlanner";
@@ -166,6 +167,25 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
     if (x) openNewBatch(x); else setError("This course has no intake for that calendar yet: finish its setup first.");
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the courses and intakes have loaded
   }, [cohortGroups, courses, rows]);
+  // AUTO-PARALLEL-BATCH (owner 2026-12-08): "Add batch" (the dashboard's "Regular batches full" opens /admin/lms/cohorts?addBatch=<intake side>)
+  // shows the suggested extra Regular batch in the Week preview; nothing is made until "Create batch".
+  // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): the extra batch's week suggested from the first batch and the course's links; no configurable value.
+  const [addBatchFor, setAddBatchFor] = useState<string | null>(null);
+  const askedAdd = useRef(false);
+  useEffect(() => {
+    if (askedAdd.current || !cohortGroups.length) return;
+    const id = new URLSearchParams(window.location.search).get("addBatch");
+    if (!id) return;
+    askedAdd.current = true;
+    const g = cohortGroups.find((x) => x.id === id);
+    if (!g) { setError("That intake was not found."); return; }
+    setPickCourse(g.courseId); setPickIntake((m) => ({ ...m, [g.courseId]: g.calendar })); setAddBatchFor(g.id);
+  }, [cohortGroups]);
+  const closeAddBatch = () => {
+    setAddBatchFor(null);
+    const q = new URLSearchParams(window.location.search);
+    if (q.has("addBatch")) { q.delete("addBatch"); window.history.replaceState(window.history.state, "", `${window.location.pathname}${q.toString() ? `?${q}` : ""}`); }
+  };
   /** The batch of that type the step just made in the intake side gets the typed name. */
   const nameNew = async (group: string, type: string, name: string) => {
     // rule-policy: technical add-batch-popup 2026-12-02 owner (ADD-BATCH-POPUP): the new batch's kind and name; the server checks it. No configurable value.
@@ -566,6 +586,9 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
             {canManage && g ? <button type="button" disabled={hasRegular && freeSeats.length > 0} title={hasRegular && freeSeats.length ? `Seats are still free in ${freeSeats.join(", ")}: fill them first, then make another batch.` : undefined} onClick={() => openNewBatch({ g, code, cal, canRegular: !hasRegular, showPre: !!hasPrereq[courseId], canPre: !hasPre, catchUps: catchUps.length,
                 regularId: batchOf(g, "regular")?.id, prereqId: batchOf(g, "prerequisite")?.id, end: batchOf(g, "regular")?.end ?? null, parallelCount: (g.parallels ?? []).length })}
               className="rounded-md border border-primary-200 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold normal-case text-primary-800 hover:bg-primary-100 disabled:cursor-not-allowed disabled:opacity-40">+ Batch</button> : null}
+            {/* // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): every Regular batch full: the suggested extra batch; no configurable value. */}
+            {canManage && g && hasRegular && !freeSeats.length ? <button type="button" onClick={() => setAddBatchFor(g.id)} data-testid="add-batch" title="Every Regular batch is full: see the suggested extra batch"
+              className="rounded-md bg-primary-600 px-2 py-0.5 text-[11px] font-semibold normal-case text-white hover:bg-primary-700">Add batch</button> : null}
             {foldBtn("batches")}</span></div>
         {g ? (() => {
           // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): Active hides deactivated and finished batches; All shows them. No configurable value.
@@ -931,6 +954,9 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
         <Link to={`/admin/lms/courses?course=${encodeURIComponent(stillMissing.courseId)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700">Continue setup</Link>
       </div> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}
+      {addBatchFor ? <AddBatchDrawer groupId={addBatchFor} onClose={closeAddBatch} onCreated={(made) => {
+        const g = addBatchFor; closeAddBatch(); setPickItem((m) => ({ ...m, [g]: made.batchId }));
+        setNotice(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.`); void load(); }} /> : null}
       {studentsOf ? <BatchStudentsDialog batchId={studentsOf.id} title={studentsOf.title} onClose={() => { setStudentsOf(null); void load(); }} /> : null}
       {(() => {
         const code = courses.find((c) => c.id === assignFor)?.code ?? "";

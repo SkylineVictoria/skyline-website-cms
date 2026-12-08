@@ -1,6 +1,7 @@
 // MASTER-WEEKLY-TIMETABLE (owner, 2026-12-03): the weekly timetable bar of a master calendar (class days, one start and end time, room,
 // trainer) and, under a unit, its classes week by week with its own timetable when it has one. Laid out by lib/masterWeek.ts.
 // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): the weekly timetable and a unit's classes; no configurable value.
+import type { ReactNode } from "react";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { addDays, sessionsOf, weekFromSessions, weekHoursOf, type MasterWeek, type UnitLayout } from "@/pages/admin/lib/masterWeek";
 import { useWeekAvailability } from "@/pages/admin/lib/weekClasses";
@@ -23,7 +24,8 @@ function WeekGrid({ week, onChange, disabled }: { week: MasterWeek; onChange: (w
 }
 
 // rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own.
-export default function MasterWeekBar({ week, onChange, rooms, staff, disabled, target, voe = false }: { week: MasterWeek; onChange: (w: MasterWeek) => void; rooms: Opt[]; staff: Opt[]; disabled: boolean;
+export default function MasterWeekBar({ week, onChange, rooms, staff, disabled, target, voe = false, action }: { week: MasterWeek; onChange: (w: MasterWeek) => void; rooms: Opt[]; staff: Opt[]; disabled: boolean;
+  /** SUGGEST-WEEK: e.g. the "Suggest week" button, shown beside the hours. */ action?: ReactNode;
   /** WEEK-HOURS-EXACT: the calendar's hours a week (CoE 20, VoE 40); any other total cannot be saved. */ target?: number; voe?: boolean }) {
   // rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own.
   const hrs = weekHoursOf(week), off = target != null && Math.abs(hrs - target) > 0.01;
@@ -35,6 +37,7 @@ export default function MasterWeekBar({ week, onChange, rooms, staff, disabled, 
       <p className="text-xs text-foreground-500">Any sessions on any day · only the week&rsquo;s hours count · term breaks and public holidays skipped</p>
     </div>
     <div className="flex flex-wrap items-end justify-between gap-3">
+      {action ? <div>{action}</div> : null}
       <div className="ml-auto flex gap-2">
         {/* // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value. */}
         <span className="rounded-lg border border-background-200 bg-background-100/60 px-3 py-1.5"><span className="block text-2xs font-semibold uppercase tracking-wide text-foreground-500">Per week</span><b className={"text-base " + (off ? "text-red-700" : "")}>{fmt(hrs)} h</b></span>

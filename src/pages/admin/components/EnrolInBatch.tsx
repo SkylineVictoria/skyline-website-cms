@@ -12,8 +12,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { friendlyDbError } from "@/pages/admin/lib/rto";
 import { Link } from "react-router-dom";
 import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetmissPanel";
-import ParallelWeekForm from "@/pages/admin/lms/ParallelWeekForm";
-import type { WeekRow } from "@/pages/admin/lib/weekClasses";
+import AddBatchDrawer, { type MadeBatch } from "@/pages/admin/lms/AddBatchDrawer";
+import { suggestionFromError } from "@/pages/admin/lib/weekSuggest";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
@@ -295,22 +295,15 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const canWait = !!side?.hasPrereq;
   // BATCH-FULL-PREREQ-HOLD (owner, 2026-12-07: "when batch is full ... warn it's full; the new batch inherits the master calendar; ask admin to
   // pick a new weekly timetable, same UI as now"): a new Regular batch from here, with its own week (ParallelWeekForm) and seats.
-  const [newReg, setNewReg] = useState<{ name: string; seats: string; week: WeekRow[] | null; problems: string[]; busy: boolean; error: string } | null>(null);
+  // AUTO-PARALLEL-BATCH (owner 2026-12-08): "Add batch" opens the suggested extra batch (Week preview); once made it is preselected here.
+  const [addOpen, setAddOpen] = useState(false);
+  const [suggestFull, setSuggestFull] = useState(false);
   const firstReg = batches?.regular.find((b) => !b.parallel) ?? null;
   const fullRegs = (batches?.regular ?? []).filter((b) => b.active && full(b));
-  const addRegular = async () => {
-    if (!newReg || !side) return;
-    const name = newReg.name.trim();
-    if (!name) { setNewReg((x) => x && { ...x, error: "Give the batch a name." }); return; }
-    setNewReg((x) => x && { ...x, busy: true, error: "" });
-    // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): a second Regular batch follows the master calendar (the first batch's days and units) with its own week and seats; the server checks it. No configurable value.
-    const { data, error: e } = await supabase.rpc("parallel_batch_add", { p_group: side.groupId, p_type: "regular", p_name: name, p_seats: newReg.seats.trim() ? Number(newReg.seats) : null,
-      p_week: (newReg.week ?? []).map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: w.roomId, trainerId: w.trainerId })) });
-    if (e) { setNewReg((x) => x && { ...x, busy: false, error: friendlyDbError(e) }); return; }
-    const made = data as { name: string; classes: number; batchId?: string };
+  const batchMade = (made: MadeBatch) => {
     toast?.push(`${made.name} made with ${made.classes} classes, the same days and units as the first batch.`, "success");
-    if (made.batchId) wantPick.current = made.batchId;
-    setNewReg(null); setNote(null); setBatchKey((k) => k + 1);
+    wantPick.current = made.batchId;
+    setAddOpen(false); setSuggestFull(false); setError(""); setNote(null); setBatchKey((k) => k + 1);
   };
 
   // PreReq first: the PreReq runs of the next 3 months (the next one when none); nothing preselected, the admin picks one.
@@ -366,7 +359,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     const { data, error: e } = await supabase.rpc("intake_enrol_student", { p_group: side.groupId, p_student: studentId, p_regular_from: reg || null, p_prereq_from: preStart?.date ?? null,
       p_regular_batch: regBatch || null, p_prereq_batch: needsPre ? preBatch || null : null });
     setBusy(false);
-    if (e) { setError(friendlyDbError(e)); return; }
+    // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): a full Regular batch refused with the suggested extra batch; no configurable value.
+    if (e) { setSuggestFull(suggestionFromError(e)); setError(friendlyDbError(e)); return; }
     const r = data as { prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number; waitingPrereq?: boolean };
     const n = (r.regular ?? 0) + (r.nextCycle ?? 0);
     // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value.
@@ -406,7 +400,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
     {opened === undefined ? <Button icon="ri-user-add-line" onClick={() => setOpen(true)}>Enrol in batch</Button> : null}
     {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
-    <Modal closable={!busy} open={open} title="Enrol in batch" width={st?.missing.length ? "max-w-4xl" : "max-w-xl"} onClose={() => { if (!busy && !view && !newReg) setOpen(false); }}
+    <Modal closable={!busy} open={open} title="Enrol in batch" width={st?.missing.length ? "max-w-4xl" : "max-w-xl"} onClose={() => { if (!busy && !view && !addOpen) setOpen(false); }}
       footer={<div className="flex items-center justify-between gap-3">
         <span className="text-xs text-amber-800">{done ? "" : why}</span>
         <div className="flex gap-2">
@@ -477,9 +471,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               {batches && !done && fullRegs.length ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-regular-full">
                 <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{fullRegs.map((b) => `${b.name} (${b.filled}/${b.allowed})`).join(", ")} {fullRegs.length === 1 ? "is" : "are"} full.</p>
                 <p className="mt-0.5">{canWait ? "This student does the PreReq first and holds no Regular seat until it is Competent; then they join the batch picked, or another Regular batch with a free seat. " : ""}Add a new Regular batch: it inherits the master calendar (the same class days and units) and you pick its weekly timetable, rooms and trainers.</p>
-                {firstReg ? <button type="button" disabled={busy || loadingBatches || !firstReg.active} onClick={() => setNewReg({ name: `${firstReg.name} ${batches.regular.length + 1}`, seats: firstReg.allowed !== null ? String(firstReg.allowed) : "", week: null, problems: [], busy: false, error: "" })}
+                {firstReg && side ? <button type="button" disabled={busy || loadingBatches || !firstReg.active} onClick={() => setAddOpen(true)}
                   title={firstReg.active ? undefined : "Activate the first Regular batch first: a new batch follows its class days"} data-testid="enrol-add-regular"
-                  className="mt-1.5 rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-add-line mr-0.5" aria-hidden="true" />Add a new Regular batch</button> : null}
+                  className="mt-1.5 rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-add-line mr-0.5" aria-hidden="true" />Add batch</button> : null}
               </div> : null}
               {batches ? <div className="mb-2"><BatchPicker kind="Regular" batches={batches.regular} picked={regBatch} onPick={setRegBatch} disabled={busy || !!done || loadingBatches} onActivate={(b) => activate(b, "Regular")} toggling={toggling} onView={setView} note={note} canWait={canWait} /></div> : <LoadingState variant="spinner" label="Loading batches" />}
               {/* // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value. */}
@@ -504,30 +498,16 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             <p className="text-xs text-foreground-500"><i className="ri-information-line mr-1" aria-hidden="true" />Catch-up batches are not offered here: add one from the student's units once they are enrolled.</p>
           </> : null}
         </> : null}
-        {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}</p> : null}
+        {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}
+          {suggestFull && side ? <button type="button" onClick={() => setAddOpen(true)} data-testid="enrol-suggested-batch"
+            className="mt-2 block rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-0.5" aria-hidden="true" />Add batch</button> : null}</div> : null}
         {/* // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): enrol in a Regular / PreReq batch from the student page; wording and layout only, no configurable value. */}
         {done ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-3 text-green-800">{done}</p> : null}
       </div>
     </Modal>
     <BatchView batch={view ? [...(batches?.regular ?? []), ...(batches?.prerequisite ?? [])].find((b) => b.id === view.id) ?? view : null} onClose={() => setView(null)} busy={!!toggling}
       onDisable={(b) => void setActive(b, false).then((okd) => { if (okd) setView(null); })} />
-    {/* // rule-policy: technical batch-full-prereq-hold 2026-12-07 owner (BATCH-FULL-PREREQ-HOLD): the new Regular batch popup (same week form as Cohorts › New batch); the server checks it. No configurable value. */}
-    <Modal open={!!newReg && !!firstReg} width="max-w-4xl" title={`New Regular batch · ${course?.code ?? ""} ${cal === "coe" ? "CoE" : "VoE"}`} onClose={() => { if (!newReg?.busy) setNewReg(null); }}
-      footer={<div className="flex justify-end gap-2">
-        <Button variant="outline" disabled={newReg?.busy} onClick={() => setNewReg(null)}>Cancel</Button>
-        <Button disabled={!newReg || newReg.busy || !newReg.name.trim() || !newReg.week?.length || newReg.problems.length > 0} onClick={() => void addRegular()}>{newReg?.busy ? "Creating…" : "Create batch"}</Button>
-      </div>}>
-      {newReg && firstReg ? <div className="space-y-3 text-sm" data-testid="enrol-new-regular">
-        <p className="text-xs text-foreground-600">It follows the master calendar of <b>{firstReg.name}</b> (the same unit dates), with its own weekly timetable and seats.</p>
-        <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
-          <label className="block text-xs font-semibold text-foreground-700">Name
-            <input value={newReg.name} onChange={(e) => setNewReg((x) => x && { ...x, name: e.target.value })} className="mt-1 w-full rounded-lg border border-background-300 px-3 py-2 text-sm font-normal" /></label>
-          <label className="block text-xs font-semibold text-foreground-700">Seats
-            <input type="number" min={1} value={newReg.seats} onChange={(e) => setNewReg((x) => x && { ...x, seats: e.target.value })} placeholder="Room size" className="mt-1 w-full rounded-lg border border-background-300 px-3 py-2 text-sm font-normal" /></label>
-        </div>
-        <ParallelWeekForm sourceId={firstReg.id} end={firstReg.end} week={newReg.week} onChange={(w) => setNewReg((x) => x && { ...x, week: w })} onProblems={(pr) => setNewReg((x) => x && { ...x, problems: pr })} />
-        {newReg.error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{newReg.error}</p> : null}
-      </div> : null}
-    </Modal>
+    {/* // rule-policy: technical auto-parallel-batch 2026-12-08 owner (AUTO-PARALLEL-BATCH): the extra Regular batch from the suggestion (Week preview); the server checks it. No configurable value. */}
+    {addOpen && side ? <AddBatchDrawer groupId={side.groupId} onClose={() => setAddOpen(false)} onCreated={batchMade} layer="z-[85]" /> : null}
   </>;
 }

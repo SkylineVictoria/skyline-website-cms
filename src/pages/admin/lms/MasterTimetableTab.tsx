@@ -13,6 +13,7 @@ import { listHolidays } from "@/lib/hrmsApi";
 import { rto, rtoFlow, type LocationRooms, type StaffOption } from "@/pages/admin/lib/rto";
 import { addDays, weekHoursOf, defaultWeekFor, isVoe, weeklyTarget, layoutMaster, blockGroups, masterWeekCall, sameWeek, type MasterCalendar, type MasterWeek, type MasterWeekSet, type UnitLayout, type DaySession } from "@/pages/admin/lib/masterWeek";
 import MasterWeekBar, { UnitClassesPanel } from "./MasterWeekBar";
+import SuggestWeekButton from "./SuggestWeekButton";
 import MasterDayDialog from "./MasterDayDialog";
 
 interface Row {
@@ -388,7 +389,8 @@ export default function MasterTimetableTab({ courseId, courseCode, onSaved, cale
         once the week is right, every unit taking its classes from it. */}
     {/* // rule-policy: technical week-then-units 2026-12-03 owner (WEEK-THEN-UNITS): the week first, the units once it has its exact hours; no configurable value. */}
     <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground-600"><span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] ${weekOk ? "bg-green-600 text-white" : "bg-primary-600 text-white"}`}>{weekOk ? "✓" : "1"}</span>Step 1 · The week (7 days)</p>
-    <MasterWeekBar week={week} onChange={weekChanged} rooms={rooms} staff={staff} disabled={!canEdit || busy} target={weeklyTarget(calendar)} voe={isVoe(calendar)} />
+    <MasterWeekBar week={week} onChange={weekChanged} rooms={rooms} staff={staff} disabled={!canEdit || busy} target={weeklyTarget(calendar)} voe={isVoe(calendar)}
+      action={canEdit ? <SuggestWeekButton courseId={courseId} calendar={calendar} disabled={busy || dirty} onSaved={set => { setWeekSet(set); setWeek(set.week ?? defaultWeekFor(calendar)); setNotice("Suggested week saved."); }} /> : null} />
     <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground-600"><span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] ${weekOk ? "bg-primary-600 text-white" : "bg-background-200 text-foreground-600"}`}>2</span>Step 2 · Every unit on this week</p>
     {!weekOk ? <p className="rounded-lg border border-dashed border-background-300 bg-background-100/60 px-3 py-6 text-center text-sm text-foreground-600" data-testid="units-wait-for-week">
       Set the week to {weeklyTarget(calendar)} h first ({isVoe(calendar) ? "VoE" : "CoE"}): then every unit gets its classes from it here.</p>

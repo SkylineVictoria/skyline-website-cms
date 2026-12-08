@@ -2,7 +2,7 @@ import { ruleBool } from "@/lib/businessRules";
 import { useEffect, useState, type ReactNode } from "react";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import AddressFields from "@/components/shared/wizard/AddressFields";
-import AddressSearch, { type AddressPick } from "@/components/shared/wizard/AddressSearch";
+import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
 import { OSHC_SELF_CONFIRM, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import type { WizardQuestion } from "@/pages/agency/lib/wizardConfig";
@@ -142,8 +142,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
 
       {question.id === "address" ? (
         <div className="space-y-4">
-          <AddressSearch inputId="wizard-address-search" label="Search the address" onPick={onAddress} />
-          <AddressFields idPrefix="wizard-address-" value={{ street: v("au_street"), line2: v("au_line2"), suburb: v("au_suburb"), state: v("au_state"), postcode: v("au_zip"), country: v("au_country") || "Australia" }}
+          {/* STREET-SEARCH (owner, 2026-12-08): the Street address box is the search. */}
+          <AddressFields onPick={onAddress} idPrefix="wizard-address-" value={{ street: v("au_street"), line2: v("au_line2"), suburb: v("au_suburb"), state: v("au_state"), postcode: v("au_zip"), country: v("au_country") || "Australia" }}
             errors={{ street: errors.au_street, line2: errors.au_line2, suburb: errors.au_suburb, state: errors.au_state, postcode: errors.au_zip, country: errors.au_country }}
             onChange={(field, value) => onChange({ street: "au_street", line2: "au_line2", suburb: "au_suburb", state: "au_state", postcode: "au_zip", country: "au_country" }[field], value)} />
         </div>

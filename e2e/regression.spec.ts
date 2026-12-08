@@ -341,7 +341,7 @@ test("the student document wizard: upload, reading, emergency contact and the ph
   await shot(page, "student-wizard-emergency-required");
   await domSnapshot(page, '[role="dialog"]', "student-wizard-emergency-required");
   await wizard.locator("#wizard-ec_name").fill("Em Contact");
-  await wizard.locator("#wizard-ec_relationship").fill("Sibling");
+  await wizard.locator("#wizard-ec_relationship-pick").selectOption("Brother");
   await wizard.locator("#wizard-ec_phone").fill("0412");
   await wizard.locator("#wizard-ec_phone").blur();
   await next.click();
@@ -429,7 +429,7 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
     // USI-WIZARD-LOCATE: Personal details asks the town / city of birth (the USI search needs it) when it is empty.
     else if (await wizard.locator("#wizard-place_of_birth").isVisible() && !(await wizard.locator("#wizard-place_of_birth").inputValue())) { await wizard.locator("#wizard-place_of_birth").fill("Pune"); await next.click(); }
     else if (await wizard.locator("#wizard-usi_number").isVisible()) { await wizard.locator("#wizard-usi_number").fill("ABC234DEF5"); await next.click(); }
-    else if (await wizard.locator("#wizard-ec_name").isVisible()) { await wizard.locator("#wizard-ec_name").fill("Em Contact"); await wizard.locator("#wizard-ec_relationship").fill("Sibling"); await wizard.locator("#wizard-ec_phone").fill("0422333444"); await next.click(); }
+    else if (await wizard.locator("#wizard-ec_name").isVisible()) { await wizard.locator("#wizard-ec_name").fill("Em Contact"); await wizard.locator("#wizard-ec_relationship-pick").selectOption("Brother"); await wizard.locator("#wizard-ec_phone").fill("0422333444"); await next.click(); }
     else await next.click();
     await page.waitForTimeout(300);
   }

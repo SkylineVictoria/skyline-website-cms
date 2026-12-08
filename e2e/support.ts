@@ -399,7 +399,7 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await expect(visitor.getByTestId("staff-address_postcode")).toHaveValue("3000");
   await visitor.getByTestId("staff-address_street").fill(who.street);
   await visitor.getByTestId("staff-emergency_name").fill("Em Contact");
-  await visitor.getByTestId("staff-emergency_relationship").fill("Sibling");
+  await visitor.getByTestId("staff-emergency_relationship").selectOption("Brother");
   await visitor.locator("#staff-emergency_phone").fill("0422333444");
   await visitor.getByTestId("staff-next").click();
 

@@ -57,8 +57,12 @@ type Status = "idle" | "searching" | "empty" | "unavailable";
  * in a layer of their own (above the sticky footer and any card), under the box or above it when there is no room below; the
  * previous results stay, dimmed, while new ones load. ↑ / ↓ move, Enter picks, Escape closes.
  */
-export default function AddressAutocomplete({ disabled, onPick, onUnavailable, onManual, search = lookup, inputId = "address-search", label = "Search address" }: {
+// rule-policy: technical street-search 2026-12-08 owner (STREET-SEARCH): the Street address box is the address search; layout only, no configurable value.
+export default function AddressAutocomplete({ disabled, onPick, onUnavailable, onManual, search = lookup, inputId = "address-search", label = "Search address", value, onType, name, error, testId, maxLength }: {
   disabled?: boolean;
+  /** STREET-SEARCH (owner, 2026-12-08: "combine Search and Street address so the user searches directly in the street address"): with
+   *  onType the box IS the street field: what is typed is saved as the street and searched; a picked result fills every field. */
+  value?: string; onType?: (text: string) => void; name?: string; error?: string; testId?: string; maxLength?: number;
   /** Several boxes on one page (the F04 wizard: the office and each referee) need their own ids. */ inputId?: string; label?: string;
   onPick: (pick: AddressPick) => void;
   onUnavailable?: () => void;
@@ -154,31 +158,38 @@ export default function AddressAutocomplete({ disabled, onPick, onUnavailable, o
     setOpen(false);
   };
 
+  // rule-policy: technical street-search 2026-12-08 owner (STREET-SEARCH): the Street address box is the address search; layout only, no configurable value.
+  const street = onType !== undefined;
   const firstLoad = status === "searching" && results.length === 0;
   const refreshing = status === "searching" && results.length > 0;
 
   return (
     <div ref={boxRef} className="relative md:col-span-2">
-      <label htmlFor={inputId} className="mb-1 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-foreground-500">
+      {street ? <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-foreground-800">{label} <span className="text-primary-600">*</span></label>
+        : <label htmlFor={inputId} className="mb-1 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-foreground-500">
         {label}
-      </label>
+      </label>}
       <div className="relative">
         <i className="ri-search-line pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base leading-none text-foreground-400" aria-hidden="true" />
         <input
           ref={inputRef}
           id={inputId}
-          // No name: the search text is never saved with the application.
+          // No name: the search text is never saved with the application (as the street field it is the street).
+          name={street ? name : undefined}
           type="text"
           autoComplete="off"
           disabled={disabled}
-          value={query}
-          placeholder="Start typing the street address, e.g. 12 Smith St Melbourne"
+          value={street ? value ?? "" : query}
+          maxLength={maxLength}
+          data-testid={testId}
+          aria-invalid={error ? true : undefined}
+          placeholder={street ? "Start typing to search, e.g. 12 Smith St Melbourne" : "Start typing the street address, e.g. 12 Smith St Melbourne"}
           role="combobox"
           aria-expanded={showList}
           aria-controls={`${inputId}-results`}
           aria-autocomplete="list"
           aria-activedescendant={showList && active >= 0 ? `${inputId}-option-${active}` : undefined}
-          onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
+          onChange={(event) => { onType?.(event.target.value); setQuery(event.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
           onKeyDown={(event) => {
             if (event.key === "Escape") { setOpen(false); return; }
@@ -242,7 +253,8 @@ export default function AddressAutocomplete({ disabled, onPick, onUnavailable, o
             Address search is unavailable right now.{" "}
             <button type="button" onClick={() => { setOpen(true); setAttempt((n) => n + 1); }} className="cursor-pointer font-medium underline underline-offset-2">Retry</button>
           </span>
-        ) : "Pick a result to fill in the address."}
+        ) : error ? <span className="text-red-700" role="alert">{error}</span>
+          : street ? "Pick a result to fill in the rest, or type the address yourself." : "Pick a result to fill in the address."}
       </p>
     </div>
   );

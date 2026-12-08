@@ -215,7 +215,7 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   await expect(page.getByText("Enter the street address.")).toBeVisible();
   await shot(page, "staff-wizard-personal-required");
   await page.getByTestId("staff-emergency_name").fill("Em Contact");
-  await page.getByTestId("staff-emergency_relationship").fill("Sibling");
+  await page.getByTestId("staff-emergency_relationship").selectOption("Brother");
   await page.locator("#staff-emergency_phone").fill("0412");
   await page.locator("#staff-emergency_phone").blur();
   await page.getByTestId("staff-next").click();

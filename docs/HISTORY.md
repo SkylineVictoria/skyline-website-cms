@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### RELATIONSHIP-LIST (owner 2026-12-08: "make it a drop-down with Other; only when Other is picked the user types"): frontend
+- Emergency contact (application wizard and staff onboarding): Relationship is a list (Father, Mother, Parent, Guardian, Spouse / partner, Brother, Sister, Relative, Friend, Other); Other opens a box to type it. A saved answer not in the list shows as Other with its text. e2e fills updated (NOT RUN, no lab here).
+
+### STREET-SEARCH (owner 2026-12-08: "combine Search and Street address so the user searches directly in the street address"): frontend
+- Wizard › Address in Australia: no separate search box; the Street address box searches (address-search) as the street is typed, a picked result fills street, line 2, suburb, state and postcode, and a typed street is kept as typed. AddressFields onPick (staff onboarding unchanged).
+
 ### USI-WIZARD-LOCATE (owner 2026-12-08): the wizard's USI step finds the USI itself
 - Rule change, replaces part of USI-ADMIN-ONLY (2026-12-01), recorded in docs/BUSINESS_RULES.md "USI checks": the student, and an agent filling the application, may run Locate and Verify on their own application (an application they can edit); Create stays SLIT staff only; staff still Admin / RTO Manager; Switch view refused; limits per application and per person unchanged (usi_limits).
 - Wizard USI screen (src/pages/agency/components/WizardUsiStep.tsx, replaces UsiPanel there): permission tick first ("I permit Skyline Institute of Technology to find or create my USI…", agent wording for agents); once ticked with the field empty, Locate runs by itself once ("Searching the USI Registry…"); found = "We found a USI for <name>, born <DOB>: <USI>. Is this yours?" Yes (fills the field, runs Verify, Verified badge) / No (clears it; manual entry and "I don't have a USI"); not found / multiple / partial / contact mismatch = the reason in plain words, missing details by name with a link to Personal details, Enter my USI, I don't have a USI (request creation), Search again; a typed USI is verified at 10 valid characters (format first) with the staff panel's messages. Submit still re-checks automatically.

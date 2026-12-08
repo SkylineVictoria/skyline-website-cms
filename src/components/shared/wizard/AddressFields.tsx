@@ -1,13 +1,16 @@
 import { WIZARD_INPUT, FieldError, WizardLabel, WizardTextField } from "@/components/shared/wizard/fields";
 import { ADDRESS_LINE_MAX, AU_STATES, isAustralia, type Address, type AddressProblems } from "../../../../supabase/functions/_shared/validation/person";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import AddressAutocomplete, { type AddressPick } from "@/components/shared/application-form/AddressAutocomplete";
 
 /**
  * An address: street, line 2, suburb, state, postcode and country. For Australia the state is a list (ACT, NSW, …) and the
  * postcode is four digits; the rules are addressProblems() in the shared validation module.
  */
-export default function AddressFields({ idPrefix, value, errors, onChange, testIdPrefix }: {
+export default function AddressFields({ idPrefix, value, errors, onChange, testIdPrefix, onPick }: {
   idPrefix: string;
+  /** STREET-SEARCH: given, the Street address box searches Australian addresses and a picked result fills the fields. */
+  onPick?: (pick: AddressPick) => void;
   value: Address;
   errors: AddressProblems;
   onChange: (field: keyof Address, value: string) => void;
@@ -18,8 +21,11 @@ export default function AddressFields({ idPrefix, value, errors, onChange, testI
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <div className="sm:col-span-2">
+        {/* // rule-policy: technical street-search 2026-12-08 owner (STREET-SEARCH): the Street address box is the address search; layout only, no configurable value. */}
+        {onPick && australian ? <AddressAutocomplete inputId={`${idPrefix}street`} label="Street address" name="address_street" value={value.street} error={errors.street}
+          maxLength={ADDRESS_LINE_MAX} testId={testId("address_street")} onType={(v) => onChange("street", v)} onPick={onPick} /> :
         <WizardTextField id={`${idPrefix}street`} name="address_street" label="Street address" value={value.street} error={errors.street} maxLength={ADDRESS_LINE_MAX}
-          autoComplete="address-line1" testId={testId("address_street")} onChange={(v) => onChange("street", v)} />
+          autoComplete="address-line1" testId={testId("address_street")} onChange={(v) => onChange("street", v)} />}
       </div>
       <div className="sm:col-span-2">
         <WizardTextField id={`${idPrefix}line2`} name="address_line2" label="Address line 2" required={false} value={value.line2} error={errors.line2} maxLength={ADDRESS_LINE_MAX}

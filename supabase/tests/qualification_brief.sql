@@ -335,8 +335,10 @@ insert into public.application_usi(application_id, usi, status, environment) val
 update public.enrollment_applications set status = 'awaiting_induction' where id = 'b8000000-0000-0000-0000-000000000006';
 select pg_temp.put('q6', (select id::text from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000006' and archived_at is null limit 1));
 select is((select status from public.intake_enrolments where id = pg_temp.v('q6')), 'tentative', 'ONLINE fixture: Awaiting induction, the Qualification is Tentative');
+-- the current form version, read here (the table has no grant to the signed-in roles; only the functions read it)
+select pg_temp.put('tv', (select max(version)::text from public.induction_templates));
 create function pg_temp.sign(p_media jsonb, p_oshc jsonb) returns text language sql as $$
-  select format($s$select public.induction_submit('b8000000-0000-0000-0000-000000000006', (select max(version) from public.induction_templates), public.course_intake_today(), %L::jsonb,
+  select format($s$select public.induction_submit('b8000000-0000-0000-0000-000000000006', (select v::int from t where k = 'tv'), public.course_intake_today(), %L::jsonb,
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
     jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n', 'UTF8'), 'base64')))$s$,
     jsonb_build_object('topicsConfirmed', true, 'cctvAcknowledged', true) || coalesce(p_media, '{}'::jsonb) || coalesce(p_oshc, '{}'::jsonb));
@@ -356,7 +358,7 @@ select ok(pg_temp.probe(pg_temp.sign(null, null)) like 'refused: Enter your heal
 select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2000-01-01"}}')) like 'refused: Your OSHC has expired%', 'ONLINE an expired OSHC is refused');
 select ok(pg_temp.probe(replace(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}'), '"cctvAcknowledged": true', '"cctvAcknowledged": false')) like 'refused: Acknowledge the CCTV notice%',
   'ONLINE the CCTV acknowledgement is required');
-select is(public.induction_submit('b8000000-0000-0000-0000-000000000006', (select max(version) from public.induction_templates), public.course_intake_today(),
+select is(public.induction_submit('b8000000-0000-0000-0000-000000000006', (select v::int from t where k = 'tv'), public.course_intake_today(),
     '{"topicsConfirmed": true, "cctvAcknowledged": true, "oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}'::jsonb,
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
     jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'UTF8'), 'base64')))->>'status',

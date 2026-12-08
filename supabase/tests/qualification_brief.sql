@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(118);
+select plan(128);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -428,5 +428,74 @@ update public.enrollment_applications set status = 'enrolled' where id = 'b80000
 select is((select count(*)::int from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000008'), 0, 'TEST-USI a real student is not placed without a verified USI');
 select ok(exists (select 1 from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000008' and kind = 'place_manually'
   and detail like '%a USI verified with the USI Registry%'), 'TEST-USI ...the refusal (a USI verified with the USI Registry) is a Place student manually task');
+
+-- INDUCTION-PLACEMENT (owner 2026-12-09, 20261209010000): a signed induction is never lost to a placement problem. The signed form,
+-- its PDF and the induction are recorded; the Qualification stays Tentative, the application Awaiting induction, staff get the task
+-- "Induction done: placement needs attention" with the reason, and the student is not shown it. Record induction again starts it.
+select pg_temp.as_postgres();
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('a8000000-0000-0000-0000-000000000019', 'qb.student9@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.enrollment_students(id, agency_id, full_name, email, residency_status, sex_code, birth_country_code, home_language_code, indigenous_status_code,
+  school_level_code, school_level_year, at_school_flag, labour_force_code, disability_flag, prior_education_flag, student_number, details) values
+ ('e8000000-0000-0000-0000-000000000019', 'c8000000-0000-0000-0000-000000000001', 'Zz Nina Nine', 'qb.student9@example.test', 'international', 'F', '7103', '1201', '4',
+  '12', '2017', 'N', '01', 'N', 'N', 'ZZQB0009',
+  '{"first_name": "Zz", "middle_name": "Nina", "last_name": "Nine", "dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC", "issuing_country": "India", "citizenship": "India", "ec_name": "Zz Parent", "ec_phone": "0412345678", "ec_relationship": "Parent"}');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('d8000000-0000-0000-0000-000000000019', 'a8000000-0000-0000-0000-000000000019', 'Zz Nina Nine', 'qb.student9@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('d8000000-0000-0000-0000-000000000019', 'c8000000-0000-0000-0000-000000000001', 'student', 'e8000000-0000-0000-0000-000000000019');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values
+ ('b8000000-0000-0000-0000-000000000009', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000019', 'Zz Nina Nine', 'qb.student9@example.test', 'coe_issued', '{"values":{"study_reason":"12"}}', 'ZZ-QB-9');
+insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
+ ('b8000000-0000-0000-0000-000000000009', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000002');
+insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000009', 'coe', 'coe9.pdf', 8, repeat('9', 64), '\x255044462d312e34'::bytea, now(), 'E9999999', current_date);
+set local session_replication_role = origin;
+insert into public.application_usi(application_id, usi, status, environment) values ('b8000000-0000-0000-0000-000000000009', 'ABCDE12345', 'valid', 'test') on conflict (application_id) do nothing;
+update public.enrollment_applications set status = 'awaiting_induction' where id = 'b8000000-0000-0000-0000-000000000009';
+select pg_temp.put('q9', (select id::text from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000009' and archived_at is null limit 1));
+select is((select status from public.intake_enrolments where id = pg_temp.v('q9')), 'tentative', 'PLACEMENT fixture: Awaiting induction, the Qualification is Tentative');
+-- the placement problem (a stand-in for the CoE weekly limit refusing the batch place when the Qualification starts)
+create function pg_temp.zz_refuse_start() returns trigger language plpgsql as $$
+begin
+  if new.student_id = 'e8000000-0000-0000-0000-000000000019' and new.status = 'active' and old.status = 'tentative' then
+    raise exception 'Zz Nina Nine would have 40 h of classes in the week of 8 Mar 2027: a CoE student has 20 h a week at most, catch-up and every other batch included.' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+create trigger zz_refuse_start before update of status on public.intake_enrolments for each row execute function pg_temp.zz_refuse_start();
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');
+select is((select (r->>'status') || '|' || (r->>'placementPending') || '|' || coalesce(r->>'placementProblem', '-') || '|' || (r ? 'submissionId')::text
+           from (select public.induction_submit('b8000000-0000-0000-0000-000000000009', (select v::int from t where k = 'tv'), public.course_intake_today(),
+    '{"topicsConfirmed": true, "cctvAcknowledged": true, "oshc": {"provider": "Bupa", "policyNumber": "P9", "expiry": "2099-01-01"}}'::jsonb,
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'UTF8'), 'base64'))) r) x),
+  'awaiting_induction|true|-|true', 'PLACEMENT the student signs: no error, placement pending, the reason not shown to the student');
+select is((select (f->>'placementPending') || '|' || (f->>'canSign') || '|' || coalesce(f->>'placementProblem', '-') || '|' || (f->'inducted' is not null)::text
+           from (select public.induction_form('b8000000-0000-0000-0000-000000000009') f) x), 'true|false|-|true',
+  'PLACEMENT the student''s form: inducted, placement pending ("We''ll confirm your class timetable shortly"), nothing to sign again');
+select pg_temp.as_postgres();
+select is((select e.status || '|' || a.status from public.intake_enrolments e join public.enrollment_applications a on a.id = e.application_id where e.id = pg_temp.v('q9')),
+  'tentative|awaiting_induction', 'PLACEMENT the Qualification stays Tentative and the application Awaiting induction');
+select is((select (i.recorded_by = 'a8000000-0000-0000-0000-000000000019')::text || '|' || (s.id is not null)::text
+                  || '|' || (select count(*) from public.intake_enrolment_documents d where d.enrolment_id = pg_temp.v('q9') and d.kind = 'induction' and d.content is not null)::text
+           from public.application_inductions i left join public.application_induction_submissions s on s.application_id = i.application_id
+           where i.application_id = 'b8000000-0000-0000-0000-000000000009'), 'true|true|1', 'PLACEMENT the induction, the signed form and its PDF are stored');
+select is((select count(*)::int from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000009' and kind = 'induction_placement' and status = 'open'
+             and enrolment_id = pg_temp.v('q9')::uuid and title = 'Induction done: placement needs attention' and detail like '%40 h of classes in the week of 8 Mar 2027%'), 1,
+  'PLACEMENT staff get the task "Induction done: placement needs attention" with the real reason');
+select ok(exists (select 1 from public.portal_audit_log where application_id = 'b8000000-0000-0000-0000-000000000009' and action = 'induction_placement_problem'
+  and detail->>'reason' like '%40 h of classes%'), 'PLACEMENT the problem is in the audit log');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select ok((select f->>'placementProblem' from (select public.induction_form('b8000000-0000-0000-0000-000000000009') f) x) like '%40 h of classes%',
+  'PLACEMENT staff see the reason on the induction');
+-- once the placement is fixed, Record induction starts the Qualification and closes the task
+select pg_temp.as_postgres();
+drop trigger zz_refuse_start on public.intake_enrolments;
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (r->>'status') || '|' || (r->>'placementPending') from (select public.application_record_induction('b8000000-0000-0000-0000-000000000009', public.course_intake_today(), 'placement fixed') r) x),
+  'active|false', 'PLACEMENT Record induction again starts the Qualification once the placement works');
+select pg_temp.as_postgres();
+select is((select string_agg(status, ',') from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000009' and kind = 'induction_placement'), 'done',
+  'PLACEMENT ...and closes the task');
 select * from finish();
 rollback;

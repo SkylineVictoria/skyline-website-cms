@@ -3782,5 +3782,55 @@
       "61a7a36663c80ed9eeb72eab6aed655bd296fcabff4c319c5a74b17c7fec849e",
       "9fc0cad1cf1786cf397ce50652fb35b6030eb7543b8849b4d7301591d34d9fac"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-soft-hold-per-week",
+    "reason": "PREREQ-WEEK-HOLD (20261208153525, applied on hosted by another session, added to the repo as hosted ran it): a CoE / VoE PreReq batch books a room / trainer only for the weekly blocks that have students; no configurable value.",
+    "fingerprints": [
+      "16cd032ffdc0d39ce46af612ecdefc0e5b3e30aa0a1778169a632b024dd8e34d",
+      "411efcd40c8ddc7c0ddcf17bc036e05a7ef6b17e74ce84a52c2d58a145a4ff1d",
+      "5b2704055798ab8b4d5d2fdf3d4c23fe73ca46b7c0c6b7c3d4bdd06011e59e9c",
+      "6ad464c77e638ba3f6a984d6906f9b3d98adff842877c2d79e27719b3f6787f4",
+      "70e57550f5c0fed38b876f5a165f9f07dd442475b2d7c4e83ba7a284fac3ef4c",
+      "a701e337d710e89dec5b15df2a2b8636ba827dced40f792a27b42567db472d30",
+      "f2118a69dac9617d93b37cb9d5e720c24b3aedff803c026a776bf93cc2eb760c",
+      "fba0893b3dc1ed119369dd5a2ad5c54517f58d851a08f68f6a3b169203f3cbb9"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "prereq-first-induction-placement",
+    "reason": "PREREQ-FIRST-ON-START + INDUCTION-PLACEMENT (owner 2026-12-09): a Qualification starting with a PreReq unit not satisfied starts in the PreReq batch (Regular batch a waiting place); a signed induction is never lost to a placement problem (task for staff); copied induction_record / induction_form bodies; no configurable value.",
+    "fingerprints": [
+      "0fb78926dc37a98be82bef0a2a28f08beb1ea14521a7c3a0243b5dcc0f8a9cf2",
+      "1abc23cb37ea4ea9a14aa8aba451d0a5e61e45b0fd979d67e5384bbaae050fa4",
+      "1b51eb03796d2b5cc5e0059afe8d39aafad524ffd397c7bd62c3a750b83ad4d7",
+      "1b81761d4f4458b57837a8038b8984c454cd5dbc6ff6dd2a219c5f640085e1df",
+      "1cccfd1ffb730b9bb1bb7add070fea41e92d22fb9c1c7ccafe6d181f6ebd778a",
+      "2db4ebb9203703e09272b41fa0a183096e546b504eaaa9016a27913f95bf4221",
+      "371a3b5ccbb3f0221739614ad6ea3e29d6543b25c13c832b5f3041077410580d",
+      "3d7c4716c820223d15bb7d431340d104ad740570d99b4373efb2f8f75a2380de",
+      "4ae1019acd2adc4ec88ac24a12a769b25d7b2fbb1f2587b9be661e945165d348",
+      "4e389b23ff7ed05b623746546c250eda12f63ec25a4b12ab46c333d7716d70bb",
+      "5420a43036ebd834cd2e3436a29016bad814f1799f61efda3fb629039e476c32",
+      "82f2c0289f8c51f13a848b6682ba97881253b301643c582c022c9a09c7bba475",
+      "831eee6149722e83c8ab022c1f2cec12cc2ca4c2c26cd6739705cf5cfa46b57e",
+      "8653347288a9c81210308fb8b78c529fdb5da04c1522572a88c9f7a701baf673",
+      "8fb52243d211e6a84ed109316e1843e4aa66f90a209f9e7f45683ac4363eb5aa",
+      "9be96766f6a48580b70a7459b6d5ecf48b398178619381c1780394671deac75c",
+      "a7565bbde93ed5570ba413cbaf5a78a6c07234fddfbb211eb66a91083b31cf5c",
+      "ac5c5a554f5f210682d7b2d065a57309cb6e5e30ed261ee61853b9b4d0e5758f",
+      "b164af24cd5838bc43b685e4ea3192ba42e06b7fded9575869f69838ac51a148",
+      "b5222231c56943a32968a007f9240fb671ee2ca4543ad8427172efeb3d696334",
+      "b682e75676fed670f62e77c770f4c99457af864282fc764fa36deb35f20d2227",
+      "b74508d445fdfdd56742742a6c30ad82d9c7eca27124997877ea1154634f7189",
+      "b8ff64ff1e1ecea40a55c7d5be79aad97bce1866efb848283ace8578ff813219",
+      "be78282e33d48342417644e706e2532e641cc23877ffdab0309f1188b812fae7",
+      "cb62dd3ba0e8d6cdc0fd200d9f54122f8ac142ba24aa8eff097df1cef6f24d4b",
+      "dc310535ba60d9cd4c33024f73bc8d9361e4250d5ff47b643d54ead5538d6d7e",
+      "ecb2ed605f3dc5420aa0f1f9b621ba8df0f573b907ba3629b13a4ea03957fb19",
+      "fae735525dc5ae80ff01b9ce88a860c3ddb3f04a34b8b6b84bd9bba8f76aee4b"
+    ]
   }
 ]

@@ -697,6 +697,43 @@ begin
   begin perform public.intake_enrol_student(gv, sx, null, null); t := 'accepted'; exception when invalid_parameter_value then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'an Admin cannot enrol a student without an application', t = 'refused', t);
   update public.cms_users set rto_manager = true where id = 'zz-ce-admin';
+  -- PREREQ-FIRST-ON-START (20261209010000): a Qualification that starts (Tentative -> In Progress, e.g. at induction) in an intake whose
+  -- default batch is Regular, with its PreReq unit not satisfied, starts in the PreReq batch: the Regular batch is a waiting place (no seat,
+  -- no Regular class) and the Regular unit the scheduler gave on confirmation is released until the PreReq is Competent.
+  declare spf uuid; epf uuid; v_q uuid; v_sort integer; begin
+   -- the intake's default batch (its first by order) is the grouped Regular batch, as on a real CoE intake
+   select sort into v_sort from public.intake_batches where id = rv;
+   update public.intake_batches set sort = -1 where id = rv;
+   spf := pg_temp.mk_student(v_agency, 'ZZ CE PreReq First');
+   insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date)
+    values (spf, iv, cB, 'tentative', 'CoE', '01', base) returning id into epf;
+   -- the scheduler gives the Regular unit on confirmation (as on hosted); placed here only if it did not
+   select a.batch_id into v_q from public.batch_allocations a where a.enrolment_id = epf and a.unit_id = bq and a.allocation_status = 'active';
+   if v_q is null then
+    select id into v_q from public.intake_batch_units where batch_id = rv and unit_id = bq and cycle = 1;
+    perform public.batch_move_student(epf, v_q, 'ZZ scheduler on confirmation', false);
+   end if;
+   perform pg_temp.chk('prereq-first', 'fixture: a Tentative Qualification with the Regular unit given on confirmation and no batch place',
+    exists (select 1 from public.batch_allocations where enrolment_id = epf and batch_id = v_q and allocation_status = 'active')
+    and not exists (select 1 from public.batch_students where enrolment_id = epf and archived_at is null));
+   update public.intake_enrolments set status = 'active' where id = epf;
+   perform pg_temp.chk('prereq-first', 'it starts in the PreReq batch, the Regular batch is a waiting place (its home batch)',
+    exists (select 1 from public.batch_students s where s.enrolment_id = epf and s.batch_id = pv and s.role = 'add_on' and not s.waiting_prereq and s.archived_at is null)
+    and exists (select 1 from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and b.cohort_type = 'regular'
+                 and s.waiting_prereq and s.archived_at is null and b.id = (select home_cohort_id from public.intake_enrolments where id = epf))
+    and not exists (select 1 from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and b.cohort_type = 'regular'
+                     and not s.waiting_prereq and s.archived_at is null),
+    (select string_agg(b.code || ':' || s.role || ':' || s.waiting_prereq::text, ',') from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and s.archived_at is null));
+   perform pg_temp.chk('prereq-first', 'the PreReq unit is placed in the PreReq batch; the Regular unit given on confirmation is released',
+    exists (select 1 from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where a.enrolment_id = epf and a.unit_id = bp and u.batch_id = pv and a.allocation_status = 'active')
+    and (select allocation_status || '|' || allocation_reason from public.batch_allocations where enrolment_id = epf and batch_id = v_q) like 'released|Released: PreReq first%',
+    (select string_agg(unit_id || ':' || allocation_status, ',') from public.batch_allocations where enrolment_id = epf));
+   perform pg_temp.chk('prereq-first', 'while waiting the student is in no Regular class (the waiting place gives no unit batch)',
+    public.enrolment_unit_batch(epf, bq) is distinct from rv and not public.enrolment_in_session(epf, rv, bq) and not public.enrolment_in_session(epf, rv, null)
+    and public.enrolment_unit_batch(epf, bp) = pv, coalesce(public.enrolment_unit_batch(epf, bq)::text, '-') || ' rv ' || rv::text || ' pv ' || pv::text);
+   update public.intake_batches set sort = v_sort where id = rv;
+  exception when others then perform pg_temp.chk('prereq-first', 'scenario ran', false, sqlerrm);
+  end;
   -- STUDENT-STUDY-REASON (20261201270000): the study reason recorded on the student page (AVETMISS code only) is what the enrolment uses
   begin perform public.student_set_study_reason(sx, 'nope'); t := 'accepted'; exception when check_violation then t := 'refused'; end;
   perform pg_temp.chk('intake-enrol', 'the student page refuses a study reason not on the AVETMISS list', t = 'refused', t);

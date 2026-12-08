@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### CARDS-IN-ORDER (owner 2026-12-08): frontend 0d900e5c
+- Application card view: Next (send to the student / sign) waits until every card is complete (sectionIssues, the declaration excepted); the button says "Finish N parts first: <card>" and opens it. Done on a card opens the next card that needs work, in form order; a card with missing answers stays open with them marked.
+- Checks: type-check, lint, build, business rules PASS; e2e NOT RUN; no DB change.
+
 ### BULK-SCAN-HOLD-READ (owner 2026-12-08: "again it starts showing this; don't, the scanning design is coming good"): frontend
 - Bulk Documents step: the screen also holds while the uploaded documents are read ("Reading N documents…" with the same reading cards, the page picture kept); the checklist and the residency question come back once every document is read, or once the reader is slow over one (slowDocs).
 

@@ -905,7 +905,29 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   /* ------------------------------------------------------- answer screens */
 
   // null until the list has loaded; an empty list means no course is open for applications.
-  const courseLabels: string[] | null = staffCourses ? staffCourses.map(staffCourseLabel) : institutionCourses ? institutionCourses.map((course) => `${course.code} - ${course.title}`) : null;
+  // PAUSED-NOT-LISTED (owner, 2026-12-08: "a paused course shouldn't be displayed in the drop-down at all"): the offer is read again each
+  // time the course step opens, and a course paused for the student's calendar (CoE / VoE), or on both, is left out.
+  // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): a course paused for the student's calendar (or both) is not in the wizard's course list, read again when the course step opens; the pauses themselves stay with COURSE-ENROLMENT-PAUSE, no configurable value.
+  const [offerSides, setOfferSides] = useState<Map<string, { available: boolean; coe?: boolean; voe?: boolean }> | null>(null);
+  const onCourseStep = question?.id === "course";
+  useEffect(() => {
+    if (!onCourseStep) return undefined;
+    let live = true;
+    void listInstitutionCourses().then((rows) => {
+      if (!live) return;
+      // rule-policy: technical paused-not-listed 2026-12-08 owner (PAUSED-NOT-LISTED): the sides as portal_course_options reports them; no configurable value.
+      setOfferSides(new Map(rows.map((row) => [row.courseId, { available: row.available !== false, coe: row.enrolment?.coe, voe: row.enrolment?.voe }])));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [onCourseStep]);
+  const listedNow = (courseId: string) => {
+    const side = offerSides?.get(courseId);
+    if (!offerSides) return true;
+    if (!side || !side.available) return false;
+    return !studyLoad || side[studyLoad] !== false;
+  };
+  const courseLabels: string[] | null = staffCourses ? staffCourses.filter((c) => listedNow(c.id)).map(staffCourseLabel)
+    : institutionCourses ? institutionCourses.filter((c) => listedNow(c.courseId)).map((course) => `${course.code} - ${course.title}`) : null;
   // A course saved on the draft that is no longer on offer (or is listed under another label) is not kept silently: the same course is
   // matched by its code, otherwise the choice is cleared so the student picks again (instead of an error on Next).
   useEffect(() => {
@@ -1262,7 +1284,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       values.preferred_batch_id = filled("preferred_batch_id");
     }
     setAnswerErrors(errors);
-    if (Object.values(errors).some(Boolean)) return false;
+    // POINT-TO-MISSING (owner, 2026-12-08: "point to the empty one"): Next goes to the first required answer still empty, marked red.
+    // rule-policy: technical point-to-missing 2026-12-08 owner (POINT-TO-MISSING): Next scrolls to the first empty required answer and says how many are needed; layout only, no configurable value.
+    if (Object.values(errors).some(Boolean)) { const first = Object.keys(errors).find((key) => errors[key]); if (first) focusField(first); return false; }
     setSavingAnswers(true);
     const allowed = await avetmissGate(target.id, values, "next").finally(() => setSavingAnswers(false));
     if (!allowed) return false;
@@ -1428,8 +1452,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         intake: answers.preferred_intake ?? "",
         documents: [...new Set(documents.filter((doc) => !dismissed.has(doc.id)).map((doc) => doc.category))],
       };
+      const neededHere = Object.values(answerErrors).filter(Boolean).length;
       return (
         <>
+          {/* // rule-policy: technical point-to-missing 2026-12-08 owner (POINT-TO-MISSING): Next scrolls to the first empty required answer and says how many are needed; layout only, no configurable value. */}
+          {neededHere ? <div className="mb-3" data-testid="wizard-needed"><WizardNotice tone="error">{neededHere === 1 ? "1 answer needed" : `${neededHere} answers needed`}: it is marked in red below.</WizardNotice></div> : null}
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); void nextFromQuestion(); }}>
             {finishScreen ? (
               <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry}

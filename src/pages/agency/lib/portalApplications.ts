@@ -68,6 +68,8 @@ export interface ApplicationCourseRow {
   /** COURSE-ENROLMENT-PAUSE (portal_course_options): false when both sides are paused; the course is shown but cannot be picked. */
   available?: boolean;
   unavailableReason?: string | null;
+  /** COURSE-ENROLMENT-PAUSE: per calendar side, false while that side is paused. */
+  enrolment?: { coe?: boolean; voe?: boolean };
 }
 
 /** Courses that can be picked now (not fully paused). */

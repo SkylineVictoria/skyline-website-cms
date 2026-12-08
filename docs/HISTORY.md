@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### PAUSED-NOT-LISTED (owner 2026-12-08: "pause shouldn't be displayed in the drop-down at all"): frontend
+- Wizard › Course and start date: the course list is read again each time the step opens (it was read once when the wizard opened, so a course paused afterwards, e.g. BSB80120 VoE at 05:48 UTC, still showed); a course paused on both sides, or on the student's calendar side (CoE / VoE, from residency and visa), is not listed. A saved choice of a course no longer listed is cleared (existing rule).
+
+### POINT-TO-MISSING (owner 2026-12-08: "show the mandatory fields so it won't create clutter" -> chose "point to the empty one"): frontend
+- Wizard question screens: Next with a required answer still empty scrolls to the first one and focuses it (marked red as before), and a short "N answers needed: it is marked in red below" line shows at the top. The screens keep their layout.
+
 ### RELATIONSHIP-LIST (owner 2026-12-08: "make it a drop-down with Other; only when Other is picked the user types"): frontend
 - Emergency contact (application wizard and staff onboarding): Relationship is a list (Father, Mother, Parent, Guardian, Spouse / partner, Brother, Sister, Relative, Friend, Other); Other opens a box to type it. A saved answer not in the list shows as Other with its text. e2e fills updated (NOT RUN, no lab here).
 

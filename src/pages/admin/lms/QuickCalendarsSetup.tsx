@@ -37,6 +37,8 @@ interface Props {
   onPick?: (start: string, cycles: number) => void;
   /** UNIT-SCHEDULE: open one calendar's editor to change its unit dates (the CoE master goes through onDetailed). */
   onOpenCalendar?: (cal: MasterCalendar) => void;
+  /** FIX-CLASHES (owner 2026-12-08): why Finish was refused (rooms / trainers already booked), listed above the weekly timetables. */
+  clashes?: string[];
 }
 
 // CALENDARS-ONE-SCREEN (owner, 2026-12-03: "the calendar wizard takes long: one screen asking the start date and cycles, and on the same page
@@ -130,7 +132,7 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
   </section>;
 }
 
-export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick , later, onOpenCalendar }: Props) {
+export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetailed, backStep, onClose, picked, onPick , later, onOpenCalendar, clashes = [] }: Props) {
   const [start, setStart] = useState(picked?.start ?? "");
   const [cycles, setCycles] = useState(picked?.cycles ?? 10);
   useEffect(() => { onPick?.(start, cycles); }, [start, cycles, onPick]);
@@ -336,6 +338,9 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       </div> : start && !cycleEnd ? <p className="text-xs text-foreground-500">Working out the dates…</p> : null}
       {/* CALENDARS-NO-LOCATIONS (owner 2026-12-08): the theory / practical location pickers are not on this screen (start date and cycles
           only); they stay on the course's Locations tab. */}
+      {clashes.length ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" data-testid="week-clashes">
+        <p className="font-semibold">The batches were not made: these sessions clash with classes already booked. Change their room, trainer or time below, then press Finish again.</p>
+        <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">{clashes.map((c) => <li key={c}>{c}</li>)}</ul></div> : null}
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-foreground-800">3. Weekly timetables</h3>
         <span className="text-xs text-foreground-500">Only the week&rsquo;s hours count (CoE {fmtH(weeklyTarget("coe"))} h, VoE {fmtH(weeklyTarget("voe"))} h at most), not hours a day</span>

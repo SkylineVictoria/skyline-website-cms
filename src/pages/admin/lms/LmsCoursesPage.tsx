@@ -226,6 +226,14 @@ export default function LmsCoursesPage() {
   const saveLater = () => { void releaseLock(); setWizard(null); setTab("overview"); setReloadKey(k => k + 1); };
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "the wizard got finished without the course becoming active"): what the course still needs.
   const [liveReport, setLiveReport] = useState<{ courseId: string; active: boolean; missing: string[]; failed: string[] } | null>(null);
+  // FIX-CLASHES (owner 2026-12-08: "No buttons are doing anything here"): a refused Finish opens the weekly timetables with the clashes listed,
+  // instead of trying again and failing silently.
+  const [clashNote, setClashNote] = useState<{ courseId: string; lines: string[] } | null>(null);
+  const splitClashes = (msgs: string[]) => msgs.flatMap((m) => m.split(/(?<=\.)\s+(?=(?:CoE|VoE|COE|VOE)[^:]{0,30}:)/)).map((x) => x.trim()).filter(Boolean);
+  const fixClashes = (courseId: string, msgs: string[]) => {
+    setClashNote({ courseId, lines: splitClashes(msgs) });
+    void acquireLock(courseId).then((ok) => { if (ok) { setTab("overview"); setWizard({ courseId, step: "quick" }); } }).catch(() => undefined);
+  };
   /** Daily timetable of one kind: an existing intake of that kind opens as before (editing); otherwise the draft screen opens. */
   // OPENING (owner, 2026-12-01: "the CoE regular batch didn't open on one click; the second click opened it"): the batch screen reads the lock,
   // the course and the master calendar first; meanwhile an overlay says so and further clicks wait.
@@ -251,6 +259,7 @@ export default function LmsCoursesPage() {
   };
   const createIntakesOnce = async (courseId: string, prereqWeeks?: { coe?: WeekRow[]; voe?: WeekRow[] }) => {
     const failed: string[] = [];
+    setClashNote(null);
     // WIZARD-TEMP (owner 2026-12-02): the PreReq batch weeks kept in the wizard are saved now, at Finish, before the intakes and batches are made.
     for (const cal of ["coe", "voe"] as const) {
       const w = prereqWeeks?.[cal];
@@ -608,7 +617,7 @@ export default function LmsCoursesPage() {
         if (ob.error) { obError = ob.error; break; }
       }
       setOpening("");
-      if (obError && obError.code !== "55000") { setDetailError(`The intakes and batches could not be created: ${obError.message}`); return; }
+      if (obError && obError.code !== "55000") { fixClashes(courseId, [obError.message]); return; }
       if (!obError) {
         const live = await supabase.rpc("course_go_live", { p_course: courseId });
         const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
@@ -707,7 +716,7 @@ export default function LmsCoursesPage() {
     {/* // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box shows the public course page, a link and Pause enrolments; no configurable value. */}
     <Modal open={!!liveReport} title={liveReport?.active ? "Your course is live on the website" : "The course is not live yet"} width={liveReport?.active ? "max-w-2xl" : "max-w-lg"} onClose={() => setLiveReport(null)}
       footer={<div className="flex flex-wrap justify-end gap-2">
-        {liveReport && !liveReport.active ? <Button variant="outline" onClick={() => { setLiveReport(null); setAutoSetup(true); setReloadKey(k => k + 1); }}>Continue setup</Button> : null}
+        {liveReport && !liveReport.active ? <Button variant="outline" onClick={() => { const r = liveReport; setLiveReport(null); setReloadKey(k => k + 1); if (r.failed.length) fixClashes(r.courseId, r.failed); else setAutoSetup(true); }}>Continue setup</Button> : null}
         {liveReport?.active ? <Button variant="outline" icon="ri-pause-circle-line" onClick={() => {
           setLiveReport(null);
           // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box wording and its Pause link; no configurable value.
@@ -794,7 +803,7 @@ export default function LmsCoursesPage() {
         onBack={() => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); }}
         onFinish={() => setFinishAsk(wizard.courseId)} /> : null}
     {wizard?.step === "quick" && canEdit && selected?.id === wizard.courseId
-      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup" later={saveLater} picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
+      ? <QuickCalendarsSetup course={selected} stepLabel="Course setup" clashes={clashNote?.courseId === wizard.courseId ? clashNote.lines : []} later={saveLater} picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
         onDetailed={(start, cycles) => { setTab("master"); setWizard({ courseId: wizard.courseId, step: "master", startDate: start || undefined, cycles }); }}
         // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.

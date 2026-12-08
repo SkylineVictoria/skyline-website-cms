@@ -1074,7 +1074,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   /** Checks the screen's answers and saves them to the draft; false when something is missing or the save failed. */
   /** Scrolls to and focuses a field by its form key. */
   const focusField = (key: string) => window.requestAnimationFrame(() => {
-    const el = (document.getElementById(`wizard-${key}`) ?? document.querySelector(`[name="${key}"]`)) as HTMLElement | null;
+    // ADDRESS-SEARCH-ONLY: any address answer points to the address search (or its Change button).
+    const el = (document.getElementById(`wizard-${key}`) ?? document.querySelector(`[name="${key}"]`)
+      ?? (key.startsWith("au_") ? document.getElementById("wizard-address-street") : null)) as HTMLElement | null;
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
     el?.focus({ preventScroll: true });
   });

@@ -58,8 +58,10 @@ type Status = "idle" | "searching" | "empty" | "unavailable";
  * previous results stay, dimmed, while new ones load. ↑ / ↓ move, Enter picks, Escape closes.
  */
 // rule-policy: technical street-search 2026-12-08 owner (STREET-SEARCH): the Street address box is the address search; layout only, no configurable value.
-export default function AddressAutocomplete({ disabled, onPick, onUnavailable, onManual, search = lookup, inputId = "address-search", label = "Search address", value, onType, name, error, testId, maxLength }: {
+export default function AddressAutocomplete({ disabled, onPick, onUnavailable, onManual, search = lookup, inputId = "address-search", label = "Search address", value, onType, name, error, testId, maxLength, required }: {
   disabled?: boolean;
+  /** ADDRESS-SEARCH-ONLY: the search is the required answer itself (a plain label with *). */
+  required?: boolean;
   /** STREET-SEARCH (owner, 2026-12-08: "combine Search and Street address so the user searches directly in the street address"): with
    *  onType the box IS the street field: what is typed is saved as the street and searched; a picked result fills every field. */
   value?: string; onType?: (text: string) => void; name?: string; error?: string; testId?: string; maxLength?: number;
@@ -165,7 +167,8 @@ export default function AddressAutocomplete({ disabled, onPick, onUnavailable, o
 
   return (
     <div ref={boxRef} className="relative md:col-span-2">
-      {street ? <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-foreground-800">{label} <span className="text-primary-600">*</span></label>
+      {/* // rule-policy: technical address-search-only 2026-12-08 owner (ADDRESS-SEARCH-ONLY): the address is picked from the search; display only, no configurable value. */}
+      {street || required ? <label htmlFor={inputId} className="mb-1.5 block text-sm font-medium text-foreground-800">{label} <span className="text-primary-600">*</span></label>
         : <label htmlFor={inputId} className="mb-1 flex items-center gap-1.5 text-xs font-medium uppercase tracking-wide text-foreground-500">
         {label}
       </label>}

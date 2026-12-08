@@ -142,8 +142,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
 
       {question.id === "address" ? (
         <div className="space-y-4">
-          {/* STREET-SEARCH (owner, 2026-12-08): the Street address box is the search. */}
-          <AddressFields onPick={onAddress} idPrefix="wizard-address-" value={{ street: v("au_street"), line2: v("au_line2"), suburb: v("au_suburb"), state: v("au_state"), postcode: v("au_zip"), country: v("au_country") || "Australia" }}
+          {/* ADDRESS-SEARCH-ONLY (owner, 2026-12-08): only the search; the picked address shows as one line with Change. */}
+          <AddressFields onPick={onAddress} searchOnly idPrefix="wizard-address-" value={{ street: v("au_street"), line2: v("au_line2"), suburb: v("au_suburb"), state: v("au_state"), postcode: v("au_zip"), country: v("au_country") || "Australia" }}
             errors={{ street: errors.au_street, line2: errors.au_line2, suburb: errors.au_suburb, state: errors.au_state, postcode: errors.au_zip, country: errors.au_country }}
             onChange={(field, value) => onChange({ street: "au_street", line2: "au_line2", suburb: "au_suburb", state: "au_state", postcode: "au_zip", country: "au_country" }[field], value)} />
         </div>

@@ -113,7 +113,8 @@ export interface WizardQuestion {
 
 export const WIZARD_QUESTIONS: WizardQuestion[] = [
   { id: "personal", title: "Personal details", short: "Personal", subtitle: "Check what the passport filled in and add the rest.", icon: "ri-user-line" },
-  { id: "address", title: "Address in Australia", short: "Address", subtitle: "Required. Search the student's Australian address, or type it.", icon: "ri-map-pin-line" },
+  // rule-policy: technical address-search-only 2026-12-08 owner (ADDRESS-SEARCH-ONLY): the address is picked from the search; display only, no configurable value.
+  { id: "address", title: "Address in Australia", short: "Address", subtitle: "Required. Search the student's Australian address and pick it from the list.", icon: "ri-map-pin-line" },
   { id: "language", title: "Language spoken at home", short: "Language", subtitle: "Does the student speak a language other than English at home?", icon: "ri-chat-3-line" },
   { id: "identifier", title: "About the student", short: "About", subtitle: "Required for government reporting (AVETMISS). Check each answer.", icon: "ri-survey-line" },
   { id: "usi", title: "Unique Student Identifier (USI)", short: "USI", subtitle: "Required. The student's 10-character USI from usi.gov.au.", icon: "ri-fingerprint-line" },

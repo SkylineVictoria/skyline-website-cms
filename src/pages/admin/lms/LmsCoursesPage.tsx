@@ -597,10 +597,13 @@ export default function LmsCoursesPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the course and its setup step are known
   }, [autoSetup, setupStep, voeSaved, selected?.id]);
+  // rule-policy: technical overview-until-hours 2026-12-08 owner (OVERVIEW-UNTIL-HOURS): until the units and hours are set, the course shows only its Overview; no configurable value.
+  const setupBeforeHours = setupStep === "units" || setupStep === "hours" || (wizard?.courseId === selectedId && (wizard?.step === "units" || wizard?.step === "hours"));
   const facts: [string, string][] = selected ? [
     ["Duration", detailLoading ? "…" : slitDuration || "—"], ["Delivery", selected.mode || "—"],
     ["Units", detail ? String(units.length) : "…"],
-    ["Your RTO hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"],
+    // rule-policy: technical overview-until-hours 2026-12-08 owner (OVERVIEW-UNTIL-HOURS): only the Overview tab and no RTO hours until the units and hours are set; no configurable value.
+    ...(setupBeforeHours ? [] : [["Your RTO hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"] as [string, string]]),
   ] : [];
   /** The wizard is unfinished until both master calendars are saved and the weekly classes are booked. */
   const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone));
@@ -609,9 +612,12 @@ export default function LmsCoursesPage() {
   // Owner 2026-11-28: the course view shows the course and its units only (no intakes, master or weekly calendars: those are their own
   // LMS screens, Intakes, Master calendar and Weekly calendar).
   // COURSE-TRAINERS (owner, 2026-12-08): the course's trainers, with how many still need a review.
-  const tabs = [{ id: "overview", label: "Overview" }, { id: "units", label: "Units" },
+  // OVERVIEW-UNTIL-HOURS (owner 2026-12-08): while the setup is on Units or Hours only the Overview tab is offered (no units table or hours behind the popup).
+  const allTabs = [{ id: "overview", label: "Overview" }, { id: "units", label: "Units" },
     { id: "trainers", label: selectedId && review[selectedId]?.suggested ? `Trainers (${review[selectedId].suggested} to review)` : "Trainers" },
     { id: "locations", label: selectedId && locReview[selectedId]?.suggested ? `Locations (${locReview[selectedId].suggested} to review)` : "Locations" }] as const;
+  // rule-policy: technical overview-until-hours 2026-12-08 owner (OVERVIEW-UNTIL-HOURS): only the Overview tab and no RTO hours until the units and hours are set; no configurable value.
+  const tabs = setupBeforeHours ? allTabs.filter(t => t.id === "overview") : allTabs;
   const shownTab = tabs.some(t => t.id === tab) ? tab : "overview";
   const menuItem = "flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-background-100 disabled:opacity-50";
 

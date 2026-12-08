@@ -206,6 +206,9 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   }, [start, rows, cycles, badCycles, isBreakDay]);
 
   const shownCals = WEEK_CALS.filter((c) => !c.pre || !!prereq?.length);
+  // WEEKLY-IS-BATCH-WEEK (owner 2026-12-08): the weekly timetables are the batch weeks, so this step finishes the setup.
+  const changed = weeksDirty;
+  const finishLabel = changed ? "Save and finish: create the batches" : "Finish: create the batches";
   const weekBlock = shownCals.some((c) => weekCheck(c.cal, weeks[c.cal] ?? []).block);
   const weekNotes = shownCals.filter((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return !(weeks[c.cal] ?? []).length || !k.ok || k.missing > 0; })
     .map((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return `${c.name.replace("Weekly ", "").replace(" timetable", "")} ${!(weeks[c.cal] ?? []).length ? "not set" : !k.ok ? "hours off" : "needs rooms / trainers"}`; });
@@ -283,7 +286,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {/* REVIEW-CALENDARS (owner, 2026-12-01: "after the AI screen I can't open the master calendars; allow each screen going back"). */}
       <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button>
       {weekNotes.length && !result ? <span className="text-xs text-amber-800">{weekNotes.join(" · ")}</span> : null}
-      {result ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => void next()}>{weeksDirty ? "Save and next: CoE batch" : "Next: CoE batch"}</Button>
+      {result ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => void next()}>{finishLabel}</Button>
         : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles || weekBlock} onClick={() => void create()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
     </div>
   </div>;

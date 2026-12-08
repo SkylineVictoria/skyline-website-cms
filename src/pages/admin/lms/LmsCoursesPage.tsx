@@ -5,6 +5,7 @@ import { todayIso as softToday } from "@/pages/admin/lib/rto";
 import QuickCalendarsSetup from "@/pages/admin/lms/QuickCalendarsSetup";
 import PrereqCalendarEditor from "@/pages/admin/lms/PrereqCalendarEditor";
 import type { WeekRow } from "@/pages/admin/lib/weekClasses";
+import { masterWeekCall, sessionsOf } from "@/pages/admin/lib/masterWeek";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
 import { useImportAllowed } from "@/lib/axcelerateImport";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -275,8 +276,47 @@ export default function LmsCoursesPage() {
     setWizard(null); setReloadKey(k => k + 1);
     // LAND-ON-INTAKES (owner 2026-12-01: "after finishing the wizard land on the intake page, not on batch"): Cohort / Intake opens with
     // the course's intakes folded and says whether the course is live or what is still missing.
-    const code = courses.find(c => c.id === courseId)?.code ?? "";
-    navigate("/admin/lms/cohorts", { state: { goLive: { courseId, code, active: !!report?.active, missing: [...failed.map(f => `Creating the intake failed: ${f}`), ...(live.error ? [live.error.message] : report?.missing ?? [])] } } });
+    // STAY-ON-COURSE (owner 2026-12-08: "don't move the user to cohort, let him stay at course only"): the course stays open here and says
+    // whether it is live or what is still missing (replaces LAND-ON-INTAKES' move to Cohort / Intake).
+    // rule-policy: technical stay-on-course 2026-12-08 owner (STAY-ON-COURSE): where the wizard ends; no configurable value.
+    setTab("overview"); void load(courseId);
+    setLiveReport({ courseId, active: !!report?.active, failed, missing: live.error ? [live.error.message] : report?.missing ?? [] });
+  };
+  /** WEEKLY-IS-BATCH-WEEK (owner 2026-12-08: "it's already there so no need to ask the admin to enter it one more time; we have the weekly
+   *  calendar, that's the same"): after the calendars step the Regular and PreReq batches take the course's weekly timetables as they are,
+   *  and Finish runs at once; the CoE / VoE Regular Batch screens are not asked again. A side that already has an open intake keeps it. */
+  // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
+  const finishFromWeekly = async (courseId: string) => {
+    if (opening || finishing) return;
+    setOpening("Reading the weekly timetables…");
+    try {
+      if (!await acquireLock(courseId)) { setOpening(""); return; }
+      const cals = ["coe", "voe", "coe_prereq", "voe_prereq"] as const;
+      const [course, loads, master, ...sets] = await Promise.all([rto<CourseDetail>("course_get", { courseId }),
+        loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>)),
+        supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } }),
+        ...cals.map((c) => masterWeekCall("get", { courseId, calendar: c }).catch(() => null))]);
+      const startDate = (master.data as { startDate?: string | null } | null)?.startDate ?? "";
+      if (!startDate) { setOpening(""); void openClasses(courseId, "coe"); return; }
+      const rows = (k: number): WeekRow[] => {
+        const w = sets[k]?.week;
+        return w ? sessionsOf(w).filter((x) => x.start && x.end && x.end > x.start).map((x) => ({ ...x })) : [];
+      };
+      const draft = (k: number): DraftWeek | undefined => {
+        const r = rows(k);
+        return r.length ? { sessions: r.map((x) => ({ weekday: x.weekday, startTime: x.start, endTime: x.end, type: x.type, roomId: x.roomId, trainerId: x.trainerId })), capacity: "", trainerIds: [...new Set(r.map((x) => x.trainerId).filter(Boolean))] } : undefined;
+      };
+      // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
+      const has = (l: StudyLoad) => course.intakes.some(i => i.status !== "closed" && (loads[i.id] ?? "coe") === l);
+      const pre = prereqOf[courseId] !== false;
+      // rule-policy: technical weekly-is-batch-week 2026-12-08 owner (WEEKLY-IS-BATCH-WEEK): the batch weeks come from the weekly timetables; no configurable value.
+      const weeks = { coe: has("coe") ? undefined : draft(0), voe: has("voe") ? undefined : draft(1), prereqCoe: pre && rows(2).length ? rows(2) : undefined, prereqVoe: pre && rows(3).length ? rows(3) : undefined };
+      setOpening("");
+      await finishWizard(courseId, startDate, weeks);
+    } catch (e) {
+      setOpening(""); await releaseLock(); setWizard(null); setTab("overview"); void load(courseId); setReloadKey(k => k + 1);
+      setLiveReport({ courseId, active: false, failed: [], missing: [e instanceof Error ? e.message : "The intakes were not created."] });
+    }
   };
   /** NO-DOUBLE-BOOKING (owner, 2026-12-02: "don't allow anything to be duplicated; if something is used, check it before allowing it"): before
    *  Finish books anything, every week of the setup is checked again against what is booked now (a week saved earlier may have gone stale)
@@ -735,7 +775,7 @@ export default function LmsCoursesPage() {
         // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
         backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
         // BATCHES-AFTER-CALENDARS (owner, 2026-12-01: "once the calendars are created we must select the batches; no need to create the calendars again").
-        onDone={() => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "coe"); }} /> : null}
+        onDone={() => { setReloadKey(k => k + 1); void finishFromWeekly(wizard.courseId); }} /> : null}
     {wizard?.step === "master" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       ? <StartDateBreaksEditor course={selected} stepLabel="Course setup" later={saveLater} initialStart={wizard.startDate ?? (quickPick[wizard.courseId]?.start || undefined)} initialCycles={wizard.cycles ?? quickPick[wizard.courseId]?.cycles}
         onStudyLoad={load => setWizardLoad({ courseId: selected.id, load })} registeredWeeks={registeredWeeks(selected.duration)}

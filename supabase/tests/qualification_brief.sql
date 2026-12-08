@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(92);
+select plan(111);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -309,5 +309,80 @@ select set_config('rto.auto_place', 'on', true);
 select throws_ok(format($$update public.intake_enrolments set status = 'active' where id = %L$$, pg_temp.v('q4')), '23514', null,
   'NO-REOPEN a placement never reactivates a Cancelled Qualification');
 select set_config('rto.auto_place', 'off', true);
+
+-- INDUCTION-ONLINE (owner 2026-12-08, 20261208160000): the student completes the induction from their portal. Only the application's
+-- own student signs; signing records the induction (by the student, today), starts the Qualification and makes the application Active;
+-- a media consent the student does not choose stays No; the signed copy is stored on the Qualification and never changes.
+select pg_temp.as_postgres();
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('a8000000-0000-0000-0000-000000000016', 'qb.student6@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.enrollment_students(id, agency_id, full_name, email, residency_status, sex_code, birth_country_code, home_language_code, indigenous_status_code,
+  school_level_code, school_level_year, at_school_flag, labour_force_code, disability_flag, prior_education_flag, student_number, details) values
+ ('e8000000-0000-0000-0000-000000000016', 'c8000000-0000-0000-0000-000000000001', 'Zz Anna Six', 'qb.student6@example.test', 'international', 'F', '7103', '1201', '4',
+  '12', '2017', 'N', '01', 'N', 'N', 'ZZQB0006',
+  '{"first_name": "Zz", "middle_name": "Anna", "last_name": "Six", "dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC", "issuing_country": "India", "citizenship": "India", "ec_name": "Zz Parent", "ec_phone": "0412345678", "ec_relationship": "Parent"}');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('d8000000-0000-0000-0000-000000000016', 'a8000000-0000-0000-0000-000000000016', 'Zz Anna Six', 'qb.student6@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('d8000000-0000-0000-0000-000000000016', 'c8000000-0000-0000-0000-000000000001', 'student', 'e8000000-0000-0000-0000-000000000016');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values
+ ('b8000000-0000-0000-0000-000000000006', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000016', 'Zz Anna Six', 'qb.student6@example.test', 'coe_issued', '{"values":{"study_reason":"12"}}', 'ZZ-QB-6');
+insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
+ ('b8000000-0000-0000-0000-000000000006', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000002');
+insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000006', 'coe', 'coe6.pdf', 8, repeat('6', 64), '\x255044462d312e34'::bytea, now(), 'E6666666', current_date);
+set local session_replication_role = origin;
+insert into public.application_usi(application_id, usi, status, environment) values ('b8000000-0000-0000-0000-000000000006', 'ABCDE12345', 'valid', 'test') on conflict (application_id) do nothing;
+update public.enrollment_applications set status = 'awaiting_induction' where id = 'b8000000-0000-0000-0000-000000000006';
+select pg_temp.put('q6', (select id::text from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000006' and archived_at is null limit 1));
+select is((select status from public.intake_enrolments where id = pg_temp.v('q6')), 'tentative', 'ONLINE fixture: Awaiting induction, the Qualification is Tentative');
+create function pg_temp.sign(p_media jsonb, p_oshc jsonb) returns text language sql as $$
+  select format($s$select public.induction_submit('b8000000-0000-0000-0000-000000000006', (select max(version) from public.induction_templates), public.course_intake_today(), %L::jsonb,
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n', 'UTF8'), 'base64')))$s$,
+    jsonb_build_object('topicsConfirmed', true, 'cctvAcknowledged', true) || coalesce(p_media, '{}'::jsonb) || coalesce(p_oshc, '{}'::jsonb));
+$$;
+-- non-students cannot sign
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}')) like 'refused: Only the student can sign%', 'ONLINE staff cannot sign the student''s induction');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000011');
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}')) like 'refused: Only the student can sign%', 'ONLINE another student cannot sign it');
+select ok(pg_temp.probe($$select public.induction_form('b8000000-0000-0000-0000-000000000006')$$) like 'refused:%', 'ONLINE another student cannot open it');
+-- the student
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000016');
+select is((select (f->>'canSign') || '|' || (f->>'domestic') || '|' || (f->>'initials') || '|' || (f->'details'->>'studentId') from (select public.induction_form('b8000000-0000-0000-0000-000000000006') f) x),
+  'true|false|ZAS|ZZQB0006', 'ONLINE the student opens it: can sign, international, initials from the name, details from the record');
+select ok(public.induction_mine() @> '[{"applicationId": "b8000000-0000-0000-0000-000000000006", "todo": true}]'::jsonb, 'ONLINE the portal home lists "Complete your induction"');
+select ok(pg_temp.probe(pg_temp.sign(null, null)) like 'refused: Enter your health insurance (OSHC) provider%', 'ONLINE an international student gives their OSHC');
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2000-01-01"}}')) like 'refused: Your OSHC has expired%', 'ONLINE an expired OSHC is refused');
+select ok(pg_temp.probe(replace(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}'), '"cctvAcknowledged": true', '"cctvAcknowledged": false')) like 'refused: Acknowledge the CCTV notice%',
+  'ONLINE the CCTV acknowledgement is required');
+select is(public.induction_submit('b8000000-0000-0000-0000-000000000006', (select max(version) from public.induction_templates), public.course_intake_today(),
+    '{"topicsConfirmed": true, "cctvAcknowledged": true, "oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}'::jsonb,
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'UTF8'), 'base64')))->>'status',
+  'active', 'ONLINE the student signs: the application is Active');
+select pg_temp.as_postgres();
+select is((select e.status || '|' || (select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active')::text
+           from public.intake_enrolments e where e.id = pg_temp.v('q6')), 'active|' || public.course_intake_today()::text,
+  'ONLINE the Qualification is In Progress from the induction date (later than its start date)');
+select is((select (i.inducted_on = public.course_intake_today())::text || '|' || (i.recorded_by = 'a8000000-0000-0000-0000-000000000016')::text || '|' || i.recorded_by_name
+           from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000006'), 'true|true|Zz Anna Six', 'ONLINE the induction is recorded: today, by the student');
+select is((select media_publications::text || '|' || media_events::text || '|' || initials || '|' || jsonb_array_length(topics)::text || '|' || (oshc_provider = 'Bupa')::text
+           from public.application_induction_submissions where application_id = 'b8000000-0000-0000-0000-000000000006'),
+  'false|false|ZAS|' || (select jsonb_array_length(content->'topics') from public.induction_templates order by version desc limit 1)::text || '|true',
+  'ONLINE media consent stays No unless chosen; every topic recorded with the initials; OSHC stored');
+select is((select count(*)::int from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q6') and kind = 'induction' and content is not null and student_visible),
+  1, 'ONLINE the signed form is stored on the Qualification');
+select ok(pg_temp.probe(format($$update public.intake_enrolment_documents set content = '\x25504446'::bytea where enrolment_id = '%s' and kind = 'induction'$$, pg_temp.v('q6'))) like 'refused: A stored induction form never changes%',
+  'ONLINE the stored copy never changes');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000016');
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}')) like 'refused:%', 'ONLINE it is signed once');
+-- staff: office use (a new revision), a withdrawal only of a consent given
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(public.induction_office_use_save('b8000000-0000-0000-0000-000000000006', 'QB Admin', public.course_intake_today(), null, null,
+  jsonb_build_object('name', 'r2.pdf', 'content', encode(convert_to(E'%PDF-1.4\n%revision 2\n%%EOF\n', 'UTF8'), 'base64')))->>'revision', '2', 'OFFICE USE saved as revision 2');
+select is((select count(*)::int from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q6') and kind = 'induction'), 2, 'OFFICE USE a new stored copy; the signed one kept');
+select ok(pg_temp.probe($$select public.induction_media_consent_withdraw('b8000000-0000-0000-0000-000000000006', 'events', public.course_intake_today(), 'letter')$$) like 'refused: The student does not consent%',
+  'MEDIA nothing to withdraw when the student did not consent');
 select * from finish();
 rollback;

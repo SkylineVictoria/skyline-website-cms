@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toMin, WEEK_DAYS, type WeekAvailability, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
+const ROOM_KEY = "roomId" as const;
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 // rule-policy: technical session-auto-fit 2026-12-03 owner (SESSION-AUTO-FIT): a new session's length when it has none; the admin changes it. No configurable value.
 const DEFAULT_MINUTES = 240;
@@ -107,6 +108,35 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fitted once per opening / availability window
   }, [autoFit, disabled, av.loaded, av.rooms, av.staff, week.length, fitKey]);
 
+  // COURSE-PICKS-FIRST (owner 2026-12-08: "we already selected trainers and locations, why are all still open"): a session with its times
+  // but no room or trainer gets the course's own (Course setup step 4: main first, of the class's kind) when they are free then; nothing
+  // chosen is changed, and when none of the course's own is free the field stays to pick. The other sessions of the week are respected.
+  // rule-policy: technical course-picks-first 2026-12-08 owner (COURSE-PICKS-FIRST): the course's own room and trainer filled in when free; no configurable value.
+  const picksKey = `${av.loaded}|${courseLocs ? "l" : ""}|${courseTrainers.length}|${week.map((w) => `${w.weekday}${w.start}${w.end}${w.type}${w.roomId}${w.trainerId}`).join(",")}`;
+  useEffect(() => {
+    if (autoFit || disabled || readOnly || !av.loaded || !week.length) return;
+    const next = week.map((r) => ({ ...r }));
+    let changed = false;
+    const clash = (k: number, key: "roomId" | "trainerId", id: string, s: number, e: number) =>
+      next.some((o, j) => j !== k && o[key] === id && o.weekday === next[k].weekday && o.start && o.end && toMin(o.start) < e && toMin(o.end) > s);
+    next.forEach((r, k) => {
+      if (!r.start || !r.end || r.end <= r.start) return;
+      const s = toMin(r.start), e = toMin(r.end);
+      if (!r.roomId && courseLocs) {
+        const mine = orderRooms(av.rooms.filter((x) => av.roomFree(x.id, k, r.weekday, s, e)), courseLocs, kindOfClass(r.type)).mine;
+        const pick = mine.find((x) => !clash(k, ROOM_KEY, x.id, s, e));
+        if (pick) { r.roomId = pick.id; changed = true; }
+      }
+      if (!r.trainerId && courseTrainers.length) {
+        const len = (e - s) / 60;
+        const free = splitTrainers(av.staff.filter((x) => av.trainerFree(x.id, k, r.weekday, s, e)), courseTrainers, { hours: trainerHours, classHours: len }).free;
+        const pick = free.find((x) => !clash(k, "trainerId", x.id, s, e));
+        if (pick) { r.trainerId = pick.id; changed = true; }
+      }
+    });
+    if (changed) onChange(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the week, Bookings or the course's lists change
+  }, [picksKey]);
   const cell = "rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm";
   const notice = adjusted ? <p className="rounded-md border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-900" role="status"><i className="ri-magic-line mr-1" aria-hidden="true" />{adjusted} session{adjusted === 1 ? " was" : "s were"} moved to a free time, room or trainer. Check them, then save.</p> : null;
   if (hideDay) return <div className="overflow-x-auto rounded-lg border border-background-200 bg-background-50">

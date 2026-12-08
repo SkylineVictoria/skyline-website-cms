@@ -710,14 +710,12 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                 calendar the admin moves units and changes start / end dates (the units after it follow, as on the master). */}
             {detailView === "calendar" && c.type === "regular" ? <section className="space-y-2" aria-label="Unit calendar" data-testid="batch-unit-calendar">
               {/* // rule-policy: technical batch-calendar-choice 2026-12-06 owner (BATCH-OWN-CALENDAR): follow the master or keep its own calendar; the server checks it. No configurable value. */}
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 p-2 text-sm" role="radiogroup" aria-label="Calendar">
-                {/* REGULAR-MASTER-CALENDAR-ONLY (owner, 2026-12-07: "for Regular disable custom calendar, only follow the master calendar always"):
-                    Custom calendar is greyed out for now; a batch that already has one can still go back to the master. */}
-                {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
-                {([[false, `Follow the master ${cal === "coe" ? "CoE" : "VoE"} calendar`], [true, "Custom calendar for this batch"]] as const).map(([own, label]) =>
-                  <label key={String(own)} title={own ? "Off for now: every Regular batch follows the master calendar" : undefined} className={`flex items-center gap-1.5 rounded-md px-2 py-1 ${!!ownCal[c.id] === own ? "bg-white font-semibold text-primary-800 shadow-sm" : "text-foreground-700"} ${own ? "cursor-not-allowed opacity-50" : canManage ? "cursor-pointer" : ""}`}>
-                    <input type="radio" name={`cal-${c.id}`} checked={!!ownCal[c.id] === own} disabled={!canManage || calBusy || own}
-                      onChange={() => void chooseOwn(c, own)} />{label}</label>)}
+              {/* REGULAR-FOLLOWS-MASTER (owner, 2026-12-08: "a Regular batch always follows the master; when the master dates change the batch follows;
+                  no custom schedule option for now"): no calendar choice; a batch that still has its own calendar can only go back to the master. */}
+              {/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-background-50 p-2 text-sm" data-testid="batch-follows-master">
+                {ownCal[c.id] ? <>Its own calendar (not the master).{canManage ? <button type="button" disabled={calBusy} className="font-semibold text-primary-700 hover:underline disabled:opacity-50" onClick={() => void chooseOwn(c, false)}>Follow the master again</button> : null}</>
+                  : <span>Follows the master {cal === "coe" ? "CoE" : "VoE"} calendar: its unit dates move when the master calendar is saved.</span>}
               </div>
               <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
             </section>
@@ -1103,15 +1101,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                 <span><b>{label}</b><span className="block text-xs text-foreground-600">{ok ? help : why}</span></span>
               </label>)}
           </fieldset>
-          {nb.type === "regular" ? <fieldset className="space-y-1.5" data-testid="new-batch-calendar"><legend className="mb-1 text-sm font-semibold text-foreground-900">Calendar</legend>
-            {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-CALENDAR-CHOICE): follow the master or keep its own calendar; the server checks it. No configurable value. */}
-            {([[false, `Follow the master ${newBatch.cal === "coe" ? "CoE" : "VoE"} calendar`, "Its unit dates move when the master calendar is saved."],
-              [true, "Its own calendar", newBatch.regularId ? "Starts as a copy of the first batch's dates: set its start date and each unit's weeks below, as on the master calendar." : "Starts as a copy of the master's dates: change them on the batch once it is made."]] as const).map(([v, label, help]) =>
-              <label key={String(v)} title={v ? "Off for now: a new batch keeps the master unit calendar; change its weekly timetable below" : undefined} className={`flex items-start gap-2 rounded-lg border p-2 text-sm ${v ? "cursor-not-allowed opacity-50" : "cursor-pointer"} ${!!nb.own === v ? "border-primary-400 bg-primary-50" : "border-background-200"}`}>
-                {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a new batch keeps the master unit calendar; its own calendar is off for now; no configurable value. */}
-                <input type="radio" name="batch-calendar" className="mt-1" disabled={nb.busy || v} checked={!!nb.own === v} onChange={() => { setNb((s) => ({ ...s, own: v })); setDraft([]); }} />
-                <span><b>{label}</b><span className="block text-xs text-foreground-600">{help}</span></span></label>)}
-          </fieldset> : null}
+          {/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}
+          {nb.type === "regular" ? <p className="text-xs text-foreground-600" data-testid="new-batch-calendar">Follows the master {newBatch.cal === "coe" ? "CoE" : "VoE"} calendar: its unit dates move when the master calendar is saved.</p> : null}
           {/* // rule-policy: technical batch-calendar-choice 2026-12-03 owner (BATCH-OWN-CALENDAR-EDITOR): the new batch's own unit dates, saved when it is made; the server checks them. No configurable value. */}
           {/* MASTER-READ-ONLY (owner, 2026-12-03: "Regular batch: display the master calendar read only"): following the master shows its dates, not editable. */}
           {nb.type === "regular" && newBatch.regularId ? <div data-testid={nb.own ? "new-batch-own-calendar" : "new-batch-master-calendar"}>
@@ -1641,12 +1632,11 @@ function CohortDetail({ cohort, canManage, inIntake = false, ownCalendar = false
         <p className="text-sm text-foreground-600">{cohort.courseCode} · {TYPES.find((t) => t.id === cohort.type)?.label} · {cohort.calendar ? `${cohort.calendar.toUpperCase()} master calendar` : "no master calendar"}</p></div>
       <div className="grid gap-2 sm:grid-cols-3">
         <div className="rounded-lg bg-background-100 p-3"><p className="flex items-center justify-between text-xs text-foreground-500">Dates
-          {canManage && cohort.type === "regular" && !masterOnly && !cohort.members && !move ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setMove({ start: cohort.start?.slice(0, 10) ?? "", reason: "", clash: false })}>Change start</button> : null}</p>
+{/* // rule-policy: technical regular-follows-master 2026-12-08 owner (REGULAR-FOLLOWS-MASTER): a Regular batch always follows the master calendar; no custom schedule; no configurable value. */}</p>
           <p className="text-sm font-semibold">{fmt(cohort.start)} – {fmt(cohort.end)}</p>
           {masterOnly ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Follows the master {cohort.calendar?.toUpperCase() ?? ""} calendar.
             {/* // rule-policy: technical regular-master-calendar-only 2026-12-07 owner (REGULAR-MASTER-CALENDAR-ONLY): a Regular batch follows the master calendar; its own calendar is off for now; no configurable value. */}
-            {canManage ? <> <button type="button" disabled title="Off for now: every Regular batch follows the master calendar" className="cursor-not-allowed font-semibold text-foreground-400"
-              onClick={() => { if (window.confirm("Give this batch its own calendar? Its unit dates stay as they are now and no longer move when the master calendar is saved; you change them on this batch.")) void chooseCalendar(true); }}>Use its own calendar</button></> : null}</p> : null}
+</p> : null}
           {ownRegular ? <p className="mt-1 text-[11px] text-foreground-500" data-testid="batch-calendar">Its own calendar (not the master).
             {canManage ? <> <button type="button" disabled={busy} className="font-semibold text-primary-700 hover:underline"
               onClick={() => { if (window.confirm(`Follow the master ${cohort.calendar?.toUpperCase() ?? ""} calendar again? Units that have not started take the master's dates and their classes are laid out again; started units keep their dates.`)) void chooseCalendar(false); }}>Follow the master again</button></> : null}</p> : null}</div>

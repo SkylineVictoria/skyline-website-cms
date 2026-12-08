@@ -6,6 +6,29 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### REGULAR-FOLLOWS-MASTER (owner 2026-12-08: "a Regular batch always follows the master; when the master dates change the batch follows; don't allow a custom schedule for now"): frontend
+- Intakes › Regular batch: the greyed-out custom calendar choices are gone (batch calendar view, Add batch popup, batch details); a Regular batch shows "Follows the master CoE / VoE calendar: its unit dates move when the master calendar is saved". Its Change start is gone too. A batch that still had its own calendar (none on hosted, checked 2026-12-08) can only Follow the master again. The weekly class times (rooms, trainers) stay editable. With BATCHES-ROLL-WITH-MASTER the batch also gains the master's new cycles on every save.
+- Not done: a database refusal of own calendars (batch_calendar_choose / batch_calendar_save still accept it from an RPC); needs a migration with the lab.
+
+### HIDE-CMS-NEW-APPLICATION (owner 2026-12-08: "hide it"): frontend
+- CMS › Applications (All applications): the "+ New Application" button is hidden; Bulk verify USIs and Import from aXcelerate stay. The agency portal keeps its button.
+
+### BATCHES-ROLL-WITH-MASTER (owner 2026-12-08: "it is a rolling calendar: if the start date moves to the past it must still pick up the future dates; we just follow the master calendar" -> Both): frontend
+- Every master calendar save (CoE master timetable / start dates, the cycle plan, the VoE calendar editor, quick calendar setup) now runs Keep running (intake_roll_forward) for each live intake of the course: the Regular and Prerequisite batches get the master cycles they lack, 18 months ahead, with classes. Before, that ran only from the intake card button, when an intake was made and before a placement, so after a save with a past start the batch kept only past units and the form had no start dates.
+- CPC30326 (hosted, rolled-back probe 2026-12-08): the roll adds 66 CoE units (cycles 4-5) and 321 classes, and the form then lists 24 CoE starts (18 Dec 2026 - 3 Dec 2027); VoE 56. Nothing kept; hosted unchanged until a master save or Keep running.
+- No migration: the database fallback (form starts from the master when the batch has none) was not needed once batches roll on save, and is left out (no lab on this machine).
+
+### FRESH-STARTS (owner 2026-12-08: "why is the frontend not taking effect immediately once the backend data changes"): frontend
+- The start dates (course_join_options) were cached for the whole page load, so a change in the LMS showed only after a browser reload. Now they are read again each time the wizard opens and each time the course step is opened again.
+- Found with it: CPC30326 CoE showed "no intake open" because its Regular batch (2 Nov 2026) had its units rewritten at 06:27-06:28 UTC by two master-timetable saves: cycle 2 cancelled, the open units dated 1 Jun 2025 - 16 Jul 2026 (all past), so no CoE start in the next 12 months. Data, not code; left for the owner (Master timetable start date).
+
+### ADDRESS-SEARCH-ONLY (owner 2026-12-08: "show only the address search so there is no confusion; the user can only search"): frontend
+- Wizard › Address in Australia: only the "Search the address" box; a picked result shows as one line with Change (Change opens the search again, "Keep the current address" goes back). The typed fields (street, line 2, suburb, state, postcode, country) show only when the address search service is unavailable. Next with the address missing points to the search. Staff onboarding and the other address forms are unchanged.
+
+### PAUSED-REOPEN-LISTED + MASTER-RESOURCES (owner 2026-12-08: "I activated the course, still not showing"; "insert the master calendar trainers and locations here and allow changing them" -> Update calendar for me, Suggested): frontend
+- Wizard › Course and start date: the full course list (paused ones too) is read when the wizard opens and again each time the step opens, and only the offered ones are listed, so a course reopened while the wizard is open now appears on returning to the step (before, a course paused on both sides when the wizard opened stayed out until the wizard was reopened). A course whose side is still paused stays hidden for that side (BSB80120: CoE open since 06:10 UTC, VoE still paused, so CoE students only).
+- Courses › Trainers / Locations: a "From the master calendar" box lists the trainers (rooms) the course's 4 master calendars use, "On the course's list" or "Suggested" (Confirm adds it as confirmed; a room adds its location, theory or practical). Change replaces one everywhere after a warning: every master calendar using it (master_week save) and the class week of the live Regular batches (batch_week_save, classes from tomorrow); past classes, PreReq and Catch-up batches are left. No migration; existing RPCs and their checks.
+
 ### TGA-API-V1 (owner 2026-12-08: Sync courses from Training.gov.au failed "did not return the scope of RTO 45989 ... HTTP 404"): Edge Functions tga-course-import, unit-foe-fill
 - Training.gov.au moved its public API under /api/v1/: /api/training/{code} and /api/organisation/{code}/scope answer 404. Now: training/{code}, /classification, /release/{n} (was /releases/{n}) and /release/{n}/unitgrid under /api/v1/; the scope is /api/v1/organisation/{code}/scope?ComponentTypes=qualification&pageSize=1000 (pages of 100 by default), then scopesummary. Response shapes unchanged. The release XML (SOAP) and /api/files downloads are unchanged.
 - Checked locally against the live API: scope of 45989 = 17 qualifications (15 current); unitDetails(BSBLDR811) 40 elements; deno check and tga-course-import tests 4/4. Full qualification details need the server's SOAP credentials: checked after deploy.

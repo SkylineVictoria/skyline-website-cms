@@ -8,6 +8,8 @@ export interface UsiState {
   status: "valid" | "mismatch" | "not_found" | "deactivated" | "stale" | null;
   usiStatus: string | null;
   matches: { firstName: Match; familyName: Match; singleName: Match; dateOfBirth: Match };
+  /** USI-MISMATCH-DETAIL: the exact values the last check sent (null for a check from before 2026-12-08). */
+  sent: UsiSent | null;
   verifiedAt: string | null; environment: "test" | "production" | null; verifiedByName: string | null; verifiedByRole: string | null;
   detailsChanged: boolean;
   locateResult: string | null; locatedAt: string | null;
@@ -18,8 +20,11 @@ export interface UsiState {
   reverifyPending: boolean; reverifyStopped: boolean; reverifyLastError: string | null;
 }
 export type Match = "Match" | "NoMatch" | null;
+/** What VerifyUSI was sent: first + family name, or a single name, and the date of birth (YYYY-MM-DD). The Registry returns only
+ *  Match / NoMatch per field, never its own values. */
+export interface UsiSent { firstName?: string; familyName?: string; singleName?: string; dateOfBirth?: string }
 
-export interface UsiVerifyReply { outcome: "valid" | "mismatch" | "not_found" | "deactivated"; usi: string; usiStatus: string; matches: UsiState["matches"]; environment: string }
+export interface UsiVerifyReply { outcome: "valid" | "mismatch" | "not_found" | "deactivated"; usi: string; usiStatus: string; matches: UsiState["matches"]; sent?: UsiSent; environment: string }
 export interface UsiLocateReply {
   outcome: string; usi: string | null; message: string | null; errors: { code: string; message: string }[]; verified: UsiVerifyReply | null; environment: string;
   /** USI-WIZARD-LOCATE: the found USI waits for usi_locate_confirm; masked: shown to an agent as the last four characters. */

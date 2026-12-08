@@ -251,6 +251,22 @@ test("USI service: identity documents and the application's answers", async () =
   assert.equal(person.usiCountryCode("United Kingdom", list), "2102");
   assert.equal(person.usiCountryCode("Atlantis", list), "");
   assert.deepEqual(person.usiVerifyInput({ first_name: "A", last_name: "", dob: "" }).problems, ["the date of birth"]);
+  // USI-MISMATCH-DETAIL: exactly what VerifyUSI is sent (no middle name); supabase/tests/application_student_signs.sql checks the database
+  // copy (public.usi_sent_values) gives the same for these answers.
+  const sent = (v: Record<string, string>) => { const i = person.usiVerifyInput(v); return person.usiVerifySent(i.names, i.dateOfBirth); };
+  assert.deepEqual(sent({ first_name: "José Maria", middle_name: "Ann", last_name: "O’Brien-Smith", dob: "2001-03-12" }), { firstName: "Jose Maria", familyName: "O'Brien-Smith", dateOfBirth: "2001-03-12" });
+  assert.deepEqual(sent({ first_name: "  purva ", last_name: "Patel", dob: "12/3/2001" }), { firstName: "purva", familyName: "Patel", dateOfBirth: "2001-03-12" });
+  assert.deepEqual(sent({ first_name: "", last_name: "Testsinglename", dob: "1985-01-01" }), { singleName: "Testsinglename", dateOfBirth: "1985-01-01" });
+  assert.deepEqual(sent({ first_name: "-Jo`e-", last_name: "D'Souza  Jr.", dob: "1990-12-31T00:00:00" }), { firstName: "Jo'e", familyName: "D'Souza Jr", dateOfBirth: "1990-12-31" });
+  // The rows and the sentence the wizard and the staff panel show for a mismatch (values sent, never the Registry's).
+  const check = await import("../src/lib/usiCheck.ts");
+  const rows = check.usiCheckedFields({ firstName: "Match", familyName: "NoMatch", singleName: null, dateOfBirth: "Match" }, { firstName: "Purva", familyName: "Patel", dateOfBirth: "2001-03-12" });
+  assert.deepEqual(rows.map((r) => `${r.label}: ${r.value} ${r.match}`), ["First name: Purva Match", "Family name: Patel NoMatch", "Date of birth: 12/03/2001 Match"]);
+  assert.equal(check.usiMismatchText(rows, false), "The USI exists, but the family name doesn't match. Check the spelling exactly as on the student's USI account (usi.gov.au), then press Verify again.");
+  const two = check.usiCheckedFields({ firstName: "NoMatch", familyName: "Match", singleName: null, dateOfBirth: "NoMatch" }, { firstName: "Purva", familyName: "Patel", dateOfBirth: "2001-03-12" });
+  assert.equal(check.usiMismatchText(two, true), "The USI exists, but the first name and date of birth don't match. Check the spelling exactly as on your USI account (usi.gov.au), then press Verify again.");
+  // A check from before the values were kept: the fields answered, without values.
+  assert.deepEqual(check.usiCheckedFields({ firstName: null, familyName: null, singleName: "NoMatch", dateOfBirth: "Match" }, null).map((r) => r.label + "|" + r.value), ["Single name|", "Date of birth|"]);
 });
 
 test("phone (PHONE-AU): normalizePhone accepts every way of writing an Australian or foreign number", async () => {

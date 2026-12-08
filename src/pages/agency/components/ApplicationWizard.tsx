@@ -191,6 +191,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const pendingWizard = useRef<Record<string, unknown>>({});
   const completedSteps = useRef(new Set<string>());
   const persistence = useRef<Promise<boolean> | null>(null);
+  const lastSaveError = useRef("");
   const markDirty = () => {
     setAutoSave("saving");
     setInputVersion((version) => version + 1);
@@ -215,6 +216,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         pendingWizard.current = { ...wizard, ...pendingWizard.current };
         setAutoSave("failed");
         setAutoSaveError(error instanceof Error ? error.message : "Changes could not be saved.");
+        lastSaveError.current = error instanceof Error ? error.message : "Changes could not be saved.";
         return false;
       }
     })();
@@ -1083,6 +1085,17 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
     el?.focus({ preventScroll: true });
   });
+  /** USI-MISMATCH-DETAIL (owner 2026-12-08): the USI screen's Verify again. A name / date of birth corrected there is checked for AVETMISS
+   *  like any answer, then saved; "" when saved, else the message (a refused value as the database words it). */
+  const saveForUsi = async (): Promise<string> => {
+    try {
+      const check = await avetmissCheckAnswers(answers, studentIdRef.current);
+      const problem = check ? ["first_name", "middle_name", "last_name", "dob"].map((key) => check.fieldErrors[key]).find(Boolean) : "";
+      if (problem) return problem;
+    } catch { /* the save itself still refuses a bad value (check_violation, shown as it is) */ }
+    lastSaveError.current = "";
+    return (await persist()) ? "" : lastSaveError.current || "Changes could not be saved.";
+  };
   /** AVETMISS-CHECK: the answers on screen (with this screen's cleaned values) checked by the database. Errors on this screen go under
    * their fields; errors on other screens, and on Submit what the student record still lacks, go to the summary. True = may go on. */
   const avetmissGate = async (screen: string, values: Record<string, unknown>, mode: "next" | "draft" | "submit"): Promise<boolean> => {
@@ -1484,7 +1497,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                 extraActions={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your agent set is wrong? Request a change" /> : null} />
             ) : (
               <WizardQuestionStep question={question} answers={answers} errors={answerErrors} courseOptions={courseLabels} courseIdOf={courseIdOf} onChange={setAnswer}
-                onIntake={setIntake} onIntakesLoaded={intakesLoaded} intakeReload={intakeReload} applicationId={applicationId}
+                onIntake={setIntake} onIntakesLoaded={intakesLoaded} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
                 onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}
                 onlyLoad={studyLoad || undefined} />

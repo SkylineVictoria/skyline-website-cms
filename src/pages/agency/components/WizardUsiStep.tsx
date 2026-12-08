@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { WizardTextField } from "@/components/shared/wizard/fields";
 import { UsiCallError, usiConsent, usiLocate, usiLocateConfirm, usiServiceStatus, usiState, usiVerify, type UsiLocateReply, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
 
 type Tone = "ok" | "warn" | "bad" | "info";
 const TONE: Record<Tone, string> = {
@@ -33,7 +34,7 @@ type Note = { tone: Tone; text: string; items?: string[] };
  * characters. Submitting still re-checks the USI automatically. TEST applications use the USI test environment when it is set up,
  * otherwise only manual entry.
  */
-export default function WizardUsiStep({ applicationId, answers, value, error, onUsi, onGoTo }: {
+export default function WizardUsiStep({ applicationId, answers, value, error, onUsi, onGoTo, onAnswer, onSave }: {
   applicationId?: string;
   /** The wizard's answers (the name and date of birth shown in "We found a USI for…", and which details are still empty). */
   answers: Record<string, string>;
@@ -42,11 +43,18 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   onUsi: (usi: string) => void;
   /** Opens an earlier wizard screen by its id. */
   onGoTo?: (screen: string) => void;
+  /** USI-MISMATCH-DETAIL: changes an answer (the name or date of birth corrected right here after a mismatch). */
+  onAnswer?: (name: string, value: string) => void;
+  /** Saves the wizard's answers (Verify again saves first: the server checks the saved name and date of birth); "" or the problem. */
+  onSave?: () => Promise<string>;
 }) {
   const [state, setState] = useState<UsiState | null>(null);
   const [svc, setSvc] = useState<UsiServiceStatus | null>(null);
   const [svcError, setSvcError] = useState(false);
-  const [busy, setBusy] = useState<"" | "locate" | "verify" | "consent" | "confirm">("");
+  const [busy, setBusy] = useState<"" | "locate" | "verify" | "consent" | "confirm" | "save">("");
+  const [saveProblem, setSaveProblem] = useState("");
+  // USI-MISMATCH-DETAIL: a checked field (name or date of birth) was edited here since the last check (saved or not).
+  const [edited, setEdited] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
   const [result, setResult] = useState<{ outcome: string; reply?: UsiLocateReply; missing?: string[]; error?: string } | null>(null);
   const [declined, setDeclined] = useState(false);
@@ -109,12 +117,12 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
     setBusy("verify"); setVerifyNote(null);
     try {
       const r = await usiVerify(applicationId, usi);
-      // The staff panel's messages (UsiPanel).
+      setEdited(false);
+      // The staff panel's messages (UsiPanel). USI-MISMATCH-DETAIL: a mismatch is explained field by field below the field instead.
       const text = r.outcome === "valid" ? "Verified: the USI matches the student's name and date of birth."
-        : r.outcome === "mismatch" ? "The USI exists, but some details do not match the USI record. Check the name and date of birth on the application, or the USI."
         : r.outcome === "deactivated" ? "This USI has been deactivated by the USI Registry. The student must use their current USI, or contact the Registry."
         : "No USI record was found for this number. Check the 10 characters.";
-      setVerifyNote({ tone: r.outcome === "valid" ? "ok" : r.outcome === "mismatch" ? "warn" : "bad", text });
+      setVerifyNote(r.outcome === "mismatch" ? null : { tone: r.outcome === "valid" ? "ok" : "bad", text });
     } catch (e) {
       const err = e as UsiCallError;
       const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
@@ -122,6 +130,19 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       setVerifyNote({ tone: err.code === "rate_limited" ? "warn" : "bad", text: missing?.length ? "Add these on Personal details first, then verify again:" : err.message || "The USI could not be checked.", items: missing });
     } finally { setBusy(""); void reload(); }
   }, [applicationId, reload]);
+
+  // USI-MISMATCH-DETAIL (owner 2026-12-08): after correcting the name or date of birth here, Verify again saves first, then verifies.
+  const fix = (name: string, v: string) => { setEdited(true); onAnswer?.(name, v); };
+  const verifyAgain = async () => {
+    setSaveProblem("");
+    if (onSave) {
+      setBusy("save");
+      const problem = await onSave();
+      setBusy("");
+      if (problem) { setSaveProblem(`Not checked: ${problem}`); return; }
+    }
+    await verify(current);
+  };
 
   // A typed USI is verified once it has 10 valid characters (format first), once per value.
   useEffect(() => {
@@ -199,6 +220,11 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
     return { tone: "bad", text: "Not found" };
   };
   const b = badge();
+  // USI-MISMATCH-DETAIL: the last check of this USI did not match; which fields can be corrected here.
+  const mismatch = !!state && !formatProblem && state.usi === current && state.status === "mismatch" && busy !== "verify" ? state : null;
+  const canFix = !!mismatch && canSearch && !!onAnswer;
+  const fixName = !!mismatch && (["firstName", "familyName", "singleName"] as const).some((k) => mismatch.matches[k] === "NoMatch");
+  const fixDob = !!mismatch && mismatch.matches.dateOfBirth === "NoMatch";
   const name = [answers.first_name, answers.middle_name, answers.last_name].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ") || "the student";
   const unavailable = svc && !registryOpen ? (svc.reasonCode === "test_unavailable" ? "USI search isn't available for test applications." : svc.reason || "The USI Registry cannot be used for this application.") : "";
 
@@ -274,6 +300,39 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
         {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
         {b ? <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONE[b.tone]}`} data-testid="usi-status">{b.text}</span> : null}
         {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+        {/* USI-MISMATCH-DETAIL (owner 2026-12-08): one row per field checked with the value sent, which field to fix, the name rules, the
+            name / date of birth to correct right here and Verify again (no going back a step). */}
+        {mismatch ? (
+          <div role="status" className={`space-y-3 rounded-md border p-3 text-sm ${TONE.warn}`} data-testid="usi-mismatch">
+            <UsiCheckRows matches={mismatch.matches} sent={mismatch.sent} mismatch isStudent={isStudent}>
+              {canFix ? (
+                <div className="space-y-3 border-t border-amber-200 pt-3" data-testid="usi-fix">
+                  <p className="text-xs">{isStudent ? "Correct your details here if they are wrong:" : "Correct the student's details here if they are wrong:"}</p>
+                  {fixName ? (
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <WizardTextField id="usi-fix-first_name" name="usi_fix_first_name" label="Given Name" value={answers.first_name ?? ""} maxLength={40} onChange={(v) => fix("first_name", v)} testId="usi-fix-first-name" />
+                      <WizardTextField id="usi-fix-middle_name" name="usi_fix_middle_name" label="Middle Name (If Applicable)" required={false} value={answers.middle_name ?? ""} maxLength={80} onChange={(v) => onAnswer!("middle_name", v)} testId="usi-fix-middle-name" />
+                      <WizardTextField id="usi-fix-last_name" name="usi_fix_last_name" label="Surname" value={answers.last_name ?? ""} maxLength={40} onChange={(v) => fix("last_name", v)} testId="usi-fix-last-name" />
+                    </div>
+                  ) : null}
+                  {fixDob ? (
+                    <div className="max-w-xs">
+                      <WizardTextField id="usi-fix-dob" name="usi_fix_dob" label="Date of Birth" type="date" value={answers.dob ?? ""} onChange={(v) => fix("dob", v)} testId="usi-fix-dob" />
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button type="button" className={PRIMARY} disabled={!!busy} onClick={() => void verifyAgain()} data-testid="usi-verify-again">
+                      <i className={busy === "save" || busy === "verify" ? "ri-loader-4-line animate-spin" : "ri-shield-check-line"} aria-hidden="true" />
+                      {busy === "save" ? "Saving…" : busy === "verify" ? "Checking…" : "Verify again"}
+                    </button>
+                    {mismatch.detailsChanged || edited ? <span className="text-xs" data-testid="usi-details-changed">Changed since the last check.</span> : null}
+                  </div>
+                  {saveProblem ? <p role="alert" className="text-xs text-red-800" data-testid="usi-save-problem">{saveProblem}</p> : null}
+                </div>
+              ) : null}
+            </UsiCheckRows>
+          </div>
+        ) : null}
         {verifyNote && current === verifiedFor.current ? (
           <div role="status" className={`rounded-md border p-2.5 text-sm ${TONE[verifyNote.tone]}`} data-testid="usi-verify-note">
             {verifyNote.text}

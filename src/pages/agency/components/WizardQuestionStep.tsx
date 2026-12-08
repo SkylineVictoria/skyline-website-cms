@@ -14,7 +14,7 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
  * error line and the emergency contact fields are the shared wizard components (also used by staff onboarding).
  */
 // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, defaultLoad, onlyLoad, lockedNote }: {
+export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
   question: WizardQuestion;
   answers: Record<string, string>;
   errors: Record<string, string>;
@@ -38,6 +38,8 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
   lockedNote?: ReactNode;
   /** The application (USI screen: Verify / find / create the USI with usi-service). */
   applicationId?: string;
+  /** USI-MISMATCH-DETAIL: saves the answers (the USI screen's Verify again saves a corrected name / date of birth first). */
+  onSave?: () => Promise<string>;
   /** Opens an earlier screen by its id (the USI screen links to the details the search needs). */
   onGoTo?: (screen: string) => void;
 }) {
@@ -87,7 +89,7 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
 
       {question.id === "usi" ? (
         // USI-WIZARD-LOCATE (owner 2026-12-08): permission, automatic search, "Is this yours?", automatic Verify of a typed USI.
-        <WizardUsiStep applicationId={applicationId} answers={answers} value={answers.usi_number ?? ""} error={errors.usi_number} onUsi={(usi) => onChange("usi_number", usi)} onGoTo={onGoTo} />
+        <WizardUsiStep applicationId={applicationId} answers={answers} value={answers.usi_number ?? ""} error={errors.usi_number} onUsi={(usi) => onChange("usi_number", usi)} onGoTo={onGoTo} onAnswer={onChange} onSave={onSave} />
       ) : null}
 
       {question.id === "emergency" ? (

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { cleanUsiDocument, USI_DOCUMENTS, usiDocument, usiDocumentProblems, type UsiDocumentField } from "../../../../supabase/functions/_shared/validation/usi-documents";
-import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiServiceStatus, usiState, usiVerify, type Match, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiServiceStatus, usiState, usiVerify, type UsiServiceStatus, type UsiState } from "@/lib/usi";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
 
 type Tone = "ok" | "warn" | "bad" | "info";
 const TONE: Record<Tone, string> = {
@@ -15,18 +16,6 @@ const BUTTON = "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg b
 const PRIMARY = "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-primary-500 px-3 text-xs font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50";
 const INPUT = "h-9 w-full rounded-lg border border-background-300 bg-background-50 px-3 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40";
 const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: "Australia/Melbourne" }) : "";
-
-/** "Match" / "NoMatch" per field as the Registry returns it. */
-function MatchRow({ label, value }: { label: string; value: Match }) {
-  if (!value) return null;
-  const ok = value === "Match";
-  return (
-    <li className="flex items-center gap-1.5" data-testid={`usi-match-${label.toLowerCase().replace(/\s+/g, "-")}`}>
-      <i className={`${ok ? "ri-checkbox-circle-fill text-emerald-600" : "ri-close-circle-fill text-red-600"} text-base leading-none`} aria-hidden="true" />
-      <span>{label}: {ok ? "matches" : "does not match the USI record"}</span>
-    </li>
-  );
-}
 
 /**
  * The USI checks under the USI field (USI-SERVICE, 2026-11-23): Verify against the USI Registry, "I don't know my USI" (Locate, with the
@@ -112,11 +101,12 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
 
   const verify = () => void run("verify", async () => {
     const r = await usiVerify(applicationId, current);
+    // USI-MISMATCH-DETAIL (owner 2026-12-08): a mismatch is explained field by field under the badge (UsiCheckRows), not here.
+    if (r.outcome === "mismatch") return;
     const text = r.outcome === "valid" ? "Verified: the USI matches the student's name and date of birth."
-      : r.outcome === "mismatch" ? "The USI exists, but some details do not match the USI record (see below). Check the name and date of birth on the application, or the USI."
       : r.outcome === "deactivated" ? "This USI has been deactivated by the USI Registry. The student must use their current USI, or contact the Registry."
       : "No USI record was found for this number. Check the 10 characters.";
-    setNote({ tone: r.outcome === "valid" ? "ok" : r.outcome === "mismatch" ? "warn" : "bad", text });
+    setNote({ tone: r.outcome === "valid" ? "ok" : "bad", text });
   });
 
   const setPermission = (given: boolean, requestCreate = false) => void (async () => {
@@ -225,13 +215,9 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
       ) : null}
 
       {forThisUsi && state?.verifiedAt && state.status !== "stale" ? (
-        <div className="text-xs text-foreground-700">
-          <ul className="space-y-0.5">
-            <MatchRow label="First name" value={state.matches.firstName} />
-            <MatchRow label="Family name" value={state.matches.familyName} />
-            <MatchRow label="Single name" value={state.matches.singleName} />
-            <MatchRow label="Date of birth" value={state.matches.dateOfBirth} />
-          </ul>
+        <div className={`text-xs text-foreground-700${state.status === "mismatch" ? ` rounded-md border p-2.5 ${TONE.warn}` : ""}`} data-testid="usi-check">
+          <UsiCheckRows matches={state.matches} sent={state.sent} mismatch={state.status === "mismatch"} isStudent={state.role === "student"} />
+          {state.status === "mismatch" && state.detailsChanged ? <p className="mt-1 font-medium" data-testid="usi-details-changed">The name or date of birth has changed since this check: press Verify again.</p> : null}
           <p className="mt-1 text-foreground-500">Checked {when(state.verifiedAt)}{state.verifiedByName ? ` by ${state.verifiedByName}` : ""}{state.verifiedByRole === "automatic" ? " (automatic re-check)" : ""}.</p>
         </div>
       ) : null}

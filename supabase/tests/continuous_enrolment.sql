@@ -716,7 +716,11 @@ begin
    perform pg_temp.chk('prereq-first', 'fixture: a Tentative Qualification with the Regular unit given on confirmation and no batch place',
     exists (select 1 from public.batch_allocations where enrolment_id = epf and batch_id = v_q and allocation_status = 'active')
     and not exists (select 1 from public.batch_students where enrolment_id = epf and archived_at is null));
+   -- started by a signed-in user who is not CMS staff (the student signing the induction; 20261209020000)
+   t := current_setting('request.jwt.claims', true);
+   perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
    update public.intake_enrolments set status = 'active' where id = epf;
+   perform set_config('request.jwt.claims', coalesce(t, ''), true);
    perform pg_temp.chk('prereq-first', 'it starts in the PreReq batch, the Regular batch is a waiting place (its home batch)',
     exists (select 1 from public.batch_students s where s.enrolment_id = epf and s.batch_id = pv and s.role = 'add_on' and not s.waiting_prereq and s.archived_at is null)
     and exists (select 1 from public.batch_students s join public.intake_batches b on b.id = s.batch_id where s.enrolment_id = epf and b.cohort_type = 'regular'

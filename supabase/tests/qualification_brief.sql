@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(128);
+select plan(129);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -497,5 +497,9 @@ select is((select (r->>'status') || '|' || (r->>'placementPending') from (select
 select pg_temp.as_postgres();
 select is((select string_agg(status, ',') from public.qualification_tasks where application_id = 'b8000000-0000-0000-0000-000000000009' and kind = 'induction_placement'), 'done',
   'PLACEMENT ...and closes the task');
+select is((select (i.recorded_by = 'a8000000-0000-0000-0000-000000000019')::text || '|' || i.recorded_by_name || '|' || (i.inducted_on = public.course_intake_today())::text
+             || '|' || (select count(*) from public.portal_audit_log l where l.application_id = i.application_id and l.action = 'induction_placement_retry')::text
+           from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000009'), 'true|Zz Nina Nine|true|1',
+  'PLACEMENT the retry keeps the student''s signed induction as recorded (the retry is logged)');
 select * from finish();
 rollback;

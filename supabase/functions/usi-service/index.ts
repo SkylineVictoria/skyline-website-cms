@@ -7,6 +7,9 @@
 //     | { action: 'create', applicationId, document: { type, values }, overrides?: { townCityOfBirth?, countryOfBirthCode? } } | { action: 'countries' }
 //   who may run what, consent and the limits are decided by public.usi_access with the caller's own JWT; the student's details come
 //   from the application, never from the request. Results go through public.usi_record (service role), which also writes the audit.
+//   Verify (USI-NAME-RETRY 2026-12-08): a name NoMatch with the date of birth matching is retried, at most 3 times, with the student's own
+//   name parts (_shared/usi/retry.ts); every attempt is recorded with the check, and a Match with a changed name comes back as nameMatch
+//   (the screens then update the name through public.usi_name_match_apply).
 //     | { action: 'status', applicationId? } (environment, configured, and whether this application may use the Registry; no secrets)
 //   Test mode (USI-PROD, 2026-11-23, owner): outside the production environment the Registry is used only for TEST applications
 //   (enrollment_applications.is_test), so a test-registry USI never reaches a real student; in production a TEST application cannot Create.
@@ -24,6 +27,7 @@ import { isServiceCaller } from '../_shared/service-role.ts';
 import { createBodyWithoutDocument, faultText, redactUsiXml, UsiClient, UsiError, type Country, type UsiConfig, type UsiCreate, type VerifyResult } from '../_shared/usi/soap.ts';
 import { livesInAustralia, usiAustralianMobile, usiCountryCode, usiCreateMobile, usiDate, usiEmail, usiGender, usiInternationalAddress, usiNames,
   usiNationalAddress, usiTownOfBirth, usiVerifyInput, usiVerifySent, usiAllSentMatch, usiRegistryName, type Values } from '../_shared/usi/person.ts';
+import { usiOwnName, usiVerifyWithRetries } from '../_shared/usi/retry.ts';
 import { usiDocument, usiDocumentProblems, usiDocumentXml } from '../_shared/validation/usi-documents.ts';
 import { normalizeUsi, validateUsi } from '../_shared/validation/identifiers.ts';
 
@@ -84,11 +88,17 @@ const friendly = (e: unknown) => e instanceof UsiError && e.stage === 'config' ?
   : e instanceof UsiError && e.stage === 'fault' && e.fault?.detailMessage ? `The USI Registry refused the request: ${e.fault.detailMessage}`
   : 'The USI Registry could not be reached. Try again in a few minutes.';
 
-async function record(service: SupabaseClient, client: UsiClient | null, callId: number, result: Record<string, unknown>): Promise<{ withdrawn?: boolean } | null> {
+async function record(service: SupabaseClient, client: UsiClient | null, callId: number, result: Record<string, unknown>): Promise<{ withdrawn?: boolean; nameMatch?: boolean } | null> {
   const environment = client?.environment || (isProduction() ? 'production' : 'test');
   const { data, error } = await service.rpc('usi_record', { p_call: callId, p_result: { environment, ...result } });
   if (error) console.error('usi_record failed', error.code);
-  return (data ?? null) as { withdrawn?: boolean } | null;
+  return (data ?? null) as { withdrawn?: boolean; nameMatch?: boolean } | null;
+}
+
+/** USI-NAME-RETRY: the name the Registry gave with this USI when Locate found it (Exact), read with the service role; null otherwise. */
+async function registryNameFor(service: SupabaseClient, applicationId: string, usiNumber: string): Promise<{ firstName?: string; familyName?: string; singleName?: string } | null> {
+  const { data } = await service.from('application_usi').select('registry_usi, registry_name').eq('application_id', applicationId).maybeSingle();
+  return data && data.registry_usi === usiNumber && data.registry_name && typeof data.registry_name === 'object' ? data.registry_name : null;
 }
 
 /* ------------------------------------------------------------------ test mode */
@@ -137,7 +147,7 @@ async function access(caller: SupabaseClient, applicationId: string, op: 'verify
   return { grant: data as { callId: number; role: string; values: Values; usi: string | null } };
 }
 
-async function runVerify(service: SupabaseClient, client: UsiClient, callId: number, usiNumber: string, values: Values) {
+async function runVerify(service: SupabaseClient, client: UsiClient, callId: number, usiNumber: string, values: Values, applicationId: string) {
   const input = usiVerifyInput(values);
   if (input.problems.length) {
     await record(service, client, callId, { outcome: 'error', errorCode: 'missing_details', error: `Missing ${input.problems.join(' and ')}` });
@@ -145,14 +155,29 @@ async function runVerify(service: SupabaseClient, client: UsiClient, callId: num
     return { status: 422, body: { error: `Add ${input.problems.join(' and ')} to the application first.`, code: 'missing_details', missing: input.problems } };
   }
   try {
-    // USI-MISMATCH-DETAIL (owner 2026-12-08): the exact values sent are kept with the per-field results (the Registry never returns its own).
-    const sent = usiVerifySent(input.names, input.dateOfBirth);
-    const r = await client.verify({ usi: usiNumber, ...input.names, dateOfBirth: input.dateOfBirth });
-    const outcome = verifyOutcome(r, sent);
-    const matches = { firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth };
-    await record(service, client, callId, { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, sent });
-    // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-    return { status: 200, body: { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, sent, environment: client.environment } };
+    if (input.names.singleName) {
+      // USI-MISMATCH-DETAIL (owner 2026-12-08): the exact values sent are kept with the per-field results (the Registry never returns its own).
+      const sent = usiVerifySent(input.names, input.dateOfBirth);
+      const r = await client.verify({ usi: usiNumber, ...input.names, dateOfBirth: input.dateOfBirth });
+      const outcome = verifyOutcome(r, sent);
+      const matches = { firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth };
+      const attempts = [{ pattern: 'as_entered', sent, matches, usiStatus: r.usiStatus }];
+      await record(service, client, callId, { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, sent, attempts });
+      // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+      return { status: 200, body: { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, sent, attempts, nameMatch: null, environment: client.environment } };
+    }
+    // USI-NAME-RETRY (owner 2026-12-08): a name NoMatch with the date of birth matching is retried with the student's own name parts (at most
+    // 3 retries; the Registry's name from Locate first); every attempt is kept with the check, the deciding one as its result.
+    const own = usiOwnName(values);
+    const registry = await registryNameFor(service, applicationId, usiNumber);
+    const { attempts, final, match } = await usiVerifyWithRetries(own, input.dateOfBirth, registry,
+      (s) => client.verify({ usi: usiNumber, firstName: s.firstName, familyName: s.familyName, dateOfBirth: s.dateOfBirth }));
+    const sent = final.sent, matches = final.matches;
+    const outcome = verifyOutcome({ usiStatus: final.usiStatus, ...matches }, { ...sent });
+    const recorded = await record(service, client, callId, { outcome, usi: usiNumber, usiStatus: final.usiStatus, matches, sent, attempts, nameMatch: match ?? undefined });
+    // The name change is offered only when the database kept it (the student's own name, no "Name as on the USI account" in use).
+    const nameMatch = match && recorded?.nameMatch ? match : null;
+    return { status: 200, body: { outcome, usi: usiNumber, usiStatus: final.usiStatus, matches, sent, attempts, nameMatch, environment: client.environment } };
   } catch (e) {
     await record(service, client, callId, { outcome: 'error', errorCode: errorCode(e), error: errorText(e) });
     console.error('verify failed', errorCode(e));
@@ -172,7 +197,7 @@ async function verifyAction(caller: SupabaseClient, service: SupabaseClient, bod
   if (blocked) return blocked;
   const { refused, grant } = await access(caller, applicationId, 'verify');
   if (refused) return refused;
-  const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values);
+  const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values, applicationId);
   return json(r.body, r.status);
 }
 
@@ -200,7 +225,7 @@ async function bulkVerifyAction(caller: SupabaseClient, service: SupabaseClient,
       results.push({ applicationId, error: problem, code: usiNumber ? 'invalid_usi' : 'missing_usi' });
       continue;
     }
-    const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values);
+    const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values, applicationId);
     results.push({ applicationId, ...r.body });
   }
   return json({ results, stopped: results.length < ids.length });
@@ -210,7 +235,7 @@ async function bulkVerifyAction(caller: SupabaseClient, service: SupabaseClient,
 async function followUpVerify(caller: SupabaseClient, service: SupabaseClient, client: UsiClient, applicationId: string, usiNumber: string) {
   const { grant } = await access(caller, applicationId, 'verify');
   if (!grant) return null;
-  const r = await runVerify(service, client, grant.callId, usiNumber, grant.values);
+  const r = await runVerify(service, client, grant.callId, usiNumber, grant.values, applicationId);
   return r.status === 200 ? r.body : null;
 }
 
@@ -326,7 +351,7 @@ async function reverify(service: SupabaseClient) {
       tally[problem.code] = (tally[problem.code] ?? 0) + 1;
       continue;
     }
-    const r = await runVerify(service, registryFor(isTest === true), w.callId, w.usi, w.values);
+    const r = await runVerify(service, registryFor(isTest === true), w.callId, w.usi, w.values, w.applicationId);
     const key = r.status === 200 ? String((r.body as { outcome: string }).outcome) : 'error';
     tally[key] = (tally[key] ?? 0) + 1;
   }

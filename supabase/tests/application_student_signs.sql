@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(251);
+select plan(269);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -722,6 +722,87 @@ select is((select (detail -> 'old' ->> 'firstName') || '|' || (detail -> 'old' -
 select is((select status from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c9'), 'stale', 'NAME-CORRECT the check verified with the old name is stale (verified again)');
 select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
 select throws_ok($$select public.student_name_correct('d5100000-0000-0000-0000-000000000009', null, 'Hima', null, 'Zzpatel', null, 'USI')$$, '42501', null, 'NAME-CORRECT refused in Switch view');
+reset role;
+-- USI-NAME-RETRY (owner 2026-12-08, 20261208240000): a Verify retried with the student's own name parts keeps every attempt; a Match with a
+-- changed name is kept (from / to, same words) and the wizard (draft) or the staff panel (submitted, through Correct student name) updates
+-- the name, with Undo; the check covers both names; NAT00080 has the name the USI was verified with.
+insert into public.enrollment_students(id, agency_id, full_name, email, status, details) values
+ ('d5100000-0000-0000-0000-00000000000a', 'a5100000-0000-0000-0000-000000000001', 'Rima Giri Zzshah', 'retry.signs@example.test', 'Active',
+  '{"first_name":"Rima Giri","middle_name":"","last_name":"Zzshah","dob":"1995-03-13","usi_number":"BNGH7C75FN"}'),
+ ('d5100000-0000-0000-0000-00000000000b', 'a5100000-0000-0000-0000-000000000001', 'Zzmehta Tara', 'swap.signs@example.test', 'Active',
+  '{"first_name":"Zzmehta","middle_name":"","last_name":"Tara","dob":"1994-02-11","usi_number":"HEY5DBYZHX"}');
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000ca', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-00000000000a', 'draft', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000cb', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-00000000000b', 'submitted', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = origin;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+insert into usi_t values ('retry_bad', (public.usi_access('e5100000-0000-0000-0000-0000000000ca', 'verify')->>'callId')::bigint);
+insert into usi_t values ('retry_other', (public.usi_access('e5100000-0000-0000-0000-0000000000ca', 'verify')->>'callId')::bigint);
+insert into usi_t values ('retry_ok', (public.usi_access('e5100000-0000-0000-0000-0000000000ca', 'verify')->>'callId')::bigint);
+reset role;
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'retry_bad'), '{"outcome":"valid","usi":"BNGH7C75FN","environment":"test","usiStatus":"Valid",
+  "attempts":[{"pattern":"guess","sent":{"firstName":"Rima","familyName":"Zzshah","dateOfBirth":"1995-03-13"}}]}')$$, '22023', 'Unexpected USI check attempts', 'NAME-RETRY only the known retry patterns are stored');
+select throws_ok($$select public.usi_record((select v from usi_t where k = 'retry_bad'), '{"outcome":"valid","usi":"BNGH7C75FN","environment":"test","usiStatus":"Valid",
+  "nameMatch":{"pattern":"first_word","from":{"firstName":"Rima Giri","middleName":"","familyName":"Zzshah"},"to":{"firstName":"Rina","middleName":"Giri","familyName":"Zzshah"}}}')$$,
+  '22023', 'Unexpected USI check attempts', 'NAME-RETRY a changed name must be made of the student''s own words');
+select is(public.usi_record((select v from usi_t where k = 'retry_other'), '{"outcome":"valid","usi":"BNGH7C75FN","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Giri","familyName":"Zzshah","dateOfBirth":"1995-03-13"},
+  "nameMatch":{"pattern":"first_word","from":{"firstName":"Giri Rima","middleName":"","familyName":"Zzshah"},"to":{"firstName":"Giri","middleName":"Rima","familyName":"Zzshah"}}}') ->> 'nameMatch',
+  'false', 'NAME-RETRY a name change from another name than the student''s is not kept');
+select is(public.usi_record((select v from usi_t where k = 'retry_ok'), '{"outcome":"valid","usi":"BNGH7C75FN","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Rima","familyName":"Zzshah","dateOfBirth":"1995-03-13"},
+  "attempts":[{"pattern":"as_entered","sent":{"firstName":"Rima Giri","familyName":"Zzshah","dateOfBirth":"1995-03-13"},"matches":{"firstName":"NoMatch","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"usiStatus":"Valid"},
+   {"pattern":"first_word","sent":{"firstName":"Rima","familyName":"Zzshah","dateOfBirth":"1995-03-13"},"matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"usiStatus":"Valid"}],
+  "nameMatch":{"pattern":"first_word","from":{"firstName":"Rima Giri","middleName":"","familyName":"Zzshah"},"to":{"firstName":"Rima","middleName":"Giri","familyName":"Zzshah"}}}') ->> 'nameMatch',
+  'true', 'NAME-RETRY a Match with the first word of the first name is kept');
+select is((select jsonb_array_length(attempts) || '|' || (name_match ->> 'pattern') || '|' || (attempts -> 0 -> 'matches' ->> 'firstName') from public.usi_calls where id = (select v from usi_t where k = 'retry_ok')),
+  '2|first_word|NoMatch', 'NAME-RETRY every attempt (values sent, per-field result) is kept with the check');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s ->> 'status') || '|' || (s ->> 'detailsChanged') || '|' || (s -> 'nameMatch' -> 'to' ->> 'firstName') || '|' || (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'canApplyName')
+  || '|' || jsonb_array_length(s -> 'attempts') from (select public.usi_state('e5100000-0000-0000-0000-0000000000ca') s) x), 'valid|false|Rima|false|true|2',
+  'NAME-RETRY Verified before the name is updated (the check covers the name as entered)');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000ca') s) x),
+  'true|valid|false', 'NAME-RETRY the agent''s draft: name updated, still Verified');
+select lives_ok($$select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000ca')$$, 'NAME-RETRY applying again changes nothing');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') || '|' || full_name from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000a'),
+  'Rima|Giri|Zzshah|Rima Giri Zzshah', 'NAME-RETRY first name = first word, the rest moved to Middle name');
+select is((select count(*) || '|' || max(detail -> 'old' ->> 'firstName') || ' -> ' || max(detail -> 'new' ->> 'firstName') || '|' || max(jsonb_array_length(detail -> 'attempts'))
+  || '|' || max(detail -> 'sent' ->> 'firstName') || '|' || max(detail ->> 'via') from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000ca' and action = 'usi_name_matched'),
+  '1|Rima Giri -> Rima|2|Rima|draft', 'NAME-RETRY logged once: old -> new, the attempts and the values sent');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000ca', true) s) x),
+  'false|valid|false', 'NAME-RETRY Undo: the name as entered again, still Verified');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000a')
+  || '|' || (select count(*) from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000ca' and action = 'usi_name_match_undone'), 'Rima Giri||1', 'NAME-RETRY Undo puts the name back and is logged');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+insert into usi_t values ('swap_staff', (public.usi_access('e5100000-0000-0000-0000-0000000000cb', 'verify')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'swap_staff'), '{"outcome":"valid","usi":"HEY5DBYZHX","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Tara","familyName":"Zzmehta","dateOfBirth":"1994-02-11"},
+  "attempts":[{"pattern":"as_entered","sent":{"firstName":"Zzmehta","familyName":"Tara","dateOfBirth":"1994-02-11"},"matches":{"firstName":"NoMatch","familyName":"NoMatch","singleName":null,"dateOfBirth":"Match"},"usiStatus":"Valid"},
+   {"pattern":"swapped","sent":{"firstName":"Tara","familyName":"Zzmehta","dateOfBirth":"1994-02-11"},"matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"usiStatus":"Valid"}],
+  "nameMatch":{"pattern":"swapped","from":{"firstName":"Zzmehta","middleName":"","familyName":"Tara"},"to":{"firstName":"Tara","middleName":"","familyName":"Zzmehta"}}}') ->> 'nameMatch',
+  'true', 'NAME-RETRY swapped names matched (submitted application)');
+select is((select (x -> 'clients' -> n ->> 'given') || '|' || (x -> 'clients' -> n ->> 'family') from (select n, public.avetmiss_nat_extra('2026-01-01', '2026-12-31',
+  jsonb_build_object('NAT00080', jsonb_build_array(jsonb_build_object('client_id', n)))) x from (select student_number n from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000b') q) y), 'Tara|Zzmehta',
+  'NAME-RETRY NAT00080 has the name the USI was verified with');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cb')$$, '42501', null, 'NAME-RETRY an agent cannot update a submitted application''s name');
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cb')$$, '42501', null, 'NAME-RETRY refused in Switch view');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s -> 'nameMatch' ->> 'via') || '|' || (s ->> 'status') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cb') s) x),
+  'true|student_name_correct|valid', 'NAME-RETRY staff update a submitted application''s name through Correct student name');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000b')
+  || '|' || (select detail ->> 'reason' from public.portal_audit_log where action = 'student_name_corrected' and target_id = 'd5100000-0000-0000-0000-00000000000b'),
+  'Tara|Zzmehta|USI Registry match (first and family name swapped)', 'NAME-RETRY the student record has the matched name, logged as a name correction with the reason');
 reset role;
 select * from finish();
 rollback;

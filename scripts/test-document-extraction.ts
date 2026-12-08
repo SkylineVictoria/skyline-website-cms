@@ -301,6 +301,75 @@ test("USI service: identity documents and the application's answers", async () =
   assert.equal(check.sameUsiName({ singleName: "Reiel Draz" }, { firstName: "Reiel", familyName: "Draz" }), false);
 });
 
+test("USI-NAME-RETRY: Verify retries with the student's own name parts against mocked USI Registry answers", async () => {
+  const retry = await import("../supabase/functions/_shared/usi/retry.ts");
+  const check = await import("../src/lib/usiCheck.ts");
+  type Sent = { firstName: string; familyName: string; dateOfBirth: string };
+  // A mocked Registry holding one USI account: Match / NoMatch per field (case ignored), as VerifyUSI answers.
+  const registry = (truth: { first: string; family: string; dob: string }, usiStatus = "Valid") => {
+    const calls: Sent[] = [];
+    const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase() ? "Match" as const : "NoMatch" as const;
+    const verify = async (s: Sent) => { calls.push(s); return { usiStatus, firstName: eq(s.firstName, truth.first), familyName: eq(s.familyName, truth.family), singleName: null, dateOfBirth: s.dateOfBirth === truth.dob ? "Match" as const : "NoMatch" as const }; };
+    return { calls, verify };
+  };
+  const own = (first: string, family: string, middle = "") => retry.usiOwnName({ first_name: first, middle_name: middle, last_name: family });
+  const dob = "1995-03-13";
+  // 1. First name with a space: the first word only, the rest becomes the middle name.
+  let r = registry({ first: "HIMANI", family: "PATEL", dob });
+  let v = await retry.usiVerifyWithRetries(own("HIMANI  GIRISHKUMAR", "patel"), dob, null, r.verify);
+  assert.deepEqual(v.attempts.map((a) => a.pattern), ["as_entered", "first_word"]);
+  assert.deepEqual(r.calls.map((c) => c.firstName), ["HIMANI GIRISHKUMAR", "HIMANI"]);
+  assert.deepEqual(v.match, { pattern: "first_word", from: { firstName: "HIMANI GIRISHKUMAR", middleName: "", familyName: "patel" }, to: { firstName: "HIMANI", middleName: "GIRISHKUMAR", familyName: "patel" } });
+  assert.equal(v.final.pattern, "first_word");
+  assert.equal(check.usiNameMatchNote(v.match!), "Verified. First name updated to HIMANI; GIRISHKUMAR moved to Middle name.");
+  assert.equal(check.usiNameMatchPendingNote(v.match!), "Verified with first name HIMANI. GIRISHKUMAR is treated as a middle name.");
+  // An existing middle name stays after the moved words.
+  v = await retry.usiVerifyWithRetries(own("Himani Girishkumar", "Patel", "Kumari"), dob, null, registry({ first: "Himani", family: "Patel", dob }).verify);
+  assert.equal(v.match?.to.middleName, "Girishkumar Kumari");
+  // 2. First and family name swapped.
+  r = registry({ first: "Himani", family: "Patel", dob });
+  v = await retry.usiVerifyWithRetries(own("Patel", "Himani"), dob, null, r.verify);
+  assert.deepEqual(v.attempts.map((a) => a.pattern), ["as_entered", "swapped"]);
+  assert.deepEqual(v.match?.to, { firstName: "Himani", middleName: "", familyName: "Patel" });
+  assert.equal(check.usiNameMatchNote(v.match!), "Verified. First name updated to Himani; Family name updated to Patel.");
+  // 3. The family name's hyphen / space variant (both ways).
+  v = await retry.usiVerifyWithRetries(own("Anna", "Van Dyk"), dob, null, registry({ first: "Anna", family: "Van-Dyk", dob }).verify);
+  assert.deepEqual([v.attempts.map((a) => a.pattern).join(","), v.match?.to.familyName], ["as_entered,family_variant", "Van-Dyk"]);
+  assert.equal(check.usiNameMatchNote(v.match!), "Verified. Family name updated to Van-Dyk.");
+  v = await retry.usiVerifyWithRetries(own("Anna", "Smith - Jones"), dob, null, registry({ first: "Anna", family: "Smith Jones", dob }).verify);
+  assert.equal(v.match?.to.familyName, "Smith Jones");
+  // 4. Locate's ContactDetailsMessage name (Exact) goes first, rebuilt from the student's own words; one call when it matches.
+  r = registry({ first: "Reiel", family: "Draz", dob });
+  v = await retry.usiVerifyWithRetries(own("REIEL JOHN", "DRAZ"), dob, { firstName: "Reiel", familyName: "Draz" }, r.verify);
+  assert.deepEqual([r.calls.length, v.match?.pattern, v.match?.to], [1, "registry", { firstName: "REIEL", middleName: "JOHN", familyName: "DRAZ" }]);
+  assert.equal(retry.usiNameFromRegistry(own("REIEL JOHN", "DRAZ"), { firstName: "Reiel", familyName: "Smith" }), null, "a word that is not the student's is never used");
+  assert.equal(retry.usiNameFromRegistry(own("Reiel", "Draz"), { singleName: "Reiel" }), null);
+  // The as-entered name matching: no retry, no name change.
+  r = registry({ first: "Anna", family: "Smith", dob });
+  v = await retry.usiVerifyWithRetries(own("Anna", "Smith"), dob, null, r.verify);
+  assert.deepEqual([r.calls.length, v.match, v.final.pattern], [1, null, "as_entered"]);
+  // 5. Nothing matches: at most 3 retries, the result is the check as entered (the field rows show as now).
+  r = registry({ first: "Zed", family: "Other", dob });
+  v = await retry.usiVerifyWithRetries(own("Anna Maria", "Smith-Jones Lee"), dob, null, r.verify);
+  assert.equal(r.calls.length, 1 + retry.USI_NAME_RETRIES);
+  assert.deepEqual([v.match, v.final.pattern, v.attempts.map((a) => a.pattern).join(",")], [null, "as_entered", "as_entered,first_word,swapped,family_variant"]);
+  // No retry when the date of birth does not match, or the USI is deactivated.
+  r = registry({ first: "Himani", family: "Patel", dob: "1990-01-01" });
+  v = await retry.usiVerifyWithRetries(own("Himani Girishkumar", "Patel"), dob, null, r.verify);
+  assert.deepEqual([r.calls.length, v.match], [1, null]);
+  r = registry({ first: "Himani", family: "Patel", dob }, "Deactivated");
+  v = await retry.usiVerifyWithRetries(own("Himani Girishkumar", "Patel"), dob, null, r.verify);
+  assert.equal(r.calls.length, 1);
+  // A retry that cannot reach the Registry ends the retries; the first call's failure is the check's failure.
+  let n = 0;
+  v = await retry.usiVerifyWithRetries(own("Himani Girishkumar", "Patel"), dob, null, async (s) => { if (n++) throw new Error("down"); return { usiStatus: "Valid", firstName: "NoMatch", familyName: "Match", singleName: null, dateOfBirth: s.dateOfBirth === dob ? "Match" : "NoMatch" }; });
+  assert.deepEqual([v.attempts.length, v.match], [1, null]);
+  await assert.rejects(retry.usiVerifyWithRetries(own("A", "B"), dob, null, async () => { throw new Error("down"); }), /down/);
+  // Undo note.
+  assert.equal(check.usiNameMatchUndoneNote({ pattern: "first_word", from: { firstName: "HIMANI GIRISHKUMAR", middleName: "", familyName: "PATEL" }, to: { firstName: "HIMANI", middleName: "GIRISHKUMAR", familyName: "PATEL" } }),
+    "Undone: the name is HIMANI GIRISHKUMAR PATEL again.");
+});
+
 test("phone (PHONE-AU): normalizePhone accepts every way of writing an Australian or foreign number", async () => {
   const phone = await import("../supabase/functions/_shared/validation/phone.ts");
   const mobile = "+61451957542";

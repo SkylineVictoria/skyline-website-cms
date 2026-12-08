@@ -59,3 +59,34 @@ export function usiDraftProblem(d: UsiNameDraft): string {
   if (d.only) return t(d.single) ? "" : "Enter the name as on the USI account.";
   return t(d.first) && t(d.family) ? "" : "Enter both the first name and the family name, or tick \"Only one name\".";
 }
+
+/* USI-NAME-RETRY (owner 2026-12-08): Verify matched after changing the name with the student's own words (first word of the first name,
+ * first and family name swapped, the family name's hyphen / space variant, or the Registry's name from Find). */
+export interface UsiOwnName { firstName: string; middleName: string; familyName: string }
+export interface UsiNameMatch {
+  pattern: "registry" | "first_word" | "swapped" | "family_variant"; from: UsiOwnName; to: UsiOwnName;
+  applied?: boolean; appliedAt?: string; appliedByName?: string; undoneAt?: string; undoneByName?: string; via?: string;
+}
+const words = (x: unknown) => t(x).split(" ").filter(Boolean);
+const fullName = (n: UsiOwnName) => [n.firstName, n.middleName, n.familyName].map(t).filter(Boolean).join(" ");
+const movedToMiddle = (m: UsiNameMatch) => { const before = words(m.from.middleName); return words(m.to.middleName).filter((w) => !before.includes(w)).join(" "); };
+
+/** "Verified. First name updated to HIMANI; GIRISHKUMAR moved to Middle name." (the name was updated). */
+export function usiNameMatchNote(m: UsiNameMatch): string {
+  const out: string[] = [];
+  if (t(m.to.firstName) !== t(m.from.firstName)) out.push(`First name updated to ${t(m.to.firstName)}`);
+  const moved = movedToMiddle(m);
+  if (moved) out.push(`${moved} moved to Middle name`);
+  if (t(m.to.familyName) !== t(m.from.familyName)) out.push(`Family name updated to ${t(m.to.familyName)}`);
+  return `Verified. ${out.join("; ")}.`;
+}
+/** "Verified with first name HIMANI. GIRISHKUMAR is treated as a middle name." (the name is not updated, e.g. after Undo). */
+export function usiNameMatchPendingNote(m: UsiNameMatch): string {
+  const used: string[] = [];
+  if (t(m.to.firstName) !== t(m.from.firstName)) used.push(`first name ${t(m.to.firstName)}`);
+  if (t(m.to.familyName) !== t(m.from.familyName)) used.push(`family name ${t(m.to.familyName)}`);
+  const moved = movedToMiddle(m);
+  return `Verified with ${used.join(" and ") || "the name on the USI account"}.${moved ? ` ${moved} ${words(moved).length > 1 ? "are treated as middle names" : "is treated as a middle name"}.` : ""}`;
+}
+/** "Undone: the name is HIMANI GIRISHKUMAR PATEL again." */
+export const usiNameMatchUndoneNote = (m: UsiNameMatch) => `Undone: the name is ${fullName(m.from)} again.`;

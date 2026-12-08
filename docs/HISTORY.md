@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### COURSE-LIST-ABOVE-FOOTER (owner 2026-12-08: "I can see only 3 courses, shouldn't it be 4?"): frontend
+- Application form, Course Information: the course search list now sits above the form's sticky footer (z-40 over z-30); on a short form the footer hid the 4th course. Hosted offers 4 (CPC30220, CPC30326, MSF30422, BSB80120: Published, open intake, not paused).
+
 ### AGENT-OWN-BUSINESS-ONLY + BIRTH-COUNTRY-ASK / -FROM-PLACE + ACADEMIC-REQUIRED + BULK-UPLOAD-CLEAN (owner 2026-12-08): frontend
 - Add student / student picker: only the chosen business's agents (other businesses no longer offered).
 - Full application form: an empty Country of birth explains itself with a one-click "Born in {citizenship}?"; it is filled from the passport place of birth when that names one country (fixed list of states / provinces / cities in birthCountry.ts; citizenship breaks a tie; unsure = not filled). Tests in test-staff-registration (169/169).

@@ -128,8 +128,10 @@ export default function CourseSearchField({ name, options, disabled, single, leg
             }}
             className="w-full rounded-md border border-background-300 bg-background-50 py-2.5 pl-9 pr-3 text-sm text-foreground-950 focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40"
           />
+          {/* COURSE-LIST-ABOVE-FOOTER (owner, 2026-12-08: "I can see only 3 courses, shouldn't it be 4?"): the list sits above the form's sticky
+              footer (z-30), which hid the last course on a short form. */}
           {open && matches.length + closed.length > 0 ? (
-            <ul id={`${name}-results`} role="listbox" className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-md border border-background-200 bg-background-50 py-1 shadow-lg">
+            <ul id={`${name}-results`} role="listbox" className="absolute z-40 mt-1 max-h-72 w-full overflow-auto rounded-md border border-background-200 bg-background-50 py-1 shadow-lg">
               {matches.map((option, index) => (
                 <li key={option} role="option" aria-selected={index === active}>
                   <button

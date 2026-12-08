@@ -142,5 +142,11 @@
     "migration": "supabase/migrations/20261201076000_asm_assign_simple_auto.sql",
     "enforcement": "supabase/migrations/20261201076000_asm_assign_simple_auto.sql",
     "test": "supabase/tests/continuous_enrolment.sql"
+  },
+  "lms.parallel_batch_auto": {
+    "menu": "lms/intakes",
+    "migration": "supabase/migrations/20261208110000_suggest_week_parallel_auto.sql",
+    "enforcement": "supabase/migrations/20261208110000_suggest_week_parallel_auto.sql",
+    "test": "supabase/tests/continuous_enrolment.sql"
   }
 }

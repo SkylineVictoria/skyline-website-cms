@@ -2128,6 +2128,18 @@ do $bc$ declare d text; begin
  perform pg_temp.chk('batch-change', 'units still to come move to the same unit, same cycle first', d like '%order by (coalesce(n.cycle, 1) = coalesce(a.cycle, 1)) desc%');
  perform pg_temp.chk('batch-change', 'anon cannot run it', not has_function_privilege('anon', 'public.batch_change_student(uuid,uuid,uuid,text)', 'execute'));
 end $bc$;
+-- SUGGEST-WEEK + AUTO-PARALLEL-BATCH (owner 2026-12-08, 20261208110000 / 110100): business rule lms.parallel_batch_auto, off by default.
+do $sw$ declare d text; begin
+ perform pg_temp.chk('suggest-week', 'lms.parallel_batch_auto is registered and off by default', exists (select 1 from public.business_rules where identifier = 'lms.parallel_batch_auto') and not public.parallel_batch_auto_on());
+ d := pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure);
+ perform pg_temp.chk('suggest-week', 'a full intake with the rule on makes the extra batch, else refuses with the suggestion',
+  d like '%public.parallel_batch_auto_create(g.id, ''regular'')%' and d like '%Batch is full – review the suggested extra batch%');
+ perform pg_temp.chk('suggest-week', 'the suggestions are read-only and admin only', (select provolatile = 's' from pg_proc where oid = 'public.master_week_suggest(text,text,jsonb)'::regprocedure)
+  and pg_get_functiondef('public.parallel_week_suggest(uuid,text)'::regprocedure) like '%if not public.batch_admin() then%');
+ perform pg_temp.chk('suggest-week', 'a new enrolment starts in a batch with a free seat', pg_get_functiondef('public.intake_enrolments_batch_sync()'::regprocedure) like '%public.batch_with_seat(v_first)%');
+ perform pg_temp.chk('suggest-week', 'anon cannot run them', not has_function_privilege('anon', 'public.parallel_batch_auto_create(uuid,text)', 'execute')
+  and not has_function_privilege('anon', 'public.master_week_suggest(text,text,jsonb)', 'execute'));
+end $sw$;
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

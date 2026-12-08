@@ -6,6 +6,12 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### CMS-USER-REMOVE (owner 2026-12-08: "Deleting the user but it is not deleting"; "Go ahead now no problem let it delete the user"): migration 20261208140000 + cms-admin-users 34 (ca43382e), frontend d91993d1
+- Cause: Administration › Users › Remove user called cms-admin-users "delete", which only set the CMS user Inactive and answered {ok, identityPreserved}; the row stayed in the list and kept holding its email (zackjmu7@gmail.com, "Gourav Gupta").
+- Fix: public.cms_user_remove (service role only) deletes the CMS user and says whether its sign-in is still used by another role (HR staff, portal profile, platform admin, tenant member, other CMS user); cms-admin-users then deletes an unshared sign-in with auth.admin.deleteUser. The dialog says what happens (Account active stays the way to block without deleting); the toast says whether the sign-in went too.
+- Release: lab (migration on the fresh lab of EMAIL-IN-USE-WHERE) phase4_authorization_positive 1051/1076 (+5 new pass; the same 25 pre-existing failures); rolled-back hosted probe (row deleted, signInShared false, unknown P0002, service role only); applied with its history row; cms-admin-users deployed from the clean working folder on pushed main ca43382e (live was 33 vs recorded 31, platform re-version; owner approved); 34 live, OPTIONS 200, anonymous 401; Vercel READY d91993d1.
+- Live (owner approved): removed "Gourav Gupta" on production: toast "User removed. Their sign-in was deleted too."; hosted: no cms_users or auth.users row for zackjmu7@gmail.com. Then Students › Add student (Test Agency / Test Agent): "Email available", student SK00000237 "ZZ Zack Test" (zackjmu7@gmail.com, is_test) and draft application b22d514a created (wizard saved and closed at the passport step). Left as is: "ZZ Test Course Wizard" (Inactive CMS user).
+
 ### COURSE-LIST-ABOVE-FOOTER (owner 2026-12-08: "I can see only 3 courses, shouldn't it be 4?"): frontend
 - Application form, Course Information: the course search list now sits above the form's sticky footer (z-40 over z-30); on a short form the footer hid the 4th course. Hosted offers 4 (CPC30220, CPC30326, MSF30422, BSB80120: Published, open intake, not paused).
 

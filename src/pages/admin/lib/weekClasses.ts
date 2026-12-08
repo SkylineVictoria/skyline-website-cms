@@ -74,7 +74,8 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
     void loadHoldKeys(from, stop).then((h) => { if (live) setHolds(h); }).catch(() => undefined);
     return () => { live = false; };
   }, [from, to]);
-  const end = to || from;
+  // OPEN-END-BUSY (owner 2026-12-08: "How did the clash happen?"): with no end date the week runs on, so a class on any later date is busy too.
+  const end = to || "9999-12-31";
   const inRange = (u: RoomUse) => (!u.endDate || u.endDate >= from) && u.startDate <= end;
   const isOwn = (key: "roomId" | "trainerId", id: string, wd: number, a: string, b: string) =>
     own.some((x) => x[key] === id && x.weekday % 7 === wd % 7 && toMin(x.start) === toMin(a) && toMin(x.end) === toMin(b));

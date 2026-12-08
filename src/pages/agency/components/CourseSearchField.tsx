@@ -14,6 +14,8 @@ interface Props {
   emptyMessage?: string;
   /** COURSE-ENROLMENT-PAUSE: courses shown in the search with "Not taking new enrolments right now", never pickable. */
   unavailable?: string[];
+  /** COURSE-LIST-REFRESH: called each time the results open, to load the courses again. */
+  onOpen?: () => void;
 }
 
 /**
@@ -21,13 +23,16 @@ interface Props {
  * the required-field check keep working unchanged; this only replaces the long tick list with a search box and chips.
  */
 // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value.
-export default function CourseSearchField({ name, options, disabled, single, legacy = [], emptyMessage = "No active courses are available", unavailable = [] }: Props) {
+export default function CourseSearchField({ name, options, disabled, single, legacy = [], emptyMessage = "No active courses are available", unavailable = [], onOpen }: Props) {
   const current = useMemo(() => options.filter((option) => !legacy.includes(option)), [options, legacy]);
   const boxRef = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
+  useEffect(() => { if (open) onOpenRef.current?.(); }, [open]);
 
   const boxes = useCallback(() => Array.from(boxRef.current?.querySelectorAll<HTMLInputElement>(`input[name="${name}[]"]`) ?? []), [name]);
   const readSelection = useCallback(() => setSelected(boxes().filter((box) => box.checked).map((box) => box.value)), [boxes]);

@@ -14,6 +14,7 @@ import { useAvetmissCodes } from "@/lib/avetmissCodes";
 import { PriorEducationInput } from "@/pages/admin/components/avetmiss/AvetmissInputs";
 import { parsePriorEducation, serializePriorEducation } from "@/pages/admin/components/avetmiss/avetmissValues";
 import CourseSearchField from "@/pages/agency/components/CourseSearchField";
+import { forgetAllIntakes } from "@/pages/agency/lib/intakes";
 import { formatStoredValue } from "../../../../supabase/functions/_shared/validation/identifiers";
 import type { AppField, AppSection } from "@/data/applicationForms";
 import { ApplicationFieldControl } from "@/components/feature/applicationFieldKit";
@@ -267,17 +268,28 @@ export default function ApplicationWorkspace({
   // (Published, or with an open intake). null while loading. No static catalogue.
   const [courseChoices, setCourseChoices] = useState<{ label: string; row: ApplicationCourseRow }[] | null>(null);
   const [closedCourses, setClosedCourses] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    void (async () => {
+  const courseLoadRef = useRef(0);
+  const coursesLiveRef = useRef(true);
+  // COURSE-LIST-REFRESH (owner 2026-12-08): loaded when the page opens and again each time the course search opens, so a course paused,
+  // published or given an intake since then shows as it is now. A failed refresh keeps the list already shown.
+  const loadCourses = useCallback(async (first: boolean) => {
+    const seq = ++courseLoadRef.current;
+    if (!first) forgetAllIntakes();
+    try {
       // Staff, agents and students all see the same list: only courses with an active intake on offer.
       const all = await listInstitutionCourses();
       // COURSE-ENROLMENT-PAUSE: a fully paused course is listed as not taking enrolments and cannot be picked.
       const choices = pickableCourses(all).map(row => ({ label: `${row.code} - ${row.title}`, row }));
-      if (live) { setCourseChoices(choices); setClosedCourses(all.filter(row => row.available === false).map(row => `${row.code} - ${row.title}`)); }
-    })().catch(e => { if (live) { setCourseChoices([]); setSaveError(e instanceof Error ? e.message : "The courses could not be loaded."); } });
-    return () => { live = false; };
+      if (coursesLiveRef.current && seq === courseLoadRef.current) { setCourseChoices(choices); setClosedCourses(all.filter(row => row.available === false).map(row => `${row.code} - ${row.title}`)); }
+    } catch (e) {
+      if (first && coursesLiveRef.current && seq === courseLoadRef.current) { setCourseChoices([]); setSaveError(e instanceof Error ? e.message : "The courses could not be loaded."); }
+    }
   }, []);
+  useEffect(() => {
+    coursesLiveRef.current = true;
+    void loadCourses(true);
+    return () => { coursesLiveRef.current = false; };
+  }, [loadCourses]);
   // A course saved on the draft that is not on offer any more still shows as selected (read-only, with a hint), so the draft stays readable.
   const legacyCourses = useMemo(() => {
     const saved = ((application.data as { values?: DraftValues } | null)?.values?.[COURSE_FIELD] as string[] | undefined) ?? [];
@@ -1819,7 +1831,7 @@ export default function ApplicationWorkspace({
             onDelete={deleteAttachment}
           />
         ) : field.name === COURSE_FIELD ? (
-          <CourseSearchField name={field.name} options={field.options ?? []} legacy={legacyCourses} unavailable={closedCourses} disabled={locked} single
+          <CourseSearchField name={field.name} options={field.options ?? []} legacy={legacyCourses} unavailable={closedCourses} onOpen={() => void loadCourses(false)} disabled={locked} single
             emptyMessage={courseChoices === null ? "Loading courses…" : "No courses are open for applications yet. Contact admissions."} />
         ) : field.name === "preferred_intake" ? (
           <WorkspaceIntakeField formId={FORM_ID} courseField={COURSE_FIELD} disabled={locked} className={baseFieldClass}

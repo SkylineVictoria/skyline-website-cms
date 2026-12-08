@@ -6,6 +6,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### COURSE-SETUP-FIXES + DRAWER-CLOSE-ON-FINISH (owner 2026-12-08): frontend only; migration 20261208190000 NOT applied (kept out of the push)
+- Application drawer: finishing, submitting, cancelling or deleting an application closes the drawer (the applications-list address was a drawer route with nothing to show: an empty drawer).
+- Application form course search loads the courses again each time it opens (paused / published / new intake shows without a reload).
+- Course wizard: Units step gets Cancel and a close button; Continue is grey until every packaging rule is met (AI or manual); manual mode has no "Next (no changes)": it goes on by "Save order and continue". New Delivery order list (1..N, up / down, typed number; prerequisite units first, a unit after the units it needs). New Step 4 of 4 "Fees, trainers and locations" (the course page's own panels) after Hours. The Units tab hides the units / hours table while the setup is on the Units step.
+- Calendars step: no Theory / Practical location pickers (they stay on the Locations tab); a weekly timetable change that takes a CoE week over 20 h or a VoE week over 40 h is refused.
+- NOT APPLIED: supabase/migrations/20261208190000_course_unit_order.sql (rto_course_units_order_save, saves cms_course_units.sort). The hosted probe was declined and no lab (no Docker); the file is not in this push. Until it is applied the Units step says the delivery order was not saved.
+- Checks: type-check, lint, build, Business Rules PASS; offline test:* 11/11 PASS (test:e2e needs the lab, fails on main too); deno check NOT RUN (no Deno; no function changed); live click-through NOT RUN.
+
 ### INDUCTION-ONLINE (owner 2026-12-08: "the student completes the induction from their portal, then becomes Active"; media consent boxes pre-ticked, student may untick): migration 20261208160000 + frontend
 - Student portal home: "Complete your induction" for an application in Awaiting induction; a dialog with your details (read-only, "Something's wrong?" opens an "Induction: details to correct" task), OSHC (international only; card and photo optional), the 17-topic checklist with one confirmation (every topic Yes with initials), CCTV acknowledgement, photo / media consent (both pre-ticked, "Optional: untick if you don't agree..."), one drawn signature dated today (Melbourne). Only the application's own student, logged in, can sign (42501 otherwise).
 - On signing: the 4-page form (Induction Form.pdf layout, letterhead) is built in the browser and stored on the Qualification (kind induction, immutable); OSHC card / photo as kinds oshc / photo; the induction is recorded by the student through the Record induction body (Qualification starts on the later of induction and start date, application Active). No signing certificate is sent. After it, the portal shows the Outlook / Teams and LLN quiz steps.

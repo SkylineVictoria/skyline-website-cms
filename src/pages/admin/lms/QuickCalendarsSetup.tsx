@@ -3,7 +3,6 @@
 // repeats automatically, so the user only inputs 2 values"). One step: the start date (a Monday) and the cycles; it saves the CoE master
 // calendar (units in the course order, your RTO hours / 20 a week) with its cycles and the VoE master calendar (automatic allocation, same start,
 // same cycles). The CoE and VoE PreReq calendars follow those cycles by themselves (a run of the prerequisite units at each cycle's start).
-import CourseLocationFields from "./CourseLocationFields";
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
@@ -61,6 +60,18 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
 }) {
   const av = useWeekAvailability(rows, from, "", reserved);
   const chk = weekCheck(cal, rows);
+  // WEEK-HOURS-CAP (owner 2026-12-08): a change that takes the week over its hours (CoE 20, VoE 40) is refused, not just flagged; a change
+  // that brings an over-long week down is always allowed.
+  const [capMsg, setCapMsg] = useState("");
+  const change = (next: WeekRow[]) => {
+    const h = weekHrs(next);
+    if (h > chk.target + 0.01 && h > chk.h + 0.01) {
+      setCapMsg(`A ${isVoeCal(cal) ? "VoE" : "CoE"} week can have at most ${fmtH(chk.target)} h. That change would make it ${fmtH(h)} h, so it was not made.`);
+      return;
+    }
+    setCapMsg("");
+    onChange(next);
+  };
   const fill = () => { onChange(autoWeek(av, chk.target)); };
   useEffect(() => { if (fillNow && av.loaded) { onChange(autoWeek(av, chk.target)); onFilled(); } },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when this card's turn in "Fill all four" comes and Bookings are read
@@ -80,7 +91,8 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
     {open ? <div className="border-t border-background-200 p-2.5">
       {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}
       {chk.block ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
-      <WeekClassesTable week={rows} onChange={onChange} av={av} autoFit={false} readOnly={disabled} course={{ courseId }} />
+      {capMsg ? <p role="alert" className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid={`week-cap-${cal}`}>{capMsg}</p> : null}
+      <WeekClassesTable week={rows} onChange={change} av={av} autoFit={false} readOnly={disabled} course={{ courseId }} />
     </div> : null}
   </section>;
 }
@@ -285,8 +297,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         {!badCycles ? <p className="mt-1">With {cycles} cycle{cycles === 1 ? "" : "s"} the <b>Master CoE calendar ends {coeTill ? shortDate(coeTill) : "—"}</b> and the <b>Master VoE calendar ends {voeTill ? shortDate(voeTill) : "—"}</b>.</p> : null}
         <p className="mt-1 text-xs text-foreground-500">Change the start date or the cycles to move the end.</p>
       </div> : start && !cycleEnd ? <p className="text-xs text-foreground-500">Working out the dates…</p> : null}
-      {/* COURSE-LOCATIONS (owner, 2026-12-08): where theory and practical classes are held; their rooms are offered first below. */}
-      <CourseLocationFields courseId={course.id} disabled={!!busy} />
+      {/* CALENDARS-NO-LOCATIONS (owner 2026-12-08): the theory / practical location pickers are not on this screen (start date and cycles
+          only); they stay on the course's Locations tab. */}
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-foreground-800">3. Weekly timetables</h3>
         <span className="text-xs text-foreground-500">Only the week&rsquo;s hours count (CoE {fmtH(weeklyTarget("coe"))} h, VoE {fmtH(weeklyTarget("voe"))} h at most), not hours a day</span>

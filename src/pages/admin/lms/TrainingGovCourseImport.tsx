@@ -4,6 +4,9 @@ import { invokeTga, saveRegisterSnapshot } from "@/pages/admin/lib/tga";
 import UnitTgaList from "./UnitTgaList";
 import type { RtoUnit } from "@/pages/admin/lib/rto";
 
+// rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): the course setup is four steps; no configurable value.
+const SETUP_STEPS_NOTE = "Step 1 of 4 · Course. Next: 2 Units, 3 Hours, 4 Fees, trainers and locations, then finish. The CoE and VoE master calendars and classes are set afterwards from the course.";
+
 interface Qualification {
   code: string;
   name: string;
@@ -303,7 +306,7 @@ export default function TrainingGovCourseImport({ onClose, onSaved }: {
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <span className="mr-auto text-sm text-foreground-600">Step 1 of 3 · Course. Next: 2 Units, 3 Hours, then finish. The CoE and VoE master calendars and classes are set afterwards from the course.</span>
+        <span className="mr-auto text-sm text-foreground-600">{SETUP_STEPS_NOTE}</span>
         <button type="button" className={secondaryClass} disabled={Boolean(busy)} onClick={() => { setReview(null); setError(""); }}>Back to results</button>
         <button type="button" className={actionClass} disabled={Boolean(busy)} onClick={saveOnly}
           title="Adds the course with its core units, then opens Add units to choose the electives">Next: choose units</button>

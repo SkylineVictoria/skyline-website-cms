@@ -9,7 +9,7 @@ import ApplicationStatusesPage from "@/pages/admin/ApplicationStatusesPage";
 import { Navigate } from "react-router-dom";
 import type { RouteObject } from "react-router-dom";
 import { registerDrawerRoutes } from "@/router/recordDrawerCore";
-import { DrawerScreen } from "@/router/recordDrawer";
+import { DrawerEscape, DrawerScreen } from "@/router/recordDrawer";
 import { AgencyAssessmentInDrawer, AssessmentInDrawer, StudentInDrawer } from "@/router/drawerRecords";
 import SiteLayout from "@/components/feature/SiteLayout";
 import Home from "@/pages/home/page";
@@ -404,7 +404,9 @@ registerDrawerRoutes("admin", [
   {
     path: "/admin/applications",
     element: <RequireAdmin><ApplicationsArea /></RequireAdmin>,
-    children: [{ path: "new", element: <NewApplicationPage /> }, { path: ":id", element: <ApplicationDetailPage /> }],
+    // DRAWER-CLOSE-ON-FINISH (owner 2026-12-08: "when the application is finished, close the drawer"): finishing, submitting, cancelling or
+    // deleting goes to the applications list; in the drawer that address closes it (it showed an empty drawer).
+    children: [{ index: true, element: <DrawerEscape /> }, { path: "new", element: <NewApplicationPage /> }, { path: ":id", element: <ApplicationDetailPage /> }],
   },
   { path: "/admin/agencies/:id", element: <AgencyRedirect /> },
   { path: "/admin/businesses/:id", element: <RequireAdmin><BusinessDetailPage /></RequireAdmin> },

@@ -5,6 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ruleText } from "@/lib/businessRules";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { invokeTga } from "@/pages/admin/lib/tga";
+import { supabase } from "@/pages/admin/lib/supabase";
+import UnitDeliveryOrder from "./UnitDeliveryOrder";
+import { orderProblem, syncOrder, type OrderItem } from "@/pages/admin/lib/unitOrder";
 import type { RtoCourse, RtoUnit } from "@/pages/admin/lib/rto";
 import { autoPickElectives, checkElectives, groupSizes, parseElectiveRules, type ElectiveUnit } from "../../../../supabase/functions/tga-course-import/packaging";
 
@@ -55,6 +58,10 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
   const [manualError, setManualError] = useState("");
   // Electives on the course that staff unticked: switched off when the change is saved (to change a unit for another).
   const [removing, setRemoving] = useState<Set<string>>(new Set());
+  // COURSE-UNIT-ORDER: the delivery order of every unit the course will have (codes, 1 first) and the prerequisites of the units already on it.
+  const [order, setOrder] = useState<string[]>([]);
+  const [orderDirty, setOrderDirty] = useState(false);
+  const [coursePrereqs, setCoursePrereqs] = useState<Record<string, string[]>>({});
   // How the electives of a course without any are chosen (owner, 2026-11-20): asked first. "ai" = the system reads the units and
   // picks electives that meet every rule (behind the loader); "manual" = empty boxes, staff tick them, nothing is checked or
   // added by itself while ticking (the server still checks the packaging rules when the units are saved).
@@ -95,6 +102,51 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     return checkElectives(rules, [...electives.values()]);
   }, [rules, official, units, chosen, imported, removing]);
   const selected = (code: string) => active(code) || chosen.has(code) || imported.some(unit => unit.code === code.toUpperCase());
+
+  // COURSE-UNIT-ORDER: prerequisites of the units already on the course (unit_prerequisite_links, staff read), by unit code.
+  useEffect(() => {
+    const ids = units.filter(unit => unit.id).map(unit => unit.id!);
+    if (!ids.length) { setCoursePrereqs({}); return undefined; }
+    let live = true;
+    const codeOf = new Map(units.filter(unit => unit.id).map(unit => [unit.id!, unit.code.trim().toUpperCase()]));
+    void supabase.from("unit_prerequisite_links").select("unit_id,prerequisite_unit_id").in("unit_id", ids).then(({ data }) => {
+      if (!live) return;
+      const out: Record<string, string[]> = {};
+      for (const row of (data ?? []) as { unit_id: string; prerequisite_unit_id: string }[]) {
+        const unit = codeOf.get(row.unit_id), pre = codeOf.get(row.prerequisite_unit_id);
+        if (unit && pre) (out[unit] ??= []).push(pre);
+      }
+      setCoursePrereqs(out);
+    });
+    return () => { live = false; };
+  }, [units]);
+  const orderItems = useMemo<OrderItem[]>(() => {
+    const list = new Map<string, OrderItem>();
+    const prereqsOf = (code: string) => {
+      const found = lookups[code];
+      return [...new Set([...(coursePrereqs[code] ?? []), ...(found && !("error" in found) ? found.prerequisiteCodes.map(c => c.trim().toUpperCase()) : [])])];
+    };
+    // rule-policy: technical course-unit-order 2026-12-08 owner (COURSE-UNIT-ORDER): the units listed for the delivery order are the active course units, the ticked and the imported ones; no configurable value.
+    for (const unit of units) {
+      const code = unit.code.trim().toUpperCase();
+      // rule-policy: technical course-unit-order 2026-12-08 owner (COURSE-UNIT-ORDER): a unit listed for the delivery order with its name, hours and prerequisites; no configurable value.
+      if (unit.isActive && !removing.has(code)) list.set(code, { code, name: unit.name, hours: unit.nominalHours, prereqs: prereqsOf(code), isNew: false });
+    }
+    for (const raw of chosen) {
+      const code = raw.trim().toUpperCase();
+      if (list.has(code)) continue;
+      const tga = official.get(code)?.unit;
+      // rule-policy: technical course-unit-order 2026-12-08 owner (COURSE-UNIT-ORDER): a unit listed for the delivery order with its name, hours and prerequisites; no configurable value.
+      list.set(code, { code, name: tga?.name ?? "", hours: tga?.nominalHours ?? null, prereqs: prereqsOf(code), isNew: true });
+    }
+    for (const unit of imported) {
+      const code = unit.code.trim().toUpperCase();
+      // rule-policy: technical course-unit-order 2026-12-08 owner (COURSE-UNIT-ORDER): a unit listed for the delivery order with its name, hours and prerequisites; no configurable value.
+      if (!list.has(code)) list.set(code, { code, name: unit.title, hours: unit.nominalHours, prereqs: prereqsOf(code), isNew: true });
+    }
+    return [...list.values()];
+  }, [units, removing, chosen, imported, official, lookups, coursePrereqs]);
+  useEffect(() => { setOrder(prev => { const next = syncOrder(prev, orderItems); return next.join("|") === prev.join("|") ? prev : next; }); }, [orderItems]);
 
   const toggle = (code: string, on: boolean) => {
     setChosen(s => {
@@ -192,13 +244,28 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     setManual(null); setManualCode("");
   }
 
+  // COURSE-UNIT-ORDER: shown when the order could not be kept yet (the database update is not installed); the units themselves are saved.
+  const toastOrderLater = () => setError("The units are saved. The delivery order could not be saved yet: the database update for it is not installed. Set it again once it is.");
   async function add() {
     setBusy(true); setError("");
     try {
-      const out = await call<AddResult>({ action: "add_units", courseId: course.id, codes: [...chosen], imported: imported.map(unit => unit.code), remove: [...removing], attested });
+      const out: AddResult = changes
+        ? await call<AddResult>({ action: "add_units", courseId: course.id, codes: [...chosen], imported: imported.map(unit => unit.code), remove: [...removing], attested })
+        : { added: 0, activated: 0, alreadyOn: 0, detailsSynced: 0, elementsAdded: 0, detailsFailed: 0, rulesComplete: check?.complete !== false };
+      // COURSE-UNIT-ORDER: then the delivery order of every unit (the server checks prerequisites first again, with what it just read).
+      let orderLater = false;
+      if (order.length) {
+        const { error: orderError } = await supabase.rpc("rto_course_units_order_save", { p_course: course.id, p_codes: order });
+        // Until the database update that saves the order is installed (function not found), the step goes on and says the order was not kept.
+        const notInstalled = !!orderError && (orderError.code === "PGRST202" || orderError.code === "42883");
+        if (orderError && !notInstalled) { onDone(); throw new Error(changes ? `The units were saved, but not their order: ${orderError.message}` : orderError.message); }
+        if (notInstalled) { toastOrderLater(); orderLater = true; }
+        else setOrderDirty(false);
+      }
       onDone();
       // In the course wizard the next step opens by itself once every rule is met.
-      if (nextStep && out.rulesComplete !== false) { nextStep.onClick(); return; }
+      // (Not when the order could not be kept: the result screen shows why, with the next step's button.)
+      if (nextStep && out.rulesComplete !== false && !orderLater) { nextStep.onClick(); return; }
       setResult(out);
     } catch (e) { setError(e instanceof Error ? e.message : "The units could not be added."); }
     finally { setBusy(false); }
@@ -289,6 +356,19 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
 
   // A unit cannot be added without its prerequisites (they must be on the course or picked too).
   const prereqBlocked = !manualMode && (missingPrereqs.length > 0 || readingPrereqs);
+  // COURSE-UNIT-ORDER (owner 2026-12-08: "without selecting units and the way they will be delivered the user can't go further; AI is
+  // fine"): with nothing to add, the step goes on only by saving the delivery order, and only once the course meets every packaging rule.
+  const orderBad = orderProblem(order, orderItems);
+  const orderOnly = !changes && order.length > 0 && !orderBad && !!release && !choosing && !picking && check?.complete !== false;
+  // ELECTIVES-FIRST (owner 2026-12-08: "the continue button only comes once all electives are selected; before that it is greyed out"):
+  // AI or manual, nothing is saved and the step does not go on until the course meets every packaging rule.
+  // rule-policy: technical electives-first 2026-12-08 owner (ELECTIVES-FIRST): Continue is grey until the course meets every packaging rule; no configurable value.
+  const rulesUnmet = check !== null && !check.complete;
+  const primaryBlocked = busy || choosing || picking || !!orderBad || rulesUnmet || (changes ? blocked || prereqBlocked : !orderOnly);
+  // rule-policy: technical electives-first 2026-12-08 owner (ELECTIVES-FIRST): the grey button says how many electives are still needed; no configurable value.
+  const whyGrey = rulesUnmet && !busy && !choosing && !picking
+    ? (rules?.required ? `Select all ${rules.required} electives the rules need (${electiveTotal} of ${rules.required} so far).` : "Select units until every packaging rule is met.")
+    : orderBad ? `Delivery order: ${orderBad}` : orderOnly ? "" : addBlockedWhy;
   const brokenRules = check?.lines.filter(line => line.state === "broken") ?? [];
   const pendingRules = check?.lines.filter(line => line.state === "pending") ?? [];
 
@@ -329,18 +409,19 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     </div>;
   };
 
-  return <Modal open keepOpen={!!stepLabel} closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (!busy && !stepLabel) onClose(); }}
+  return <Modal open keepOpen={!!stepLabel} closable={!busy} title={`${stepLabel ? stepLabel + " · " : ""}Add units · ${course.code}`} width="max-w-4xl" onClose={() => { if (!busy) onClose(); }}
     footer={result ? <div className="flex justify-end gap-2">{later ? <Button variant="outline" icon="ri-time-line" onClick={later}>Save and finish later</Button> : null}{nextStep && result.rulesComplete !== false
         ? <Button icon="ri-calendar-event-line" onClick={nextStep.onClick}>{nextStep.label}</Button>
         : stepLabel ? <Button variant="outline" onClick={() => setResult(null)}>Choose more units</Button> : <Button onClick={onClose}>Close</Button>}</div>
       : <div className="flex flex-wrap items-center justify-between gap-3">
         <span className="text-sm text-foreground-600">{count} selected{hours ? ` · ${hours} nominal hours` : ""}
-          {addBlockedWhy ? <span className="ml-2 font-semibold text-amber-800">{addBlockedWhy}</span> : null}</span>
-        <div className="flex gap-2">{stepLabel ? null : <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>}
+          {whyGrey ? <span className="ml-2 font-semibold text-amber-800">{whyGrey}</span> : null}</span>
+        {/* WIZARD-CANCEL (owner 2026-12-08): Cancel in the course wizard too; the bar at the top of the page opens the step again. */}
+        <div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
           {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={later}>Save and finish later</Button> : null}
           {/* Back here from a later step with the units already added: go on without changes. */}
-          {nextStep && units.length && !count && !removing.size && !picking && !choosing ? <Button variant="outline" disabled={busy} onClick={nextStep.onClick}>{nextStep.label} (no changes)</Button> : null}
-          <Button disabled={busy || choosing || picking || blocked || prereqBlocked} title={prereqBlocked ? "Add the prerequisites of the units you picked first" : undefined} onClick={() => void add()}>{busy ? "Adding… (fetching unit content)" : removing.size ? `Save changes (${count ? `add ${count}, ` : ""}remove ${removing.size})` : `Add ${count} unit${count === 1 ? "" : "s"}${nextStep ? " and continue" : ""}`}</Button></div>
+          {nextStep && !manualMode && !orderDirty && units.length && !count && !removing.size && !picking && !choosing ? <Button variant="outline" disabled={busy} onClick={nextStep.onClick}>{nextStep.label} (no changes)</Button> : null}
+          <Button disabled={primaryBlocked} title={prereqBlocked ? "Add the prerequisites of the units you picked first" : undefined} onClick={() => void add()}>{busy ? (changes ? "Adding… (fetching unit content)" : "Saving the order…") : !changes ? `Save order${nextStep ? " and continue" : ""}` : removing.size ? `Save changes (${count ? `add ${count}, ` : ""}remove ${removing.size})` : `Add ${count} unit${count === 1 ? "" : "s"}${nextStep ? " and continue" : ""}`}</Button></div>
       </div>}>
     {error ? <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {result ? <div className="space-y-1 text-sm text-foreground-800">
@@ -392,6 +473,8 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
             <span>I have checked the rules the system cannot read (<details className="inline"><summary className="inline cursor-pointer underline">show them</summary><ul className="ml-4 list-disc text-xs">{rules.unchecked.map(line => <li key={line}>{line}</li>)}</ul></details>).</span></label>
         </div> : null}
       </section>
+
+      <UnitDeliveryOrder items={orderItems} order={order} disabled={busy} onChange={(next) => { setOrder(next); setOrderDirty(true); }} />
 
       <section>
         <div className="mb-1 flex items-center justify-between gap-3">

@@ -236,6 +236,12 @@ function applicantName(value: (field: string) => string): string {
   return [value("first_name"), value("middle_name"), value("last_name")].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
 }
 
+// BIRTH-COUNTRY-ASK (owner, 2026-12-08: "missing thing we need to ask properly so the user knows what to put"): the passport scan does not
+// give the country of birth, so an empty box says what to enter; the "Born in {citizenship}?" button fills it only when clicked (never
+// copied by itself, owner 2026-11-25).
+// rule-policy: technical birth-country-ask 2026-12-08 owner (BIRTH-COUNTRY-ASK): wording and a one-click choice only; no configurable value.
+const BIRTH_COUNTRY_HELP = { text: "Most passports do not show the country of birth, so please choose it: the country the student was born in, which can differ from their citizenship.", suggestFrom: ["citizenship", "nationality"], townField: "place_of_birth" };
+
 export default function ApplicationWorkspace({
   application,
   agentName,
@@ -1823,7 +1829,8 @@ export default function ApplicationWorkspace({
         ) : field.name === "birth_country" ? (
           <FormCountrySearch id={`${FORM_ID}-${field.name}`} name={field.name} defaultValue={String(mergedInitial.birth_country ?? "")} required={field.required} locked={locked}
             className={`${baseFieldClass}${locked ? " bg-background-100 text-foreground-600" : ""}`}
-            onPicked={() => setUnlockedFields((prev) => (prev.has("birth_country") ? prev : new Set(prev).add("birth_country")))} />
+            onPicked={() => setUnlockedFields((prev) => (prev.has("birth_country") ? prev : new Set(prev).add("birth_country")))}
+            help={BIRTH_COUNTRY_HELP} />
         ) : field.name === "school_level" ? (
           <SchoolLevelField field={field} id={`${FORM_ID}-${field.name}`} locked={locked}
             choice={String(mergedInitial.highest_education ?? "")} schoolLevel={String(mergedInitial.school_level ?? "")} />

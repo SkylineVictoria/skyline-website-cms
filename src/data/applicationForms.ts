@@ -111,7 +111,8 @@ export const enrolSections: AppSection[] = [
       },
       { name: "citizenship", label: "Country of Citizenship", type: "select", required: true, options: countries },
       { name: "nationality", label: "Nationality", type: "select", required: true, options: countries },
-      { name: "birth_country", label: "Country of Birth", type: "select", required: true, options: countries },
+      // rule-policy: technical birth-country-ask 2026-12-08 owner (BIRTH-COUNTRY-ASK): help text only; the field stays required as before; no configurable value.
+      { name: "birth_country", label: "Country of Birth", type: "select", required: true, options: countries, description: "The country the student was born in (it can differ from citizenship). Most passports do not show it: type a few letters and pick it." },
       // USI-SERVICE (2026-11-23): finding or creating a USI needs the town or city of birth (passport scans fill place_of_birth).
       { name: "place_of_birth", label: "Town / City of Birth", type: "text", description: "As on the passport. Needed to find or create the student's USI." },
       { name: "passport_number", label: "Passport Number", type: "text", required: true },

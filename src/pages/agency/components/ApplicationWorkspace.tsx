@@ -708,6 +708,23 @@ export default function ApplicationWorkspace({
     }
     setValues((prev) => ({ ...prev, usi_number: found, has_usi: "Yes" }));
   }, []);
+  // USI-NAME-RETRY (owner 2026-12-08): the name the USI check updated (already saved by the server) shows in the form at once; an
+  // editable form gets it as if typed, a locked one only in its values.
+  const fillName = useCallback((name: { first_name: string; middle_name: string; last_name: string }) => {
+    const form = formRef.current;
+    if (!readOnly) {
+      for (const [key, value] of Object.entries(name)) {
+        const input = form?.elements.namedItem(key);
+        if (input instanceof HTMLInputElement) {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      }
+    }
+    setValues((prev) => ({ ...prev, ...name }));
+    setReviewValues((prev) => (prev ? { ...prev, ...name } : prev));
+    if (readOnly) onSaved?.();   // a locked form shows the saved application: load it again
+  }, [readOnly, onSaved]);
 
   useEffect(() => {
     const flush = (event: Event) => (event as CustomEvent<{ waits: Promise<unknown>[] }>).detail.waits.push(flushSave());
@@ -1755,7 +1772,7 @@ export default function ApplicationWorkspace({
       return (
         <Fragment key={field.name}>
           {renderFieldBody(field, locked, autoFilled, fixedAustralia, marks, false)}
-          <UsiPanel applicationId={application.id} usi={values.usi_number ?? ""} onUsi={fillUsi} readOnly={readOnly} beforeCall={readOnly ? undefined : flushSave}
+          <UsiPanel applicationId={application.id} usi={values.usi_number ?? ""} onUsi={fillUsi} onName={fillName} readOnly={readOnly} beforeCall={readOnly ? undefined : flushSave}
             documentPrefill={() => ({ visa: { PassportNumber: fieldValue("passport_number") } })} />
         </Fragment>
       );

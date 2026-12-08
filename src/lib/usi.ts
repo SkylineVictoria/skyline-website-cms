@@ -1,4 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
+import type { UsiNameMatch } from "@/lib/usiCheck";
 
 /** The application's USI check, from public.usi_state (who may do what, the last result, consent). */
 export interface UsiState {
@@ -26,7 +27,13 @@ export interface UsiState {
   registryName?: UsiRegistryName | null;
   /** The Registry's message as received (shown when its name could not be read). */
   registryMessage?: string | null; registryAt?: string | null;
+  /** USI-NAME-RETRY: every Verify attempt of the last check, and the name change a retry matched with (applied or not). */
+  attempts?: UsiAttempt[] | null;
+  nameMatch?: UsiNameMatch | null;
+  /** Who may update the name to the matched one here (drafts: the student / agent; staff: Admin / RTO Manager). */
+  canApplyName?: boolean;
 }
+export interface UsiAttempt { pattern: "registry" | "as_entered" | "first_word" | "swapped" | "family_variant"; sent: UsiSent; matches?: UsiState["matches"]; usiStatus?: string }
 export interface UsiRegistryName { firstName?: string; familyName?: string; singleName?: string }
 export interface UsiName extends UsiRegistryName { source: "typed" | "registry"; byName?: string; at?: string }
 export type Match = "Match" | "NoMatch" | null;
@@ -34,7 +41,9 @@ export type Match = "Match" | "NoMatch" | null;
  *  Match / NoMatch per field, never its own values. */
 export interface UsiSent { firstName?: string; familyName?: string; singleName?: string; dateOfBirth?: string }
 
-export interface UsiVerifyReply { outcome: "valid" | "mismatch" | "not_found" | "deactivated"; usi: string; usiStatus: string; matches: UsiState["matches"]; sent?: UsiSent; environment: string }
+export interface UsiVerifyReply { outcome: "valid" | "mismatch" | "not_found" | "deactivated"; usi: string; usiStatus: string; matches: UsiState["matches"]; sent?: UsiSent; environment: string;
+  /** USI-NAME-RETRY: every attempt; the name change kept when a retry matched (the screens then update the name). */
+  attempts?: UsiAttempt[]; nameMatch?: UsiNameMatch | null }
 export interface UsiLocateReply {
   outcome: string; usi: string | null; message: string | null; errors: { code: string; message: string }[]; verified: UsiVerifyReply | null; environment: string;
   /** USI-WIZARD-LOCATE: the found USI waits for usi_locate_confirm; masked: shown to an agent as the last four characters. */
@@ -79,6 +88,13 @@ export async function usiConsent(applicationId: string, given: boolean, requestC
 export async function usiNameSet(applicationId: string, name: UsiRegistryName, source: "typed" | "registry" = "typed"): Promise<UsiState> {
   const { data, error } = await supabase.rpc("usi_name_set", { p_application: applicationId, p_first: name.firstName ?? null, p_family: name.familyName ?? null, p_single: name.singleName ?? null, p_source: source });
   if (error) throw new Error(error.message || "The name could not be saved.");
+  return data as UsiState;
+}
+/** USI-NAME-RETRY: update the application's name to the one the USI matched with (undo: put it back); audit-logged. Drafts directly,
+ *  submitted / enrolled applications through "Correct student name" (Admin / RTO Manager). */
+export async function usiNameMatchApply(applicationId: string, undo = false): Promise<UsiState> {
+  const { data, error } = await supabase.rpc("usi_name_match_apply", { p_application: applicationId, p_undo: undo });
+  if (error) throw new Error(error.message || "The name could not be updated.");
   return data as UsiState;
 }
 export const usiVerify = (applicationId: string, usi: string) => call<UsiVerifyReply>({ action: "verify", applicationId, usi });

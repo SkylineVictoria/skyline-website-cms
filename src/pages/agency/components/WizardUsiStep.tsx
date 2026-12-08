@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { WizardTextField } from "@/components/shared/wizard/fields";
-import { UsiCallError, usiConsent, usiLocate, usiLocateConfirm, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiLocateReply, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+import { UsiCallError, usiConsent, usiLocate, usiLocateConfirm, usiNameMatchApply, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiLocateReply, type UsiServiceStatus, type UsiState } from "@/lib/usi";
 import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
 import UsiNameFields, { UsiRegistryName } from "@/components/shared/application-form/UsiNameFields";
-import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
+import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameMatchNote, usiNameMatchPendingNote, usiNameMatchUndoneNote, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
 
 type Tone = "ok" | "warn" | "bad" | "info";
 const TONE: Record<Tone, string> = {
@@ -67,6 +67,9 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   // USI-REGISTRY-NAME: the "Name as on your USI account" fields (null: not edited, they show the saved USI name or the application's).
   const [nameDraft, setNameDraft] = useState<UsiNameDraft | null>(null);
   const [nameProblem, setNameProblem] = useState("");
+  // USI-NAME-RETRY: what happened to the name the USI matched with (updated, with Undo; or undone).
+  const [nameNote, setNameNote] = useState<{ tone: Tone; text: string; undo: boolean } | null>(null);
+  const nameApplied = useRef(false);
   const autoLocated = useRef(false);
   const verifiedFor = useRef("");
   const fieldWrap = useRef<HTMLDivElement>(null);
@@ -134,6 +137,27 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
     void locate();
   }, [state, svc, busy, permitted, canSearch, current, locate]);
 
+  /* ---------------------------------------------------------------- name from the USI check */
+  // USI-NAME-RETRY (owner 2026-12-08): when Verify matched only after changing the name with the student's own words (first word of the
+  // first name, names swapped, the family name's hyphen / space), the application's name is updated at once (audit-logged) and the
+  // wizard's fields follow; Undo puts it back.
+  const applyNameMatch = useCallback(async (undo = false) => {
+    if (!applicationId) return;
+    nameApplied.current = true;
+    setBusy("save");
+    try {
+      const s = await usiNameMatchApply(applicationId, undo);
+      setState(s);
+      const m = s.nameMatch;
+      if (m) {
+        const n = undo ? m.from : m.to;
+        onAnswer?.("first_name", n.firstName); onAnswer?.("middle_name", n.middleName); onAnswer?.("last_name", n.familyName);
+        setNameNote(undo ? { tone: "info", text: `${usiNameMatchUndoneNote(m)} ${usiNameMatchPendingNote(m)}`, undo: false } : { tone: "ok", text: usiNameMatchNote(m), undo: true });
+      }
+    } catch (e) { setNameNote({ tone: "warn", text: (e as Error).message, undo: false }); }
+    finally { setBusy(""); }
+  }, [applicationId, onAnswer]);
+
   /* ---------------------------------------------------------------- Verify */
   const verify = useCallback(async (usi: string) => {
     if (!applicationId) return;
@@ -146,14 +170,22 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       const text = r.outcome === "valid" ? "Verified: the USI matches the student's name and date of birth."
         : r.outcome === "deactivated" ? "This USI has been deactivated by the USI Registry. The student must use their current USI, or contact the Registry."
         : "No USI record was found for this number. Check the 10 characters.";
-      setVerifyNote(r.outcome === "mismatch" ? null : { tone: r.outcome === "valid" ? "ok" : "bad", text });
+      setVerifyNote(r.outcome === "mismatch" || r.nameMatch ? null : { tone: r.outcome === "valid" ? "ok" : "bad", text });
+      if (r.outcome === "valid" && r.nameMatch) await applyNameMatch();
     } catch (e) {
       const err = e as UsiCallError;
       const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
       // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
       setVerifyNote({ tone: err.code === "rate_limited" ? "warn" : "bad", text: missing?.length ? "Add these on Personal details first, then verify again:" : err.message || "The USI could not be checked.", items: missing });
     } finally { setBusy(""); void reload(); }
-  }, [applicationId, reload]);
+  }, [applicationId, reload, applyNameMatch]);
+
+  // A check that matched with the changed name before this visit (e.g. the automatic check) updates the name once, unless it was undone.
+  useEffect(() => {
+    const m = state?.nameMatch;
+    if (nameApplied.current || busy || !m || !state?.canApplyName || m.applied || m.undoneAt || state.status !== "valid") return;
+    void applyNameMatch();
+  }, [state, busy, applyNameMatch]);
 
   // USI-MISMATCH-DETAIL (owner 2026-12-08): after correcting the name or date of birth here, Verify again saves first, then verifies.
   const fix = (name: string, v: string) => { setEdited(true); onAnswer?.(name, v); };
@@ -205,7 +237,9 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   useEffect(() => {
     if (!canSearch || busy || current.length !== 10 || formatProblem || verifiedFor.current === current) return;
     // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-    if (state?.usi === current && state.status && state.status !== "stale" && !state.detailsChanged) { verifiedFor.current = current; return; }
+    // USI-NAME-RETRY: a name mismatch from before the retries (no attempts kept) is checked again, with the retries.
+    const retryable = state?.status === "mismatch" && !state.attempts?.length && state.matches.dateOfBirth === "Match" && (state.matches.firstName === "NoMatch" || state.matches.familyName === "NoMatch");
+    if (state?.usi === current && state.status && state.status !== "stale" && !state.detailsChanged && !retryable) { verifiedFor.current = current; return; }
     void verify(current);
   }, [canSearch, busy, current, formatProblem, state, verify]);
 
@@ -365,6 +399,17 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
           placeholder="10 characters, e.g. BNGH7C75FN" onChange={(v) => { setVerifyNote(null); onUsi(v); }} testId="wizard-usi-number" />
         {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
         {b ? <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONE[b.tone]}`} data-testid="usi-status">{b.text}</span> : null}
+        {/* USI-NAME-RETRY (owner 2026-12-08): "Verified. First name updated to HIMANI; GIRISHKUMAR moved to Middle name." with Undo. */}
+        {nameNote ? (
+          <p role="status" className={`rounded-md border p-2.5 text-sm ${TONE[nameNote.tone]}`} data-testid="usi-name-match">
+            {nameNote.text}{nameNote.undo && state?.canApplyName ? <> <button type="button" className={LINK} disabled={!!busy} onClick={() => void applyNameMatch(true)} data-testid="usi-name-undo">Undo</button></> : null}
+          </p>
+        ) : state?.nameMatch && state.status === "valid" && current && state.usi === current ? (
+          <p role="status" className={`rounded-md border p-2.5 text-sm ${TONE[state.nameMatch.applied ? "ok" : "info"]}`} data-testid="usi-name-match">
+            {state.nameMatch.applied ? usiNameMatchNote(state.nameMatch) : usiNameMatchPendingNote(state.nameMatch)}
+            {state.nameMatch.applied && state.canApplyName ? <> <button type="button" className={LINK} disabled={!!busy} onClick={() => void applyNameMatch(true)} data-testid="usi-name-undo">Undo</button></> : null}
+          </p>
+        ) : null}
         {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
         {/* USI-MISMATCH-DETAIL (owner 2026-12-08): one row per field checked with the value sent, which field to fix, the name rules, the
             name / date of birth to correct right here and Verify again (no going back a step). */}

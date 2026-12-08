@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { cleanUsiDocument, USI_DOCUMENTS, usiDocument, usiDocumentProblems, type UsiDocumentField } from "../../../../supabase/functions/_shared/validation/usi-documents";
-import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiNameMatchApply, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiServiceStatus, type UsiState } from "@/lib/usi";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
 import UsiNameFields, { UsiRegistryName } from "@/components/shared/application-form/UsiNameFields";
 import CorrectStudentName from "@/components/students/CorrectStudentName";
-import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
+import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameMatchNote, usiNameMatchPendingNote, usiNameMatchUndoneNote, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
 
 type Tone = "ok" | "warn" | "bad" | "info";
 const TONE: Record<Tone, string> = {
@@ -26,7 +26,7 @@ const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-AU",
  * The name and date of birth checked are the application's saved answers (the server reads them), so `beforeCall` saves the form first.
  * Document numbers live only in this component's state until the request is sent, and are cleared right after.
  */
-export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOnly = false, documentPrefill }: {
+export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOnly = false, documentPrefill, onName }: {
   applicationId: string;
   /** The USI field's current value. */
   usi: string;
@@ -37,6 +37,8 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   readOnly?: boolean;
   /** Values to start a document with (e.g. the passport number already on the application), per document type. */
   documentPrefill?: () => Partial<Record<string, Record<string, string>>>;
+  /** USI-NAME-RETRY: the name was updated to the one the USI matched with (or put back): the form shows it (already saved). */
+  onName?: (name: { first_name: string; middle_name: string; last_name: string }) => void;
 }) {
   const [state, setState] = useState<UsiState | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -105,8 +107,29 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
     } finally { setBusy(""); void reload(); }
   };
 
+  // USI-NAME-RETRY (owner 2026-12-08): when Verify matched only after changing the name with the student's own words, the name is
+  // updated at once (drafts directly; submitted / enrolled through "Correct student name", Admin / RTO Manager), audit-logged, with Undo.
+  const [nameNote, setNameNote] = useState<{ tone: Tone; text: string; undo: boolean } | null>(null);
+  const nameApplied = useRef(false);
+  const autoVerified = useRef(false);
+  const applyName = async (undo: boolean) => {
+    nameApplied.current = true;
+    try {
+      const s = await usiNameMatchApply(applicationId, undo);
+      setState(s);
+      const m = s.nameMatch;
+      if (m) {
+        const n = undo ? m.from : m.to;
+        onName?.({ first_name: n.firstName, middle_name: n.middleName, last_name: n.familyName });
+        setNameNote(undo ? { tone: "info", text: `${usiNameMatchUndoneNote(m)} ${usiNameMatchPendingNote(m)}`, undo: false } : { tone: "ok", text: usiNameMatchNote(m), undo: true });
+      }
+    } catch (e) { setNameNote({ tone: "warn", text: (e as Error).message, undo: false }); }
+  };
+  const nameMatchAction = (undo: boolean) => void (async () => { setBusy("verify"); await applyName(undo); setBusy(""); })();
+
   const verify = () => void run("verify", async () => {
     const r = await usiVerify(applicationId, current);
+    if (r.outcome === "valid" && r.nameMatch) { await applyName(false); return; }
     // USI-MISMATCH-DETAIL (owner 2026-12-08): a mismatch is explained field by field under the badge (UsiCheckRows), not here.
     if (r.outcome === "mismatch") return;
     const text = r.outcome === "valid" ? "Verified: the USI matches the student's name and date of birth."
@@ -142,6 +165,21 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
     setBusy("");
     verify();
   })();
+  // On open (Admin / RTO Manager): a USI not verified yet, changed since, or a name mismatch from before the retries is checked at once;
+  // a check that matched with a changed name updates the name once (not after an Undo).
+  useEffect(() => {
+    if (autoVerified.current || !state || !svc || busy) return;
+    if (!canAct || !state.canVerify || !registryOpen || !current || formatProblem) return;
+    autoVerified.current = true;
+    const retryable = state.status === "mismatch" && !state.attempts?.length && state.matches.dateOfBirth === "Match" && (state.matches.firstName === "NoMatch" || state.matches.familyName === "NoMatch");
+    if (!forThisUsi || !state.status || state.status === "stale" || state.detailsChanged || retryable) verify();
+  });
+  useEffect(() => {
+    const m = state?.nameMatch;
+    if (nameApplied.current || busy || !m || !canAct || !state?.canApplyName || m.applied || m.undoneAt || state.status !== "valid") return;
+    nameMatchAction(false);
+  });
+
   // rule-policy: technical usi-registry-name USI-REGISTRY-NAME (owner 2026-12-08): the name fields show under a name that did not match; no configurable value.
   const nameFailed = state?.status === "mismatch" && (["firstName", "familyName", "singleName"] as const).some((k) => state.matches[k] === "NoMatch");
 
@@ -231,6 +269,18 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
           </button>
         ) : null}
       </div>
+
+      {/* USI-NAME-RETRY (owner 2026-12-08): "Verified. First name updated to HIMANI; GIRISHKUMAR moved to Middle name." with Undo. */}
+      {nameNote ? (
+        <p role="status" className={`rounded-md border p-2.5 text-xs ${TONE[nameNote.tone]}`} data-testid="usi-name-match">
+          {nameNote.text}{nameNote.undo && canAct && state?.canApplyName ? <> <button type="button" className="cursor-pointer font-medium text-primary-700 underline-offset-2 hover:underline" disabled={!!busy} onClick={() => nameMatchAction(true)} data-testid="usi-name-undo">Undo</button></> : null}
+        </p>
+      ) : forThisUsi && state?.nameMatch && state.status === "valid" ? (
+        <p role="status" className={`rounded-md border p-2.5 text-xs ${TONE[state.nameMatch.applied ? "ok" : "info"]}`} data-testid="usi-name-match">
+          {state.nameMatch.applied ? usiNameMatchNote(state.nameMatch) : usiNameMatchPendingNote(state.nameMatch)}
+          {state.nameMatch.applied && canAct && state.canApplyName ? <> <button type="button" className="cursor-pointer font-medium text-primary-700 underline-offset-2 hover:underline" disabled={!!busy} onClick={() => nameMatchAction(true)} data-testid="usi-name-undo">Undo</button></> : null}
+        </p>
+      ) : null}
 
       {state && !isStaff ? (
         <p className="text-xs text-foreground-600" data-testid="usi-auto-note">The USI is checked automatically when the application is submitted. Our admissions team checks it again if needed.</p>

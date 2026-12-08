@@ -240,19 +240,7 @@ export default function ApplicationDetailPage() {
   // application the student or agent is filling in opens in the wizard, at the step they left; the agent's hand-off to the student
   // (STUDENT-SIGN-CARDS) still opens as the cards.
   // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
-  // CARDS-AFTER-COURSE (owner, 2026-12-08: "after the intake was chosen the application started from scratch again; it must show the card
-  // view to get submitted"): once the course and its start date are chosen, an unfinished application opens as the cards (review and
-  // submit), not the wizard from its first step; Finish application / Edit still open the wizard on purpose.
-  // rule-policy: technical cards-after-course 2026-12-08 owner (CARDS-AFTER-COURSE): a draft with its course and start date opens as the cards; layout only, no configurable value.
-  const courseChosen = !!application?.courses?.[0] && !!(application.courses[0].intakeId || (application.intake && application.intake !== "—"));
-  const draftWizard = !!application && needsInitialWizard(application) && handoffLoaded && !handoff?.state && !courseChosen;
-  // A link that asked for the wizard (?wizard=1) gives way to the cards once the course and start date are chosen.
-  const linkedWizard = useRef(searchParams.get("wizard") === "1");
-  useEffect(() => {
-    if (!linkedWizard.current || !application) return;
-    linkedWizard.current = false;
-    if (courseChosen && needsInitialWizard(application)) closeWizard();
-  }, [application, courseChosen, closeWizard]);
+  const draftWizard = !!application && needsInitialWizard(application) && handoffLoaded && !handoff?.state;
   const studentBlank = role === "student" && draftWizard;
   const autoOpened = useRef(false);
   useEffect(() => {

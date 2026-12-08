@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### CARDS-AFTER-COURSE reverted (owner 2026-12-08: "remove this fully, the current one is clear"): frontend
+- CARDS-AFTER-COURSE (f5847bb9) is undone: an unfinished application opens in the wizard again, as with DRAFT-WIZARD-ONLY.
+
 ### CARDS-AFTER-COURSE (owner 2026-12-08: "after intake selection the application started from scratch again; it must show the card view to get submitted"): frontend
 - An unfinished application whose course and start date are chosen opens as the cards (review, send / submit), no longer the wizard from step 1: the application page (no auto-open; a ?wizard=1 link gives way to the cards) and Students (a draft-only student opens the application page, not ?wizard=1). Before the course and start date, DRAFT-WIZARD-ONLY is unchanged. Why it restarted: the wizard remembers its step only in that browser's storage (cleared when it finishes), so a reopen elsewhere began at Documents.
 

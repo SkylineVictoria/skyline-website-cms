@@ -426,6 +426,8 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   for (let i = 0; i < 12 && !(await wizard.locator("#wizard-course").isVisible()); i++) {
     if (await wizard.getByRole("button", { name: "Continue without licence" }).isVisible()) await wizard.getByRole("button", { name: "Continue without licence" }).click();
     else if (await wizard.locator("#wizard-language_other").isVisible()) { await wizard.locator("#wizard-language_other").fill("Hindi"); await next.click(); }
+    // USI-WIZARD-LOCATE: Personal details asks the town / city of birth (the USI search needs it) when it is empty.
+    else if (await wizard.locator("#wizard-place_of_birth").isVisible() && !(await wizard.locator("#wizard-place_of_birth").inputValue())) { await wizard.locator("#wizard-place_of_birth").fill("Pune"); await next.click(); }
     else if (await wizard.locator("#wizard-usi_number").isVisible()) { await wizard.locator("#wizard-usi_number").fill("ABC234DEF5"); await next.click(); }
     else if (await wizard.locator("#wizard-ec_name").isVisible()) { await wizard.locator("#wizard-ec_name").fill("Em Contact"); await wizard.locator("#wizard-ec_relationship").fill("Sibling"); await wizard.locator("#wizard-ec_phone").fill("0422333444"); await next.click(); }
     else await next.click();

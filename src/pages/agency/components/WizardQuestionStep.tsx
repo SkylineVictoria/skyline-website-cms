@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import EmergencyContactFields from "@/components/shared/wizard/EmergencyContactFields";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
 import IntakeSelect from "@/pages/agency/components/IntakeSelect";
-import UsiPanel from "@/components/shared/application-form/UsiPanel";
+import WizardUsiStep from "@/pages/agency/components/WizardUsiStep";
 import { intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
 import { ENGLISH_LANGUAGE_CODE, ENGLISH_ONLY, OTHER_LANGUAGE, type WizardQuestion } from "@/pages/agency/lib/wizardConfig";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -13,7 +13,8 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
  * surrounding form when Next is pressed, so the phone control keeps its own formatting and validation. The label, input,
  * error line and the emergency contact fields are the shared wizard components (also used by staff onboarding).
  */
-export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, defaultLoad, onlyLoad, lockedNote }: {
+// rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+export default function WizardQuestionStep({ question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, defaultLoad, onlyLoad, lockedNote }: {
   question: WizardQuestion;
   answers: Record<string, string>;
   errors: Record<string, string>;
@@ -37,6 +38,8 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
   lockedNote?: ReactNode;
   /** The application (USI screen: Verify / find / create the USI with usi-service). */
   applicationId?: string;
+  /** Opens an earlier screen by its id (the USI screen links to the details the search needs). */
+  onGoTo?: (screen: string) => void;
 }) {
   // AVETMISS-LANGUAGES (owner 2026-11-25): the home language is chosen from the ASCL list (avetmiss_codes 'language'); the code is
   // saved as language_code and the name as language_other. Until that list is in the database the old text box stays.
@@ -83,10 +86,8 @@ export default function WizardQuestionStep({ question, answers, errors, courseOp
       ) : null}
 
       {question.id === "usi" ? (
-        <div className="space-y-3">
-          {text("usi_number", "USI number", { placeholder: "10 characters, e.g. BNGH7C75FN", maxLength: 10, upper: true })}
-          {applicationId ? <UsiPanel applicationId={applicationId} usi={answers.usi_number ?? ""} onUsi={(found) => onChange("usi_number", found)} /> : null}
-        </div>
+        // USI-WIZARD-LOCATE (owner 2026-12-08): permission, automatic search, "Is this yours?", automatic Verify of a typed USI.
+        <WizardUsiStep applicationId={applicationId} answers={answers} value={answers.usi_number ?? ""} error={errors.usi_number} onUsi={(usi) => onChange("usi_number", usi)} onGoTo={onGoTo} />
       ) : null}
 
       {question.id === "emergency" ? (

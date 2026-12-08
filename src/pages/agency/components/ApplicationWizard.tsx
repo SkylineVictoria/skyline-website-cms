@@ -1138,6 +1138,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (passportLabel && born !== "Yes" && born !== "No") errors[BORN_IN_PASSPORT_COUNTRY] = "Choose Yes or No.";
       else if (!filled("birth_country")) errors.birth_country = "Choose the country of birth.";
       else if (passportLabel && born === "No" && filled("birth_country") === passportLabel) errors.birth_country = `You answered No, so choose a country other than ${passportLabel} (or answer Yes).`;
+      // USI-WIZARD-LOCATE (owner 2026-12-08): the USI screen searches the USI Registry with the town / city of birth, so it is asked here first.
+      if (!filled("place_of_birth")) errors.place_of_birth = "Enter the town or city of birth, as on the passport.";
       if (!filled("passport_number")) errors.passport_number = "Enter the passport number.";
       if (!validDate(filled("passport_expiry"))) errors.passport_expiry = "Enter the passport expiry date.";
       for (const name of FINISH_SCREEN_FIELDS.personal) values[name] = filled(name);
@@ -1441,6 +1443,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             ) : (
               <WizardQuestionStep question={question} answers={answers} errors={answerErrors} courseOptions={courseLabels} courseIdOf={courseIdOf} onChange={setAnswer}
                 onIntake={setIntake} onIntakesLoaded={intakesLoaded} intakeReload={intakeReload} applicationId={applicationId}
+                onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}
                 onlyLoad={studyLoad || undefined} />
             )}

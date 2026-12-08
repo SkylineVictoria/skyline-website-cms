@@ -114,7 +114,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
       {question.id === "personal" ? (
         <div className="space-y-4">
           {/* Only what is missing is asked; what the passport and the student record filled is not shown again. */}
-          {PERSONAL_FIELDS.every((name) => !ask(name) || name === "middle_name" || name === "place_of_birth" || name === "birth_country") ? (
+          {PERSONAL_FIELDS.every((name) => !ask(name) || name === "middle_name" || name === "birth_country") ? (
             <p className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-personal-done">
               <i className="ri-checkbox-circle-line" aria-hidden="true" /> Nothing else is needed here. Press Next.
             </p>
@@ -129,7 +129,9 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             {ask("email") ? text("email", "Email", { type: "email" }) : null}
             {ask("nationality") ? select("nationality", "Nationality") : null}
             {ask("citizenship") ? select("citizenship", "Country of citizenship") : null}
-            {ask("place_of_birth") && !prefilled.size ? text("place_of_birth", "Town / city of birth", { required: false, placeholder: "As on the passport" }) : null}
+            {/* USI-WIZARD-LOCATE (owner 2026-12-08): always asked when empty, before the USI screen (the USI Registry search needs it). */}
+            {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+            {ask("place_of_birth") ? text("place_of_birth", "Town / city of birth", { placeholder: "As on the passport", maxLength: 80 }) : null}
             {ask("passport_number") ? text("passport_number", "Passport number", { upper: true, maxLength: 20 }) : null}
             {ask("passport_expiry") ? text("passport_expiry", "Passport expiry date", { type: "date" }) : null}
             {/* Owner 2026-11-25: always asked; "Were you born in {passport country}?" when the passport gave its issuing country. */}

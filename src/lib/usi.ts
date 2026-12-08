@@ -10,7 +10,9 @@ export interface UsiState {
   matches: { firstName: Match; familyName: Match; singleName: Match; dateOfBirth: Match };
   verifiedAt: string | null; environment: "test" | "production" | null; verifiedByName: string | null; verifiedByRole: string | null;
   detailsChanged: boolean;
-  locateResult: string | null; locatedAt: string | null; createdAt: string | null; createDocumentType: string | null;
+  locateResult: string | null; locatedAt: string | null;
+  /** USI-WIZARD-LOCATE: a found USI waiting for "Yes, use this USI" (masked for an agent). */
+  locatedUsi: string | null; locatedMasked: boolean; createdAt: string | null; createDocumentType: string | null;
   consentAt: string | null; consentByName: string | null; consentRole: string | null; createRequestedAt: string | null;
   lastError: string | null; lastErrorAt: string | null;
   reverifyPending: boolean; reverifyStopped: boolean; reverifyLastError: string | null;
@@ -18,7 +20,13 @@ export interface UsiState {
 export type Match = "Match" | "NoMatch" | null;
 
 export interface UsiVerifyReply { outcome: "valid" | "mismatch" | "not_found" | "deactivated"; usi: string; usiStatus: string; matches: UsiState["matches"]; environment: string }
-export interface UsiLocateReply { outcome: string; usi: string | null; message: string | null; errors: { code: string; message: string }[]; verified: UsiVerifyReply | null; environment: string }
+export interface UsiLocateReply {
+  outcome: string; usi: string | null; message: string | null; errors: { code: string; message: string }[]; verified: UsiVerifyReply | null; environment: string;
+  /** USI-WIZARD-LOCATE: the found USI waits for usi_locate_confirm; masked: shown to an agent as the last four characters. */
+  pending?: boolean; masked?: boolean;
+  /** Which optional details the search had (no values). */
+  searched?: { middleName: boolean; townOfBirth: boolean; email: boolean; mobile: boolean };
+}
 export interface UsiCreateReply { outcome: "created" | "failure"; usi: string | null; identityDocumentVerified: string | null; errors: { code: string; message: string }[]; verified: UsiVerifyReply | null; documentType?: string; environment: string }
 
 /** A refusal or failure from usi-service, with its body (code, problems, missing details). */
@@ -67,7 +75,14 @@ export async function usiBulkCandidates(limit = 25): Promise<UsiBulkCandidate[]>
   if (error) throw new Error(error.message || "The list could not be loaded.");
   return (data ?? []) as UsiBulkCandidate[];
 }
-export const usiLocate = (applicationId: string) => call<UsiLocateReply>({ action: "locate", applicationId });
+/** confirm: the found USI waits for "Is this yours?" (always so for a student or agent; the wizard asks it of staff too). */
+export const usiLocate = (applicationId: string, confirm = false) => call<UsiLocateReply>({ action: "locate", applicationId, ...(confirm ? { confirm: true } : {}) });
+/** "Yes, use this USI" / "No, it's not mine" for the USI Locate found (USI-WIZARD-LOCATE); Yes returns the USI for the field. */
+export async function usiLocateConfirm(applicationId: string, accept: boolean): Promise<string | null> {
+  const { data, error } = await supabase.rpc("usi_locate_confirm", { p_application: applicationId, p_accept: accept });
+  if (error) throw new Error(error.message || "That could not be saved.");
+  return ((data ?? {}) as { usi?: string | null }).usi ?? null;
+}
 /** Staff only. The document values are sent once and never stored (only the type is kept). */
 export const usiCreate = (applicationId: string, document: { type: string; values: Record<string, string> }, overrides: { townCityOfBirth?: string; countryOfBirthCode?: string } = {}) =>
   call<UsiCreateReply>({ action: "create", applicationId, document, overrides });
@@ -75,6 +90,8 @@ export const usiCreate = (applicationId: string, document: { type: string; value
 export interface UsiServiceStatus {
   environment: "test" | "production" | null; configured: boolean; testMode: boolean; isTest: boolean | null;
   canUseRegistry: boolean; canCreate: boolean; reason: string | null;
+  /** USI-WIZARD-LOCATE: the Registry this application uses (test = 3PT), and the refusal code (test_unavailable: manual entry only). */
+  registryEnvironment?: "test" | "production" | null; reasonCode?: string | null;
 }
 // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
 export const usiServiceStatus = (applicationId: string) => call<UsiServiceStatus>({ action: "status", applicationId });

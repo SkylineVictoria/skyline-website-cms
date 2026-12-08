@@ -90,7 +90,10 @@ async function checkUsiGate(page: Page, applicationId: string) {
     if (!isTest) await expect(panel.getByTestId("usi-verify")).toBeDisabled();
   } else {
     await expect(panel.getByTestId("usi-service-unavailable"), "the USI service status answered").toHaveCount(0);
-    expect(gate, "production: every application may use the Registry").toBe("open");
+    // USI-WIZARD-LOCATE (owner 2026-12-08): in production a TEST application uses the USI test environment (3PT) when EF_USI_TEST_* is set,
+    // otherwise it is closed with "USI search isn't available for test applications"; a real application uses the live Registry.
+    if (isTest && gate === "closed") await expect(panel.getByTestId("usi-locate-blocked").or(panel.getByTestId("usi-service-blocked")).first()).toContainText("USI search isn't available for test applications");
+    else expect(gate, "production: a real application (or a TEST one with the USI test environment) may use the Registry").toBe("open");
   }
   console.log(`USI gate: ${testMode ? "test mode" : "production"}, ${isTest ? "TEST" : "real"} application, gate ${gate}.`);
 }

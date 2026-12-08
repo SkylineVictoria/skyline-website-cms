@@ -1,0 +1,287 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
+import { WizardTextField } from "@/components/shared/wizard/fields";
+import { UsiCallError, usiConsent, usiLocate, usiLocateConfirm, usiServiceStatus, usiState, usiVerify, type UsiLocateReply, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+
+type Tone = "ok" | "warn" | "bad" | "info";
+const TONE: Record<Tone, string> = {
+  ok: "border-emerald-200 bg-emerald-50 text-emerald-900",
+  warn: "border-amber-200 bg-amber-50 text-amber-950",
+  bad: "border-red-200 bg-red-50 text-red-900",
+  info: "border-background-200 bg-background-100 text-foreground-800",
+};
+// rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+const PRIMARY = "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary-500 px-3 text-sm font-semibold text-white transition-colors hover:bg-primary-600 disabled:cursor-not-allowed disabled:opacity-50";
+const BUTTON = "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-background-300 bg-background-50 px-3 text-sm font-medium text-foreground-800 transition-colors hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50";
+const LINK = "cursor-pointer font-medium text-primary-700 underline-offset-2 hover:underline";
+const when = (iso: string | null) => iso ? new Date(iso).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: "Australia/Melbourne" }) : "";
+const auDate = (iso: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso); return m ? `${m[3]}/${m[2]}/${m[1]}` : iso; };
+
+/** The Registry's Locate result (stored as application_usi.locate_result) as the service names it. */
+const LOCATE_RESULT: Record<string, string> = { Exact: "exact", MultipleExact: "multiple", NoMatch: "no_match", SingleNoContactMatch: "contact_mismatch", MultipleNoContactMatch: "contact_mismatch", NoIdenticalStrongPartial: "partial" };
+/** Where each detail Locate uses is entered in the wizard (all on Personal details). */
+const DETAIL_SCREEN = "personal";
+
+type Found = { usi: string; masked: boolean };
+type Note = { tone: Tone; text: string; items?: string[] };
+
+/**
+ * USI-WIZARD-LOCATE (owner 2026-12-08): the wizard's USI step. Permission first (the USI Act: no Registry search before the tick); then,
+ * with the USI field empty, Locate runs by itself with the saved name, date of birth, gender, town / city of birth and email, and a found
+ * USI is offered as "Is this yours?" (masked for an agent, who confirms it with the student). Otherwise the reason in plain words, the
+ * missing details with a link to their screen, "enter my USI" or "I don't have a USI". A typed USI is verified as soon as it has 10 valid
+ * characters. Submitting still re-checks the USI automatically. TEST applications use the USI test environment when it is set up,
+ * otherwise only manual entry.
+ */
+export default function WizardUsiStep({ applicationId, answers, value, error, onUsi, onGoTo }: {
+  applicationId?: string;
+  /** The wizard's answers (the name and date of birth shown in "We found a USI for…", and which details are still empty). */
+  answers: Record<string, string>;
+  value: string;
+  error?: string;
+  onUsi: (usi: string) => void;
+  /** Opens an earlier wizard screen by its id. */
+  onGoTo?: (screen: string) => void;
+}) {
+  const [state, setState] = useState<UsiState | null>(null);
+  const [svc, setSvc] = useState<UsiServiceStatus | null>(null);
+  const [svcError, setSvcError] = useState(false);
+  const [busy, setBusy] = useState<"" | "locate" | "verify" | "consent" | "confirm">("");
+  const [found, setFound] = useState<Found | null>(null);
+  const [result, setResult] = useState<{ outcome: string; reply?: UsiLocateReply; missing?: string[]; error?: string } | null>(null);
+  const [declined, setDeclined] = useState(false);
+  const [verifyNote, setVerifyNote] = useState<Note | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  const autoLocated = useRef(false);
+  const verifiedFor = useRef("");
+  const fieldWrap = useRef<HTMLDivElement>(null);
+
+  const reload = useCallback(async () => {
+    if (!applicationId) return null;
+    try { const s = await usiState(applicationId); setState(s); return s; } catch { return null; }
+  }, [applicationId]);
+  useEffect(() => {
+    if (!applicationId) return;
+    let live = true;
+    void reload().then((s) => { if (live && s?.locatedUsi) setFound({ usi: s.locatedUsi, masked: s.locatedMasked }); });
+    // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+    usiServiceStatus(applicationId).then((r) => { if (live) setSvc(r); }, () => { if (live) setSvcError(true); });
+    return () => { live = false; };
+  }, [applicationId, reload]);
+
+  const role = state?.role ?? "viewer";
+  const isStudent = role === "student";
+  const registryOpen = !!svc?.canUseRegistry;
+  const permitted = !!state?.consentAt;
+  const current = normalizeUsi(value);
+  const formatProblem = current.length === 10 ? validateUsi(current) : "";
+  const canSearch = registryOpen && !!state?.canVerify;
+  const their = isStudent ? "your" : "the student's";
+
+  /* ---------------------------------------------------------------- Locate */
+  const locate = useCallback(async () => {
+    if (!applicationId) return;
+    setBusy("locate"); setNote(null); setResult(null); setFound(null); setDeclined(false);
+    try {
+      const r = await usiLocate(applicationId, true);
+      if (r.outcome === "exact" && r.usi) setFound({ usi: r.usi, masked: !!r.masked });
+      else setResult({ outcome: r.outcome, reply: r });
+    } catch (e) {
+      const err = e as UsiCallError;
+      const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
+      setResult({ outcome: err.code === "missing_details" ? "missing" : "error", missing, error: err.message });
+    } finally { setBusy(""); void reload(); }
+  }, [applicationId, reload]);
+
+  // Once permitted, with the USI field empty and the Registry open, search by itself (once per visit, and never again after a search
+  // already ran for this application: Locate is limited per application and day; "Search again" is there for that).
+  useEffect(() => {
+    if (autoLocated.current || !state || !svc || busy) return;
+    if (!permitted || !canSearch || !state.canLocate || current || state.locatedAt || state.locatedUsi) return;
+    autoLocated.current = true;
+    void locate();
+  }, [state, svc, busy, permitted, canSearch, current, locate]);
+
+  /* ---------------------------------------------------------------- Verify */
+  const verify = useCallback(async (usi: string) => {
+    if (!applicationId) return;
+    verifiedFor.current = usi;
+    setBusy("verify"); setVerifyNote(null);
+    try {
+      const r = await usiVerify(applicationId, usi);
+      // The staff panel's messages (UsiPanel).
+      const text = r.outcome === "valid" ? "Verified: the USI matches the student's name and date of birth."
+        : r.outcome === "mismatch" ? "The USI exists, but some details do not match the USI record. Check the name and date of birth on the application, or the USI."
+        : r.outcome === "deactivated" ? "This USI has been deactivated by the USI Registry. The student must use their current USI, or contact the Registry."
+        : "No USI record was found for this number. Check the 10 characters.";
+      setVerifyNote({ tone: r.outcome === "valid" ? "ok" : r.outcome === "mismatch" ? "warn" : "bad", text });
+    } catch (e) {
+      const err = e as UsiCallError;
+      const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
+      // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+      setVerifyNote({ tone: err.code === "rate_limited" ? "warn" : "bad", text: missing?.length ? "Add these on Personal details first, then verify again:" : err.message || "The USI could not be checked.", items: missing });
+    } finally { setBusy(""); void reload(); }
+  }, [applicationId, reload]);
+
+  // A typed USI is verified once it has 10 valid characters (format first), once per value.
+  useEffect(() => {
+    if (!canSearch || busy || current.length !== 10 || formatProblem || verifiedFor.current === current) return;
+    // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+    if (state?.usi === current && state.status && state.status !== "stale" && !state.detailsChanged) { verifiedFor.current = current; return; }
+    void verify(current);
+  }, [canSearch, busy, current, formatProblem, state, verify]);
+
+  /* ---------------------------------------------------------------- permission, Yes / No, I don't have a USI */
+  const setPermission = async (given: boolean, requestCreate = false) => {
+    if (!applicationId) return;
+    setBusy("consent"); setNote(null);
+    try { setState(await usiConsent(applicationId, given, requestCreate)); }
+    catch (e) { setNote({ tone: "bad", text: (e as Error).message }); }
+    finally { setBusy(""); }
+  };
+  const answer = async (accept: boolean) => {
+    if (!applicationId) return;
+    setBusy("confirm"); setNote(null);
+    try {
+      const usi = await usiLocateConfirm(applicationId, accept);
+      setFound(null);
+      if (accept && usi) { onUsi(usi); setBusy(""); await verify(usi); return; }
+      setDeclined(true);
+      onUsi("");
+    } catch (e) { setNote({ tone: "bad", text: (e as Error).message }); }
+    finally { setBusy(""); void reload(); }
+  };
+  const focusField = () => fieldWrap.current?.querySelector("input")?.focus();
+
+  /* ---------------------------------------------------------------- the result in plain words */
+  const lastOutcome = result?.outcome ?? (state?.locateResult && !found && !current ? LOCATE_RESULT[state.locateResult] ?? null : null);
+  const searched = result?.reply?.searched;
+  const missingNames = (): string[] => {
+    if (result?.missing?.length) return result.missing;
+    const out: string[] = [];
+    const empty = (n: string) => !String(answers[n] ?? "").trim();
+    if (searched ? !searched.middleName : empty("middle_name")) out.push("Middle name (if the student has one)");
+    if (searched ? !searched.townOfBirth : empty("place_of_birth")) out.push("Town / city of birth");
+    if (searched ? !searched.email : empty("email")) out.push("Email");
+    return out;
+  };
+  const reasonText = (outcome: string): string => {
+    switch (outcome) {
+      case "multiple": return `More than one record matches: add ${their} middle name or town of birth.`;
+      case "contact_mismatch": return "A USI record matches the name and date of birth, but not the email or mobile on the application. Use the email the student gave the USI Registry, or enter the USI.";
+      case "partial": return "No exact match was found. Check the spelling of the name and the date of birth.";
+      case "no_match": return isStudent ? "No USI was found for your details. If you have never had a USI, choose \"I don't have a USI\"." : "No USI was found for these details. If the student has never had a USI, choose \"I don't have a USI\".";
+      case "exact": return isStudent ? "You said the USI found is not yours. Enter your USI, or choose \"I don't have a USI\"." : "The USI found was not the student's. Enter the student's USI, or choose \"I don't have a USI\".";
+      case "missing": return "The USI Registry needs more details to search. Add these, then search again:";
+      // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+      default: return result?.error || result?.reply?.errors?.[0]?.message || result?.reply?.message || "The USI Registry could not be searched. Enter the USI, or try again later.";
+    }
+  };
+  const listMissing = lastOutcome === "missing" || lastOutcome === "multiple" || lastOutcome === "partial" || lastOutcome === "no_match" || lastOutcome === "contact_mismatch";
+
+  /* ---------------------------------------------------------------- the badge (as the staff panel) */
+  const badge = (): { tone: Tone; text: string } | null => {
+    if (!current) return null;
+    if (current.length < 10) return null;
+    if (formatProblem) return { tone: "bad", text: "Not a valid USI" };
+    if (busy === "verify") return { tone: "info", text: "Checking…" };
+    // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+    if (!state || state.usi !== current || !state.status) return canSearch ? null : { tone: "info", text: "Checked when the application is submitted" };
+    if (state.status === "stale" || state.detailsChanged) return { tone: "warn", text: "Details changed: checked again on submit" };
+    // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+    if (state.status === "valid") return { tone: "ok", text: "Verified" };
+    if (state.status === "mismatch") return { tone: "warn", text: [state.matches.firstName === "NoMatch" || state.matches.familyName === "NoMatch" || state.matches.singleName === "NoMatch" ? "Name mismatch" : "", state.matches.dateOfBirth === "NoMatch" ? "Date of birth mismatch" : ""].filter(Boolean).join(" · ") || "Details do not match" };
+    // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+    if (state.status === "deactivated") return { tone: "bad", text: "Deactivated" };
+    return { tone: "bad", text: "Not found" };
+  };
+  const b = badge();
+  const name = [answers.first_name, answers.middle_name, answers.last_name].map((x) => String(x ?? "").trim()).filter(Boolean).join(" ") || "the student";
+  const unavailable = svc && !registryOpen ? (svc.reasonCode === "test_unavailable" ? "USI search isn't available for test applications." : svc.reason || "The USI Registry cannot be used for this application.") : "";
+
+  return (
+    <div className="space-y-4" data-testid="wizard-usi" data-usi-gate={svc ? (registryOpen ? "open" : "closed") : svcError ? "closed" : "loading"}>
+      {applicationId && state && state.role !== "viewer" ? (
+        <label className="flex items-start gap-2 rounded-lg border border-background-200 bg-background-100/60 p-3 text-sm text-foreground-800">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary-500" checked={permitted} disabled={!!busy || !state.canConsent} onChange={(e) => void setPermission(e.target.checked)} data-testid="usi-consent" />
+          <span>
+            {isStudent ? "I permit Skyline Institute of Technology to find or create my USI with the USI Registry using the details in this application."
+              : "The student permits Skyline Institute of Technology to find or create their USI with the USI Registry using the details in this application."}
+            {permitted && state.consentByName ? <span className="block text-xs text-foreground-500">Recorded {when(state.consentAt)} by {state.consentByName}.</span> : null}
+          </span>
+        </label>
+      ) : null}
+
+      {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+      {svcError ? <p role="status" className={`rounded-md border p-2.5 text-sm ${TONE.warn}`} data-testid="usi-service-unavailable">USI search is paused: the USI service could not be reached. Enter the USI; it is checked when the application is submitted.</p> : null}
+      {unavailable ? <p role="status" className={`rounded-md border p-2.5 text-sm ${TONE.warn}`} data-testid="usi-search-unavailable">{unavailable} Enter the USI below.</p> : null}
+      {svc && registryOpen && svc.registryEnvironment === "test" ? <p className="text-xs font-semibold uppercase tracking-wide text-amber-800" data-testid="usi-test-environment">TEST application: the USI test environment is used, results are not real.</p> : null}
+      {state && registryOpen && !state.canVerify && state.role === "staff" ? <p className="text-sm text-foreground-600" data-testid="usi-staff-only">Only an Admin or RTO Manager can search the USI Registry (not in Switch view). Enter the USI; it is checked when the application is submitted.</p> : null}
+      {state && canSearch && !permitted && !current ? <p className="text-sm text-foreground-600" data-testid="usi-tick-first">Tick the permission above and we search the USI Registry for {their} USI, or enter it below.</p> : null}
+
+      {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+      {busy === "locate" ? (
+        <p role="status" className={`flex items-center gap-2 rounded-md border p-3 text-sm ${TONE.info}`} data-testid="usi-searching"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Searching the USI Registry…</p>
+      ) : null}
+
+      {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+      {found ? (
+        <div role="status" className={`space-y-3 rounded-md border p-3 text-sm ${TONE.ok}`} data-testid="usi-found">
+          <p>We found a USI for <strong>{name}</strong>, born {auDate(answers.dob ?? "")}: <strong className="font-mono tracking-wider" data-testid="usi-found-value">{found.usi}</strong>. {isStudent ? "Is this yours?" : "Is this the student's USI?"}</p>
+          {found.masked ? <p className="text-xs" data-testid="usi-found-masked">Confirm with the student: only they see the whole USI until it is used. Choose Yes only if the student agrees it is theirs.</p> : null}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={PRIMARY} disabled={!!busy || !permitted} onClick={() => void answer(true)} data-testid="usi-found-yes">
+              <i className={busy === "confirm" ? "ri-loader-4-line animate-spin" : "ri-check-line"} aria-hidden="true" />Yes, use this USI
+            </button>
+            {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+            <button type="button" className={BUTTON} disabled={!!busy} onClick={() => void answer(false)} data-testid="usi-found-no">No, it's not mine</button>
+          </div>
+          {!permitted ? <p className="text-xs">Tick the student's permission above first.</p> : null}
+        </div>
+      ) : null}
+
+      {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+      {!found && busy !== "locate" && (lastOutcome || declined) ? (
+        <div role="status" className={`space-y-2 rounded-md border p-3 text-sm ${TONE.warn}`} data-testid="usi-locate-result" data-outcome={declined ? "declined" : lastOutcome ?? ""}>
+          <p>{reasonText(declined ? "exact" : lastOutcome ?? "")}</p>
+          {listMissing && missingNames().length ? (
+            <ul className="list-disc space-y-0.5 pl-5" data-testid="usi-missing">
+              {missingNames().map((m) => (
+                <li key={m}>{m}{onGoTo ? <> · <button type="button" className={LINK} onClick={() => onGoTo(DETAIL_SCREEN)}>Add it on Personal details</button></> : null}</li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+            <button type="button" className={LINK} onClick={focusField} data-testid="usi-enter-mine">{isStudent ? "Enter my USI" : "Enter the student's USI"}</button>
+            {state?.createRequestedAt ? <span className="text-emerald-900" data-testid="usi-create-requested">Asked Skyline to create the USI on {when(state.createRequestedAt)}.</span>
+              : <button type="button" className={LINK} disabled={!!busy || !permitted} onClick={() => void setPermission(true, true)} data-testid="usi-dont-have">I don't have a USI</button>}
+            {canSearch && permitted && lastOutcome !== "exact" ? <button type="button" className={LINK} disabled={!!busy} onClick={() => void locate()} data-testid="usi-search-again">Search again</button> : null}
+          </div>
+          {state?.createRequestedAt ? <p className="text-xs">SLIT staff create the USI with {their} identity document when they review the application.</p> : null}
+        </div>
+      ) : null}
+
+      {note ? <p role="alert" className={`rounded-md border p-2.5 text-sm ${TONE[note.tone]}`} data-testid="usi-note">{note.text}</p> : null}
+
+      <div ref={fieldWrap} className="space-y-2">
+        {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+        <WizardTextField id="wizard-usi_number" name="usi_number" label="USI number" value={value} error={error || formatProblem || undefined} maxLength={10} upper
+          placeholder="10 characters, e.g. BNGH7C75FN" onChange={(v) => { setVerifyNote(null); onUsi(v); }} testId="wizard-usi-number" />
+        {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+        {b ? <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${TONE[b.tone]}`} data-testid="usi-status">{b.text}</span> : null}
+        {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
+        {verifyNote && current === verifiedFor.current ? (
+          <div role="status" className={`rounded-md border p-2.5 text-sm ${TONE[verifyNote.tone]}`} data-testid="usi-verify-note">
+            {verifyNote.text}
+            {verifyNote.items?.length ? <ul className="mt-1 list-disc pl-4">{verifyNote.items.map((i) => <li key={i}>{i}</li>)}</ul> : null}
+          </div>
+        ) : null}
+        {!found && !lastOutcome && !declined && canSearch && permitted && !current && state?.locatedAt ? (
+          <button type="button" className={LINK} disabled={!!busy} onClick={() => void locate()} data-testid="usi-search-again">Search the USI Registry again</button>
+        ) : null}
+        <p className="text-xs text-foreground-500">The USI is checked again automatically when the application is submitted.</p>
+      </div>
+    </div>
+  );
+}

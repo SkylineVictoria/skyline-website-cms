@@ -88,7 +88,8 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   // rule-policy: technical usi-admin-only USI-ADMIN-ONLY / USI-TEST-MODE (owner 2026-12-01): USI checks by Admin / RTO Manager, test-mode gate, automatic check on submit; no value of its own.
   const findBlocked = !svc ? (svcError ? "The USI service status could not be read. Try again later." : "Checking the USI service…")
     : !registryOpen ? (svc.reason || (svc.testMode ? "USI checks are in test mode and this is not a TEST application." : "The USI service cannot be used for this application."))
-    : !isStaff ? "SLIT staff search the USI Registry when they review the application."
+    // USI-WIZARD-LOCATE (owner 2026-12-08): the student or agent searches from the wizard's USI screen (it asks "Is this yours?").
+    : !isStaff ? "Search the USI Registry from the USI screen of the application wizard."
     : !state?.canVerify ? "Only an Admin or RTO Manager can search the USI Registry (not in Switch view)."
     : !permitted ? "Tick the student's permission above first."
     : !state?.canLocate ? "The USI Registry cannot be searched for this application."

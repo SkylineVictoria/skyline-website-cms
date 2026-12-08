@@ -3771,5 +3771,16 @@
       "fe61ea08e585ff257f4cb0eb5f21864a93f2a693b404cba168ad047626577d33",
       "ff72677db206c7be4eaf9e88c30e680548986952e3aa7a0461b62071ba7c7bdd"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "usi-name-auto",
+    "reason": "USI-NAME-AUTO (owner 2026-12-08): a USI verified through the Name as on the USI account boxes with another name updates the application's name (first / family = verified, other given names to Middle name); copied usi_record body; no configurable value.",
+    "fingerprints": [
+      "39a2dfeb0d470da19b424c388d21c403612bb5e433bd9f4b90788ca09fe67303",
+      "53ea7888ffabbe7b806a1d060af83564267f96ee7e9595ddb3604ca4dcb48bf7",
+      "61a7a36663c80ed9eeb72eab6aed655bd296fcabff4c319c5a74b17c7fec849e",
+      "9fc0cad1cf1786cf397ce50652fb35b6030eb7543b8849b4d7301591d34d9fac"
+    ]
   }
 ]

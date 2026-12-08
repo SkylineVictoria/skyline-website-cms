@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(269);
+select plan(282);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -804,5 +804,73 @@ select is((select (details ->> 'first_name') || '|' || (details ->> 'last_name')
   || '|' || (select detail ->> 'reason' from public.portal_audit_log where action = 'student_name_corrected' and target_id = 'd5100000-0000-0000-0000-00000000000b'),
   'Tara|Zzmehta|USI Registry match (first and family name swapped)', 'NAME-RETRY the student record has the matched name, logged as a name correction with the reason');
 reset role;
+-- USI-NAME-AUTO (owner 2026-12-08, 20261208260000): a Verify through the "Name as on the USI account" boxes that matches with a name other
+-- than the application's keeps it as a name change (usi_name): first / family name = the verified ones, the other given names to Middle
+-- name; applied and undone like a retry's (draft directly, submitted through Correct student name), logged; NAT00080 has the verified name.
+select is(public.usi_extra_given('{"firstName":"HIMANI GIRISHKUMAR","middleName":"","familyName":"Patel"}', 'HIMANI', 'Patel'), 'GIRISHKUMAR',
+  'NAME-AUTO the given-name words not in the verified name move to Middle name');
+select ok(not public.usi_name_match_ok('{"pattern":"usi_name","from":{"firstName":"Anvi","middleName":"","familyName":"Zzdesai"},"to":{"firstName":"Anvi","middleName":"Kiran","familyName":"Zzdesai"}}'),
+  'NAME-AUTO a middle name only from the application''s own words');
+insert into public.enrollment_students(id, agency_id, full_name, email, status, details) values
+ ('d5100000-0000-0000-0000-00000000000c', 'a5100000-0000-0000-0000-000000000001', 'ANVI KIRAN Zzdesai', 'boxes.signs@example.test', 'Active',
+  '{"first_name":"ANVI KIRAN","middle_name":"","last_name":"Zzdesai","dob":"1993-05-05","usi_number":"J9QK2V4MXT"}'),
+ ('d5100000-0000-0000-0000-00000000000d', 'a5100000-0000-0000-0000-000000000001', 'Meera Devi Zzrao', 'boxes2.signs@example.test', 'Active',
+  '{"first_name":"Meera Devi","middle_name":"","last_name":"Zzrao","dob":"1992-07-07","usi_number":"K7RW3B5NPD"}');
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000cc', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-00000000000c', 'draft', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000cd', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-00000000000d', 'submitted', true, '{"values":{"preferred_intake":"Feb 2027"}}');
+set local session_replication_role = origin;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select public.usi_name_set('e5100000-0000-0000-0000-0000000000cc', 'anvi kiran', 'zzdesai', null, 'typed');
+insert into usi_t values ('boxes_same', (public.usi_access('e5100000-0000-0000-0000-0000000000cc', 'verify')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'boxes_same'), '{"outcome":"valid","usi":"J9QK2V4MXT","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"anvi kiran","familyName":"zzdesai","dateOfBirth":"1993-05-05"}}') ->> 'nameMatch',
+  'false', 'NAME-AUTO the boxes with the application''s own name (other case only): no name change');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select public.usi_name_set('e5100000-0000-0000-0000-0000000000cc', 'ANVI', 'Zzdesai', null, 'typed');
+insert into usi_t values ('boxes_ok', (public.usi_access('e5100000-0000-0000-0000-0000000000cc', 'verify')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'boxes_ok'), '{"outcome":"valid","usi":"J9QK2V4MXT","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"ANVI","familyName":"Zzdesai","dateOfBirth":"1993-05-05"}}') ->> 'nameMatch',
+  'true', 'NAME-AUTO a Match through the boxes with another name is kept');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is((select (s -> 'nameMatch' ->> 'pattern') || '|' || (s -> 'nameMatch' -> 'to' ->> 'firstName') || '|' || (s -> 'nameMatch' -> 'to' ->> 'middleName') || '|' || (s -> 'nameMatch' -> 'to' ->> 'familyName')
+  || '|' || (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'canApplyName') from (select public.usi_state('e5100000-0000-0000-0000-0000000000cc') s) x),
+  'usi_name|ANVI|KIRAN|Zzdesai|false|true', 'NAME-AUTO first / family = the verified name, KIRAN to Middle name, ready to apply');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cc') s) x),
+  'true|valid|false', 'NAME-AUTO the draft''s name updated, still Verified');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000c'),
+  'ANVI|KIRAN|Zzdesai', 'NAME-AUTO the extra given name is kept as Middle name');
+select is((select count(*) || '|' || max(detail -> 'old' ->> 'firstName') || ' -> ' || max(detail -> 'new' ->> 'firstName') || '|' || max(detail ->> 'pattern')
+  from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000cc' and action = 'usi_name_matched'),
+  '1|ANVI KIRAN -> ANVI|usi_name', 'NAME-AUTO logged: old -> new');
+select is((select (x -> 'clients' -> n ->> 'given') || '|' || (x -> 'clients' -> n ->> 'family') from (select n, public.avetmiss_nat_extra('2026-01-01', '2026-12-31',
+  jsonb_build_object('NAT00080', jsonb_build_array(jsonb_build_object('client_id', n)))) x from (select student_number n from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000c') q) y), 'ANVI KIRAN|Zzdesai',
+  'NAME-AUTO NAT00080 has the USI-verified name with the middle name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cc', true);
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s ->> 'status') from (select public.usi_state('e5100000-0000-0000-0000-0000000000cc') s) x)
+  || '|' || (select (details ->> 'first_name') || '|' || (details ->> 'middle_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000c'),
+  'false|valid|ANVI KIRAN|', 'NAME-AUTO Undo: the name as entered again, still Verified');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select public.usi_name_set('e5100000-0000-0000-0000-0000000000cd', 'Meera', 'Zzrao-Iyer', null, 'typed');
+insert into usi_t values ('boxes_staff', (public.usi_access('e5100000-0000-0000-0000-0000000000cd', 'verify')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'boxes_staff'), '{"outcome":"valid","usi":"K7RW3B5NPD","environment":"test","usiStatus":"Valid",
+  "matches":{"firstName":"Match","familyName":"Match","singleName":null,"dateOfBirth":"Match"},"sent":{"firstName":"Meera","familyName":"Zzrao-Iyer","dateOfBirth":"1992-07-07"}}') ->> 'nameMatch',
+  'true', 'NAME-AUTO a submitted application verified through the boxes with another family name');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is((select (s -> 'nameMatch' ->> 'applied') || '|' || (s -> 'nameMatch' ->> 'via') || '|' || (s ->> 'status') from (select public.usi_name_match_apply('e5100000-0000-0000-0000-0000000000cd') s) x),
+  'true|student_name_correct|valid', 'NAME-AUTO staff update it through Correct student name, still Verified');
+reset role;
+select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000d')
+  || '|' || (select detail ->> 'reason' from public.portal_audit_log where action = 'student_name_corrected' and target_id = 'd5100000-0000-0000-0000-00000000000d'),
+  'Meera|Devi|Zzrao-Iyer|USI Registry match (the name on the USI account)', 'NAME-AUTO first / family name verified, Devi kept as Middle name, logged as a name correction');
 select * from finish();
 rollback;

@@ -64,7 +64,8 @@ export function usiDraftProblem(d: UsiNameDraft): string {
  * first and family name swapped, the family name's hyphen / space variant, or the Registry's name from Find). */
 export interface UsiOwnName { firstName: string; middleName: string; familyName: string }
 export interface UsiNameMatch {
-  pattern: "registry" | "first_word" | "swapped" | "family_variant"; from: UsiOwnName; to: UsiOwnName;
+  // USI-NAME-AUTO (owner 2026-12-08): usi_name = matched through "Name as on the USI account" (typed or Find's), the other given names to Middle name.
+  pattern: "registry" | "first_word" | "swapped" | "family_variant" | "usi_name"; from: UsiOwnName; to: UsiOwnName;
   applied?: boolean; appliedAt?: string; appliedByName?: string; undoneAt?: string; undoneByName?: string; via?: string;
 }
 const words = (x: unknown) => t(x).split(" ").filter(Boolean);

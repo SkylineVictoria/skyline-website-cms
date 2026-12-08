@@ -174,6 +174,9 @@ export function psql(sql) {
 
 // Maps a migration file name to the version the lab replays it under (hosted applied these after later-numbered files).
 const HOSTED_LATER = {
+  // SOFT-HOLD (2026-12-07): batch_is_soft reads batch_students.waiting_prereq, added by 20261207310000 (BATCH-FULL-PREREQ-HOLD), which hosted
+  // applied first; nothing in between redefines batch_is_soft.
+  "20261207150512_soft_hold_ignore_waiting_prereq.sql": "20261207310001_soft_hold_ignore_waiting_prereq.sql",
   "20261112144811_main_site_host.sql": "20261113320001_main_site_host.sql",
   // The two Master Data fee migrations alter course_fee_setups (created by 20261113270000) and application_letter_course
   // (20261113320000); hosted applied them after those, and course_management (20261113340000) syncs total_fee from them.

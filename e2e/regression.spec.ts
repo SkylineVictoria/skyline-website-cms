@@ -757,13 +757,52 @@ test("identity email: public student sign-up with an email that already has an a
 // Statuses, labels and moves come from the database; Take action shows only the allowed moves; the offer letter (template or
 // upload) goes to the agent or the student; accepting it moves the application on; the backend refuses everything else.
 const wfAgency = (label: string) => sql(`insert into public.agencies(name, code, status) values ('E2E ${label}', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id`).split("\n")[0];
+// Statuses an application can be written with before the student has signed; every other status needs the student's signed
+// submission first (trigger a0_application_submitted_signed, 20261127180517) and complete AVETMISS details (avetmiss_application_submit).
+const WF_UNSIGNED = ["draft", "action_required", "rejected", "withdrawn"];
+const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
+/** Completes the student's AVETMISS details the submit guard checks (USI is not needed to submit); values already there are kept. */
+const wfAvetmissStudent = (student: string, name: string) => {
+  const [first, ...rest] = name.split(/\s+/);
+  sql(`update public.enrollment_students set sex_code = coalesce(sex_code, 'M'), birth_country_code = coalesce(birth_country_code, '1101'),
+    home_language_code = coalesce(home_language_code, '1201'), indigenous_status_code = coalesce(indigenous_status_code, '4'),
+    school_level_code = coalesce(school_level_code, '12'), school_level_year = coalesce(school_level_year, '2017'), at_school_flag = coalesce(at_school_flag, 'N'),
+    labour_force_code = coalesce(labour_force_code, '01'), disability_flag = coalesce(disability_flag, 'N'), prior_education_flag = coalesce(prior_education_flag, 'N'),
+    details = ${q(JSON.stringify({ first_name: first, last_name: rest.join(" ") || first, dob: "2000-01-01", au_street: "1 Test St", au_suburb: "Melbourne", au_zip: "3000", au_state: "VIC" }))}::jsonb || coalesce(details, '{}'::jsonb)
+    where id = ${q(student)}`);
+};
 const wfApplication = (agency: string, status: string, name: string, extra: Record<string, string | null> = {}) => {
-  const columns = ["agency_id", "status", "student_name", "student_email", "data", ...Object.keys(extra)];
-  const values = [`'${agency}'`, `'${status}'`, `'${name.replace(/'/g, "''")}'`, `'${(extra.student_email ?? `${name.toLowerCase().replace(/\W+/g, ".")}@example.test`)}'`,
-    `'${(extra.data ?? "{}").replace(/'/g, "''")}'::jsonb`, ...Object.values(extra).map((v) => (v === null ? "null" : `'${v.replace(/'/g, "''")}'`))];
-  const cols = columns.filter((c, i) => columns.indexOf(c) === i);
-  const vals = cols.map((c) => values[columns.indexOf(c)]);
-  return sql(`insert into public.enrollment_applications(${cols.join(", ")}) values (${vals.join(", ")}) returning id`).split("\n")[0];
+  const signed = !WF_UNSIGNED.includes(status);
+  const email = extra.student_email ?? `${name.toLowerCase().replace(/\W+/g, ".")}@example.test`;
+  let data = extra.data ?? "{}";
+  let student = extra.student_id ?? null;
+  if (signed) {
+    // Only the student submits: a submitted (or later) application has a student record with its AVETMISS details and a study reason.
+    student ??= sql(`insert into public.enrollment_students(agency_id, full_name, email) values (${q(agency)}, ${q(name)}, ${q(email)}) returning id`).split("\n")[0];
+    wfAvetmissStudent(student, name);
+    const parsed = JSON.parse(data) as { values?: Record<string, unknown> };
+    data = JSON.stringify({ ...parsed, values: { study_reason: "12", ...(parsed.values ?? {}) } });
+  }
+  const fields: Record<string, string | null> = { ...extra, agency_id: agency, status: signed ? "draft" : status, student_name: name, student_email: email, ...(student ? { student_id: student } : {}) };
+  delete fields.data;
+  const cols = [...Object.keys(fields), "data"];
+  const vals = [...Object.values(fields).map((v) => (v === null ? "null" : q(v))), `${q(data)}::jsonb`];
+  const id = sql(`insert into public.enrollment_applications(${cols.join(", ")}) values (${vals.join(", ")}) returning id`).split("\n")[0];
+  if (signed) {
+    // The student signs and submits: the signed path's last step (version, receipt, submitted event, audit), as after skyline_private.student_sign,
+    // by the student's sign-in when the fixture has one (else a stand-in id: most fixtures need no student login).
+    const actor = `coalesce((select p.auth_user_id from public.agency_memberships m join public.portal_profiles p on p.id = m.user_id where m.student_id = ${q(student!)} and m.role = 'student' limit 1), gen_random_uuid())`;
+    sql(`select skyline_private.application_finalize(${q(id)}, ${actor}, ${q(name)}, 'submit', ${q(`e2e-${id}`)}, '[]'::jsonb)`);
+    // Staff then move it on (a later status the test starts from).
+    if (status !== "submitted") sql(`begin; select set_config('portal.status_command', ${q(id)}, true); update public.enrollment_applications set status = ${q(status)} where id = ${q(id)}; commit;`);
+  }
+  return id;
+};
+/** Opens an application and its Issue offer letter drawer from Take action in the page header. */
+const openIssueOffer = async (page: import("@playwright/test").Page, id: string) => {
+  await page.goto(`/admin/applications/${id}`);
+  await page.getByTestId("take-action").first().click();
+  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
 };
 /** What the list offers for a status, from the transitions table (primary icon button; the "⋯" menu: the rest, Reject / Withdraw last). */
 const wfMenu = (status: string) => {
@@ -1143,13 +1182,40 @@ async function pdfPages(bytes: Uint8Array): Promise<string[]> {
 }
 
 /** The real SLIT letter as an active template (the seeds need an admin, so they run again here; both are idempotent). */
+/** An older lab run's seed (or 20261113330000 re-run) may have left the issue RPC without p_payment, which 20261116170000 dropped:
+ *  drop it again (as on hosted), else every call through the API is ambiguous. */
+function noOldIssueRpc() {
+  sql(`drop function if exists public.portal_offer_letter_issue_template(uuid, uuid, integer, text, text, jsonb, text, text, text); notify pgrst, 'reload schema';`);
+}
+/** Functions of the schemas the letter migrations write to, and the variable registry, as they are now (restored after a re-run). */
+const SEED_SCHEMAS = "'public', 'hr', 'skyline_private'";
 function seedSlitLetter(): string {
-  sql(readFileSync("supabase/migrations/20261113300000_standard_letter_of_offer.sql", "utf8"));
-  sql(readFileSync("supabase/migrations/20261113320000_slit_letter_of_offer.sql", "utf8"));
-  // 20261113330000 (online signing) redefines the CC copy that 20261113320000 just put back.
-  sql(readFileSync("supabase/migrations/20261113330000_offer_letter_signing.sql", "utf8"));
-  // OFFER-AUTOFILL (2026-12-07): the letter without the "elect to pay more" wording, and today's issue / layout functions again.
-  sql(readFileSync("supabase/migrations/20261207290000_offer_letter_autofill.sql", "utf8"));
+  // The SLIT letter's template rows come from 20261113300000 / 20261113320000, and 20261207290000 takes the "elect to pay more" wording
+  // out of them (OFFER-AUTOFILL). Re-running them would also put back their November
+  // functions (signing_service, the letter values, the CC copy...) and registry labels, which later migrations replaced: the lab would then
+  // run code hosted no longer has. So in one session: note every function and registry row, re-run them for the rows, then put back each
+  // function they changed, drop each one they added and restore the registry (one transaction: all or nothing).
+  sql(`begin;
+    create temp table seed_fn on commit drop as select p.oid::regprocedure::text as sig, case when p.prokind = 'f' then pg_get_functiondef(p.oid) end as def from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in (${SEED_SCHEMAS}) and p.prokind = 'f';
+    create temp table seed_lv on commit drop as select * from public.letter_variables;
+    ${readFileSync("supabase/migrations/20261113300000_standard_letter_of_offer.sql", "utf8")}
+    ${readFileSync("supabase/migrations/20261113320000_slit_letter_of_offer.sql", "utf8")}
+    ${readFileSync("supabase/migrations/20261207290000_offer_letter_autofill.sql", "utf8")}
+    do $seed$ declare x record; begin
+      for x in select b.def from seed_fn b where not exists (select 1 from pg_proc p where p.oid::regprocedure::text = b.sig and p.prokind = 'f' and (case when p.prokind = 'f' then pg_get_functiondef(p.oid) end) = b.def) loop
+        execute x.def;
+      end loop;
+      for x in select p.oid::regprocedure::text as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                where n.nspname in (${SEED_SCHEMAS}) and p.prokind = 'f' and p.oid::regprocedure::text not in (select sig from seed_fn) loop
+        execute 'drop function ' || x.sig;
+      end loop;
+    end $seed$;
+    delete from public.letter_variables where true;
+    insert into public.letter_variables select * from seed_lv;
+    notify pgrst, 'reload schema';
+    commit;`);
+  noOldIssueRpc();
   sql(`update hr.sign_templates set is_default = false where category = 'student_offer_letter' and is_default`);
   const id = sql(`select id from hr.sign_templates where category = 'student_offer_letter' and name = 'SLIT Letter of Offer and Written Agreement' and deleted_at is null`);
   expect(sql(`select status || '|' || cardinality(public.letter_template_unmapped(concat_ws(' ', title, header_html, body_html, footer_html))) from hr.sign_templates where id = '${id}'`)).toBe("active|0");
@@ -1161,7 +1227,7 @@ const SLIT_STUDENT = { mobile: "+61400000000", gender: "Female", birth_country: 
 function completeCourseSetup(id: string, course: string, start = "2027-06-07") {
   sql(`update public.cms_courses set cricos = '0101234', duration = '52 Weeks', mode = 'Face-to-Face' where id = '${course}'`);
   const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${course}', '${start}', '2028-06-02', '${start.slice(0, 7)}') returning id`).split("\n")[0];
-  sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee, deposit, hours_per_week) values ('${course}', null, 14000, 250, 500, 3000, '20')`);
+  sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee, deposit, hours_per_week, campus) values ('${course}', null, 14000, 250, 500, 3000, '20', 'Level 8, 310 King Street, Melbourne VIC 3000')`);
   sql(`begin; select set_config('portal.draft_command', '${id}', true); update public.enrollment_application_courses set intake_id = '${intake}' where application_id = '${id}'; commit;`);
 }
 /** A valid orientation date: a week from today (before every fixture's start date). */
@@ -1182,9 +1248,7 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   sql(`begin; select set_config('portal.draft_command', '${id}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${id}', '${slug}', 'MSF${tag}', 'MSF${tag} Certificate III in Glass and Glazing'); commit;`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/applications/${id}?stage=review`);
-  await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
-  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
+  await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
   const picked = selectOf(drawer.getByLabel("Template"));
   await expect(picked).toHaveValue("");
@@ -1254,7 +1318,7 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
   const intakes = courses.map((c) => {
     sql(`insert into public.cms_courses(id, slug, code, name, cricos, duration, mode, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('${c.id}', '${c.id}', '${c.code}', '${c.name}', '0${tag}X', '52 Weeks', 'Face-to-Face', 'Published', '0803', '511111', 'Certificate III')`);
     const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${c.id}', '${c.start}', '${c.end}', '${c.start.slice(0, 7)}') returning id`).split("\n")[0];
-    sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee, deposit, orientation, hours_per_week) values ('${c.id}', null, ${c.tuition}, 250, 500, 3000, 'The Monday before the start, 9:30 am', '20')`);
+    sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee, deposit, orientation, hours_per_week, campus) values ('${c.id}', null, ${c.tuition}, 250, 500, 3000, 'The Monday before the start, 9:30 am', '20', 'Level 8, 310 King Street, Melbourne VIC 3000')`);
     return intake;
   });
   const values = { title: "Mr", first_name: "Pack", last_name: "Age", dob: "2000-01-31", nationality: "India", passport_number: "P1111111", mobile: "+61400000000", gender: "Male",
@@ -1266,9 +1330,7 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
       ('${id}', '${courses[1].id}', '${courses[1].code}', '${courses[1].name}', '${intakes[1]}', now()); commit;`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/applications/${id}?stage=review`);
-  await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
-  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
+  await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
   await choose(drawer.getByLabel("Template"), standard);
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[0-9]+$/, { timeout: 30_000 });
@@ -1305,9 +1367,7 @@ test("offer letter: no active student template: the drawer offers Create templat
   try {
     await signInThroughTheForm(page, admin.email);
     await expect(page).toHaveURL(/\/admin/);
-    await page.goto(`/admin/applications/${id}?stage=review`);
-    await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
-    await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
+    await openIssueOffer(page, id);
     const drawer = page.getByTestId("offer-letter-drawer");
     await expect(drawer.getByTestId("offer-no-template")).toContainText("No offer letter template yet");
     await expect(drawer.getByTestId("offer-no-template")).toContainText("Sign › Templates");
@@ -1410,6 +1470,7 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
 
 test("offer letter: values from the application, course, intake and fees, read-only; missing details listed with where to fix them and block Send; the database refuses typed values; header and footer on every page", async ({ page }) => {
   const admin = await createAdmin("loo-issue");
+  noOldIssueRpc();
   const adminAuth = sql(`select auth_user_id from public.cms_users where email = '${admin.email}'`);
   const agency = wfAgency("loo issue");
   const tag = person("loo-iss").local.slice(-6);
@@ -1427,9 +1488,7 @@ test("offer letter: values from the application, course, intake and fees, read-o
     '<p>Page {{page.number}} of {{page.total}} · {{student.initial_line}}</p>', '${adminAuth}', 'text', 'student', 'student_offer_letter')`);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/applications/${id}?stage=review`);
-  await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
-  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
+  await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
   await choose(drawer.getByLabel("Template"), { label: `E2E LOO issue ${tag} · v1` });
   const preview = drawer.getByTestId("offer-letter-preview");
@@ -1441,7 +1500,7 @@ test("offer letter: values from the application, course, intake and fees, read-o
   await expect(drawer.locator('[data-testid=offer-missing-item][data-key="student.passport_number"]').getByTestId("offer-missing-fix")).toHaveText("Open application");
   await expect(drawer.locator('[data-testid=offer-missing-item][data-key="fees.material"]').getByTestId("offer-missing-fix")).toHaveText("Open course setup");
   await expect(drawer.getByTestId("offer-deposit-missing")).toBeVisible();
-  await expect(drawer.getByTestId("send-offer-letter")).toHaveText(/Send (4 details missing)/);
+  await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (4 details missing)");
   await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
   await expect(drawer.locator('[data-testid^="letter-input-"], [data-testid^="leave-blank-"], [data-testid^="save-source-"], [data-testid=offer-conditions]'), "nothing is typed in").toHaveCount(0);
   // The values resolved from the application, the course, the intake and the fee setup.
@@ -1452,7 +1511,8 @@ test("offer letter: values from the application, course, intake and fees, read-o
   await expect(valueOf("course.start_date")).toHaveText("03/02/2027");
   await expect(valueOf("fees.tuition")).toHaveText("AUD$14,500.00");
   await expect(valueOf("fees.total")).toHaveText("AUD$14,750.00");
-  await expect(preview.getByTestId("letter-mark").first()).toBeVisible();
+  // The preview marks what is missing (the marks are drawn over pdf.js pages, which the lab's Chromium does not draw: read the list).
+  await expect(preview).toHaveAttribute("data-missing", /course\.cricos/);
   await shot(page, "loo-issue-missing");
   // The database refuses a value typed in for anything but the orientation date (an old page or a hand-made call).
   const client = await signedInClient(admin.email);
@@ -1536,9 +1596,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   // Staff issue the letter as before (with a message), CC to the agency.
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/applications/${id}?stage=review`);
-  await page.getByTestId("staff-review-bar").getByTestId("take-action").click();
-  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
+  await openIssueOffer(page, id);
   const drawer = page.getByTestId("offer-letter-drawer");
   await choose(drawer.getByLabel("Template"), standard);
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
@@ -1580,7 +1638,10 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   // A private window: no session. Only the letter, the student's name and the application reference; nothing else of the application.
   const opened = await signing({ action: "open", token });
   expect(opened.status).toBe(200);
-  expect(Object.keys(opened.body).sort()).toEqual(["certificateUrl", "codeTo", "consent", "documentHash", "expiresAt", "fields", "id", "message", "offer", "recipient", "reference", "requireCode", "signedAt", "signers", "state", "title", "url"]);
+  // (no certificateUrl since 2026-11-20: the completion certificate never goes to a link holder; application / onboarding are for agent onboarding only)
+  expect(Object.keys(opened.body).sort()).toEqual(["application", "codeTo", "consent", "documentHash", "expiresAt", "fields", "id", "message", "offer", "onboarding", "recipient", "reference", "requireCode", "signedAt", "signers", "state", "title", "url"]);
+  expect(opened.body.application ?? null, "nothing of the application form").toBeNull();
+  expect(opened.body.onboarding ?? null).toBeNull();
   expect(opened.body.offer).toEqual({ studentName: expect.stringContaining("Hima"), applicationReference: reference, prepaidMore: null });
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto(`/sign#t=${token}`);
@@ -1634,7 +1695,7 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   expect((await signing({ action: "sign", token, name: "Hima G Patel", agreed: true, signatureKind: "typed", values: {}, documentHash: opened.body.documentHash })).status).toBe(400);
 });
 
-test("offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admissions); an expired or unknown link shows the same page and nothing else", async ({ browser }) => {
+test("offer signing: a resend replaces the link (the old one shows the friendly page, Request a new link tells admissions); an expired link shows the same page and nothing else, an unknown link the neutral no-longer-available page", async ({ browser }) => {
   activateNotifications();
   const admin = await createAdmin("loo-resend");
   const client = await signedInClient(admin.email);
@@ -1671,7 +1732,7 @@ test("offer signing: a resend replaces the link (the old one shows the friendly 
   expect(sql(`select count(*) from hr.sign_notifications n join hr.sign_requests r on r.id = n.request_id join public.enrollment_offer_letters l on l.id = r.offer_letter_id where l.application_id = '${id}' and n.kind = 'link_requested' and n.audience = 'admin'`)).toBe("1");
   expect(sql(`select count(*) from public.portal_audit_log where application_id = '${id}' and action = 'offer_signing_link_requested'`)).toBe("1");
 
-  // Expired: the same friendly page. An unknown link: the same page, the same answer to Request a new link.
+  // Expired: the same friendly page. An unknown link: the neutral "no longer available" page; the API gives it the same answer to link_request.
   sql(`update hr.sign_requests r set expires_at = now() - interval '1 minute' from public.enrollment_offer_letters l where l.id = r.offer_letter_id and l.application_id = '${id}' and r.state in ('sent', 'viewed')`);
   const expired = await (await browser.newContext()).newPage();
   await expired.goto(`/sign#t=${second}`);
@@ -1679,7 +1740,9 @@ test("offer signing: a resend replaces the link (the old one shows the friendly 
   const unknown = "ab".repeat(32);
   const stranger = await (await browser.newContext()).newPage();
   await stranger.goto(`/sign#t=${unknown}`);
-  await expect(stranger.getByTestId("signing-link-problem")).toBeVisible();
+  // Since 20261120133517 a token that never existed (or whose request was deleted) gets the neutral page, nothing to request.
+  await expect(stranger.getByTestId("signing-link-gone")).toContainText("This link is no longer available");
+  await expect(stranger.getByTestId("signing-link-problem")).toHaveCount(0);
   expect((await signing({ action: "link_request", token: unknown })).body).toEqual({ requested: true });
 });
 

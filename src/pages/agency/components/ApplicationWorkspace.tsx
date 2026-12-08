@@ -1355,9 +1355,15 @@ export default function ApplicationWorkspace({
   const focusSection = (index: number, field?: string) => {
     const card = formRef.current?.querySelector<HTMLElement>(`[data-section="${CSS.escape(keys[index])}"]`);
     if (!card) return;
-    const wrapper = field ? card.querySelector<HTMLElement>(`[data-field="${CSS.escape(field)}"]`) : null;
+    // No field asked for: the step's first missing or wrong answer (never an empty optional field such as Middle name, which
+    // looked like the reason the step could not be finished); else the first empty required field, else the first field.
+    const target = field ?? sectionIssues(index).find((issue) => issue.name)?.name;
+    const wrapper = target ? card.querySelector<HTMLElement>(`[data-field="${CSS.escape(target)}"]`) : null;
     const controls = focusableIn(wrapper ?? card);
-    const control = wrapper ? controls[0] : controls.find((candidate) => !(candidate as HTMLInputElement).value?.trim()) ?? controls[0];
+    const empty = (candidate: HTMLElement) => !(candidate as HTMLInputElement).value?.trim();
+    const control = wrapper ? controls[0]
+      // rule-policy: technical form-focus-missing 2026-12-08 owner (FORM-FOCUS-MISSING): the cursor and footer name the step's missing required answer, never an optional field; no configurable value.
+      : controls.find((candidate) => empty(candidate) && (candidate as HTMLInputElement).required) ?? controls[0];
     (wrapper ?? card).scrollIntoView({ behavior: "smooth", block: wrapper ? "center" : "start" });
     control?.focus({ preventScroll: true });
     // Read at call time: the router may not have rendered the stage change yet.
@@ -2123,7 +2129,11 @@ export default function ApplicationWorkspace({
       : !consent.password.valid ? "Create your password to sign."
       : ""
     : "";
-  const footerMessage = signBlocker || (stageOpen && !readOnly ? `${stageOpen === 1 ? "1 section still needs" : `${stageOpen} sections still need`} details` : "");
+  // One-page edit of a step: name what it still needs (e.g. "Still needed: Mobile"), so an optional empty field is never taken for the reason.
+  const editMissing = one && onePageView.kind === "edit" && !readOnly ? (issuesBySection[onePageView.index] ?? []) : [];
+  const editMessage = editMissing.length ? `Still needed: ${editMissing.map((issue) => issue.label).slice(0, 2).join(", ")}${editMissing.length > 2 ? ` (and ${editMissing.length - 2} more)` : ""}` : "";
+  // rule-policy: technical form-focus-missing 2026-12-08 owner (FORM-FOCUS-MISSING): the cursor and footer name the step's missing required answer, never an optional field; no configurable value.
+  const footerMessage = editMessage || signBlocker || (stageOpen && !readOnly ? `${stageOpen === 1 ? "1 section still needs" : `${stageOpen} sections still need`} details` : "");
   const firstSubmit = canSubmitFrom(workflow, application.status);
   // Action required: whoever the backend allows (the student, the agent, staff) corrects the form and resubmits it from here.
   const resubmitHere = actionsFor(workflow, application.status, "applicant")

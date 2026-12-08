@@ -48,6 +48,7 @@ import { cmsPaths, useApplicationPaths } from "@/pages/agency/lib/applicationPat
 import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
 import ApplicationMessages from "@/pages/agency/components/ApplicationMessages";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
+import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
@@ -58,7 +59,7 @@ function ReviewIssuesReporter({ count, onCount }: { count: number; onCount: (n: 
   return null;
 }
 
-type Tab = "form" | "student" | "signing" | "documents" | "history" | "messages" | "notifications";
+type Tab = "form" | "student" | "signing" | "documents" | "history" | "messages" | "notifications" | "induction";
 
 const TABS: Array<{ id: Tab; label: string; icon: string }> = [
   { id: "form", label: "Application form", icon: "ri-file-edit-line" },
@@ -439,6 +440,9 @@ export default function ApplicationDetailPage() {
 
       <nav className="mt-6 flex flex-wrap gap-1.5 border-b border-background-200 pb-px">
         {[...TABS.slice(0, 1), ...(handoff?.state || signed ? [{ id: "signing" as Tab, label: "Review & signature", icon: "ri-quill-pen-line" }] : []), ...TABS.slice(1),
+          // INDUCTION-ONLINE (owner 2026-12-08): staff see the induction (status, link, answers, PDF, office use) from Awaiting induction on.
+          // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the Induction tab shows for staff from Awaiting induction on; status keys only.
+          ...(paths.area === "cms" && ["awaiting_induction", "active", "enrolled"].includes(application.status) ? [{ id: "induction" as Tab, label: "Induction", icon: "ri-user-follow-line" }] : []),
           ...(paths.area === "cms" ? [{ id: "notifications" as Tab, label: "Notifications", icon: "ri-mail-line" }] : [])].map((item) => (
           <button
             key={item.id}
@@ -638,6 +642,8 @@ export default function ApplicationDetailPage() {
         </div> : tab === "student" ? <PortalEmpty icon="ri-user-3-line" title="No student yet" message="This application is not linked to a student yet." /> : null}
 
         {tab === "messages" ? <ApplicationMessages applicationId={id} /> : null}
+
+        {tab === "induction" && paths.area === "cms" ? <InductionPanel applicationId={application.id} onChanged={() => void load()} /> : null}
 
         {tab === "notifications" && paths.area === "cms" ? (
           <div>

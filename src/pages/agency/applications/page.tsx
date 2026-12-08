@@ -10,6 +10,7 @@ import {
 } from "@/pages/agency/lib/portalApplications";
 import ApplicationsTable from "@/pages/agency/components/ApplicationsTable";
 import SubmittedBanner from "@/pages/agency/components/SubmittedBanner";
+import InductionHomeCard from "@/pages/agency/components/InductionHomeCard";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
 
 export default function PortalApplicationsPage() {
@@ -72,6 +73,9 @@ export default function PortalApplicationsPage() {
           </Link>
         }
       />
+
+      {/* INDUCTION-ONLINE (owner 2026-12-08): "Complete your induction" on the student's home; ?induction=<application> opens it. */}
+      {isStudent ? <div className="mt-6"><InductionHomeCard onChanged={() => void load()} /></div> : null}
 
       {isStudent && !error && total === 0 ? (
         <div className="mt-6 flex flex-col items-start gap-4 rounded-lg border border-primary-200 bg-primary-50 p-5 sm:flex-row sm:items-center sm:justify-between">

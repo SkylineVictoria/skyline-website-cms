@@ -1,0 +1,178 @@
+// INDUCTION-ONLINE (owner 2026-12-08): the induction form's types and its signed PDF (4 pages: instruction, checklist, enrolment form,
+// CCTV acknowledgement and media consent), built from the values public.induction_form returns. No Supabase client here (tests load it).
+import type { LetterValue } from "../../supabase/functions/_shared/letter-variables";
+
+export interface InductionTopic { key: string; label: string; details?: string[]; link?: string | null }
+export interface InductionStep { title: string; text?: string; link?: string | null }
+export interface InductionContent {
+  instructionTitle: string; instructionIntro?: string; afterSteps: InductionStep[]; importantInfo: string[];
+  checklistTitle: string; topics: InductionTopic[]; checklistConfirm: string; checklistDeclaration: string;
+  enrolmentTitle: string; enrolmentDeclaration: string;
+  mediaFormTitle: string; cctvTitle: string; cctvIntro: string; cctvPoints: string[]; cctvStatement: string;
+  consentTitle: string; consentIntro: string; consentChoices: { key: "publications" | "events"; label: string }[]; consentNote: string; consentWithdrawal: string;
+  footerLabel: string;
+}
+export interface InductionDetails {
+  fullName: string; givenNames: string; familyName: string; studentId: string; email: string; mobile: string; course: string; dob: string; gender: string;
+  passportNumber: string; visaNumber: string; visaExpiry: string; address: string; usi: string;
+  emergencyName: string; emergencyAddress: string; emergencyPhone: string; emergencyRelationship: string;
+}
+export interface InductionOffice { smsBy: string | null; smsOn: string | null; prismsBy: string | null; prismsOn: string | null; updatedBy?: string | null; updatedAt?: string | null }
+export interface InductionMedia { publications: boolean; events: boolean }
+export interface InductionSubmission {
+  id: string; signedAt: string; signedOn: string; signerName: string; templateVersion: number;
+  topics: { key: string; label: string; answer: string; initials: string }[];
+  media: InductionMedia & { publicationsSigned: boolean; eventsSigned: boolean };
+  mediaLog: { choice: string; consented: boolean; noticeOn: string; note: string | null; by: string | null; at: string }[];
+  signature: string; office: InductionOffice; revision: number;
+  documents: { id: string; kind: string; title: string; fileName: string | null; createdAt: string; sha256: string | null }[];
+}
+export interface InductionOshc { provider: string | null; policyNumber: string | null; expiry: string | null }
+export interface InductionForm {
+  applicationId: string; reference: string | null; status: string; statusLabel: string; viewer: "student" | "staff";
+  canSign: boolean; qualificationReady: boolean; domestic: boolean; today: string;
+  template: { version: number; content: InductionContent; headerHtml: string | null; footerHtml: string | null };
+  letterValues: Record<string, LetterValue>;
+  details: InductionDetails; initials: string; oshc: InductionOshc;
+  inducted: { on: string; by: string | null; at: string; online: boolean } | null;
+  link: string | null; linkSent: { at: string | null; count: number } | null;
+  changeRequests: { id: string; detail: string | null; status: "open" | "done"; at: string; closedNote: string | null; closedAt: string | null }[];
+  submission: InductionSubmission | null;
+}
+export function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+/** dd/mm/yyyy from yyyy-mm-dd (or the text as given). */
+export const auDate = (iso: string | null | undefined) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso ?? "");
+};
+/* ------------------------------------------------------------------ the PDF */
+const esc = (value: unknown) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\{\{/g, "{ {");
+const p = (html: string, style = "") => `<p${style ? ` style="${style}"` : ""}>${html}</p>`;
+const small = (text: string) => `<span style="font-size:8.5pt">${text}</span>`;
+const cell = (html: string, style = "") => `<td style="border:0.75pt solid #000000;padding:3pt 4pt;vertical-align:middle;${style}">${html}</td>`;
+const ORANGE = "#f28c38", RED = "#e00000", PALE = "#eef4fc";
+const sig = (png: string | null, h = 28) => (png ? `<img src="${png}" style="height:${h}px">` : "");
+
+export interface InductionPdfInput {
+  form: Pick<InductionForm, "template" | "letterValues" | "details" | "initials" | "domestic">;
+  signedOn: string;
+  signature: string;
+  oshc: InductionOshc;
+  media: InductionMedia;
+  office?: InductionOffice | null;
+}
+
+/** The four pages, as HTML for the shared engine. */
+export function inductionPages(input: InductionPdfInput): string[] {
+  const c = input.form.template.content, d = input.form.details, date = esc(auDate(input.signedOn)), sigImg = sig(input.signature);
+  const office = input.office ?? null;
+  const page1 = [
+    `<h2 style="text-align:center"><u>${esc(c.instructionTitle)}</u></h2>`,
+    c.instructionIntro ? p(esc(c.instructionIntro)) : "",
+    p(`<strong>Completed online by</strong> ${esc(d.fullName)} (${esc(d.studentId)}) <strong>on</strong> ${date}.`),
+    c.afterSteps.length ? `<h4><u>AFTER YOUR INDUCTION</u></h4>` + c.afterSteps.map((s, i) => p(`<strong>Step ${i + 1}: ${esc(s.title)}</strong>${s.text ? `<br>${esc(s.text)}` : ""}${s.link ? `<br><a href="${esc(s.link)}">${esc(s.link)}</a>` : ""}`)).join("") : "",
+    c.importantInfo.length ? `<table style="width:100%;border:0.75pt solid #000000"><tr><td style="border:0.75pt solid #000000;padding:6pt 8pt">`
+      + p(`<strong><u>IMPORTANT INFORMATION</u></strong>`, "text-align:center") + c.importantInfo.map((x) => p(`• ${esc(x)}`)).join("") + `</td></tr></table>` : "",
+  ].join("");
+  const topicRows = c.topics.map((t) => {
+    const label = `${t.link ? `<a href="${esc(t.link)}">${esc(t.label)}</a>` : `<strong>${esc(t.label)}</strong>`}${(t.details ?? []).map((x) => `<br>${small(`→ ${esc(x)}`)}`).join("")}`;
+    return `<tr>${cell(label, "width:62%")}${cell("Yes", "width:11%;text-align:center")}${cell("", "width:11%")}${cell(esc(input.form.initials), "width:16%;text-align:center")}</tr>`;
+  }).join("");
+  const head = (text: string, style = "") => `<td style="border:0.75pt solid #000000;padding:3pt 4pt;background-color:${ORANGE};${style}"><strong>${text}</strong></td>`;
+  const page2 = [
+    `<h3 style="text-align:center">${esc(c.checklistTitle)}</h3>`,
+    p(`<strong>Student full name:</strong> ${esc(d.fullName)}`), p(`<strong>Student ID:</strong> ${esc(d.studentId)}`),
+    p(`<strong>Email:</strong> ${esc(d.email)}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Mobile:</strong> ${esc(d.mobile)}`), p(`<strong>Course:</strong> ${esc(d.course)}`),
+    `<table style="width:100%;border:0.75pt solid #000000"><tr>${head("Information topic")}${head("Yes", "text-align:center")}${head("No", "text-align:center")}${head("Student initial", "text-align:center")}</tr>${topicRows}</table>`,
+    p(`[X] ${esc(c.checklistConfirm)}`),
+    `<h4>DECLARATION</h4>`, p(esc(c.checklistDeclaration)),
+    p(`<strong>Signature:</strong> ${sigImg}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Date:</strong> ${date}`),
+  ].join("");
+  const row = (label: string, value: string) => `<tr>${cell(`<strong>${esc(label)}</strong>`, "width:36%")}${cell(value, `background-color:${PALE}`)}</tr>`;
+  const band = (text: string, colour = RED) => `<tr><td colspan="2" style="border:0.75pt solid #000000;padding:3pt 4pt;background-color:${colour}"><span style="color:#ffffff"><strong>${esc(text)}</strong></span></td></tr>`;
+  const na = input.form.domestic ? "Not applicable" : "";
+  const page3 = [
+    `<h2>${esc(c.enrolmentTitle)}</h2>`,
+    `<table style="width:100%;border:0.75pt solid #000000">`,
+    band("Personal Details"),
+    row("Family Name", esc(d.familyName)), row("Given Name/s", esc(d.givenNames)),
+    row("Date of Birth", `${esc(auDate(d.dob))}&nbsp;&nbsp;&nbsp;&nbsp;Gender: ${esc(d.gender)}`), row("Student ID", esc(d.studentId)),
+    row("Passport Number", esc(d.passportNumber || na)), row("Visa Number", esc(d.visaNumber || na)), row("Visa Expiry Date", esc(auDate(d.visaExpiry) || na)),
+    row("Residential Address", esc(d.address)), row("Phone", esc(d.mobile)), row("Email", esc(d.email)), row("USI Number", esc(d.usi)),
+    ...(input.form.domestic ? [] : [row("Health insurance (OSHC)", esc([input.oshc.provider, input.oshc.policyNumber, input.oshc.expiry ? `expires ${auDate(input.oshc.expiry)}` : ""].filter(Boolean).join(", ")))]),
+    band("Emergency Contact Details"),
+    row("Name", esc(d.emergencyName)), row("Address", esc(d.emergencyAddress)), row("Telephone Number", esc(d.emergencyPhone)), row("Relationship to you", esc(d.emergencyRelationship)),
+    `<tr><td colspan="2" style="border:0.75pt solid #000000;padding:4pt"><span style="color:${RED}"><strong>${esc(c.enrolmentDeclaration)}</strong></span></td></tr>`,
+    row("Signature", `${sigImg}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Date:</strong> ${date}`),
+    band("OFFICE USE ONLY"),
+    row("Updated in SMS by", `${esc(office?.smsBy ?? "")}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Date:</strong> ${esc(auDate(office?.smsOn))}`),
+    row("Updated in PRISMS by", `${esc(office?.prismsBy ?? "")}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Date:</strong> ${esc(auDate(office?.prismsOn))}`),
+    `</table>`,
+  ].join("");
+  const consented = input.media.publications || input.media.events;
+  const box = (on: boolean) => (on ? "[X] Yes, I consent" : "[  ] No");
+  const page4 = [
+    `<h3 style="text-align:center">${esc(c.mediaFormTitle)}</h3>`,
+    p(`<strong><u>${esc(c.cctvTitle)}</u></strong>`, "text-align:center"),
+    p(esc(c.cctvIntro)), ...c.cctvPoints.map((x) => p(`• ${esc(x)}`)), p(esc(c.cctvStatement)),
+    p(`<strong>Student Name:</strong> ${esc(d.fullName)}`), p(`<strong>Student Signature:</strong> ${sigImg}`), p(`<strong>Date:</strong> ${date}`),
+    p(`<strong><u>${esc(c.consentTitle)}</u></strong>`, "text-align:center"),
+    p(esc(c.consentIntro)),
+    p(`I ${consented ? `<u>${esc(d.fullName)}</u>` : "______________________"}<br>${small("<strong>Name of person giving consent</strong>")}`),
+    ...c.consentChoices.map((x) => p(`<strong>${box(input.media[x.key])}</strong>: ${esc(x.label)}`)),
+    p(esc(c.consentWithdrawal)),
+    p(`${consented ? esc(d.fullName) : "______________________"}<br>${small("<strong>Name of person giving consent</strong>")}`),
+    p(`${consented ? sigImg : "______________________"}<br>${small("<strong>Signature of person giving consent</strong>")}`),
+    p(`<strong>Date:</strong> ${consented ? date : ""}`),
+  ].join("");
+  return [page1, page2, page3, page4];
+}
+
+/** The signed form as one PDF: each page through the letter engine (letterhead header, optional footer), merged, footer label and page numbers stamped. */
+export async function buildInductionPdf(input: InductionPdfInput): Promise<Uint8Array> {
+  const [{ buildLetterPdf, loadLetterRegistry }, { PDFDocument, StandardFonts, rgb }] = await Promise.all([import("@/lib/offerLetters"), import("pdf-lib")]);
+  const registry = await loadLetterRegistry();
+  const t = input.form.template;
+  const parts: Uint8Array[] = [];
+  for (const body of inductionPages(input)) {
+    const result = await buildLetterPdf({ template: { title: "Student induction", headerHtml: t.headerHtml, bodyHtml: body, footerHtml: t.footerHtml }, registry, values: input.form.letterValues });
+    if (result.unsupported) throw new Error(`The form has characters the PDF cannot print: ${result.unsupported}`);
+    parts.push(result.bytes);
+  }
+  const out = await PDFDocument.create();
+  out.setTitle(`Student induction ${input.form.details.fullName}`.slice(0, 200));
+  out.setProducer("Skyline ERP");
+  for (const bytes of parts) {
+    const src = await PDFDocument.load(bytes);
+    for (const page of await out.copyPages(src, src.getPageIndices())) out.addPage(page);
+  }
+  const font = await out.embedFont(StandardFonts.Helvetica);
+  const pages = out.getPages();
+  const winAnsi = (s: string) => s.replace(/[^\x20-\x7e]/g, "");
+  const label = winAnsi(t.content.footerLabel || "INDUCTION");
+  pages.forEach((page, i) => {
+    const { width } = page.getSize();
+    const grey = rgb(0.42, 0.45, 0.5);
+    page.drawLine({ start: { x: 42.52, y: 26 }, end: { x: width - 42.52, y: 26 }, thickness: 0.5, color: rgb(0.8, 0.82, 0.85) });
+    page.drawText(label, { x: 42.52, y: 15, size: 7.5, font, color: grey });
+    const num = `PAGE ${i + 1} OF ${pages.length}`;
+    page.drawText(num, { x: width - 42.52 - font.widthOfTextAtSize(num, 7.5), y: 15, size: 7.5, font, color: grey });
+  });
+  return out.save({ useObjectStreams: true });
+}
+
+/** Initials as the database makes them (first letter of each name), for the template preview. */
+export const initialsOf = (name: string) => (name.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase().slice(0, 6) || "X");
+
+/** Sample details for the template preview. */
+export const SAMPLE_DETAILS: InductionDetails = {
+  fullName: "Sample Student", givenNames: "Sample", familyName: "Student", studentId: "SK00000000", email: "student@example.test", mobile: "0400 000 000",
+  course: "CPC30620 Certificate III in Painting and Decorating", dob: "2000-01-01", gender: "Female", passportNumber: "N1234567", visaNumber: "0123456789012",
+  visaExpiry: "2028-12-31", address: "Level 8, 310 King Street, Melbourne VIC 3000", usi: "ABCDE12345",
+  emergencyName: "Sample Parent", emergencyAddress: "", emergencyPhone: "+61 400 000 001", emergencyRelationship: "Parent",
+};

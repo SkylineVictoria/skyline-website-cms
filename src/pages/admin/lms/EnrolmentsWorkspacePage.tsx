@@ -33,6 +33,7 @@ import { ruleNumber } from "@/lib/businessRules";
 import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
 import { alertLabel, listDeferralAlerts, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
+import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
 
@@ -62,7 +63,7 @@ interface FullCalendar {
 /** OUTSIDE-UNITS (owner, 2026-12-01): a unit aXcelerate sent that is not in the course, waiting for a decision. */
 interface OutsideUnit { id: string; code: string; name: string | null; outcome: string | null; start: string | null; end: string | null; decision: "pending" | "credit_transfer" | "added_to_course" | "ignored";
   courseUnitId: string | null; courseUnit: string | null; note: string | null; decidedAt: string | null; inCourseNow: boolean }
-type Tab = "units" | "details" | "fees";
+type Tab = "units" | "details" | "fees" | "induction";
 
 // rule-policy: technical qualification-filters The workspace displays tasks and statuses raised by the server.
 
@@ -334,6 +335,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   // QUALIFICATION-TABS (owner, 2026-12-01: "remove documents from the qualification, also task history and cohort"): Units, Details, Fees.
   const tabs: { id: Tab; label: string }[] = [
     { id: "units", label: "Units" }, { id: "details", label: "Details" }, { id: "fees", label: "Fees" },
+    // INDUCTION-ONLINE (owner 2026-12-08): staff see the student's induction and its signed PDF on the Qualification too.
+    ...(!student && (q?.applicationId ?? row?.applicationId) ? [{ id: "induction" as Tab, label: "Induction" }] : []),
   ];
   const tab = tabs.find((item) => item.id === params.get(tabKey))?.id ?? "units";
   const selectTab = (value: Tab) => {
@@ -444,7 +447,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
             ] as [string, React.ReactNode][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="whitespace-pre-wrap text-foreground-900">{value}</dd></div>)}
           </dl>
           {q.canEditDates ? <button type="button" data-testid="qualification-edit-dates" className={btn} onClick={() => setEditingDates(true)}>Edit dates</button> : null}
-        </div> : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
+        </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />
+        : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}

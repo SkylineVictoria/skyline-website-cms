@@ -234,6 +234,8 @@ const STUDENT_LINK_LABELS: Record<string, string> = {
   // rule-policy: technical student-delete-registration 2026-12-07 owner (STUDENT-DELETE-REGISTRATION): table labels only; no configurable value.
   enrollment_registration_history: "CoE registration history", enrollment_coe_documents: "CoE documents",
   application_inductions: "induction records", qualification_tasks: "Qualification tasks",
+  // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): table labels only; no configurable value.
+  application_induction_submissions: "online inductions", induction_media_consent_log: "media consent withdrawals",
   // rule-policy: technical student-delete-registration 2026-12-07 owner (STUDENT-DELETE-REGISTRATION): table labels only; no configurable value.
   intake_enrolment_status_history: "Qualification status history", enrollment_application_status_history: "application status history",
   enrollment_application_courses: "application courses",

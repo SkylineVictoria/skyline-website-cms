@@ -1,3 +1,4 @@
+import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { useLocation } from "react-router-dom";
@@ -77,6 +78,7 @@ function EnvelopeSigningPage() {
   const [choosing, setChoosing] = useState(false);
   const [presets, setPresets] = useState(false);
   const [designer, setDesigner] = useState(false);
+  const [induction, setInduction] = useState(false);
   const [forFilter, setForFilter] = useState<"" | "employee" | "student" | "agent" | "agency" | "unit">("");
   const [links, setLinks] = useState<UnitTemplateLink[]>([]);
   const [unitStep, setUnitStep] = useState<{ templateId: string | null; initial: { courseId: string; unitId: string } | null } | null>(null);
@@ -112,6 +114,8 @@ function EnvelopeSigningPage() {
       {tab === "templates" && <Button icon="ri-file-add-line" onClick={() => setChoosing(true)} data-testid="new-template">New template</Button>}
       {tab === "templates" && <Button variant="outline" icon="ri-layout-top-2-line" onClick={() => setPresets(true)} data-testid="manage-presets">Header &amp; footer presets</Button>}
       {tab === "templates" && <Button variant="outline" icon="ri-magic-line" onClick={() => setDesigner(true)} data-testid="letterhead-designer-open">Letterhead designer</Button>}
+      {/* INDUCTION-ONLINE (owner 2026-12-08): the student induction form, an editable template like the offer letters */}
+      {tab === "templates" && <Button variant="outline" icon="ri-user-follow-line" onClick={() => setInduction(true)} data-testid="induction-template-open">Induction form</Button>}
       <Button variant="outline" disabled={busy} onClick={() => void act(load)}>Refresh</Button>
       {tab === "requests" && <Button variant="outline" disabled={busy} onClick={() => void act(async () => { const r = await signingAction<{ expired: number; reminders: number }>({ action: "tick" }); setNotice(`${r.reminders} reminder${r.reminders === 1 ? "" : "s"} sent, ${r.expired} request${r.expired === 1 ? "" : "s"} expired.`); })}>Send due reminders now</Button>}
     </div>
@@ -198,6 +202,7 @@ function EnvelopeSigningPage() {
         void load();
       }} />}
     {presets && <PresetsManager onClose={() => setPresets(false)} />}
+    {induction && <InductionTemplateDrawer onClose={() => setInduction(false)} />}
     {designer && <LetterheadDesigner onClose={() => setDesigner(false)} onApplied={(m) => { setDesigner(false); setNotice(m); void load(); }} />}
     {openId && <RequestDetail id={openId} startPlacing={placeAfterCreateId === openId} onClose={() => { setOpenId(null); setPlaceAfterCreateId(null); }} onChanged={() => void load()} />}
   </div>;

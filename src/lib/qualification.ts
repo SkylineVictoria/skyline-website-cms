@@ -77,7 +77,7 @@ export interface QualificationDocument {
 
 export interface QualificationTask {
   id: string;
-  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check";
+  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change";
   event: string | null;
   title: string;
   detail: string | null;
@@ -260,10 +260,12 @@ export async function copyApplicationDocumentsToQualifications(applicationId: st
 
 export const DOCUMENT_KIND_LABELS: Record<string, string> = {
   coe: "CoE", voe: "VoE", signed_offer: "Signed offer", application_document: "From the application", evidence: "Evidence", certificate: "Certificate", other: "Other",
+  induction: "Induction form", oshc: "Health insurance (OSHC)", photo: "ID card photo",
 };
 
 export const TASK_KIND_LABELS: Record<QualificationTask["kind"], string> = {
   place_manually: "Place student manually", prisms_report: "Report in PRISMS", refund_check: "Check for a refund", resume_check: "Resume or extend",
+  induction_change: "Induction: details to correct",
 };
 
 export const formatQualificationDate = (iso: string | null | undefined) =>

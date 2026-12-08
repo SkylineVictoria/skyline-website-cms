@@ -37,7 +37,7 @@ import StartDateBreaksEditor from "./StartDateBreaksEditor";
 import MasterTimetableTab from "./MasterTimetableTab";
 import AddUnitsFromTga from "./AddUnitsFromTga";
 import VoeCalendarEditor, { VoeTab } from "./VoeCalendarEditor";
-import WeeklyClassBookingDialog, { type DraftWeek } from "@/pages/admin/components/rto/WeeklyClassBooking";
+import { type DraftWeek } from "@/pages/admin/components/rto/WeeklyClassBooking";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { loadCricos, lookupCricos, saveCricos } from "@/pages/admin/lib/cricos";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -230,20 +230,15 @@ export default function LmsCoursesPage() {
   // OPENING (owner, 2026-12-01: "the CoE regular batch didn't open on one click; the second click opened it"): the batch screen reads the lock,
   // the course and the master calendar first; meanwhile an overlay says so and further clicks wait.
   const [opening, setOpening] = useState("");
-  const openClasses = async (courseId: string, load: StudyLoad) => {
+  // NO-REGULAR-BATCH-SCREEN (owner 2026-12-08: "We can't open this at all nor voe batch one too just delete it"): the CoE / VoE Regular
+  // Batch screens are gone from Course setup; every way to them opens the weekly timetables (the batch weeks come from them at Finish).
+  const openClasses = async (courseId: string, _load?: StudyLoad) => {
+    void _load;
     if (opening) return;
-    setOpening(`Opening the ${load === "voe" ? "VoE" : "CoE"} batch…`);
     try {
       if (!await acquireLock(courseId)) return; // another manager's wizard session holds the course
-      const [course, loads] = await Promise.all([rto<CourseDetail>("course_get", { courseId }), loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>))]);
-      const open = course.intakes.find(i => i.status !== "closed" && (loads[i.id] ?? "coe") === load);
-      if (open) { setWizard({ courseId, step: "classes", intakeId: open.id, load }); return; }
-      const { data } = await supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } });
-      const master = data as { saved?: boolean; startDate?: string | null } | null;
-      if (!master?.saved || !master.startDate) { setWizard({ courseId, step: "quick" }); return; }
-      setWizard({ courseId, step: "classes", startDate: master.startDate, load });
-    } catch (e) { setDetailError(e instanceof Error ? e.message : "The intake could not be read."); }
-    finally { setOpening(""); }
+      setWizard({ courseId, step: "quick" });
+    } catch (e) { setDetailError(e instanceof Error ? e.message : "The course could not be opened."); }
   };
   /** Finish: both intakes are created now, each with its booked week and dated classes; nothing is left behind if a step fails. */
   /** The course's CoE and VoE intakes with their batches, one request per calendar; the course goes live when everything is set. */
@@ -585,7 +580,7 @@ export default function LmsCoursesPage() {
   const UNITS_PENDING_NOTE = "Choose the units first in Course setup · Units. The units and their hours show here once they are added.";
   const unitsPending = setupStep === "units" || (wizard?.courseId === selectedId && wizard?.step === "units");
   // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): the setup steps are numbered of 4 (course, units, hours, fees / trainers / locations); no configurable value.
-  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", master: "CoE master calendar", classes: "CoE and VoE regular batchs" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", master: "CoE master calendar", classes: "Weekly timetables" } as const;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
@@ -705,7 +700,7 @@ export default function LmsCoursesPage() {
       </div>}>
       <p className="text-sm text-foreground-800">The course and its unit hours are saved. You can't use <b>{courses.find(c => c.id === finishAsk)?.code ?? "this course"}</b> until its intakes are created, which needs:</p>
       <ul className="mt-2 list-disc space-y-0.5 pl-6 text-sm text-foreground-800">
-        <li>CoE master calendar</li><li>VoE master calendar</li><li>CoE Regular Batch (its weekly class times)</li><li>VoE Regular Batch (its weekly class times)</li><li>CoE and VoE PreReq batches, when the course has prerequisite units</li>
+        <li>CoE master calendar</li><li>VoE master calendar</li><li>CoE and VoE weekly timetables</li><li>CoE and VoE PreReq batches, when the course has prerequisite units</li>
       </ul>
       <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
     </Modal>
@@ -829,42 +824,6 @@ export default function LmsCoursesPage() {
         nextStep={hasPre ? { label: "Save and next: CoE PreReq calendar", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "prereqcal-coe" }); } }
           // WEEKLY-IS-BATCH-WEEK: after the calendars comes the calendars step with the weekly timetables and Finish (no batch screens).
           : { label: "Save and next: weekly timetables", onClick: () => { setReloadKey(k => k + 1); setWizard({ courseId: wizard.courseId, step: "quick" }); } }} /> : null}
-    {/* Last step, in the wizard itself: the intake's class timetable (the same form as Timetable › Create timetable). */}
-    {/* Weekly classes, one screen for CoE then one for VoE: kind, room, trainer and times on one row, booked together. */}
-    {wizard?.step === "classes" && (wizard.intakeId || wizard.startDate) && canEdit ? <WeeklyClassBookingDialog key={wizard.intakeId ?? `${wizard.courseId}-${wizard.load}`}
-      title={`Course setup · ${wizard.load === "voe" ? "VoE" : "CoE"} Regular Batch · ${courses.find(c => c.id === wizard.courseId)?.code ?? ""}`}
-      intakeId={wizard.intakeId ?? null} draft={wizard.intakeId || !wizard.startDate ? undefined : { startDate: wizard.startDate, initial: wizard.load === "voe" ? (drafts?.courseId === wizard.courseId ? drafts.voe : undefined) : (drafts?.courseId === wizard.courseId ? drafts.coe : undefined), others: wizard.load === "voe" && drafts?.courseId === wizard.courseId ? drafts.coe : undefined, onDraft: (week) => {
-        // Nothing is saved yet: the week is kept here; the VoE screen's Finish creates both intakes.
-        // RESUME-MIXED (owner 2026-12-01): the start date is kept with every draft week, so Finish books a CoE draft also when the VoE
-        // batch was saved earlier (it used to create the intakes only, and the CoE week was lost).
-        const next = { ...(drafts?.courseId === wizard.courseId ? drafts : { courseId: wizard.courseId }), [wizard.load === "voe" ? "voe" : "coe"]: week, startDate: wizard.startDate };
-        setDrafts(next);
-        // INTAKES-AT-FINISH: with PreReq batches still to set, the weeks are kept and the intakes wait for the last screen.
-        if (wizard.load === "voe" && hasPre) { setDrafts({ ...next, startDate: wizard.startDate }); setWizard({ courseId: wizard.courseId, step: "prereq-coe" }); return; }
-        if (wizard.load === "voe") return finishWizard(wizard.courseId, wizard.startDate as string, next);
-        void openClasses(wizard.courseId, "voe");
-      } }} courseId={wizard.courseId} load={wizard.load ?? "coe"} canEdit={canEdit}
-      // FINISH-LAST (owner, 2026-12-01): with PreReq batches still to set, the VoE batch does not say Finish.
-      saveLabel={wizard.load === "voe" ? (hasPre ? "Save and next: CoE PreReq batch" : "Finish: create the CoE and VoE intakes") : "Next: VoE regular batch"}
-      backLabel={wizard.load === "voe" ? "Back: CoE batch" : hasPre ? "Back: VoE PreReq calendar" : "Back: VoE master calendar"}
-      onBack={() => { if (wizard.load === "voe") void openClasses(wizard.courseId, "coe"); else if (hasPre) setWizard({ courseId: wizard.courseId, step: "prereqcal-voe" }); else { setWizard({ courseId: wizard.courseId, step: "voe" }); setTab("voe"); } setReloadKey(k => k + 1); }}
-      // Closed before Finish: nothing was created; the course stays unfinished and says so. The lock is released.
-      onClose={() => { void releaseLock(); setWizard(null); setReloadKey(k => k + 1); }}
-      later={(week) => {
-        // the week on screen is kept (not booked) with the other draft weeks of this course
-        if (week && wizard.startDate) setDrafts((d) => ({ ...(d?.courseId === wizard.courseId ? d : { courseId: wizard.courseId }), [wizard.load === "voe" ? "voe" : "coe"]: week, startDate: wizard.startDate }));
-        saveLater();
-      }}
-      onSaved={() => {
-        setReloadKey(k => k + 1);
-        if (wizard.load !== "voe") { void openClasses(wizard.courseId, "voe"); return; }
-        // RESUME-MIXED (owner 2026-12-01: "after this screen it's not opening the CoE PreReq batch, it opens the batches screen"): an
-        // existing VoE batch, once saved, goes on like a new one: to the CoE PreReq batch, or Finish when the course has no prerequisites.
-        if (hasPre) { setWizard({ courseId: wizard.courseId, step: "prereq-coe" }); return; }
-        const id = wizard.courseId;
-        if (drafts?.courseId === id && drafts.startDate) { void finishWizard(id, drafts.startDate, drafts).catch((e) => window.alert(e instanceof Error ? e.message : "The intakes were not created.")); return; }
-        void createIntakes(id);
-      }} /> : null}
     {(wizard?.step === "prereqcal-coe" || wizard?.step === "prereqcal-voe") && canEdit && selected?.id === wizard.courseId
       ? <PrereqCalendarEditor key={wizard.step} course={selected} calendar={wizard.step === "prereqcal-voe" ? "voe" : "coe"} stepLabel="Course setup" mode="calendar" later={saveLater}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
@@ -880,7 +839,7 @@ export default function LmsCoursesPage() {
         reserved={drafts?.courseId === wizard.courseId ? [...[...(drafts.coe?.sessions ?? []), ...(drafts.voe?.sessions ?? [])].map((s) => ({ weekday: s.weekday, start: s.startTime.slice(0, 5), end: s.endTime.slice(0, 5), roomId: s.roomId, trainerId: s.trainerId })),
           ...((wizard.step === "prereq-voe" ? drafts.prereqCoe : drafts.prereqVoe) ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId }))] : []}
         backStep={wizard.step === "prereq-voe" ? { label: "Back: CoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-coe" }) }
-          : { label: "Back: VoE batch", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId, "voe"); } }}
+          : { label: "Back: weekly timetables", onClick: () => { setReloadKey(k => k + 1); void openClasses(wizard.courseId); } }}
         nextStep={wizard.step === "prereq-coe"
           ? { label: "Save and next: VoE PreReq batch", onClick: () => setWizard({ courseId: wizard.courseId, step: "prereq-voe" }) }
           // INTAKES-AT-FINISH: the last screen creates the intakes and batches (the course goes live when everything is set).

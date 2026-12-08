@@ -14,7 +14,25 @@ export async function cyclesCall(action: "get" | "set" | "rebuild", data: Record
   const { data: out, error } = await supabase.rpc("rto_master_cycles", { p_action: action, p_data: data });
   if (error?.code === "PGRST202") throw new CyclesUnavailable("Qualification cycles are not installed on this database yet: only the current cycle was saved.");
   if (error) throw new Error(error.message);
+  if (action !== "get" && typeof data.courseId === "string") await rollCourseIntakes(data.courseId);
   return out as CyclePlan;
+}
+
+/** BATCHES-ROLL-WITH-MASTER (owner, 2026-12-08: "it is a rolling calendar: when the start date moves to the past it must still pick up the
+ *  future dates, since we just follow the master calendar"): after a master calendar save, every live intake of the course runs
+ *  "Keep running" (intake_roll_forward): its Regular and Prerequisite batches get the master cycles they do not have yet, 18 months
+ *  ahead, with their classes, so the application form has the coming start dates. A failure is not the save's: it is logged, and
+ *  the intake card's Keep running still does it by hand. */
+// rule-policy: technical batches-roll-with-master 2026-12-08 owner (BATCHES-ROLL-WITH-MASTER): the existing roll-forward after a master save; no configurable value.
+export async function rollCourseIntakes(courseId: string): Promise<number> {
+  const { data: groups } = await supabase.from("cohort_groups").select("id").eq("course_id", courseId).is("archived_at", null);
+  let added = 0;
+  for (const g of (groups ?? []) as { id: string }[]) {
+    const { data: out, error } = await supabase.rpc("intake_roll_forward", { p_group: g.id, p_until: null });
+    if (error) { console.warn("Keep running did not run for intake", g.id, error.message); continue; }
+    added += Number((out as { units?: number } | null)?.units ?? 0);
+  }
+  return added;
 }
 
 /** Fills the Victorian school breaks for [from, to] as term breaks for every course; returns how many were added. */

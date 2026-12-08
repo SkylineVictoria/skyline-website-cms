@@ -11,7 +11,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, voeWeeks, type VoeMethod, type VoePlan, type VoeRow } from "@/pages/admin/lib/masterDates";
 import MasterCyclesPanel, { FillSchoolBreaksButton } from "./MasterCyclesPanel";
-import { planTill } from "@/pages/admin/lib/masterCycles";
+import { planTill, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { listHolidays } from "@/lib/hrmsApi";
 import { addDays as addIso, defaultWeekFor, masterWeekCall, sessionClasses, shareDay, type DaySession, type MasterWeek } from "@/pages/admin/lib/masterWeek";
@@ -222,6 +222,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
     setBusy(false);
     if (e?.code === "PGRST202") { setMissing(true); return false; }
     if (e) { setError(e.message); return false; }
+    await rollCourseIntakes(course.id); // BATCHES-ROLL-WITH-MASTER
     setSavedAt(new Date().toISOString()); setDirty(false); onSavedChange?.();
     return true;
   };

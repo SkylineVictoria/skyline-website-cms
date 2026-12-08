@@ -5,6 +5,7 @@ import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiNameSe
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
 import UsiNameFields, { UsiRegistryName } from "@/components/shared/application-form/UsiNameFields";
+import CorrectStudentName from "@/components/students/CorrectStudentName";
 import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
 
 type Tone = "ok" | "warn" | "bad" | "info";
@@ -268,6 +269,8 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
               {canAct && state.canVerify && registryOpen ? <> <button type="button" className="cursor-pointer font-medium text-primary-700 hover:underline" disabled={!!busy} onClick={clearUsiName} data-testid="usi-name-clear">Use the application's name instead</button></> : null}
             </p>
           ) : null}
+          {/* STUDENT-NAME-CORRECT (owner 2026-12-08): the legal name itself is wrong (e.g. middle names in the first name): Admin / RTO Manager. */}
+          {state.role === "staff" && canAct && state.status === "mismatch" ? <div className="mt-2"><CorrectStudentName applicationId={applicationId} compact onCorrected={() => void reload()} /></div> : null}
           <p className="mt-1 text-foreground-500">Checked {when(state.verifiedAt)}{state.verifiedByName ? ` by ${state.verifiedByName}` : ""}{state.verifiedByRole === "automatic" ? " (automatic re-check)" : ""}.</p>
         </div>
       ) : null}

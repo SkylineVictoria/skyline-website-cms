@@ -226,6 +226,8 @@ export default function WizardDocumentStep({ step, docs, pending, dismissed, onP
                             onBlur={(e) => { const next = e.target.value.trim(); if (next && next !== value) onEditValue(key, next); }}
                             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }}
                             className="mt-0.5 w-full rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm text-foreground-900 outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100" />
+                          {/* USI-FIRST-NAME (owner 2026-12-08): the USI checks only the first given name. */}
+                          {key === "first_name" && /\S\s+\S/.test(value.trim()) ? <span className="mt-0.5 block text-amber-800" data-testid="read-first-name-space-hint">Put middle names in the Middle name field; the USI checks only your first given name.</span> : null}
                         </label>
                       ))}
                     </div>

@@ -18,6 +18,7 @@ import StudentProgressPanel from "@/pages/admin/assessments/panels/StudentProgre
 import { AgencyStatusBadge, ApplicationStatusPills } from "@/pages/admin/components/AgencyStatus";
 import ApplicationsList from "@/pages/admin/components/ApplicationsList";
 import ReAddToIntake from "@/pages/admin/components/ReAddToIntake";
+import CorrectStudentName from "@/components/students/CorrectStudentName";
 import EnrolInBatch from "@/pages/admin/components/EnrolInBatch";
 import { StudentBatches } from "@/pages/admin/lms/ChangeBatch";
 import DeleteForTesting from "@/pages/admin/components/DeleteForTesting";
@@ -256,7 +257,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
             : <ListMessage icon="ri-file-list-3-line" title="No applications" text="This student has no applications yet." />}
         </Card></div>
       {/* Re-add to intake (20261123191517): after a course was deleted and created again, or to join another intake. */}
-      <div className="mt-4 flex flex-wrap items-center justify-end gap-2"><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /><DeleteForTesting kind="student" id={id} label={student.name} onDeleted={() => onClose ? onClose() : navigate("/admin/students")} /></div>
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2"><CorrectStudentName studentId={id} onCorrected={() => setReload((value) => value + 1)} /><ReAddToIntake studentId={id} onDone={() => setStudyKey((k) => k + 1)} /><DeleteForTesting kind="student" id={id} label={student.name} onDeleted={() => onClose ? onClose() : navigate("/admin/students")} /></div>
       <div className="mt-2"><StudentStudyPanel key={studyKey} studentId={id} /></div>
       <div className="mt-4 scroll-mt-20" id="student-avetmiss"><StudentAvetmissPanel studentId={id} /></div>
       <div className="mt-4"><StudentOffice365Panel studentId={id} personalEmail={student.email} /></div>

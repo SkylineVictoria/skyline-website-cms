@@ -22,6 +22,7 @@ const PERSONAL_LABELS: Record<string, string> = {
   place_of_birth: "Town / city of birth", passport_number: "Passport number", passport_expiry: "Passport expiry",
 };
 const PERSONAL_FIELDS = Object.keys(PERSONAL_LABELS);
+export const FIRST_NAME_SPACE_HINT = "Put middle names in the Middle name field; the USI checks only your first given name.";
 
 /**
  * WIZARD-FULL (owner, 2026-11-23): the answer screens that finish the whole application inside the wizard: Personal details, Address,
@@ -68,7 +69,11 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
     // Captured when the screen opens or the draft is refilled, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, question.id]);
-  const ask = (name: string) => !prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim();
+  // USI-FIRST-NAME (owner 2026-12-08): a given name with a space (e.g. a passport's "HIMANI GIRISHKUMAR") is shown with Middle name, so
+  // middle names can be moved there: the USI Registry checks only the first given name.
+  const firstHasSpace = /Ss+S/.test(String(answers.first_name ?? "").trim());
+  const ask = (name: string) => !prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim()
+    || (firstHasSpace && (name === "first_name" || name === "middle_name"));
   const text = (name: string, label: string, props: { required?: boolean; placeholder?: string; maxLength?: number; upper?: boolean; type?: string } = {}) => (
     <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} error={errors[name]} required={props.required ?? true} maxLength={props.maxLength ?? 200}
       placeholder={props.placeholder} upper={props.upper} type={props.type} onChange={(value) => onChange(name, value)} />
@@ -122,8 +127,12 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {ask("title") ? select("title", "Title") : null}
             {ask("gender") ? radios("gender", "Gender") : null}
-            {ask("first_name") ? text("first_name", "Given name") : null}
-            {ask("middle_name") && !prefilled.size ? text("middle_name", "Middle name", { required: false }) : null}
+            {ask("first_name") ? (
+              <WizardTextField id="wizard-first_name" name="first_name" label="Given name" value={v("first_name")} error={errors.first_name} maxLength={200} onChange={(value) => onChange("first_name", value)}>
+                {firstHasSpace ? <p className="mt-1 text-xs text-amber-800" data-testid="first-name-space-hint">{FIRST_NAME_SPACE_HINT}</p> : null}
+              </WizardTextField>
+            ) : null}
+            {ask("middle_name") && (!prefilled.size || firstHasSpace) ? text("middle_name", "Middle name", { required: false }) : null}
             {ask("last_name") ? text("last_name", "Surname") : null}
             {ask("dob") ? text("dob", "Date of birth", { type: "date" }) : null}
             {ask("email") ? text("email", "Email", { type: "email" }) : null}

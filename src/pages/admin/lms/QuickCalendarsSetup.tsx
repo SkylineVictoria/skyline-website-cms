@@ -49,6 +49,16 @@ const WEEK_CALS: { cal: MasterCalendar; name: string; pre: boolean }[] = [
 const AFTER_CREATE = "Check every unit's dates below and change any calendar if you want. Then set the weekly timetables and press Finish: the batches take those timetables.";
 const isVoeCal = (cal: MasterCalendar) => cal === "voe" || cal === "voe_prereq";
 const weekHrs = (w: WeekRow[]) => w.reduce((n, x) => n + (x.start && x.end && x.end > x.start ? (toMin(x.end) - toMin(x.start)) / 60 : 0), 0);
+// WEEK-FULL-NO-ADD: a session just added is cut to what the week still has room for.
+const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const trimAdded = (prev: WeekRow[], next: WeekRow[], room: number): WeekRow[] => {
+  if (next.length !== prev.length + 1) return next;
+  const extra = Math.round((weekHrs(next) - room) * 60);
+  const i = next.findIndex((r) => !prev.includes(r));
+  const r = next[i];
+  if (extra <= 0 || !r?.start || !r.end || toMin(r.end) - extra <= toMin(r.start)) return next;
+  return next.map((x, j) => (j === i ? { ...x, end: clock(toMin(r.end) - extra) } : x));
+};
 const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
 /** The week's hours against its calendar: CoE exactly 20, VoE exactly 40 (Business Rules lms.coe / voe_weekly_study_hours; WEEK-HOURS-EXACT). */
 // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
@@ -72,7 +82,8 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
   // WEEK-HOURS-CAP (owner 2026-12-08): a change that takes the week over its hours (CoE 20, VoE 40) is refused, not just flagged; a change
   // that brings an over-long week down is always allowed.
   const [capMsg, setCapMsg] = useState("");
-  const change = (next: WeekRow[]) => {
+  const change = (raw: WeekRow[]) => {
+    const next = trimAdded(rows, raw, chk.target);
     const h = weekHrs(next);
     if (h > chk.target + 0.01 && h > chk.h + 0.01) {
       setCapMsg(`A ${isVoeCal(cal) ? "VoE" : "CoE"} week can have at most ${fmtH(chk.target)} h. That change would make it ${fmtH(h)} h, so it was not made.`);
@@ -82,6 +93,8 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
     onChange(next);
   };
   const fill = () => { onChange(autoWeek(av, chk.target)); };
+  const leftMin = Math.max(0, Math.round((chk.target - chk.h) * 60));
+  const fullNote = leftMin <= 0 ? `This week already has its ${fmtH(chk.target)} h. Shorten or remove a session to add another.` : "";
   const [picking, setPicking] = useState(false);
   useEffect(() => { if (fillNow && av.loaded) { onChange(autoWeek(av, chk.target)); onFilled(); } },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when this card's turn in "Fill all four" comes and Bookings are read
@@ -108,7 +121,8 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
       {chk.block && !chk.ok ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
       {rows.length && chk.missing ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800" data-testid={`week-missing-${cal}`}>{chk.missing} session{chk.missing === 1 ? " has" : "s have"} no room or trainer yet. Tap a session marked in red and pick them.</p> : null}
       {capMsg ? <p role="alert" className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid={`week-cap-${cal}`}>{capMsg}</p> : null}
-      <WeekClassesTable week={rows} onChange={change} av={av} autoFit={false} readOnly={disabled} course={{ courseId }} />
+      {/* WEEK-FULL-NO-ADD: a full week shows + as off, with the reason; a new session is cut to fit. */}
+      <WeekClassesTable week={rows} onChange={change} av={av} autoFit={false} readOnly={disabled} course={{ courseId }} noAdd={fullNote} />
     </div> : null}
   </section>;
 }

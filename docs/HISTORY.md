@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-08
+- WEEK-FULL-NO-ADD (frontend; owner: "This is allowing all open"): in Course setup's weekly timetable, once a week has its hours (CoE 20 / VoE 40) the + boxes are off with the reason ("This week already has its N h. Shorten or remove a session to add another."); a session added while hours remain is cut to the hours left (QuickCalendarsSetup.tsx). Checks: type-check, lint, business rules, build, offline tests, AVETMISS PASS. Not verified in a signed-in browser.
 
 - COURSE-PICKS-FIRST (frontend; owner: "We already selected trainers and location, why are all still open", screenshot of a weekly timetable session with Pick a room / Pick a trainer): in the weekly timetables (Course setup calendars step and every week grid that does not auto-fit), a session with its times but no room or trainer now gets the course's own room (the locations picked in step 4, main first, of the class's kind) and the course's own trainer (main first, within their weekly hours) when free then, without clashing with the week's other sessions; a chosen room or trainer is never changed, and when none of the course's own is free the field stays to pick. File: src/pages/admin/lms/WeekClassesEditor.tsx. test:staff-registration failed once and passed twice on re-run (flaky, unrelated). No migration, no function.
 

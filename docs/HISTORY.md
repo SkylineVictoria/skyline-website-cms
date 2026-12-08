@@ -6,6 +6,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+- FEES-TAB (frontend; owner: "Make fees as separate tab on course, don't mix with overview"): the course page has a Fees tab (after Overview) holding the course's Fees and Payment options; the Overview keeps the Training.gov.au and CRICOS details only. File: src/pages/admin/lms/LmsCoursesPage.tsx. No migration, no function.
+
 ### USI-CONSENT-DEFAULT (owner 2026-12-08: "the permission checkbox is ticked by default, so the automatic search starts straight away ... let it be unticked (unticking stops any search). Also add the same USI permission sentence to the student's declaration at submission"): migration 20261208210000 + usi-service v13 + frontend
 - Wizard USI step: the permission starts ticked when the step opens (recorded who / when like a tick, default: true in the audit), so the search starts at once; the text stays visible. Unticking (also while a search runs) is recorded (application_usi.consent_withdrawn_at / _by / _by_name, "Unticked ... by ...: no search is made"), stays unticked on later visits (a default tick never overrides it), drops a found USI waiting for Yes, and stops any search: the wizard ignores the running search, usi_record keeps nothing from it (withdrawn, audit permissionWithdrawn), usi-service answers outcome withdrawn with no USI and no follow-up Verify. Ticking by hand searches again.
 - Student's declaration at submission: usi_permission version 2026-12-08 adds "I permit Skyline Institute of Technology to find or create my USI with the USI Registry using the details in this application." (the 2026-11-25 text stays, inactive, for earlier signatures; a sign page opened before the change asks to reload).

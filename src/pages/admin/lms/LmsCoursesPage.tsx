@@ -44,7 +44,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import { isMissingDbObject } from "@/lib/dbErrors";
 import { deleteAxcelerateLines, deleteStudentLines, type DeleteAxcelerate, type DeleteStudent } from "@/pages/admin/lib/deleteImpact";
 
-type Tab = "overview" | "units" | "trainers" | "locations" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
+type Tab = "overview" | "fees" | "units" | "trainers" | "locations" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
 const icon = (name: string) => <i className={name + " text-xl text-primary-600"} aria-hidden="true" />;
 
@@ -654,7 +654,8 @@ export default function LmsCoursesPage() {
   // LMS screens, Intakes, Master calendar and Weekly calendar).
   // COURSE-TRAINERS (owner, 2026-12-08): the course's trainers, with how many still need a review.
   // OVERVIEW-UNTIL-HOURS (owner 2026-12-08): while the setup is on Units or Hours only the Overview tab is offered (no units table or hours behind the popup).
-  const allTabs = [{ id: "overview", label: "Overview" }, { id: "units", label: "Units" },
+  // FEES-TAB (owner 2026-12-08: "make fees a separate tab on the course, don't mix with overview"): Fees and Payment options have their own tab.
+  const allTabs = [{ id: "overview", label: "Overview" }, { id: "fees", label: "Fees" }, { id: "units", label: "Units" },
     { id: "trainers", label: selectedId && review[selectedId]?.suggested ? `Trainers (${review[selectedId].suggested} to review)` : "Trainers" },
     { id: "locations", label: selectedId && locReview[selectedId]?.suggested ? `Locations (${locReview[selectedId].suggested} to review)` : "Locations" }] as const;
   // rule-policy: technical overview-until-hours 2026-12-08 owner (OVERVIEW-UNTIL-HOURS): only the Overview tab and no RTO hours until the units and hours are set; no configurable value.
@@ -1051,11 +1052,11 @@ export default function LmsCoursesPage() {
                 className={"-mb-px border-b-2 px-1 py-2 text-sm font-semibold " + (shownTab === t.id ? "border-primary-600 text-primary-700" : "border-transparent text-foreground-500 hover:text-foreground-800")}>{t.label}</button>)}
             </div>
             <div role="tabpanel" className="pt-4">
-              {/* Fees sit in the Overview (owner, 2026-11-30), above the Training.gov.au and CRICOS details. */}
-              {shownTab === "overview" && detail && selected ? <section className="mb-4"><h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-money-dollar-circle-line text-primary-600" aria-hidden="true" />Fees</h3>
+              {/* FEES-TAB: the course's fees and payment options on their own tab (no longer in the Overview). */}
+              {shownTab === "fees" && detail && selected ? <section className="mb-4"><h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-money-dollar-circle-line text-primary-600" aria-hidden="true" />Fees</h3>
                 <CourseFeesPage key={selectedId + ":fees:" + reloadKey} courseId={selectedId} /></section> : null}
               {/* // rule-policy: technical course-payment-options 2026-12-08 owner (COURSE-PAYMENT-OPTIONS): the course's payment options sit right after its fees; no configurable value. */}
-              {shownTab === "overview" && detail && selected ? <section className="mb-4"><h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-bank-card-line text-primary-600" aria-hidden="true" />Payment options</h3>
+              {shownTab === "fees" && detail && selected ? <section className="mb-4"><h3 className="mb-2 flex items-center gap-2 font-heading text-sm font-semibold text-foreground-900"><i className="ri-bank-card-line text-primary-600" aria-hidden="true" />Payment options</h3>
                 <CourseInstalments key={selectedId + ":pay:" + reloadKey} fixedCourseId={selectedId} /></section> : null}
               {shownTab === "overview" && detail && selected ? <TrainingGovOverview key={selectedId + ":" + reloadKey} courseId={selectedId} courseCode={selected.code} units={detail.units} /> : null}
               {shownTab === "overview" && detail && selected ? <div className="mt-4"><CricosOverview key={selectedId + ":cricos:" + reloadKey} courseId={selectedId} cricosCode={selected.cricos ?? ""} /></div> : null}

@@ -1,7 +1,9 @@
 // usi-service: USI Verify, Locate and Create for the application form (USI-SERVICE, 2026-11-23, owner). USI Web Services v5 through
 // MAS-ST (WS-Trust) with Skyline's M2M credential; the protocol is _shared/usi/soap.ts (a port of docs/usi/usi-test.js).
 // Callers (JWT verified by the gateway, config.toml verify_jwt = true):
-//   a signed-in person, body { action: 'verify', applicationId, usi } | { action: 'locate', applicationId }
+//   a signed-in person, body { action: 'verify', applicationId, usi } | { action: 'locate', applicationId, confirm? } (USI-WIZARD-LOCATE 2026-12-08:
+//     the student or agent on their own application, or staff with confirm: true, get a found USI as pending: it waits for usi_locate_confirm,
+//     masked for an agent; TEST applications use 3PT through EF_USI_TEST_* while production is configured, else test_unavailable)
 //     | { action: 'create', applicationId, document: { type, values }, overrides?: { townCityOfBirth?, countryOfBirthCode? } } | { action: 'countries' }
 //   who may run what, consent and the limits are decided by public.usi_access with the caller's own JWT; the student's details come
 //   from the application, never from the request. Results go through public.usi_record (service role), which also writes the audit.
@@ -38,10 +40,25 @@ function config(): UsiConfig {
     orgCode: env('EF_USI_ORG_CODE'), stsUrl: env('EF_USI_STS_URL'), usiUrl: env('EF_USI_SERVICE_URL'),
   };
 }
+/** USI-WIZARD-LOCATE (owner 2026-12-08): the 3PT test environment for TEST applications while the main configuration is production.
+ *  EF_USI_TEST_KEYSTORE_XML, EF_USI_TEST_CREDENTIAL_ID, EF_USI_TEST_CREDENTIAL_PASSWORD, EF_USI_TEST_ORG_CODE, EF_USI_TEST_STS_URL,
+ *  EF_USI_TEST_SERVICE_URL (3PT hosts only, checkUsiConfig). Unset: TEST applications get "USI search isn't available for test applications". */
+function testConfig(): UsiConfig {
+  return {
+    environment: 'test', keystoreXml: Deno.env.get('EF_USI_TEST_KEYSTORE_XML') ?? '', credentialId: env('EF_USI_TEST_CREDENTIAL_ID'),
+    password: Deno.env.get('EF_USI_TEST_CREDENTIAL_PASSWORD') ?? '', orgCode: env('EF_USI_TEST_ORG_CODE'), stsUrl: env('EF_USI_TEST_STS_URL'), usiUrl: env('EF_USI_TEST_SERVICE_URL'),
+  };
+}
 let shared: UsiClient | null = null;
+let sharedTest: UsiClient | null = null;
 let tokenFetches = 0;
 const counting: typeof fetch = (input, init) => { if (String(input).includes('softwareauthorisations')) tokenFetches++; return fetch(input, init); };
 function usi(): UsiClient { shared ??= new UsiClient(config(), counting); return shared; }
+function testConfigured(): boolean {
+  if (!env('EF_USI_TEST_CREDENTIAL_ID')) return false;
+  try { new UsiClient(testConfig()); return true; } catch { return false; }
+}
+function usiTest(): UsiClient { sharedTest ??= new UsiClient(testConfig(), counting); return sharedTest; }
 
 let countryCache: { at: number; list: Country[] } | null = null;
 async function countries(client: UsiClient): Promise<Country[]> {
@@ -66,8 +83,9 @@ const friendly = (e: unknown) => e instanceof UsiError && e.stage === 'config' ?
   : e instanceof UsiError && e.stage === 'fault' && e.fault?.detailMessage ? `The USI Registry refused the request: ${e.fault.detailMessage}`
   : 'The USI Registry could not be reached. Try again in a few minutes.';
 
-async function record(service: SupabaseClient, callId: number, result: Record<string, unknown>) {
-  const { error } = await service.rpc('usi_record', { p_call: callId, p_result: { environment: usi().environment, ...result } });
+async function record(service: SupabaseClient, client: UsiClient | null, callId: number, result: Record<string, unknown>) {
+  const environment = client?.environment || (isProduction() ? 'production' : 'test');
+  const { error } = await service.rpc('usi_record', { p_call: callId, p_result: { environment, ...result } });
   if (error) console.error('usi_record failed', error.code);
 }
 
@@ -84,20 +102,28 @@ async function isTestApplication(service: SupabaseClient, applicationId: string)
   return data ? data.is_test === true : null;
 }
 
-/** Why this operation may not reach the Registry for this application, or null when it may. */
+// USI-WIZARD-LOCATE (owner 2026-12-08): with production configured, TEST applications use the 3PT test environment when EF_USI_TEST_* is
+// set, and otherwise never reach a Registry (manual entry only); real applications use the live Registry.
+const TEST_UNAVAILABLE = "USI search isn't available for test applications.";
+
+/** Why this application may not reach a Registry, or null when it may. */
 function testModeProblem(isTest: boolean, op: 'verify' | 'locate' | 'create'): { error: string; code: string } | null {
   if (!isProduction() && !isTest) return { error: TEST_MODE, code: 'test_mode' };
-  if (isProduction() && isTest && op === 'create') return { error: TEST_APPLICATION, code: 'test_application' };
+  if (isProduction() && isTest && !testConfigured()) return { error: op === 'create' ? TEST_APPLICATION : TEST_UNAVAILABLE, code: op === 'create' ? 'test_application' : 'test_unavailable' };
   return null;
 }
+/** The Registry this application uses: the live one for real applications, 3PT for TEST applications (when production is configured). */
+const registryFor = (isTest: boolean): UsiClient => isProduction() && isTest ? usiTest() : usi();
 
-/** The gate before any call or limit is used. */
-async function gate(service: SupabaseClient, applicationId: string, op: 'verify' | 'locate' | 'create') {
+/** The gate before any call or limit is used: the refusal, or the Registry client to use. */
+async function gate(service: SupabaseClient, applicationId: string, op: 'verify' | 'locate' | 'create'): Promise<{ blocked: Response; client?: undefined } | { blocked?: undefined; client: UsiClient }> {
   const isTest = await isTestApplication(service, applicationId);
-  if (isTest === null) return json({ error: 'You cannot use the USI service for this application' }, 403);
+  if (isTest === null) return { blocked: json({ error: 'You cannot use the USI service for this application' }, 403) };
   const problem = testModeProblem(isTest, op);
-  return problem ? json(problem, 403) : null;
+  return problem ? { blocked: json(problem, 403) } : { client: registryFor(isTest) };
 }
+/** An agent sees a found USI masked until the student confirms it: the last four characters only. */
+const maskUsi = (u: string) => '•'.repeat(6) + u.slice(-4);
 
 /** usi_access as the caller; a refusal becomes the HTTP answer. */
 async function access(caller: SupabaseClient, applicationId: string, op: 'verify' | 'locate' | 'create') {
@@ -109,20 +135,22 @@ async function access(caller: SupabaseClient, applicationId: string, op: 'verify
   return { grant: data as { callId: number; role: string; values: Values; usi: string | null } };
 }
 
-async function runVerify(service: SupabaseClient, callId: number, usiNumber: string, values: Values) {
+async function runVerify(service: SupabaseClient, client: UsiClient, callId: number, usiNumber: string, values: Values) {
   const input = usiVerifyInput(values);
   if (input.problems.length) {
-    await record(service, callId, { outcome: 'error', errorCode: 'missing_details', error: `Missing ${input.problems.join(' and ')}` });
-    return { status: 422, body: { error: `Add ${input.problems.join(' and ')} to the application first.`, code: 'missing_details' } };
+    await record(service, client, callId, { outcome: 'error', errorCode: 'missing_details', error: `Missing ${input.problems.join(' and ')}` });
+    // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+    return { status: 422, body: { error: `Add ${input.problems.join(' and ')} to the application first.`, code: 'missing_details', missing: input.problems } };
   }
   try {
-    const r = await usi().verify({ usi: usiNumber, ...input.names, dateOfBirth: input.dateOfBirth });
+    const r = await client.verify({ usi: usiNumber, ...input.names, dateOfBirth: input.dateOfBirth });
     const outcome = verifyOutcome(r);
     const matches = { firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth };
-    await record(service, callId, { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches });
-    return { status: 200, body: { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, environment: usi().environment } };
+    await record(service, client, callId, { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches });
+    // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+    return { status: 200, body: { outcome, usi: usiNumber, usiStatus: r.usiStatus, matches, environment: client.environment } };
   } catch (e) {
-    await record(service, callId, { outcome: 'error', errorCode: errorCode(e), error: errorText(e) });
+    await record(service, client, callId, { outcome: 'error', errorCode: errorCode(e), error: errorText(e) });
     console.error('verify failed', errorCode(e));
     return { status: 502, body: { error: friendly(e), code: 'usi_unavailable' } };
   }
@@ -136,11 +164,11 @@ async function verifyAction(caller: SupabaseClient, service: SupabaseClient, bod
   if (!usiNumber) return json({ error: 'Enter the USI first.', code: 'missing_usi' }, 400);
   const problem = validateUsi(usiNumber);
   if (problem) return json({ error: problem, code: 'invalid_usi' }, 400);   // checked here, before any call or limit is used
-  const blocked = await gate(service, applicationId, 'verify');
+  const { blocked, client } = await gate(service, applicationId, 'verify');
   if (blocked) return blocked;
   const { refused, grant } = await access(caller, applicationId, 'verify');
   if (refused) return refused;
-  const r = await runVerify(service, grant!.callId, usiNumber, grant!.values);
+  const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values);
   return json(r.body, r.status);
 }
 
@@ -151,7 +179,7 @@ async function bulkVerifyAction(caller: SupabaseClient, service: SupabaseClient,
   if (!ids.length || ids.length > 25 || ids.some((id) => !uuidRe.test(id))) return json({ error: 'Choose between 1 and 25 applications.' }, 400);
   const results: Array<Record<string, unknown>> = [];
   for (const applicationId of ids) {
-    const blocked = await gate(service, applicationId, 'verify');
+    const { blocked, client } = await gate(service, applicationId, 'verify');
     if (blocked) { results.push({ applicationId, ...(await blocked.json()) }); continue; }
     const { refused, grant } = await access(caller, applicationId, 'verify');
     if (refused) {
@@ -164,48 +192,54 @@ async function bulkVerifyAction(caller: SupabaseClient, service: SupabaseClient,
     const usiNumber = normalizeUsi(String(grant!.values?.usi_number ?? ''));
     const problem = !usiNumber ? 'No USI on the application.' : validateUsi(usiNumber);
     if (problem) {
-      await record(service, grant!.callId, { outcome: 'error', errorCode: usiNumber ? 'invalid_usi' : 'missing_usi', error: problem });
+      await record(service, client, grant!.callId, { outcome: 'error', errorCode: usiNumber ? 'invalid_usi' : 'missing_usi', error: problem });
       results.push({ applicationId, error: problem, code: usiNumber ? 'invalid_usi' : 'missing_usi' });
       continue;
     }
-    const r = await runVerify(service, grant!.callId, usiNumber, grant!.values);
+    const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values);
     results.push({ applicationId, ...r.body });
   }
   return json({ results, stopped: results.length < ids.length });
 }
 
 /** After a USI was found or created: verify it at once (as the same person, within their verify limit). */
-async function followUpVerify(caller: SupabaseClient, service: SupabaseClient, applicationId: string, usiNumber: string) {
+async function followUpVerify(caller: SupabaseClient, service: SupabaseClient, client: UsiClient, applicationId: string, usiNumber: string) {
   const { grant } = await access(caller, applicationId, 'verify');
   if (!grant) return null;
-  const r = await runVerify(service, grant.callId, usiNumber, grant.values);
+  const r = await runVerify(service, client, grant.callId, usiNumber, grant.values);
   return r.status === 200 ? r.body : null;
 }
 
 async function locateAction(caller: SupabaseClient, service: SupabaseClient, body: Record<string, unknown>) {
   const applicationId = String(body.applicationId ?? '');
   if (!uuidRe.test(applicationId)) return json({ error: 'Choose an application.' }, 400);
-  const blocked = await gate(service, applicationId, 'locate');
+  const { blocked, client } = await gate(service, applicationId, 'locate');
   if (blocked) return blocked;
   const { refused, grant } = await access(caller, applicationId, 'locate');
   if (refused) return refused;
   const v = grant!.values;
+  // USI-WIZARD-LOCATE (owner 2026-12-08): a USI found for a student or agent (or for staff searching from the wizard, confirm: true)
+  // is not used until the student says "Yes, use this USI" (public.usi_locate_confirm); an agent sees it masked.
+  const pending = grant!.role !== 'staff' || body.confirm === true;
   const names = usiNames(v), dateOfBirth = usiDate(v.dob), town = usiTownOfBirth(v), email = usiEmail(v), mobile = usiAustralianMobile(v.mobile);
   const missing = [!names.familyName && !names.singleName && "the student's name", !dateOfBirth && 'the date of birth',
     !(names.firstName || names.middleName || town || email || mobile) && 'an email address or the town / city of birth'].filter(Boolean);
   if (missing.length) {
-    await record(service, grant!.callId, { outcome: 'error', errorCode: 'missing_details', error: `Missing ${missing.join(', ')}` });
+    await record(service, client, grant!.callId, { outcome: 'error', errorCode: 'missing_details', error: `Missing ${missing.join(', ')}` });
     return json({ error: `Add ${missing.join(', ')} to the application first.`, code: 'missing_details', missing }, 422);
   }
   try {
-    const r = await usi().locate({ userReference: `skyline-${grant!.callId}`, gender: usiGender(v), ...names, dateOfBirth, townCityOfBirth: town || undefined, email: email || undefined, mobile: mobile ?? undefined });
+    const r = await client.locate({ userReference: `skyline-${grant!.callId}`, gender: usiGender(v), ...names, dateOfBirth, townCityOfBirth: town || undefined, email: email || undefined, mobile: mobile ?? undefined });
     const outcome = LOCATE[r.result] ?? (r.errors.length ? 'error' : 'no_match');
     const found = outcome === 'exact' && r.usi && !validateUsi(r.usi) ? r.usi : null;
-    await record(service, grant!.callId, { outcome, usi: found, locateResult: r.result, errorCode: r.errors[0]?.code, error: r.errors.map((e) => e.message).join(' ') || undefined });
-    const verified = found ? await followUpVerify(caller, service, applicationId, found) : null;
-    return json({ outcome, usi: found, message: r.message, errors: r.errors, verified, environment: usi().environment });
+    await record(service, client, grant!.callId, { outcome, usi: found, locateResult: r.result, pending, errorCode: r.errors[0]?.code, error: r.errors.map((e) => e.message).join(' ') || undefined });
+    const verified = found && !pending ? await followUpVerify(caller, service, client, applicationId, found) : null;
+    const masked = !!found && pending && grant!.role === 'agent';
+    return json({ outcome, usi: found && masked ? maskUsi(found) : found, pending: !!found && pending, masked, message: r.message, errors: r.errors, verified,
+      // What the search used, so the wizard can name what is missing (no values).
+      searched: { middleName: !!names.middleName, townOfBirth: !!town, email: !!email, mobile: !!mobile }, environment: client.environment });
   } catch (e) {
-    await record(service, grant!.callId, { outcome: 'error', errorCode: errorCode(e), error: errorText(e) });
+    await record(service, client, grant!.callId, { outcome: 'error', errorCode: errorCode(e), error: errorText(e) });
     console.error('locate failed', errorCode(e));
     return json({ error: friendly(e), code: 'usi_unavailable' }, 502);
   }
@@ -220,11 +254,11 @@ async function createAction(caller: SupabaseClient, service: SupabaseClient, bod
   const docProblems = usiDocumentProblems(type, doc.values ?? {});
   if (Object.keys(docProblems).length) return json({ error: 'Complete the identity document.', code: 'document_required', problems: docProblems }, 422);
   const documentXml = usiDocumentXml(type, doc.values ?? {});
-  const blocked = await gate(service, applicationId, 'create');
+  const { blocked, client } = await gate(service, applicationId, 'create');
   if (blocked) return blocked;
   const { refused, grant } = await access(caller, applicationId, 'create');
   if (refused) return refused;
-  const v = grant!.values, callId = grant!.callId, client = usi();
+  const v = grant!.values, callId = grant!.callId;
   const overrides = (body.overrides ?? {}) as Record<string, unknown>;
   try {
     const list = await countries(client);
@@ -243,7 +277,7 @@ async function createAction(caller: SupabaseClient, service: SupabaseClient, bod
       !countryOfResidenceCode && 'the country of residence', contacts < 2 && 'two contact details (email, mobile or address)',
     ].filter(Boolean) as string[];
     if (missing.length) {
-      await record(service, callId, { outcome: 'error', errorCode: 'missing_details', documentType: type, error: `Missing ${missing.join(', ')}` });
+      await record(service, client, callId, { outcome: 'error', errorCode: 'missing_details', documentType: type, error: `Missing ${missing.join(', ')}` });
       return json({ error: `Add ${missing.join(', ')} to the application first.`, code: 'missing_details', missing }, 422);
     }
     const requestId = `SK${client.environment === 'test' ? 'T' : 'P'}${callId}${crypto.randomUUID().replace(/-/g, '').slice(0, 4).toUpperCase()}`.slice(0, 20);
@@ -253,13 +287,13 @@ async function createAction(caller: SupabaseClient, service: SupabaseClient, bod
     };
     const r = await client.create(input);
     const created = r.result === 'Success' && r.usi && !validateUsi(r.usi) ? r.usi : null;
-    await record(service, callId, { outcome: created ? 'created' : 'failure', usi: created, documentType: type, requestId,
+    await record(service, client, callId, { outcome: created ? 'created' : 'failure', usi: created, documentType: type, requestId,
       errorCode: r.errors[0]?.code, error: r.errors.map((e) => e.message).join(' ') || undefined });
-    const verified = created ? await followUpVerify(caller, service, applicationId, created) : null;
+    const verified = created ? await followUpVerify(caller, service, client, applicationId, created) : null;
     return json({ outcome: created ? 'created' : 'failure', usi: created, identityDocumentVerified: r.identityDocumentVerified, errors: r.errors, verified,
       documentType: usiDocument(type)?.label, environment: client.environment }, created ? 200 : 422);
   } catch (e) {
-    await record(service, callId, { outcome: 'error', documentType: type, errorCode: errorCode(e), error: errorText(e) });
+    await record(service, client, callId, { outcome: 'error', documentType: type, errorCode: errorCode(e), error: errorText(e) });
     console.error('create failed', errorCode(e));
     return json({ error: friendly(e), code: 'usi_unavailable' }, 502);
   }
@@ -276,11 +310,11 @@ async function reverify(service: SupabaseClient) {
     const isTest = await isTestApplication(service, w.applicationId);
     const problem = testModeProblem(isTest === true, 'verify');
     if (problem) {
-      await record(service, w.callId, { outcome: 'error', errorCode: problem.code, error: problem.error });
+      await record(service, null, w.callId, { outcome: 'error', errorCode: problem.code, error: problem.error });
       tally[problem.code] = (tally[problem.code] ?? 0) + 1;
       continue;
     }
-    const r = await runVerify(service, w.callId, w.usi, w.values);
+    const r = await runVerify(service, registryFor(isTest === true), w.callId, w.usi, w.values);
     const key = r.status === 200 ? String((r.body as { outcome: string }).outcome) : 'error';
     tally[key] = (tally[key] ?? 0) + 1;
   }
@@ -489,6 +523,9 @@ Deno.serve(async (req: Request) => {
       const createProblem = isTest === null ? null : testModeProblem(isTest, 'create');
       if (!configured) reason = 'The USI service is not set up yet. Ask SLIT to finish the USI connection.';
       return json({ environment, configured, testMode: environment !== 'production', isTest,
+        // USI-WIZARD-LOCATE: which Registry this application uses (3PT for a TEST application while production is configured), and the
+        // code of the refusal, e.g. test_unavailable: "USI search isn't available for test applications" (manual entry only).
+        registryEnvironment: isTest === null || problem || !configured ? null : registryFor(isTest).environment, reasonCode: problem?.code ?? null,
         canUseRegistry: isTest !== null && !problem && configured, canCreate: isTest !== null && !createProblem && configured,
         reason: reason ?? (problem ?? createProblem)?.error ?? null });
     }

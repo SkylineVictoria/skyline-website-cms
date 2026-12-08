@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(166);
+select plan(188);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -502,8 +502,8 @@ select is((select count(*)::int from public.enrollment_students where email like
 select ok((select prosrc like '%application_mobile_required'', false)%' from pg_proc where proname = 'wizard_application_progress'), 'progress: the mobile counts only when the rule is published as required');
 -- USI-ADMIN-ONLY (owner 2026-12-01): manual Verify / Locate / Create for an Admin or RTO Manager only, never in Switch view
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
-select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI an agent can no longer verify');
-select ok(not coalesce((public.usi_state('e5100000-0000-0000-0000-000000000002')->>'canVerify')::boolean, false), 'USI the agent''s panel has no Verify');
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI an agent cannot verify a signed application (USI-WIZARD-LOCATE: only one they can edit)');
+select ok(not coalesce((public.usi_state('e5100000-0000-0000-0000-000000000002')->>'canVerify')::boolean, false), 'USI the agent''s panel on a signed application has no Verify');
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
 select ok(public.usi_staff_can_use(), 'USI an Admin outside Switch view may use the USI service');
 select ok(exists (select 1 from public.usi_bulk_candidates(25) c where c.application_id = 'e5100000-0000-0000-0000-000000000002' and c.usi = 'BNGH7C75FN'), 'USI bulk verify lists the submitted application with an unverified USI');
@@ -515,6 +515,49 @@ insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_a
 insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e510000-0000-4000-8000-000000000001', 'b5100000-0000-0000-0000-000000000004', now(), now());
 select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
 select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-000000000002', 'verify')$$, '42501', null, 'USI refused in Switch view');
+reset role;
+-- USI-WIZARD-LOCATE (owner 2026-12-08): the student and the agent Locate / Verify their own application from the wizard; Create stays staff;
+-- a found USI waits for "Yes, use this USI" (masked for the agent) and is used only with the student's permission.
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000c1', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-000000000002', 'draft', true, '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","place_of_birth":"Pune"}}');
+create temp table usi_t(k text primary key, v bigint);
+grant all on usi_t to authenticated;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is(public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'verify')->>'role', 'agent', 'USI-WIZARD-LOCATE an agent verifies their own draft');
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')$$, 'US403', null, 'USI-WIZARD-LOCATE no search before the student''s permission');
+select throws_ok($$select public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'create')$$, '42501', 'Only SLIT staff can create a USI', 'USI-WIZARD-LOCATE Create stays SLIT staff only');
+select ok((public.usi_consent_set('e5100000-0000-0000-0000-0000000000c1', true)->>'canLocate')::boolean, 'USI-WIZARD-LOCATE with the permission ticked the agent may search');
+insert into usi_t values ('agent_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'agent_locate'), '{"outcome":"exact","usi":"BP6LKB3C7X","environment":"test","locateResult":"Exact"}')->>'pending', 'true', 'USI-WIZARD-LOCATE a USI found for the agent waits for Yes');
+select is((select coalesce(usi, '-') || '/' || coalesce(located_usi, '-') from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), '-/BP6LKB3C7X', 'USI-WIZARD-LOCATE not on the application until confirmed');
+select ok((select coalesce(details->>'usi_number', '') <> 'BP6LKB3C7X' from public.enrollment_students where id = 'd5100000-0000-0000-0000-000000000002'), 'USI-WIZARD-LOCATE nor in the student''s details');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1')->>'locatedUsi', repeat(chr(8226), 6) || '3C7X', 'USI-WIZARD-LOCATE the agent sees the found USI masked');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1')->>'locatedUsi', 'BP6LKB3C7X', 'USI-WIZARD-LOCATE the student sees it in full');
+select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c1', false)$$, 'USI-WIZARD-LOCATE the student withdraws the permission');
+select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, 'US403', null, 'USI-WIZARD-LOCATE Yes is refused without the permission');
+select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c1', true)$$, 'USI-WIZARD-LOCATE the permission is given again');
+select is(public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)->>'usi', 'BP6LKB3C7X', 'USI-WIZARD-LOCATE Yes returns the USI for the field');
+select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '22023', null, 'USI-WIZARD-LOCATE nothing is waiting after Yes');
+insert into usi_t values ('student_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')->>'callId')::bigint);
+reset role;
+select is((select coalesce(usi, '-') || '/' || coalesce(located_usi, '-') from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), 'BP6LKB3C7X/-', 'USI-WIZARD-LOCATE after Yes it is the application''s USI');
+select is(public.usi_record((select v from usi_t where k = 'student_locate'), '{"outcome":"exact","usi":"BNGH7C75FN","environment":"test","locateResult":"Exact"}')->>'pending', 'true', 'USI-WIZARD-LOCATE a USI found for the student waits too');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select ok(public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', false)->>'usi' is null, 'USI-WIZARD-LOCATE No discards it');
+reset role;
+select is((select coalesce(usi, '-') || '/' || coalesce(located_usi, '-') from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), 'BP6LKB3C7X/-', 'USI-WIZARD-LOCATE No leaves the USI as it was');
+select is((select count(*)::int from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c1' and action in ('usi_locate_confirmed', 'usi_locate_declined')), 2, 'USI-WIZARD-LOCATE Yes and No are in the audit log');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+insert into usi_t values ('staff_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')->>'callId')::bigint);
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'staff_locate'), '{"outcome":"exact","usi":"QFJEGFSBC4","environment":"test","locateResult":"Exact","pending":true}')->>'pending', 'true', 'USI-WIZARD-LOCATE staff searching from the wizard also get Is this yours?');
+select is((select located_usi from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c1'), 'QFJEGFSBC4', 'USI-WIZARD-LOCATE staff see it in full');
+select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
+select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '42501', null, 'USI-WIZARD-LOCATE Yes is refused in Switch view');
 reset role;
 select * from finish();
 rollback;

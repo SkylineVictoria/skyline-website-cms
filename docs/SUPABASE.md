@@ -1791,6 +1791,7 @@ CLASS-DELIVERY (20261202270000): class_session_delivery, unit_delivery_waits, un
 - 20261203172000_intake_name_live_only: course_intakes_name_no_duplicate covers unarchived intakes only; trigger course_intakes_name_check refuses a live duplicate with 23505 and a message.
 - 20261203173000_intake_group_needs_member: intake_group_m365_work / intake_groups_dispatch make an intake's Microsoft 365 group only once it has an active member (no ongoing-only exception).
 - 20261203190000_student_email_step_one_role (released 2026-12-03): find_student_by_email returns {"status": "in_use", "message", "detail"} when another role holds the email (email_used_where for a new enrollment_students row; detail for CMS staff only), so the email step and aa_email_one_role_guard agree.
+- 20261208130000_email_in_use_where (released 2026-12-08): trigger zz_student_login_follows_delete on agency_memberships removes a deleted student's portal profile (skyline_private.portal_login_remove) and then its sign-in when no other role uses it (skyline_private.auth_login_remove); admin_student_delete_plan lists it; email_used_where returns ref; find_student_by_email gives detail + where {kind, table, ref, name, place} to Admin / RTO Manager only.
 
 ## Resource calendar (RESOURCE-CALENDAR, 20261203220000, released 2026-12-03)
 - `resource_calendar(p_from, p_to)` (read only, Admins and RTO Managers via `admin_calendar_can`, up to 93 days): the rows of

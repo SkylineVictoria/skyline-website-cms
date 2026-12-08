@@ -12,7 +12,7 @@ import { prefillFromSearch } from "@/pages/agency/lib/studentPicker";
 import { validateEmail } from "@/pages/agency/lib/userValidation";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 import {
-  agentPickable, findAgentByProfile, findStudentByEmail, listActiveAgentsElsewhere, listAgentsOfBusiness, saveStudent, searchStudents,
+  agentPickable, findAgentByProfile, findStudentByEmail, listAgentsOfBusiness, saveStudent, searchStudents,
   type BusinessAgentOption, type StudentPick,
 } from "@/pages/agency/lib/portalApplications";
 
@@ -200,12 +200,9 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
     const roleWord = (a: BusinessAgentOption) => a.role === "agency_admin" ? "Business admin agent" : "Agent";
     const own = (await listAgentsOfBusiness(businessId)).filter(agentPickable).filter((a) => hit(`${a.name} ${a.email} ${roleWord(a)}`))
       .map((a) => ({ id: a.id, label: a.name, meta: [a.email, roleWord(a)].filter(Boolean).join(", "), tag: <AgentStatusBadge status={a.status} />, raw: a }));
-    const others = role === "slit_admin" ? (await listActiveAgentsElsewhere(businessId).catch(() => []))
-      .filter((o) => hit(`${o.agent.name} ${o.agent.email} ${o.business.name}`))
-      .map((o) => ({ id: `other:${o.agent.id}`, label: o.agent.name, meta: [o.agent.email, `${roleWord(o.agent)} at ${o.business.name}`].join(", "),
-        tag: <AgentStatusBadge status={o.agent.status} />, raw: { ...o.agent, otherBusiness: o.business } })) : [];
-    return [...own, ...others] as PickOption[];
-  }, [businessId, role]);
+    // AGENT-OWN-BUSINESS-ONLY (owner, 2026-12-08: "once you select the business only its agents should be displayed"): agents of other businesses are not offered.
+    return own as PickOption[];
+  }, [businessId]);
 
   const showInUse = async (address: string) => {
     const found = await searchStudents(address, 5).catch(() => []);

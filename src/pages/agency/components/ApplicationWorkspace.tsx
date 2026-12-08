@@ -568,7 +568,8 @@ export default function ApplicationWorkspace({
       let total = 0;
       for (const field of section.fields) {
         if (!field.required) continue;
-        if (field.type === "static" || field.type === "table" || field.type === "terms") continue;
+        // rule-policy: technical student-phone-optional 2026-12-08 owner (STUDENT-PHONE-OPTIONAL): a hidden mobile does not count in progress; no configurable value.
+        if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
         if (!isConditionMet(field.showIf, values)) continue;
         total += 1;
         const category = field.type === "file" ? documentCategoryForField(field.name) : null;
@@ -1519,7 +1520,8 @@ export default function ApplicationWorkspace({
     if (!section || !isConditionMet(section.showIf, values)) return [];
     const out: Array<{ name: string; label: string }> = [];
     for (const field of section.fields) {
-      if (field.type === "static" || field.type === "table" || field.type === "terms") continue;
+      // rule-policy: technical student-phone-optional 2026-12-08 owner (STUDENT-PHONE-OPTIONAL): a hidden mobile is never a missing answer (the same rule as Submit); no configurable value.
+      if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
       if (!field.required && !field.format) continue;
       if (!isConditionMet(field.showIf, values)) continue;
       if (field.required ? fieldMissing(field) : fieldInvalid(field)) out.push({ name: field.name, label: field.label });

@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### HIDDEN-MOBILE-BLOCKS-DONE: a student could not finish Personal details (P-435)
+- STUDENT-PHONE-OPTIONAL hides Mobile unless admissions.application_mobile_required is on, and Submit already skipped it, but the card check (sectionIssues: Done, Next, "Still needed") and the progress count still treated the hidden, empty Mobile as missing, so Done on Personal details & Passport never finished. Both now skip the hidden mobile, like Submit. FORM-FOCUS-MISSING's "Still needed: Mobile" came from the same bug.
+- Checks: type-check, lint (0), build, 11 offline tests, business rules, AVETMISS gate PASS. Not tested on a phone.
+
 ### FORM-FOCUS-MISSING: application step pointed at an empty optional field (reported on P-435, mobile)
 - Opening a step put the cursor in its first empty field, so an optional Middle name looked like the reason the step could not be finished; the real gap on that application was Mobile (required, empty on the student record). The cursor now goes to the step's first missing or wrong answer (else the first empty required field), and a one-page step's footer says "Still needed: Mobile". Optional fields are unchanged.
 - Checks: type-check, lint (0), build, 11 offline tests, business rules, AVETMISS gate PASS. Not tested on a phone.

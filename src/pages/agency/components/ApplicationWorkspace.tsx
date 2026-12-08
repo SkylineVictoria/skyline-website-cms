@@ -2084,6 +2084,20 @@ export default function ApplicationWorkspace({
   const stageOpen = isReview ? 0 : (stages[stage]?.sections ?? []).filter((index) => sectionShown(index) && issuesBySection[index].length > 0).length;
 
   const missingNow = isReview ? collectMissing().missing : [];
+  // CARDS-IN-ORDER (owner, 2026-12-08: "you can't allow Next before finishing all warnings; once the user picks one Edit it should open the
+  // second and so on till all warnings are finished"): the cards that still need something, in form order (the declaration is the
+  // student's, on the sign page); Next waits for none, and Done on a card opens the next one that needs work.
+  // rule-policy: technical cards-in-order 2026-12-08 owner (CARDS-IN-ORDER): the same checks Submit uses (sectionIssues); no configurable value.
+  const openCards = one && !readOnly ? stages.flatMap((s) => s.sections).filter((index, i, all) => all.indexOf(index) === i && sectionShown(index) && !isDeclarationSection(index) && sectionIssues(index).length > 0) : [];
+  const finishCard = (index: number) => {
+    if (sectionIssues(index).length > 0) { setShowErrors(true); focusSection(index); return; }
+    const next = openCards.find((other) => other !== index);
+    if (next === undefined) { showOnePage("grid"); return; }
+    if (formRef.current) setReviewValues(collectFormValues(formRef.current));
+    void flushSave().catch(() => undefined);
+    openSection(next);
+  };
+  const cardTitle = (index: number) => stepTitle(sections[index]?.title ?? "", index);
   const documentProblems = isReview ? sections.map((_, index) => documentProblem(index)) : [];
   const crossFieldProblems = isReview ? sections.map((_, index) => fieldProblems(index)) : [];
   // A submitted (read-only) application is not being filled in: no "still needs details" line under it.
@@ -2135,12 +2149,18 @@ export default function ApplicationWorkspace({
         onSaveDraft={readOnly ? undefined : () => void flushSave().catch(() => undefined)}
         message={isReview && reviewBar ? (typeof reviewBar === "function" ? reviewBar(missingNow.length + documentProblems.filter(Boolean).length + crossFieldProblems.reduce((n, list) => n + list.length, 0)) : reviewBar) : footerMessage ? <FooterMessage>{footerMessage}</FooterMessage> : null}
         primary={
-          one && onePageView.kind === "edit" ? { label: "Done", icon: "ri-check-line", testId: "section-done", onClick: () => showOnePage("grid") }
+          one && onePageView.kind === "edit" ? (() => {
+            const index = onePageView.index;
+            const more = openCards.filter((other) => other !== index);
+            return { label: sectionIssues(index).length ? "Done" : more.length ? `Done: next, ${cardTitle(more[0])}` : "Done", icon: more.length && !sectionIssues(index).length ? "ri-arrow-right-line" : "ri-check-line", testId: "section-done", onClick: () => finishCard(index) };
+          })()
           : one && onePageView.kind === "grid" && onReviewDone ? { label: "Everything is correct, continue", icon: "ri-arrow-right-line", testId: "previous-data-continue",
             // Not until the course and start date are chosen (owner 2026-11-27): Edit on Course Information first.
             disabled: courseStepOpen,
             onClick: () => { void flushSave().catch(() => undefined).then(() => onReviewDone()); } }
-          : one && onePageView.kind === "grid" ? (canSubmitHere && !readOnly && (studentSigns || !sentToStudent) ? { label: studentSigns ? "Next: sign" : "Next: send to the student", icon: "ri-arrow-right-line", testId: "one-page-next", onClick: () => showOnePage("sign") } : null)
+          : one && onePageView.kind === "grid" ? (canSubmitHere && !readOnly && (studentSigns || !sentToStudent) ? (openCards.length
+            ? { label: `Finish ${openCards.length} part${openCards.length === 1 ? "" : "s"} first: ${cardTitle(openCards[0])}`, icon: "ri-edit-line", testId: "one-page-next", onClick: () => { setShowErrors(true); openSection(openCards[0]); } }
+            : { label: studentSigns ? "Next: sign" : "Next: send to the student", icon: "ri-arrow-right-line", testId: "one-page-next", onClick: () => showOnePage("sign") }) : null)
           : isReview
             // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view as the student gets no Sign and submit button (the
             // signing card says the student signs in their own account).

@@ -2,7 +2,8 @@
 // sector, prerequisites, elements and performance criteria, foundation skills, assessment requirements).
 // The HTML parsers are pure so they can be tested without the network.
 
-const API = "https://training.gov.au/api/training/";
+// TGA-API-V1: Training.gov.au moved its public API under /api/v1/ (a release is /release/{n}).
+const API = "https://training.gov.au/api/v1/training/";
 type Json = Record<string, unknown>;
 const list = (value: unknown) => Array.isArray(value) ? value.filter((item): item is Json => !!item && typeof item === "object") : [];
 
@@ -121,7 +122,7 @@ export async function unitDetails(code: string): Promise<UnitDetails> {
   let items: { title: string; content: string }[] = [];
   let companionUrl: string | null = null;
   if (releaseNumber) {
-    const release = await getJson(`${API}${encodeURIComponent(code)}/releases/${encodeURIComponent(releaseNumber)}?include=All`) as Json;
+    const release = await getJson(`${API}${encodeURIComponent(code)}/release/${encodeURIComponent(releaseNumber)}?include=All`) as Json;
     companionUrl = String(list(release.externalLinks)[0]?.url ?? "") || null;
     const bundles = await Promise.all(list(release.contentBundles).map(bundle => {
       const href = list(bundle.links).find(link => link.rel === "self")?.href;

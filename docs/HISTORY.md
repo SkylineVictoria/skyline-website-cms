@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### TGA-API-V1 (owner 2026-12-08: Sync courses from Training.gov.au failed "did not return the scope of RTO 45989 ... HTTP 404"): Edge Functions tga-course-import, unit-foe-fill
+- Training.gov.au moved its public API under /api/v1/: /api/training/{code} and /api/organisation/{code}/scope answer 404. Now: training/{code}, /classification, /release/{n} (was /releases/{n}) and /release/{n}/unitgrid under /api/v1/; the scope is /api/v1/organisation/{code}/scope?ComponentTypes=qualification&pageSize=1000 (pages of 100 by default), then scopesummary. Response shapes unchanged. The release XML (SOAP) and /api/files downloads are unchanged.
+- Checked locally against the live API: scope of 45989 = 17 qualifications (15 current); unitDetails(BSBLDR811) 40 elements; deno check and tga-course-import tests 4/4. Full qualification details need the server's SOAP credentials: checked after deploy.
+
+
 ### PAUSED-NOT-LISTED (owner 2026-12-08: "pause shouldn't be displayed in the drop-down at all"): frontend
 - Wizard › Course and start date: the course list is read again each time the step opens (it was read once when the wizard opened, so a course paused afterwards, e.g. BSB80120 VoE at 05:48 UTC, still showed); a course paused on both sides, or on the student's calendar side (CoE / VoE, from residency and visa), is not listed. A saved choice of a course no longer listed is cleared (existing rule).
 

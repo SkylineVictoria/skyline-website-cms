@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### CARDS-AFTER-COURSE (owner 2026-12-08: "after intake selection the application started from scratch again; it must show the card view to get submitted"): frontend
+- An unfinished application whose course and start date are chosen opens as the cards (review, send / submit), no longer the wizard from step 1: the application page (no auto-open; a ?wizard=1 link gives way to the cards) and Students (a draft-only student opens the application page, not ?wizard=1). Before the course and start date, DRAFT-WIZARD-ONLY is unchanged. Why it restarted: the wizard remembers its step only in that browser's storage (cleared when it finishes), so a reopen elsewhere began at Documents.
+
 ### ENROLMENT-NEEDS-SETUP (owner 2026-12-08: "without setup finished we can't make enrolment open; let it stay paused till setup is finished and 3 batches are created"; the 3 = PreReq, Regular, Catch-up per side): frontend, screen only
 - Courses › Enrolments switch: a course whose setup is not finished shows CoE and VoE Paused with Open greyed ("Enrolments paused until the setup is finished"). A side without an active PreReq, Regular and Catch-up batch cannot be opened while paused; a live side that is open keeps showing Open with a line naming the missing batch (hosted today: no Published course has all three on both sides, e.g. BSB80120 has no PreReq, CPC30326 VoE only Regular), so the screen never says Paused while applications are still accepted.
 - OPEN: the database check (course_enrolment_open / portal_course_options refusing these sides) needs a migration, lab replay + suites and a rolled-back hosted probe; no Docker on this machine, owner chose "screen now, DB later". Also open: a course with no prerequisite units can never have a PreReq batch.

@@ -306,7 +306,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
   const open = (i: Item) => {
     const draft = i.student && !i.enrolment && draftsOnly(i.student) ? i.student.applicationRows?.[0] : null;
-    if (draft) { navigate(`/admin/applications/${draft.id}?wizard=1`); return; }
+    // CARDS-AFTER-COURSE: a draft with its course and start date chosen opens as the cards (to submit), not the wizard.
+    if (draft) { navigate(`/admin/applications/${draft.id}${draft.course && draft.intake && draft.intake !== "—" ? "" : "?wizard=1"}`); return; }
     if (i.studentId) openStudent(i.studentId, i.enrolment ? { enrolment: i.enrolment.id } : {});
   };
   const panelOrder = useMemo(() => {

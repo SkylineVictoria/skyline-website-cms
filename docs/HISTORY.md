@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### BULK-SCAN-HOLD-READ (owner 2026-12-08: "again it starts showing this; don't, the scanning design is coming good"): frontend
+- Bulk Documents step: the screen also holds while the uploaded documents are read ("Reading N documents…" with the same reading cards, the page picture kept); the checklist and the residency question come back once every document is read, or once the reader is slow over one (slowDocs).
+
 ### DRAFT-WIZARD-ONLY + PR-FROM-VISA + BIRTH-COUNTRY-AUTO (owner 2026-12-08): frontend
 - DRAFT-WIZARD-ONLY ("without finishing the full application don't open this screen; when the agent or student comes again the same wizard"): Students list: a student whose only applications are unsubmitted drafts opens that application's wizard (/admin/applications/<id>?wizard=1), not the student record. Application page: an unsubmitted draft with no hand-off opens in the wizard for staff, agents and students at the step they left (replaces "student only while blank" and the card view after the bulk upload; the agent's hand-off to the student still opens as the cards, STUDENT-SIGN-CARDS). Bulk Documents step: Next is always shown, greyed with what is still needed ("once all docs are uploaded allow Next").
 - Found on hosted: at 04:48 UTC five files were scanned (document-classify 200 x5) but no validated-document-upload followed (that draft was deleted 04:51); SLIT-2026-0251 (himani patel) holds only the passport. Not reproduced here (no Docker for the lab); the bulk e2e test now expects the wizard after Next, NOT RUN.

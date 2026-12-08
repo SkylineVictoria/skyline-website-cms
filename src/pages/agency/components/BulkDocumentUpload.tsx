@@ -49,8 +49,10 @@ interface Staged {
 }
 type Person = { firstName: string; lastName: string };
 
-export default function BulkDocumentUpload({ steps, onUpload, onRemove, residency, onOneByOne, locked, classify, person }: {
+export default function BulkDocumentUpload({ steps, onUpload, onRemove, residency, onOneByOne, locked, classify, person, slow }: {
   steps: BulkStep[];
+  /** BULK-SCAN-HOLD: documents the reader is taking long over (the screen stops waiting for them). */
+  slow?: ReadonlySet<string>;
   onUpload: (stepId: string, files: File[], passportComing?: boolean) => void;
   onRemove: (doc: WizardDoc) => Promise<void>;
   /** The residency questions (shown once the passport is read: they decide whether a visa is needed). */
@@ -65,6 +67,8 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   person?: Person;
 }) {
   const [staged, setStaged] = useState<Staged[]>([]);
+  // BULK-SCAN-HOLD: the chosen files by name, so a document being read keeps its page picture on its card.
+  const picked = useRef(new Map<string, File>());
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const known = new Set(steps.map((s) => s.step.id as string));
@@ -73,6 +77,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   const stage = (files: FileList | File[] | null, origin: Staged["origin"] = "pick") => {
     if (!files?.length) return;
     const added: Staged[] = Array.from(files).map((file) => ({ key: crypto.randomUUID(), file, origin, status: "scanning", type: "" }));
+    for (const item of added) picked.current.set(item.file.name, item.file);
     setStaged((prev) => [...prev, ...added]);
     // Three at a time, so a big batch does not flood the scanner.
     const queue = [...added];
@@ -124,7 +129,9 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   // while files are scanned or uploaded, only their reading cards show; the checklist and the residency question come back after.
   // rule-policy: technical bulk-scan-hold 2026-12-08 owner (BULK-SCAN-HOLD): while files are scanned and uploaded only their reading cards show; layout only, no configurable value.
   const uploading = steps.flatMap((s) => s.pending.filter((p) => !p.error));
-  const holding = scanning || uploading.length > 0;
+  // ...and read: the screen holds until every uploaded document is read (or the reader is slow over it).
+  const readingDocs = steps.flatMap((s) => s.docs.filter((d) => (d.extraction === "queued" || d.extraction === "processing") && !slow?.has(d.id)));
+  const holding = scanning || uploading.length > 0 || readingDocs.length > 0;
   const drop = (event: DragEvent) => { event.preventDefault(); setDragging(false); stage(event.dataTransfer.files); };
   const titleOf = (id: string) => steps.find((s) => s.step.id === id)?.step.title ?? id;
   // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the checklist shows once a file is chosen or attached; no configurable value.
@@ -216,9 +223,13 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
       ) : null}
 
       {/* // rule-policy: technical bulk-scan-hold 2026-12-08 owner (BULK-SCAN-HOLD): while files are scanned and uploaded only their reading cards show; layout only, no configurable value. */}
-      {!scanning && uploading.length ? <section className="space-y-2 rounded-lg border border-background-300 p-3" data-testid="bulk-uploading">
-        <p className="text-sm font-semibold">Attaching {uploading.length} document{uploading.length === 1 ? "" : "s"}…</p>
-        <div className="grid gap-2 sm:grid-cols-2">{uploading.map((p) => <DocumentReadingState key={p.key} filename={p.file.name} file={p.file} phase="uploading" />)}</div>
+      {!scanning && (uploading.length || readingDocs.length) ? <section className="space-y-2 rounded-lg border border-background-300 p-3" data-testid="bulk-uploading">
+        <p className="text-sm font-semibold">Reading {uploading.length + readingDocs.length} document{uploading.length + readingDocs.length === 1 ? "" : "s"}…</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {uploading.map((p) => <DocumentReadingState key={p.key} filename={p.file.name} file={p.file} phase="uploading" />)}
+          {/* // rule-policy: technical bulk-scan-hold 2026-12-08 owner (BULK-SCAN-HOLD): while files are scanned, uploaded and read only their reading cards show; layout only, no configurable value. */}
+          {readingDocs.map((d) => <DocumentReadingState key={d.id} filename={d.filename} file={picked.current.get(d.filename)} phase={d.extraction as "queued" | "processing"} />)}
+        </div>
       </section> : null}
       {started && !holding ? <section className="space-y-3" data-testid="bulk-checklist">
         {todo.length ? <div className="space-y-2">

@@ -6,6 +6,8 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { toMin, WEEK_DAYS, type WeekAvailability, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { useCourseTrainers, type CourseRef, type CourseTrainer } from "@/pages/admin/lib/courseTrainers";
+import { useCourseLocations, type CourseLocation } from "@/pages/admin/lib/courseLocations";
 
 const BLOCKS = [
   { key: "am", label: "Morning", start: "09:00", end: "13:00", text: "9am–1pm" },
@@ -15,12 +17,27 @@ const BLOCKS = [
 const BLOCK_HOURS = 4;
 type Pick = { day: number; block: number; roomId: string; trainerId: string };
 const keyOf = (day: number, block: number) => `${day}-${block}`;
+// COURSE-ONLY-PICKS (owner 2026-12-08: "we already selected rooms and trainers so only selected need to be here"): the course's confirmed
+// trainers and theory locations (step 4) only; when none is confirmed, the course's suggested ones; when the course has none, everyone free.
+// rule-policy: technical course-only-picks 2026-12-08 owner (COURSE-ONLY-PICKS): which options a picker lists; no configurable value.
+const chosenIds = <T,>(links: T[], id: (x: T) => string, state: (x: T) => string): Set<string> | null => {
+  const sure = links.filter((x) => state(x) === "confirmed"), kept = links.filter((x) => state(x) !== "removed");
+  const use = sure.length ? sure : kept;
+  return use.length ? new Set(use.map(id)) : null;
+};
 
-export default function WeekPickDialog({ av, target, kindLabel, current, onUse, onClose }: {
+export default function WeekPickDialog({ av, target, kindLabel, current, onUse, onClose, course }: {
   av: WeekAvailability; target: number; kindLabel: string; current: WeekRow[]; onUse: (rows: WeekRow[]) => void; onClose: () => void;
+  /** COURSE-ONLY-PICKS: the course whose chosen rooms and trainers are the only ones listed. */ course?: CourseRef;
 }) {
-  const freeRooms = (day: number, b: number) => av.rooms.filter((r) => av.roomOpen(r.id, day, toMin(BLOCKS[b].start), toMin(BLOCKS[b].end)));
-  const freeStaff = (day: number, b: number) => av.staff.filter((t) => av.trainerOpen(t.id, day, toMin(BLOCKS[b].start), toMin(BLOCKS[b].end)));
+  const courseTrainers = useCourseTrainers(course);
+  const courseLocs = useCourseLocations(course);
+  const trainerSet = useMemo(() => chosenIds(courseTrainers, (t: CourseTrainer) => t.staffId, (t) => t.status), [courseTrainers]);
+  const placeSet = useMemo(() => chosenIds(courseLocs?.theory ?? [], (l: CourseLocation) => l.locationId, (l) => l.status), [courseLocs]);
+  const rooms = useMemo(() => (placeSet ? av.rooms.filter((r) => !!r.locationId && placeSet.has(r.locationId)) : av.rooms), [av.rooms, placeSet]);
+  const staff = useMemo(() => (trainerSet ? av.staff.filter((t) => trainerSet.has(t.id)) : av.staff), [av.staff, trainerSet]);
+  const freeRooms = (day: number, b: number) => rooms.filter((r) => av.roomOpen(r.id, day, toMin(BLOCKS[b].start), toMin(BLOCKS[b].end)));
+  const freeStaff = (day: number, b: number) => staff.filter((t) => av.trainerOpen(t.id, day, toMin(BLOCKS[b].start), toMin(BLOCKS[b].end)));
   // The blocks of the week already set are ticked again when still free (their room and trainer kept when free).
   const [picks, setPicks] = useState<Pick[]>(() => current.flatMap((w) => {
     const b = BLOCKS.findIndex((x) => x.start === w.start && x.end === w.end);
@@ -34,7 +51,7 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
     for (let d = 1; d <= 7; d++) BLOCKS.forEach((_, b) => { m[keyOf(d, b)] = freeRooms(d, b).length > 0 && freeStaff(d, b).length > 0; });
     return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recomputed when Bookings are read
-  }, [av.loaded, av.rooms, av.staff]);
+  }, [av.loaded, rooms, staff]);
   const toggle = (day: number, b: number) => {
     const on = picks.some((p) => p.day === day && p.block === b);
     if (on) { setPicks(picks.filter((p) => !(p.day === day && p.block === b))); return; }
@@ -62,7 +79,7 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
       <header className="flex items-center gap-2 border-b border-background-200 px-4 py-3">
         <div className="min-w-0 flex-1">
           <p className="font-heading text-base font-semibold text-foreground-950">Pick the {kindLabel} week: {target} h</p>
-          <p className="text-xs text-foreground-600">Tick free 4-hour blocks until the week has {target} h. Only blocks with a room and a trainer free are shown.</p>
+          <p className="text-xs text-foreground-600">Tick free 4-hour blocks until the week has {target} h. Only blocks where one of this course's rooms and trainers is free are shown.</p>
         </div>
         <span className={`rounded-full px-3 py-1 text-sm font-bold ${hours === target ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`} data-testid="week-pick-hours">{hours} of {target} h</span>
         <button type="button" onClick={onClose} aria-label="Close" className="rounded px-2 text-lg text-foreground-500 hover:bg-background-100">✕</button>
@@ -85,7 +102,7 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
           </table>
         </div>}
         {picks.length ? <section>
-          <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-foreground-500">Room and trainer of each block (only free ones listed)</h3>
+          <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-foreground-500">Room and trainer of each block (this course's, free then)</h3>
           <ul className="divide-y divide-background-100 rounded-lg border border-background-200">
             {picks.map((p) => {
               const rooms = freeRooms(p.day, p.block), staff = freeStaff(p.day, p.block);

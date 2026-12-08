@@ -114,7 +114,7 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
       <button type="button" disabled={disabled || !from} onClick={() => setPicking(true)} data-testid={`week-pick-open-${cal}`} title={from ? `Pick the ${fmtH(chk.target)} h from the free blocks` : "Pick the start date first"}
         className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-calendar-check-line" aria-hidden="true" />Pick the week ({fmtH(chk.target)} h)</button>
     </header>
-    {picking ? <WeekPickDialog av={av} target={chk.target} kindLabel={isVoeCal(cal) ? "VoE" : "CoE"} current={rows} onClose={() => setPicking(false)}
+    {picking ? <WeekPickDialog av={av} target={chk.target} kindLabel={isVoeCal(cal) ? "VoE" : "CoE"} current={rows} course={{ courseId }} onClose={() => setPicking(false)}
       onUse={(next) => { setCapMsg(""); onChange(next); setPicking(false); if (!open) onToggle(); }} /> : null}
     {open ? <div className="border-t border-background-200 p-2.5">
       {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}

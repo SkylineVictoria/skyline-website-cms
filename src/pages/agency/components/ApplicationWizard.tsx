@@ -1055,7 +1055,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   }, [applicationId, role]);
   const finishScreen = question && FINISH_SCREEN_FIELDS[question.id] ? question.id : "";
   const loaded = !loading && !loadError;
-  useEffect(() => { if (loaded && finishScreen) void hydrateFinish(); }, [loaded, finishScreen, hydrateFinish]);
+  // USI-WIZARD-LOCATE: the USI screen also needs the saved name and date of birth ("We found a USI for <name>, born <DOB>").
+  const usiScreen = question?.id === "usi";
+  useEffect(() => { if (loaded && (finishScreen || usiScreen)) void hydrateFinish(); }, [loaded, finishScreen, usiScreen, hydrateFinish]);
   const pickAddress = (pick: AddressPick) => {
     for (const [name, value] of [["au_street", pick.line], ["au_line2", pick.line2], ["au_suburb", pick.suburb], ["au_state", pick.state.toUpperCase()], ["au_zip", pick.postcode], ["au_country", "Australia"]] as const) setAnswer(name, value);
     touchedRef.current.add("address_source:search");

@@ -180,12 +180,15 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   const listMissing = lastOutcome === "missing" || lastOutcome === "multiple" || lastOutcome === "partial" || lastOutcome === "no_match" || lastOutcome === "contact_mismatch";
 
   /* ---------------------------------------------------------------- the badge (as the staff panel) */
+  // A TEST application without the USI test environment is never sent to a Registry (not on submit either).
+  const testOnly = svc?.reasonCode === "test_unavailable";
   const badge = (): { tone: Tone; text: string } | null => {
     if (!current) return null;
     if (current.length < 10) return null;
     if (formatProblem) return { tone: "bad", text: "Not a valid USI" };
     if (busy === "verify") return { tone: "info", text: "Checking…" };
     // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
+    if (testOnly) return { tone: "info", text: "Not checked: TEST application" };
     if (!state || state.usi !== current || !state.status) return canSearch ? null : { tone: "info", text: "Checked when the application is submitted" };
     if (state.status === "stale" || state.detailsChanged) return { tone: "warn", text: "Details changed: checked again on submit" };
     // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
@@ -227,7 +230,7 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
       {found ? (
         <div role="status" className={`space-y-3 rounded-md border p-3 text-sm ${TONE.ok}`} data-testid="usi-found">
-          <p>We found a USI for <strong>{name}</strong>, born {auDate(answers.dob ?? "")}: <strong className="font-mono tracking-wider" data-testid="usi-found-value">{found.usi}</strong>. {isStudent ? "Is this yours?" : "Is this the student's USI?"}</p>
+          <p>We found a USI for <strong>{name}</strong>{answers.dob ? <>, born {auDate(answers.dob)}</> : null}: <strong className="font-mono tracking-wider" data-testid="usi-found-value">{found.usi}</strong>. {isStudent ? "Is this yours?" : "Is this the student's USI?"}</p>
           {found.masked ? <p className="text-xs" data-testid="usi-found-masked">Confirm with the student: only they see the whole USI until it is used. Choose Yes only if the student agrees it is theirs.</p> : null}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={PRIMARY} disabled={!!busy || !permitted} onClick={() => void answer(true)} data-testid="usi-found-yes">
@@ -280,7 +283,7 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
         {!found && !lastOutcome && !declined && canSearch && permitted && !current && state?.locatedAt ? (
           <button type="button" className={LINK} disabled={!!busy} onClick={() => void locate()} data-testid="usi-search-again">Search the USI Registry again</button>
         ) : null}
-        <p className="text-xs text-foreground-500">The USI is checked again automatically when the application is submitted.</p>
+        {testOnly ? null : <p className="text-xs text-foreground-500">The USI is checked again automatically when the application is submitted.</p>}
       </div>
     </div>
   );

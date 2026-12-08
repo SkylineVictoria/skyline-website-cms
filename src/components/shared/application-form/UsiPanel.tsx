@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { cleanUsiDocument, USI_DOCUMENTS, usiDocument, usiDocumentProblems, type UsiDocumentField } from "../../../../supabase/functions/_shared/validation/usi-documents";
-import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiServiceStatus, usiState, usiVerify, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiServiceStatus, type UsiState } from "@/lib/usi";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
+import UsiNameFields, { UsiRegistryName } from "@/components/shared/application-form/UsiNameFields";
+import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
 
 type Tone = "ok" | "warn" | "bad" | "info";
 const TONE: Record<Tone, string> = {
@@ -47,6 +49,9 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   const [countries, setCountries] = useState<{ code: string; name: string }[] | null>(null);
   const [countryCode, setCountryCode] = useState("");
   const [needCountry, setNeedCountry] = useState(false);
+  // USI-REGISTRY-NAME: the "Name as on the student's USI account" fields (null: the saved USI name, else the name last sent).
+  const [nameDraft, setNameDraft] = useState<UsiNameDraft | null>(null);
+  const [nameProblem, setNameProblem] = useState("");
 
   // USI-PROD: test mode and whether this application may reach the Registry (the server refuses the same cases).
   const [svc, setSvc] = useState<UsiServiceStatus | null>(null);
@@ -108,6 +113,36 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
       : "No USI record was found for this number. Check the 10 characters.";
     setNote({ tone: r.outcome === "valid" ? "ok" : "bad", text });
   });
+
+  // USI-REGISTRY-NAME (owner 2026-12-08): the name as on the USI account is used by Verify / Find (never the passport name on the
+  // application); "Use this name for the USI" takes the Registry's name from Find. Both verify straight away.
+  const sentName = state?.sent ? { first_name: state.sent.firstName, last_name: state.sent.familyName ?? state.sent.singleName } : {};
+  const draft = nameDraft ?? usiNameDraft(state?.usiName, sentName);
+  const verifyWithName = (source: "typed" | "registry") => void (async () => {
+    if (!state) return;
+    const next = source === "registry" && state.registryName ? state.registryName : usiDraftName(draft);
+    if (source === "typed") {
+      const problem = usiDraftProblem(draft);
+      if (problem) { setNameProblem(problem); return; }
+    }
+    setNameProblem("");
+    if (!sameUsiName(next, state.usiName)) {
+      setBusy("verify");
+      try { setState(await usiNameSet(applicationId, next, source)); setNameDraft(null); }
+      catch (e) { setNameProblem((e as Error).message); setBusy(""); return; }
+      setBusy("");
+    }
+    verify();
+  })();
+  const clearUsiName = () => void (async () => {
+    setBusy("verify");
+    try { setState(await usiNameSet(applicationId, {})); setNameDraft(null); }
+    catch (e) { setNote({ tone: "bad", text: (e as Error).message }); setBusy(""); return; }
+    setBusy("");
+    verify();
+  })();
+  // rule-policy: technical usi-registry-name USI-REGISTRY-NAME (owner 2026-12-08): the name fields show under a name that did not match; no configurable value.
+  const nameFailed = state?.status === "mismatch" && (["firstName", "familyName", "singleName"] as const).some((k) => state.matches[k] === "NoMatch");
 
   const setPermission = (given: boolean, requestCreate = false) => void (async () => {
     setBusy("consent"); setNote(null);
@@ -218,6 +253,21 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
         <div className={`text-xs text-foreground-700${state.status === "mismatch" ? ` rounded-md border p-2.5 ${TONE.warn}` : ""}`} data-testid="usi-check">
           <UsiCheckRows matches={state.matches} sent={state.sent} mismatch={state.status === "mismatch"} isStudent={state.role === "student"} />
           {state.status === "mismatch" && state.detailsChanged ? <p className="mt-1 font-medium" data-testid="usi-details-changed">The name or date of birth has changed since this check: press Verify again.</p> : null}
+          {nameFailed && canAct && state.canVerify && registryOpen ? (
+            <div className="mt-2 space-y-2 border-t border-amber-200 pt-2" data-testid="usi-fix">
+              {state.registryName && !sameUsiName(state.registryName, state.sent) ? <UsiRegistryName state={state} onUse={() => verifyWithName("registry")} busy={busy === "verify"} disabled={!!busy} />
+                : state.registryMessage && !state.registryName ? <UsiRegistryName state={state} /> : null}
+              <UsiNameFields draft={draft} onChange={(d) => { setNameDraft(d); setNameProblem(""); }} isStudent={false} disabled={!!busy} problem={nameProblem} />
+              <button type="button" className={PRIMARY} disabled={!!busy || !current} onClick={() => verifyWithName("typed")} data-testid="usi-verify-again">
+                <i className={busy === "verify" ? "ri-loader-4-line animate-spin" : "ri-shield-check-line"} aria-hidden="true" />{busy === "verify" ? "Checking…" : "Verify again"}
+              </button>
+            </div>
+          ) : null}
+          {state.usiName ? (
+            <p className="mt-1" data-testid="usi-name-used">Checked with the name as on the USI account: <strong className="font-semibold">{usiNameText(state.usiName)}</strong>{state.usiName.source === "registry" ? " (from the USI Registry)" : ""}{state.usiName.byName ? `, set by ${state.usiName.byName}` : ""}.
+              {canAct && state.canVerify && registryOpen ? <> <button type="button" className="cursor-pointer font-medium text-primary-700 hover:underline" disabled={!!busy} onClick={clearUsiName} data-testid="usi-name-clear">Use the application's name instead</button></> : null}
+            </p>
+          ) : null}
           <p className="mt-1 text-foreground-500">Checked {when(state.verifiedAt)}{state.verifiedByName ? ` by ${state.verifiedByName}` : ""}{state.verifiedByRole === "automatic" ? " (automatic re-check)" : ""}.</p>
         </div>
       ) : null}

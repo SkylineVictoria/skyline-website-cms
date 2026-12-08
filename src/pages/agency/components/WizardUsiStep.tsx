@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { WizardTextField } from "@/components/shared/wizard/fields";
-import { UsiCallError, usiConsent, usiLocate, usiLocateConfirm, usiServiceStatus, usiState, usiVerify, type UsiLocateReply, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+import { UsiCallError, usiConsent, usiLocate, usiLocateConfirm, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiLocateReply, type UsiServiceStatus, type UsiState } from "@/lib/usi";
 import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
+import UsiNameFields, { UsiRegistryName } from "@/components/shared/application-form/UsiNameFields";
+import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
 
 type Tone = "ok" | "warn" | "bad" | "info";
 const TONE: Record<Tone, string> = {
@@ -62,6 +64,9 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   const [declined, setDeclined] = useState(false);
   const [verifyNote, setVerifyNote] = useState<Note | null>(null);
   const [note, setNote] = useState<Note | null>(null);
+  // USI-REGISTRY-NAME: the "Name as on your USI account" fields (null: not edited, they show the saved USI name or the application's).
+  const [nameDraft, setNameDraft] = useState<UsiNameDraft | null>(null);
+  const [nameProblem, setNameProblem] = useState("");
   const autoLocated = useRef(false);
   const verifiedFor = useRef("");
   const fieldWrap = useRef<HTMLDivElement>(null);
@@ -152,8 +157,41 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
 
   // USI-MISMATCH-DETAIL (owner 2026-12-08): after correcting the name or date of birth here, Verify again saves first, then verifies.
   const fix = (name: string, v: string) => { setEdited(true); onAnswer?.(name, v); };
+  // USI-REGISTRY-NAME (owner 2026-12-08): the name as on the USI account is saved with the USI check (never over the passport name);
+  // false when it could not be saved.
+  const draft = nameDraft ?? usiNameDraft(state?.usiName, answers);
+  const saveUsiName = async (): Promise<boolean> => {
+    if (!applicationId || !state) return false;
+    const next = usiDraftName(draft);
+    const legal = usiNameDraft(null, answers);
+    if (state.usiName ? sameUsiName(next, state.usiName) : sameUsiName(next, usiDraftName(legal))) return true;
+    const problem = usiDraftProblem(draft);
+    if (problem) { setNameProblem(problem); return false; }
+    setNameProblem(""); setBusy("save");
+    try { setState(await usiNameSet(applicationId, next)); setNameDraft(null); return true; }
+    catch (e) { setNameProblem((e as Error).message); return false; }
+    finally { setBusy(""); }
+  };
+  const takeRegistryName = async () => {
+    if (!applicationId || !state?.registryName) return;
+    setNameProblem(""); setBusy("save");
+    try { setState(await usiNameSet(applicationId, state.registryName, "registry")); setNameDraft(null); }
+    catch (e) { setNameProblem((e as Error).message); setBusy(""); return; }
+    setBusy("");
+    if (current.length === 10 && !formatProblem) await verify(current);
+  };
+  const clearUsiName = async () => {
+    if (!applicationId) return;
+    setBusy("save");
+    try { setState(await usiNameSet(applicationId, {})); setNameDraft(null); }
+    catch (e) { setNote({ tone: "bad", text: (e as Error).message }); setBusy(""); return; }
+    setBusy("");
+    if (current.length === 10 && !formatProblem && canSearch) await verify(current);
+  };
+  const searchWithName = async () => { if (await saveUsiName()) await locate(); };
   const verifyAgain = async () => {
     setSaveProblem("");
+    if (fixName && !(await saveUsiName())) return;
     if (onSave) {
       setBusy("save");
       const problem = await onSave();
@@ -278,6 +316,7 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       {found ? (
         <div role="status" className={`space-y-3 rounded-md border p-3 text-sm ${TONE.ok}`} data-testid="usi-found">
           <p>We found a USI for <strong>{name}</strong>{answers.dob ? <>, born {auDate(answers.dob)}</> : null}: <strong className="font-mono tracking-wider" data-testid="usi-found-value">{found.usi}</strong>. {isStudent ? "Is this yours?" : "Is this the student's USI?"}</p>
+          {state?.locatedUsi ? <UsiRegistryName state={state} /> : null}
           {found.masked ? <p className="text-xs" data-testid="usi-found-masked">Confirm with the student: only they see the whole USI until it is used. Choose Yes only if the student agrees it is theirs.</p> : null}
           <div className="flex flex-wrap gap-2">
             <button type="button" className={PRIMARY} disabled={!!busy || !permitted} onClick={() => void answer(true)} data-testid="usi-found-yes">
@@ -300,6 +339,12 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
                 <li key={m}>{m}{onGoTo ? <> · <button type="button" className={LINK} onClick={() => onGoTo(DETAIL_SCREEN)}>Add it on Personal details</button></> : null}</li>
               ))}
             </ul>
+          ) : null}
+          {canSearch && permitted && !declined && (lastOutcome === "no_match" || lastOutcome === "partial") && state?.canLocate ? (
+            <div className="space-y-2 border-t border-amber-200 pt-2" data-testid="usi-locate-name">
+              <UsiNameFields draft={draft} onChange={(d) => { setNameDraft(d); setNameProblem(""); }} isStudent={isStudent} disabled={!!busy} problem={nameProblem} />
+              <button type="button" className={BUTTON} disabled={!!busy} onClick={() => void searchWithName()} data-testid="usi-search-with-name">Search again with this name</button>
+            </div>
           ) : null}
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {/* // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value. */}
@@ -328,13 +373,14 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
             <UsiCheckRows matches={mismatch.matches} sent={mismatch.sent} mismatch isStudent={isStudent}>
               {canFix ? (
                 <div className="space-y-3 border-t border-amber-200 pt-3" data-testid="usi-fix">
-                  <p className="text-xs">{isStudent ? "Correct your details here if they are wrong:" : "Correct the student's details here if they are wrong:"}</p>
+                  {fixDob ? <p className="text-xs">{isStudent ? "Correct your date of birth here if it is wrong:" : "Correct the student's date of birth here if it is wrong:"}</p> : null}
                   {fixName ? (
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <WizardTextField id="usi-fix-first_name" name="usi_fix_first_name" label="Given Name" value={answers.first_name ?? ""} maxLength={40} onChange={(v) => fix("first_name", v)} testId="usi-fix-first-name" />
-                      <WizardTextField id="usi-fix-middle_name" name="usi_fix_middle_name" label="Middle Name (If Applicable)" required={false} value={answers.middle_name ?? ""} maxLength={80} onChange={(v) => onAnswer!("middle_name", v)} testId="usi-fix-middle-name" />
-                      <WizardTextField id="usi-fix-last_name" name="usi_fix_last_name" label="Surname" value={answers.last_name ?? ""} maxLength={40} onChange={(v) => fix("last_name", v)} testId="usi-fix-last-name" />
-                    </div>
+                    <>
+                      {/* USI-REGISTRY-NAME (owner 2026-12-08): the Registry's name from Find, else the name as on the USI account. */}
+                      {state?.registryName && !sameUsiName(state.registryName, mismatch.sent) ? <UsiRegistryName state={state} onUse={() => void takeRegistryName()} busy={busy === "save" || busy === "verify"} disabled={!!busy} />
+                        : state?.registryMessage && !state.registryName ? <UsiRegistryName state={state} /> : null}
+                      <UsiNameFields draft={draft} onChange={(d) => { setNameDraft(d); setNameProblem(""); setEdited(true); }} isStudent={isStudent} disabled={!!busy} problem={nameProblem} />
+                    </>
                   ) : null}
                   {fixDob ? (
                     <div className="max-w-xs">
@@ -353,6 +399,12 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
               ) : null}
             </UsiCheckRows>
           </div>
+        ) : null}
+        {state?.usiName && current ? (
+          <p className="text-xs text-foreground-600" data-testid="usi-name-used">
+            Checked with the name as on the USI account: <strong className="font-semibold">{usiNameText(state.usiName)}</strong>{state.usiName.source === "registry" ? " (from the USI Registry)" : ""}.
+            {canSearch ? <> <button type="button" className={LINK} disabled={!!busy} onClick={() => void clearUsiName()} data-testid="usi-name-clear">Use the application's name instead</button></> : null}
+          </p>
         ) : null}
         {verifyNote && current === verifiedFor.current ? (
           <div role="status" className={`rounded-md border p-2.5 text-sm ${TONE[verifyNote.tone]}`} data-testid="usi-verify-note">

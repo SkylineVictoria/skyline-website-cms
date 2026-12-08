@@ -20,7 +20,15 @@ export interface UsiState {
   consentWithdrawnAt?: string | null; consentWithdrawnByName?: string | null;
   lastError: string | null; lastErrorAt: string | null;
   reverifyPending: boolean; reverifyStopped: boolean; reverifyLastError: string | null;
+  /** USI-REGISTRY-NAME: the name as on the student's USI account (Verify and Find use it instead of the application's name). */
+  usiName?: UsiName | null;
+  /** USI-REGISTRY-NAME: the name the USI Registry gave with the USI found (Find, Exact), when its message parsed cleanly. */
+  registryName?: UsiRegistryName | null;
+  /** The Registry's message as received (shown when its name could not be read). */
+  registryMessage?: string | null; registryAt?: string | null;
 }
+export interface UsiRegistryName { firstName?: string; familyName?: string; singleName?: string }
+export interface UsiName extends UsiRegistryName { source: "typed" | "registry"; byName?: string; at?: string }
 export type Match = "Match" | "NoMatch" | null;
 /** What VerifyUSI was sent: first + family name, or a single name, and the date of birth (YYYY-MM-DD). The Registry returns only
  *  Match / NoMatch per field, never its own values. */
@@ -31,6 +39,8 @@ export interface UsiLocateReply {
   outcome: string; usi: string | null; message: string | null; errors: { code: string; message: string }[]; verified: UsiVerifyReply | null; environment: string;
   /** USI-WIZARD-LOCATE: the found USI waits for usi_locate_confirm; masked: shown to an agent as the last four characters. */
   pending?: boolean; masked?: boolean;
+  /** USI-REGISTRY-NAME: the name in the Registry's message for the USI found (null: not readable, `message` holds it). */
+  registryName?: UsiRegistryName | null;
   /** Which optional details the search had (no values). */
   searched?: { middleName: boolean; townOfBirth: boolean; email: boolean; mobile: boolean };
 }
@@ -62,6 +72,13 @@ export async function usiState(applicationId: string): Promise<UsiState> {
 export async function usiConsent(applicationId: string, given: boolean, requestCreate = false, byDefault = false): Promise<UsiState> {
   const { data, error } = await supabase.rpc("usi_consent_set", { p_application: applicationId, p_given: given, p_request_create: requestCreate, ...(byDefault ? { p_default: true } : {}) });
   if (error) throw new Error(error.message || "The permission could not be saved.");
+  return data as UsiState;
+}
+/** USI-REGISTRY-NAME: save the name as on the USI account (first + family, or single; all empty clears it). "registry" = the Registry's
+ *  name for the USI found, unchanged. The application's own (passport) name is never changed. */
+export async function usiNameSet(applicationId: string, name: UsiRegistryName, source: "typed" | "registry" = "typed"): Promise<UsiState> {
+  const { data, error } = await supabase.rpc("usi_name_set", { p_application: applicationId, p_first: name.firstName ?? null, p_family: name.familyName ?? null, p_single: name.singleName ?? null, p_source: source });
+  if (error) throw new Error(error.message || "The name could not be saved.");
   return data as UsiState;
 }
 export const usiVerify = (applicationId: string, usi: string) => call<UsiVerifyReply>({ action: "verify", applicationId, usi });

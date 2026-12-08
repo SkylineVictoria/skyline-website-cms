@@ -73,7 +73,8 @@ function Section({ useFor, title, rows, locations, canEdit, busy, onSet, note }:
   </section>;
 }
 
-export default function CourseLocationsTab({ courseId, canEdit, onChanged }: { courseId: string; canEdit: boolean; onChanged?: () => void }) {
+// rule-policy: technical extras-tidy 2026-12-08 owner (EXTRAS-TIDY): the setup step hides the intro line; no configurable value.
+export default function CourseLocationsTab({ courseId, canEdit, onChanged, compact = false }: { courseId: string; canEdit: boolean; onChanged?: () => void; /** EXTRAS-TIDY: no intro line (the setup step has its own hint). */ compact?: boolean }) {
   const [data, setData] = useState<CourseLocations | null>(null);
   const [locations, setLocations] = useState<LocationRooms[]>([]);
   const [busy, setBusy] = useState("");
@@ -98,7 +99,7 @@ export default function CourseLocationsTab({ courseId, canEdit, onChanged }: { c
   const toReview = [...data.theory, ...data.practical].filter((r) => r.status === "suggested").length;
   const active = locations.filter((l) => l.id);
   return <div className="space-y-4" data-testid="course-locations">
-    <p className="text-sm text-foreground-600">Where this course's classes are held. Suggested ones come from aXcelerate and Skyline class history; confirm the right ones and star the main one.{toReview ? <b className="text-amber-900"> {toReview} to review.</b> : null}</p>
+    {compact ? (toReview ? <p className="text-xs font-semibold text-amber-900">{toReview} to review.</p> : null) : <p className="text-sm text-foreground-600">Where this course's classes are held. Suggested ones come from aXcelerate and Skyline class history; confirm the right ones and star the main one.{toReview ? <b className="text-amber-900"> {toReview} to review.</b> : null}</p>}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     <MasterResourcesPanel courseId={courseId} kind="room" canEdit={canEdit} onChanged={() => { load(); onChanged?.(); }} />
     {warning ? <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{warning}</p> : null}

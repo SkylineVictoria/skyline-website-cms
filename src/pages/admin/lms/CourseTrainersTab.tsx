@@ -12,7 +12,8 @@ import { SourceBadge, SuggestedTag } from "@/pages/admin/lib/courseTrainersUi";
 
 const btn = "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50";
 
-export default function CourseTrainersTab({ courseId, canEdit, onChanged }: { courseId: string; canEdit: boolean; onChanged?: () => void }) {
+// rule-policy: technical extras-tidy 2026-12-08 owner (EXTRAS-TIDY): the setup step hides the intro line; no configurable value.
+export default function CourseTrainersTab({ courseId, canEdit, onChanged, compact = false }: { courseId: string; canEdit: boolean; onChanged?: () => void; /** EXTRAS-TIDY: no intro line (the setup step has its own hint). */ compact?: boolean }) {
   const [rows, setRows] = useState<CourseTrainer[] | null>(null);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const [adding, setAdding] = useState("");
@@ -70,7 +71,7 @@ export default function CourseTrainersTab({ courseId, canEdit, onChanged }: { co
   </li>;
 
   return <div className="space-y-3" data-testid="course-trainers">
-    <p className="text-sm text-foreground-600">Trainers who teach this course (the whole course). Suggested ones come from aXcelerate and Skyline class history; confirm the right ones.{toReview ? <b className="text-amber-900"> {toReview} to review.</b> : null}</p>
+    {compact ? (toReview ? <p className="text-xs font-semibold text-amber-900">{toReview} to review.</p> : null) : <p className="text-sm text-foreground-600">Trainers who teach this course (the whole course). Suggested ones come from aXcelerate and Skyline class history; confirm the right ones.{toReview ? <b className="text-amber-900"> {toReview} to review.</b> : null}</p>}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     <MasterResourcesPanel courseId={courseId} kind="trainer" canEdit={canEdit} onChanged={() => { load(); onChanged?.(); }} />
     {canEdit ? <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

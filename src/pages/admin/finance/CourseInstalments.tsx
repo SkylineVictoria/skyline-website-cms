@@ -70,7 +70,7 @@ function layOut(steps: PlanStep[], totalCents: number, start: string) {
 // COURSE-PAYMENT-OPTIONS (owner 2026-12-08: "attach fees with course after fees so admin can create payment option for student"): with
 // fixedCourseId the panel is the course's own (Course setup after Fees, and the course page under its fees): no course picker.
 // rule-policy: technical course-payment-options 2026-12-08 owner (COURSE-PAYMENT-OPTIONS): the panel fixed to one course; no configurable value.
-export default function CourseInstalments({ onOpen, fixedCourseId }: { onOpen?: (planId: string) => void; fixedCourseId?: string }) {
+export default function CourseInstalments({ onOpen, fixedCourseId, compact = false }: { onOpen?: (planId: string) => void; fixedCourseId?: string; /** EXTRAS-TIDY: setup view (no students list while there are none). */ compact?: boolean }) {
   const [courses, setCourses] = useState<{ id: string; code: string | null; name: string | null }[]>([]);
   const [pickedCourseId, setCourseId] = useState("");
   const courseId = fixedCourseId ?? pickedCourseId;
@@ -110,7 +110,7 @@ export default function CourseInstalments({ onOpen, fixedCourseId }: { onOpen?: 
       </section>
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-foreground-900">How SLIT collects the money for {course?.code ?? "this course"}</h3>
+          <h3 className="text-sm font-semibold text-foreground-900">{compact ? "Payment plans for the tuition fee" : `How SLIT collects the money for ${course?.code ?? "this course"}`}</h3>
           <Button icon="ri-add-line" onClick={() => setEdit("new")} data-testid="course-instalments-new">New instalment plan</Button></div>
         {/* // rule-policy: technical fees-deposit-plan 2026-12-08 owner (FEES-DEPOSIT-PLAN): a plan collects the tuition fee; example wording only, no configurable value. */}
         {!own.length ? <p className="rounded border border-dashed border-background-300 p-4 text-sm text-foreground-600">No instalment plan for this course yet. Add one for the tuition fee: e.g. 50% on the first day and the rest after 3 months, or equal monthly instalments.</p> : null}
@@ -121,7 +121,7 @@ export default function CourseInstalments({ onOpen, fixedCourseId }: { onOpen?: 
           <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-sm text-foreground-700">{(p.steps ?? []).map((s, i) => <li key={i}><b>{s.label}</b>: {amountText(s)}, {whenText(s)}</li>)}</ol>
         </div>)}
       </section>
-      <section className="space-y-2">
+      {compact && !data.students.length ? null : <section className="space-y-2">
         <h3 className="text-sm font-semibold text-foreground-900">Current students</h3>
         <div className="overflow-x-auto rounded-lg border border-background-200 bg-background-50"><table className="w-full text-sm">
           <thead className="bg-background-100 text-left text-xs text-foreground-600"><tr><th className="px-3 py-2">Student</th><th className="px-3 py-2">Start</th>
@@ -139,7 +139,7 @@ export default function CourseInstalments({ onOpen, fixedCourseId }: { onOpen?: 
                 onClick={() => setAssignFor(s)} data-testid="course-instalments-assign">Set up plan</Button> : null}</td>
             </tr>)}
           </tbody></table></div>
-      </section>
+      </section>}
     </> : null}
     {edit && courseId ? <StepsEditor courseId={courseId} value={edit} fees={data?.fees ?? null} onClose={() => setEdit(null)}
       onSaved={() => { setEdit(null); push("Instalment plan saved.", "success"); load(); }} /> : null}

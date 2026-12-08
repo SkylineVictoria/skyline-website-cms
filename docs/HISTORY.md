@@ -6,6 +6,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### AGENT-OWN-BUSINESS-ONLY + BIRTH-COUNTRY-ASK / -FROM-PLACE + ACADEMIC-REQUIRED + BULK-UPLOAD-CLEAN (owner 2026-12-08): frontend
+- Add student / student picker: only the chosen business's agents (other businesses no longer offered).
+- Full application form: an empty Country of birth explains itself with a one-click "Born in {citizenship}?"; it is filled from the passport place of birth when that names one country (fixed list of states / provinces / cities in birthCountry.ts; citizenship breaks a tie; unsure = not filled). Tests in test-staff-registration (169/169).
+- Wizard: Academic results follows admissions.application_required_documents again (the 2026-11-23 testing exception removed; hosted rule v4 = Passport, English test, Academic results).
+- Documents step (bulk upload): after the first upload only "Still to upload" cards, one Optional line, uploaded documents as chips, a small Upload more files.
+- Checks: type-check, lint, build, business rules, AVETMISS gate PASS; e2e NOT RUN; no DB change.
+
 ### EMAIL-IN-USE-WHERE (owner 2026-12-08: "zackjmu7@gmail.com says the email is already used, but it isn't on the Students or Applications pages"): migration 20261208130000 (395b1106), frontend 4db4a613
 - Where the email was: auth.users 2ab0a50a (created 2026-10-28) is the CMS user "Gourav Gupta" (cms_users aeac4849, Editor, Active): that is what refuses it (one email, one role). Also an orphan portal profile 2fd3ade7 (accept_invitation 2026-11-16 as student 4ca69534, a student deleted later; the purge cascaded the agency_memberships row but kept portal_profiles and the sign-in). Signing requests / payments / audit / one conversation also carry the address. Not in enrollment_students, hr.staff_profiles, agents, invitations or guardian data.
 - Fix (applied to hosted with its history row after a fresh-lab replay + suites and a rolled-back hosted probe): AFTER DELETE trigger zz_student_login_follows_delete on agency_memberships -> skyline_private.portal_login_remove (profile when no other link, audited portal_login_removed) -> skyline_private.auth_login_remove (sign-in when no CMS user / HR staff / other profile / platform admin / tenant member; FK violation keeps it). admin_student_delete_plan lists the sign-in. email_used_where returns ref; find_student_by_email gives detail + where to Admin / RTO Manager only (was: all CMS staff).

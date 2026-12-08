@@ -1,6 +1,6 @@
 // INDUCTION-ONLINE (owner 2026-12-08): the induction form's types and its signed PDF (4 pages: instruction, checklist, enrolment form,
 // CCTV acknowledgement and media consent), built from the values public.induction_form returns. No Supabase client here (tests load it).
-import type { LetterValue } from "../../supabase/functions/_shared/letter-variables";
+import type { LetterValue, LetterVariable } from "../../supabase/functions/_shared/letter-variables";
 
 export interface InductionTopic { key: string; label: string; details?: string[]; link?: string | null }
 export interface InductionStep { title: string; text?: string; link?: string | null }
@@ -136,7 +136,7 @@ export function inductionPages(input: InductionPdfInput): string[] {
 /** The signed form as one PDF: each page through the letter engine (letterhead header, optional footer), merged, footer label and page numbers stamped. */
 export async function buildInductionPdf(input: InductionPdfInput): Promise<Uint8Array> {
   const [{ buildLetterPdf, loadLetterRegistry }, { PDFDocument, StandardFonts, rgb }] = await Promise.all([import("@/lib/offerLetters"), import("pdf-lib")]);
-  const registry = await loadLetterRegistry();
+  const registry = inductionRegistry(await loadLetterRegistry(), input.form.letterValues);
   const t = input.form.template;
   const parts: Uint8Array[] = [];
   for (const body of inductionPages(input)) {
@@ -165,6 +165,17 @@ export async function buildInductionPdf(input: InductionPdfInput): Promise<Uint8
   });
   return out.save({ useObjectStreams: true });
 }
+
+/** The letter variables the form prints: the registry (staff only: a student reads an empty one), plus the institute values the form
+ *  carries and the page numbers, so the student's own copy prints the letterhead the same as staff's. */
+export const inductionRegistry = (registry: readonly LetterVariable[], values: Record<string, LetterValue>): LetterVariable[] => {
+  const known = new Set(registry.map((v) => v.key));
+  const extra = [...Object.keys(values), "page.number", "page.total"].filter((key) => !known.has(key)).map((key): LetterVariable => ({
+    key, group: key.startsWith("page.") ? "Page" : "Institute", label: key, description: "", sourceKind: "institute", source: "",
+    // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the letter variable formats; no configurable value.
+    format: key === "institute.logo" ? "image" : "text", inputType: "text", required: false, editableSource: false, aliases: [], sample: "" }));
+  return [...registry, ...extra];
+};
 
 /** Initials as the database makes them (first letter of each name), for the template preview. */
 export const initialsOf = (name: string) => (name.replace(/[^\p{L}\s]/gu, "").trim().split(/\s+/).filter(Boolean).map((w) => w[0]).join("").toUpperCase().slice(0, 6) || "X");

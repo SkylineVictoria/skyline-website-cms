@@ -2,7 +2,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(1070);
+select plan(1071);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -1194,7 +1194,7 @@ set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b1';
 select is(public.find_student_by_email('stu.x@example.test')->>'status', 'student', 'applications: an agency admin is offered their business''s student for reuse');
 select is(public.find_student_by_email(' STU.X@Example.test ')->>'id', 'ee000000-0000-0000-0000-0000000000e1', '...found by a case / spaces variant');
 select is(public.find_student_by_email('stu.y@example.test'), '{"status": "taken"}'::jsonb, 'applications: another business''s student is only "taken" (no id, name or business)');
-select is(public.find_student_by_email('hr.one@example.test'), jsonb_build_object('status', 'in_use', 'message', 'This email is already in use. Please use a different email address.', 'detail', null), 'applications: a staff member''s email is refused up front with the save''s words, no place for a portal user (STUDENT-EMAIL-STEP-ONE-ROLE)');
+select is(public.find_student_by_email('hr.one@example.test'), jsonb_build_object('status', 'in_use', 'message', 'This email is already in use. Please use a different email address.', 'detail', null, 'where', null), 'applications: a staff member''s email is refused up front with the save''s words, no place for a portal user (STUDENT-EMAIL-STEP-ONE-ROLE; no where since EMAIL-IN-USE-WHERE)');
 select is(public.find_student_by_email('idx.admin.x@example.test')->>'status', 'in_use', 'applications: an agent''s login email is refused up front, as the save refuses it (STUDENT-EMAIL-STEP-ONE-ROLE)');
 select is(public.find_student_by_email('brand.new@example.test')->>'status', 'free', 'applications: a brand-new email is free');
 set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b2';
@@ -1202,7 +1202,8 @@ select is(public.find_student_by_email('stu.x@example.test')->>'status', 'studen
 select is(public.find_student_by_email('stu.unassigned@example.test'), '{"status": "taken"}'::jsonb, 'applications: an agent is not offered another agent''s (or an unassigned) student in the business');
 set local request.jwt.claim.sub = 'ee000000-0000-0000-0000-0000000000b3';
 select is(public.find_student_by_email('stu.y@example.test')->>'status', 'student', 'applications: a SLIT admin is offered any student for reuse');
-select is(public.find_student_by_email('hr.one@example.test')->>'detail' like 'hr.one@example.test is already used by a % One email can be used for one role only.', true, 'applications: CMS staff also get the save''s detail (where the email is used)');
+select is(public.find_student_by_email('hr.one@example.test')->>'detail' like 'Used by a staff member (HRMS › Employees)% One email can be used for one role only.', true, 'applications: an Admin gets the detail (where the email is used; EMAIL-IN-USE-WHERE: Admin or RTO Manager only)');
+select is(public.find_student_by_email('hr.one@example.test')->'where'->>'table', 'staff_profiles', 'applications: ...and the record that holds it, for the drawer link (EMAIL-IN-USE-WHERE)');
 set local role anon;
 select is(pg_temp.email_err($$select public.find_student_by_email('stu.x@example.test')$$), '42501:', 'applications: signed-out callers cannot look up students');
 set local role authenticated;

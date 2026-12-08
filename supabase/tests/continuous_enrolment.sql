@@ -2004,6 +2004,70 @@ begin
   perform pg_temp.chk('delete-coe', 'scenario ran', false, sqlerrm);
  end;
 end $delcoe$;
+-- EMAIL-IN-USE-WHERE (owner 2026-12-08): a student's portal sign-in goes with the student when it has no other role; a sign-in that is also
+-- a CMS user keeps its account; removing only the portal link (student kept) keeps the sign-in.
+do $dellogin$
+declare v_ag uuid; s1 uuid; s2 uuid; s3 uuid; p1 uuid; p2 uuid; p3 uuid; r jsonb; v_plan jsonb;
+ u1 uuid := 'ce000000-0000-0000-0000-00000000dd01'; u2 uuid := 'ce000000-0000-0000-0000-00000000dd02'; u3 uuid := 'ce000000-0000-0000-0000-00000000dd03';
+begin
+ begin
+  insert into public.agencies(code) values ('ZZCELOGIN') returning id into v_ag;
+  insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+   (u1, 'zz.ce.login1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+   (u2, 'zz.ce.login2@example.test', now(), '{}', 'authenticated', 'authenticated'),
+   (u3, 'zz.ce.login3@example.test', now(), '{}', 'authenticated', 'authenticated');
+  insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password)
+   values ('zz-ce-login2', 'ZZ CE Login Two', 'zz.ce.login2.cms@example.test', 'Editor', 'Active', u2, false);
+  s1 := pg_temp.mk_student(v_ag, 'ZZ CE Login One'); s2 := pg_temp.mk_student(v_ag, 'ZZ CE Login Two'); s3 := pg_temp.mk_student(v_ag, 'ZZ CE Login Three');
+  insert into public.portal_profiles(auth_user_id, email) values (u1, 'zz.ce.login1@example.test') returning id into p1;
+  insert into public.portal_profiles(auth_user_id, email) values (u2, 'zz.ce.login2@example.test') returning id into p2;
+  insert into public.portal_profiles(auth_user_id, email) values (u3, 'zz.ce.login3@example.test') returning id into p3;
+  insert into public.agency_memberships(user_id, agency_id, role, student_id) values (p1, v_ag, 'student', s1), (p2, v_ag, 'student', s2), (p3, v_ag, 'student', s3);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  v_plan := public.admin_student_delete_preview(s1)->'links';
+  perform pg_temp.chk('delete-login', 'the Delete confirmation lists the student''s portal sign-in',
+   exists (select 1 from jsonb_array_elements(v_plan) x where x->>'table' = 'portal_profiles' and (x->>'count')::int = 1), v_plan::text);
+  r := public.admin_student_delete_all(s1, 'DELETE');
+  perform pg_temp.chk('delete-login', 'Delete student with everything removes the portal profile and the sign-in account (no other role)',
+   not exists (select 1 from public.portal_profiles where id = p1) and not exists (select 1 from auth.users where id = u1), r::text);
+  perform pg_temp.chk('delete-login', 'the removal is audited',
+   exists (select 1 from public.portal_audit_log where action = 'portal_login_removed' and target_id = p1::text and (detail->>'signInRemoved')::boolean));
+  r := public.admin_student_delete_all(s2, 'DELETE');
+  perform pg_temp.chk('delete-login', 'a sign-in that is also a CMS user keeps its account (the portal profile goes)',
+   not exists (select 1 from public.portal_profiles where id = p2) and exists (select 1 from auth.users where id = u2), r::text);
+  delete from public.agency_memberships where user_id = p3;
+  perform pg_temp.chk('delete-login', 'removing only the portal link (student kept) keeps the sign-in',
+   exists (select 1 from public.portal_profiles where id = p3) and exists (select 1 from auth.users where id = u3));
+  perform pg_temp.chk('delete-login', 'nobody calls the removal functions through the API',
+   not has_function_privilege('authenticated', 'skyline_private.portal_login_remove(uuid)', 'execute')
+   and not has_function_privilege('authenticated', 'skyline_private.auth_login_remove(uuid)', 'execute'));
+  perform set_config('request.jwt.claims', '', true);
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('delete-login', 'scenario ran', false, sqlerrm);
+ end;
+end $dellogin$;
+-- EMAIL-IN-USE-WHERE: only an Admin or RTO Manager is told which record holds an email.
+do $emailwhere$
+declare r jsonb;
+begin
+ begin
+  insert into public.cms_users(id, name, email, role, status, must_change_password)
+   values ('zz-ce-where', 'ZZ CE Where', 'zz.ce.where@example.test', 'Editor', 'Active', false);
+  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+  r := public.find_student_by_email('zz.ce.where@example.test');
+  perform pg_temp.chk('email-where', 'an Admin is told the CMS user that holds the email, with its id for the drawer link',
+   r->>'status' = 'in_use' and r->>'detail' like 'Used by a CMS user (Administration › Users): ZZ CE Where.%'
+   and r->'where'->>'table' = 'cms_users' and r->'where'->>'ref' = 'zz-ce-where', r::text);
+  perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+  r := public.find_student_by_email('zz.ce.where@example.test');
+  perform pg_temp.chk('email-where', 'anyone else gets only "already in use"', r->>'status' = 'in_use' and r->'detail' = 'null'::jsonb and r->'where' = 'null'::jsonb, r::text);
+  perform set_config('request.jwt.claims', '', true);
+ exception when others then
+  perform set_config('request.jwt.claims', '', true);
+  perform pg_temp.chk('email-where', 'scenario ran', false, sqlerrm);
+ end;
+end $emailwhere$;
 -- AXCELERATE-COURSE-SIDES (20261205210000), AXCELERATE-SIDE-FROM-STUDENT (20261206030000): a course offers only the sides its Skyline
 -- students are on (each student's side from their visa; the class name is never read); a side with no student loses its empty batches and
 -- intakes and is not offered; nothing is removed while the course has no student.

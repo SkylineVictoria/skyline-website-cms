@@ -31,7 +31,19 @@ export function courseTrainersCached(course: string | null | undefined): Promise
   if (!rankCache.has(course)) rankCache.set(course, courseTrainersList(course).catch(() => []));
   return rankCache.get(course)!;
 }
-export const forgetCourseTrainers = (course?: string) => { if (course) rankCache.delete(course); else rankCache.clear(); };
+const trainerListeners = new Set<() => void>();
+/** Drops the cached list (after a change) and lets open trainer pickers read it again. */
+export const forgetCourseTrainers = (course?: string) => { if (course) rankCache.delete(course); else rankCache.clear(); trainerListeners.forEach((f) => f()); };
+/** COURSE-LINK-ON-PICK (owner 2026-12-08: "When we select trainor we must pick course for him"): a trainer picked for a class who is not
+ *  one of the course's trainers is added to the course (confirmed, course_trainers_set), so the course and trainer are always linked. */
+// rule-policy: technical course-link-on-pick 2026-12-08 owner (COURSE-LINK-ON-PICK): links the picked trainer to the course; no configurable value.
+export async function addTrainerToCourse(ref: CourseRef | undefined, staffId: string, list: CourseTrainer[]): Promise<void> {
+  if (!staffId || list.some((t) => t.staffId === staffId && t.status === "confirmed")) return;
+  const course = await resolveCourse(ref);
+  if (!course) return;
+  // rule-policy: technical course-link-on-pick 2026-12-08 owner (COURSE-LINK-ON-PICK): the link is saved as confirmed; no configurable value.
+  try { await courseTrainersSet(course, staffId, "confirmed"); forgetCourseTrainers(course); } catch { /* not allowed or offline: the nightly history refresh still suggests the pair */ }
+}
 
 /** Picker order (owner, 2026-12-08): this course's trainers first (main, confirmed, suggested), then everyone else; nobody is hidden. */
 export function orderByCourse<T extends { id: string }>(list: T[], trainers: CourseTrainer[]): { mine: (T & { ct: CourseTrainer })[]; others: T[] } {
@@ -58,7 +70,9 @@ export async function resolveCourse(ref: CourseRef | undefined): Promise<string 
 /** The trainers of the course a picker is for ([] when unknown). */
 export function useCourseTrainers(ref: CourseRef | undefined): CourseTrainer[] {
   const [list, setList] = useState<CourseTrainer[]>([]);
-  const key = `${ref?.courseId ?? ""}|${ref?.batchId ?? ""}|${ref?.unitBatchId ?? ""}|${ref?.courseUnitId ?? ""}`;
+  const [version, setVersion] = useState(0);
+  useEffect(() => { const f = () => setVersion((v) => v + 1); trainerListeners.add(f); return () => { trainerListeners.delete(f); }; }, []);
+  const key = `${ref?.courseId ?? ""}|${ref?.batchId ?? ""}|${ref?.unitBatchId ?? ""}|${ref?.courseUnitId ?? ""}|${version}`;
   useEffect(() => {
     let live = true;
     void resolveCourse(ref).then((c) => courseTrainersCached(c)).then((l) => { if (live) setList(l); });

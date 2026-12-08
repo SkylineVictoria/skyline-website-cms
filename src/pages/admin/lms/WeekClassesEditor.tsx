@@ -9,7 +9,7 @@
 // One date's sessions (hideDay) stay a list.
 // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): a tentative class is free; marked "pencilled in", never blocking. No configurable value.
 import { TENTATIVE_TIP } from "@/pages/admin/lib/tentative";
-import { splitTrainers, useCourseTrainers, useTrainerHours, type CourseRef } from "@/pages/admin/lib/courseTrainers";
+import { addTrainerToCourse, splitTrainers, useCourseTrainers, useTrainerHours, type CourseRef } from "@/pages/admin/lib/courseTrainers";
 import { TrainerOptions } from "@/pages/admin/lib/courseTrainersUi";
 import { orderRooms, useCourseLocations, kindOfClass } from "@/pages/admin/lib/courseLocations";
 import { RoomOptions } from "@/pages/admin/lib/courseLocationsUi";
@@ -166,7 +166,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
               <option value="">—</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select></td>
             <td className="px-2 py-1"><select aria-label="Room" disabled={disabled || !w.end} className={cell} value={w.roomId} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{!w.end ? "—" : freeRooms.length ? "Pick a room" : "No room free then"}</option>
               <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select></td>
-            <td className="px-2 py-1"><select aria-label="Trainer" disabled={disabled || !w.roomId} className={cell} value={w.trainerId} onChange={(ev) => setRow(i, { trainerId: ev.target.value })}><option value="">{!w.roomId ? "—" : freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
+            <td className="px-2 py-1"><select aria-label="Trainer" disabled={disabled || !w.roomId} className={cell} value={w.trainerId} onChange={(ev) => { setRow(i, { trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{!w.roomId ? "—" : freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
               <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} extra={(t) => timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}</td>
           </>;
         })()}
@@ -289,7 +289,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
           {field("Room", <><select aria-label="Room" className={input} value={w.roomId} onChange={(ev) => patch({ roomId: ev.target.value })}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
             {w.roomId && roomWhyNow ? <option value={w.roomId} disabled>{roomName(w, i) ?? "Room"} · {roomWhyNow}</option> : null}
             <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{pickHint("room", freeRooms.length, w.roomId, roomWhyNow)}</>)}
-          {field("Trainer", <><select aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => patch({ trainerId: ev.target.value })}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
+          {field("Trainer", <><select aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => { patch({ trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
             {w.trainerId && trainerWhyNow && !freeStaff.some((t) => t.id === w.trainerId) ? <option value={w.trainerId} disabled>{trainerName(w, i) ?? "Trainer"} · {trainerWhyNow}</option> : null}
             <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={classLen} course={courseTrainers} onlyFree extra={trExtra} /></select>{trWarn(w, freeStaff, classLen)}{trHint}</>)}
         </div>

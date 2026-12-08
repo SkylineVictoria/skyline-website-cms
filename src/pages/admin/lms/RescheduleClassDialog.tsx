@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { toMin, useWeekAvailability, WEEK_DAYS } from "@/pages/admin/lib/weekClasses";
-import { courseTrainerCandidates, resolveCourse, splitTrainers, useCourseTrainers, useTrainerHours } from "@/pages/admin/lib/courseTrainers";
+import { addTrainerToCourse, courseTrainerCandidates, resolveCourse, splitTrainers, useCourseTrainers, useTrainerHours } from "@/pages/admin/lib/courseTrainers";
 import { TrainerOptions } from "@/pages/admin/lib/courseTrainersUi";
 import { courseRoomCandidates, kindOfClass, useCourseLocations } from "@/pages/admin/lib/courseLocations";
 import { RoomOptions } from "@/pages/admin/lib/courseLocationsUi";
@@ -265,7 +265,7 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
           <label className="text-xs font-semibold text-foreground-700">Room<select className={field} value={roomId} onChange={(e) => pickRoom(e.target.value)}>
             <option value="">{roomList.length ? "Pick a free room" : "No room free then"}</option>
             <RoomOptions list={roomsShown} course={courseLocs} useFor={kindOfClass(classType)} extra={(r) => ({ suffix: sharedLabel("room", r.id) })} /></select></label>
-          <label className="text-xs font-semibold text-foreground-700">Trainer<select className={field} value={trainerId} disabled={!roomId} onChange={(e) => { setTrainerId(e.target.value); setError(""); }}>
+          <label className="text-xs font-semibold text-foreground-700">Trainer<select className={field} value={trainerId} disabled={!roomId} onChange={(e) => { setTrainerId(e.target.value); setError(""); void addTrainerToCourse(classBatch ? { batchId: classBatch } : undefined, e.target.value, courseTrainers); }}>
             <option value="">{!roomId ? "Pick the room first" : trainerList.length ? "Pick a free trainer" : "No trainer free then"}</option>
             <TrainerOptions list={trainersShown} all={av.staff} hours={trainerHours} classHours={minutes / 60} freeIds={cand?.trainers} course={courseTrainers} extra={(x) => ({ suffix: sharedLabel("trainer", x.id) })} /></select>
             {trainerBusy ? <span className="mt-1 block text-[11px] font-normal text-amber-800" role="status"><i className="ri-alert-line mr-0.5" aria-hidden="true" />{trainerBusy.why === "over hours" ? "Over their weekly teaching hours that week." : "Busy then. You can still pick them; the save checks it."}</span> : null}</label>

@@ -36,7 +36,7 @@ export function TrainerOptions<T extends { id: string; name: string }>({ list, c
     {free.length ? <optgroup label="Free – this course">{free.map((t) => opt(t, trainerTag(t.ct) + h(t.id)))}</optgroup> : null}
     {/* // rule-policy: technical only-available 2026-12-08 owner (ONLY-AVAILABLE): busy trainers cannot be picked where asked; no configurable value. */}
     {busy.length ? <optgroup label="Busy or over hours">{busy.map((t) => opt(t, `${trainerTag(t.ct)} · ⚠ ${t.why}${h(t.id)}`, "text-foreground-400", onlyFree))}</optgroup> : null}
-    {others.length ? <optgroup label="Other trainers">{others.map((t) => opt(t))}</optgroup> : null}
+    {others.length ? <optgroup label="Other trainers · picking one adds this course to them">{others.map((t) => opt(t))}</optgroup> : null}
   </>;
 }
 /** Searchable checklist of courses; `suggested` ids show a Suggested tag. */

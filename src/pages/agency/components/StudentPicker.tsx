@@ -6,7 +6,8 @@ import AddStudentRecordDialog, { type AddStudentRecordValue } from "@/pages/admi
 import { activateAgent, listBusinesses, setBusinessStatus, type BusinessStatus } from "@/pages/admin/lib/businessData";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { textableMobile } from "@/lib/textableMobile";
-import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
+import { isEmailTakenError, normalizeEmail, type EmailWhere } from "@/lib/identity/email";
+import EmailWhereLink from "@/components/identity/EmailWhereLink";
 import { prefillFromSearch } from "@/pages/agency/lib/studentPicker";
 import { validateEmail } from "@/pages/agency/lib/userValidation";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
@@ -170,7 +171,8 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
   const [problem, setProblem] = useState("");
   const [field, setField] = useState<Record<string, string>>({});
   /** Email already used by a student: the one the caller may pick instead (null = a student they cannot see). */
-  const [inUse, setInUse] = useState<{ student: StudentPick | null } | null>(null);
+  // EMAIL-IN-USE-WHERE: another role's email shows the server's sentence; only an Admin or RTO Manager gets the detail and the record link
+  const [inUse, setInUse] = useState<{ student: StudentPick | null; other?: { message: string; detail: string | null; where: EmailWhere | null } } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -228,6 +230,12 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
     setBusy(true);
     try {
       const lookup = await findStudentByEmail(address);
+      // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): one email one role; a student's sign-in goes with them; where an email is used, for Admin / RTO Manager only; no configurable value.
+      if (lookup.status === "in_use") {
+        setInUse({ student: null, other: { message: lookup.message, detail: lookup.detail, where: lookup.where } });
+        setField((f) => ({ ...f, email: "Email already in use." }));
+        return;
+      }
       if (lookup.status !== "free") { await showInUse(address); return; }
       if (business && business.status !== "Active") await setBusinessStatus(business.id, "Active");
       if (business && agent!.status === "Inactive") await activateAgent({ agentId: agent!.id, businessId: business.id, name: agent!.name, email: agent!.email, role: agent!.role });
@@ -299,6 +307,12 @@ function NewStudentSheet({ open, typed, role, agency, profileId, onClose, onSave
                       <button type="button" onClick={() => onSaved(inUse.student!)} data-testid="new-student-use-existing"
                         className="mt-1 font-semibold text-primary-700 underline">Select {inUse.student.name || "this student"} instead</button>
                     ) : <p className="mt-1">They are looked after by {inUse.student.agentName || "another agent"}: ask your business admin agent.</p>}
+                  </>
+                ) : inUse.other ? (
+                  <>
+                    <p>{inUse.other.message}</p>
+                    {inUse.other.detail ? <p className="mt-1" data-testid="new-student-in-use-detail">{inUse.other.detail}</p> : null}
+                    {inUse.other.where ? <div className="mt-1"><EmailWhereLink where={inUse.other.where} /></div> : null}
                   </>
                 ) : <p>Another student already uses this email. Ask SLIT Administration if this is the same student.</p>}
               </div>

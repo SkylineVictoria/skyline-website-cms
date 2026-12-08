@@ -121,7 +121,24 @@ export function takenDetailsFor(context: EmailFieldContext, details: string | nu
   return context === "admin" && details ? details : null;
 }
 
-export type EmailAvailability ={ available: true; message: null } | { available: false; message: string; details?: string | null };
+/** EMAIL-IN-USE-WHERE (owner 2026-12-08): the record that holds an email, told only to an Admin or RTO Manager (find_student_by_email). */
+export type EmailWhere = { kind: string; table: string; ref: string; name: string; place: string };
+
+/** The address of the record that holds the email (it opens in the record drawer); null when there is no record screen for it. */
+export function emailWhereAddress(where: EmailWhere | null | undefined): string | null {
+  if (!where?.ref) return null;
+  const id = encodeURIComponent(where.ref);
+  // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): which record screen shows each kind of record; no configurable value.
+  switch (where.table) {
+    case "enrollment_students": return `/admin/students/${id}`;
+    case "agents": return `/admin/agents/${id}`;
+    case "staff_profiles": return `/admin/staff/employees/${id}`;
+    case "cms_users": return `/admin/users?user=${id}`;
+    default: return null;
+  }
+}
+
+export type EmailAvailability ={ available: true; message: null } | { available: false; message: string; details?: string | null; where?: EmailWhere | null };
 
 /** Live check for signed-in forms. `ref` is the record being edited, so a person's own email is not flagged. */
 export async function checkEmailAvailable(email: string, kind: IdentityKind, ref?: string | null): Promise<EmailAvailability> {

@@ -3,7 +3,7 @@ import { RejectedDocumentError, uploadValidatedDocument } from "@/lib/validatedD
 import { documentFileProblem, documentLimits, DOCUMENT_LIMITS, type DocumentLimits } from "../../../../supabase/functions/_shared/validation/person";
 import { onRules, ruleList, ruleNumber } from "@/lib/businessRules";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { EMAIL_TAKEN_MESSAGE } from "@/lib/identity/email";
+import { EMAIL_TAKEN_MESSAGE, type EmailWhere } from "@/lib/identity/email";
 import { countPortalMetric } from "@/pages/agency/lib/devMetrics";
 import type { ApplicationStatus } from "@/pages/agency/lib/portalData";
 
@@ -548,14 +548,20 @@ export async function searchStudents(query: string, limit = 12): Promise<Student
  */
 export type StudentEmailLookup = { status: "free" } | { status: "student"; id: string; fullName: string } | { status: "taken" } // rule-policy: technical student-email-step-one-role the email step's answers (free / student / taken / in_use); no configurable value.
   // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (20261203190000): another role holds the email; the save's own sentence (and, for CMS staff, where); no configurable value.
-  | { status: "in_use"; message: string; detail: string | null };
+  | { status: "in_use"; message: string; detail: string | null; where: EmailWhere | null };
 export async function findStudentByEmail(email: string): Promise<StudentEmailLookup> {
   const { data, error } = await supabase.rpc("find_student_by_email", { p_email: email });
   if (error) throw new Error(error.message, { cause: error });
   const row = (data ?? {}) as Record<string, unknown>;
   if (row.status === "student" && row.id) return { status: "student", id: str(row.id), fullName: str(row.full_name) };
   // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (owner 2026-12-03): the step shows the save's words; no configurable value.
-  if (row.status === "in_use") return { status: "in_use", message: str(row.message) || EMAIL_TAKEN_MESSAGE, detail: row.detail ? str(row.detail) : null };
+  if (row.status === "in_use") {
+    // EMAIL-IN-USE-WHERE: the server names the record only to an Admin or RTO Manager
+    const w = row.where && typeof row.where === "object" ? row.where as Record<string, unknown> : null;
+    const where = w && w.ref ? { kind: str(w.kind), table: str(w.table), ref: str(w.ref), name: str(w.name), place: str(w.place) } : null;
+    // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): one email one role; a student's sign-in goes with them; where an email is used, for Admin / RTO Manager only; no configurable value.
+    return { status: "in_use", message: str(row.message) || EMAIL_TAKEN_MESSAGE, detail: row.detail ? str(row.detail) : null, where };
+  }
   return row.status === "free" ? { status: "free" } : { status: "taken" };
 }
 

@@ -420,6 +420,7 @@ registerDrawerRoutes("admin", [
   // a tool screen opened for one item (a course's setup or calendars, an enrolment, an old intake, office use)
   { path: "/admin/lms/:area", element: <RequireAdmin><DrawerScreen area="admin"><LmsPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/assessments", element: <RequireAdmin><DrawerScreen area="admin"><AssessmentsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/users", element: <RequireAdmin><DrawerScreen area="admin"><UsersPage /></DrawerScreen></RequireAdmin> },
   markingRoute,
 ]);
 registerDrawerRoutes("agency", [

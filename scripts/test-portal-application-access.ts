@@ -769,8 +769,9 @@ import EmailField from "../src/components/identity/EmailField.tsx";
 import EmailInUseMessage from "../src/components/identity/EmailInUseMessage.tsx";
 import {
   EMAIL_TAKEN_MESSAGE, emailStatusBlocks, emailTakenFrom, emailTakenFromFunctionError, isEmailTakenError, looksLikeEmail,
-  normalizeEmail, shouldCheckEmail, takenDetailsFor,
+  normalizeEmail, shouldCheckEmail, takenDetailsFor, emailWhereAddress,
 } from "../src/lib/identity/email.ts";
+import { drawerKind } from "../src/router/recordDrawerCore.ts";
 import * as edgeEmail from "../supabase/functions/_shared/identity-email.ts";
 
 const TRIGGER_ERROR = { code: "23505", hint: "email_taken", message: EMAIL_TAKEN_MESSAGE,
@@ -833,6 +834,19 @@ test("identity email: live checks only for signed-in forms, plausible emails and
   assert.equal(takenDetailsFor("admin", "x is already used by another agent in SLIT."), "x is already used by another agent in SLIT.");
   assert.equal(takenDetailsFor("portal", "x is already used by another agent in SLIT."), null);
   assert.equal(takenDetailsFor("public", "x is already used by another agent in SLIT."), null);
+  // EMAIL-IN-USE-WHERE (owner 2026-12-08): the record that holds the email opens in the record drawer
+  const w = (table: string, ref = "r 1") => ({ kind: "staff", table, ref, name: "N", place: "p" });
+  assert.equal(emailWhereAddress(w("cms_users")), "/admin/users?user=r%201");
+  assert.equal(emailWhereAddress(w("staff_profiles", "s1")), "/admin/staff/employees/s1");
+  assert.equal(emailWhereAddress(w("agents", "a1")), "/admin/agents/a1");
+  assert.equal(emailWhereAddress(w("enrollment_students", "e1")), "/admin/students/e1");
+  assert.equal(emailWhereAddress(w("agency_invitations", "i1")), null, "an invitation has no record screen");
+  assert.equal(emailWhereAddress(null), null);
+  assert.equal(emailWhereAddress(w("cms_users", "")), null);
+  for (const a of ["/admin/users?user=x", "/admin/staff/employees/s1", "/admin/agents/a1", "/admin/students/e1"]) {
+    assert.ok(drawerKind("admin", a), `${a} opens in the record drawer`);
+  }
+  assert.equal(drawerKind("admin", "/admin/users"), null, "the Users screen itself is not a record");
 });
 
 test("identity email: Edge Functions answer 409 bodies the frontend maps; other duplicates are not email errors", () => {

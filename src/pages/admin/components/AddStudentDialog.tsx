@@ -7,10 +7,11 @@ import AgentStatusBadge from "@/pages/admin/components/AgentStatusBadge";
 import AddStudentRecordDialog, { type AddStudentRecordValue } from "@/pages/admin/components/AddStudentRecordDialog";
 import { Field, TextInput } from "@/pages/admin/components/ui";
 import EmailField from "@/components/identity/EmailField";
+import EmailWhereLink from "@/components/identity/EmailWhereLink";
 import ContactLinkFields from "@/components/shared/ContactLinkFields";
 import { activateAgent, listBusinesses, setBusinessStatus, type BusinessStatus } from "@/pages/admin/lib/businessData";
 import { createApplicationForStudent, agentPickable, findStudentByEmail, listActiveAgentsElsewhere, listAgentsOfBusiness, saveStudent, type BusinessAgentOption } from "@/pages/agency/lib/portalApplications";
-import { isEmailTakenError, normalizeEmail, type EmailAvailability } from "@/lib/identity/email";
+import { isEmailTakenError, normalizeEmail, type EmailAvailability, type EmailWhere } from "@/lib/identity/email";
 import { validateEmail } from "@/pages/agency/lib/userValidation";
 import { textableMobile } from "@/lib/textableMobile";
 
@@ -40,6 +41,8 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
   const [error, setError] = useState("");
   // Email unique within the student role: a refused email shows under the email field, not here.
   const [emailError, setEmailError] = useState<unknown>(null);
+  // EMAIL-IN-USE-WHERE: for an Admin or RTO Manager, the record that already uses the email (opens in the record drawer)
+  const [emailWhere, setEmailWhere] = useState<EmailWhere | null>(null);
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
@@ -51,13 +54,15 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
   useEffect(() => {
     if (!open) return;
     setBusiness(presetBusiness ?? null); setAgent(null); setRecordDialogMode(null); setInitialAgentName(""); setError("");
-    setEmailError(null); setFirstName(""); setLastName(""); setEmail(""); setMobile(""); setSaved(null);
+    setEmailError(null); setEmailWhere(null); setFirstName(""); setLastName(""); setEmail(""); setMobile(""); setSaved(null);
   }, [open, presetBusiness]);
 
   const checkEmail = useCallback(async (value: string): Promise<EmailAvailability> => {
     const result = await findStudentByEmail(value);
+    // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): one email one role; a student's sign-in goes with them; where an email is used, for Admin / RTO Manager only; no configurable value.
+    setEmailWhere(result.status === "in_use" ? result.where : null);
     // STUDENT-EMAIL-STEP-ONE-ROLE: an email of another role is refused here with the save's own words, so the step and the save agree
-    if (result.status === "in_use") return { available: false, message: result.message, details: result.detail }; // rule-policy: technical student-email-step-one-role the live check shows the save's words; no configurable value.
+    if (result.status === "in_use") return { available: false, message: result.message, details: result.detail, where: result.where }; // rule-policy: technical student-email-step-one-role the live check shows the save's words; no configurable value.
     return result.status === "taken" || result.status === "student"
       ? { available: false, message: "A student with this email already exists. Start their application from Applications." }
       : { available: true, message: null };
@@ -113,7 +118,7 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
     try {
       const existing = await findStudentByEmail(address);
       // rule-policy: technical student-email-step-one-role STUDENT-EMAIL-STEP-ONE-ROLE (owner 2026-12-03): Add refuses another role's email with the save's words; no configurable value.
-      if (existing.status === "in_use") { setError(existing.detail ? `${existing.message} ${existing.detail}` : existing.message); return; }
+      if (existing.status === "in_use") { setEmailWhere(existing.where); setError(existing.detail ? `${existing.message} ${existing.detail}` : existing.message); return; }
       if (existing.status !== "free") { setError("A student with this email already exists. Start their application from Applications."); return; }
       if (business.status !== "Active") {
         await setBusinessStatus(business.id, "Active");
@@ -237,11 +242,11 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
             <div>
               <label htmlFor="add-student-email" className="mb-1.5 block text-label font-medium text-foreground-800">Email <span className="text-primary-600">*</span></label>
               <EmailField id="add-student-email" name="email" required maxLength={254} kind="student" context="admin"
-                value={email} onChange={(value) => { setEmail(value); setError(""); }} serverError={emailError} checker={checkEmail}
+                value={email} onChange={(value) => { setEmail(value); setError(""); }} serverError={emailError} checker={checkEmail} takenAction={emailWhere ? <EmailWhereLink where={emailWhere} /> : undefined}
                 onStatusChange={(_status, blocked) => setEmailBlocked(blocked)} />
             </div>
             {/* PHONE-HIDDEN (owner 2026-11-28): a student's mobile is optional and not asked when adding a student. */}
-            {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
+            {error ? <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"><p>{error}</p>{emailWhere ? <div className="mt-1"><EmailWhereLink where={emailWhere} /></div> : null}</div> : null}
             <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
           </form>
         ) : error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}

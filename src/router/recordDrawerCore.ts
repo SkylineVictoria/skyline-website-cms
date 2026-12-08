@@ -43,6 +43,8 @@ const KINDS: Kind[] = [
   { areas: ["admin"], pattern: /^\/admin\/lms\/intakes$/, item: (_q, hash) => hash.length > 1, title: () => "Unit batches", list: "/admin/lms/unit-batches" },
   { areas: ["admin"], pattern: /^\/admin\/courses\/[^/]+\/[^/]+$/, title: () => "Course setup", list: "/admin/lms/courses" },
   { areas: ["admin"], pattern: /^\/admin\/assessments$/, item: (q) => q.get("tab") === "office-use", title: () => "Office use", list: "/admin/assessments" },
+  // EMAIL-IN-USE-WHERE (owner 2026-12-08): a CMS user (Administration › Users), e.g. from "email already in use"
+  { areas: ["admin"], pattern: /^\/admin\/users$/, item: (q) => q.has("user"), title: () => "CMS user", list: "/admin/users" },
   { areas: ["agency"], pattern: /^\/agency\/applications\/[^/]+$/, title: (p) => (p.endsWith("/new") ? "New application" : "Application"), list: "/agency/applications" },
   { areas: ["agency"], pattern: /^\/agency\/tickets\/[^/]+$/, title: () => "Ticket", list: "/agency/tickets" },
   { areas: ["agency"], pattern: /^\/agency\/assessments\/[^/]+$/, title: () => "Assessment", list: "/agency/assessments", ownList: "/agency/assessments" },

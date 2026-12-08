@@ -1,5 +1,6 @@
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { TEXT_INVITE_LABEL } from "@/lib/textInvite";
 import { useAuth, passwordResetUrl } from "@/pages/admin/lib/authContext";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -88,6 +89,18 @@ export default function UsersPage() {
   const [emailBlocking, setEmailBlocking] = useState(false);
 
   const readOnly = !can("governance");
+  // EMAIL-IN-USE-WHERE (owner 2026-12-08): /admin/users?user=<id> (e.g. from "email already in use") opens that user, in the record drawer.
+  const [params] = useSearchParams();
+  const askedUser = params.get("user");
+  const openedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!askedUser || readOnly || openedFor.current === askedUser) return;
+    const found = users.find((u) => u.id === askedUser);
+    if (!found) return;
+    openedFor.current = askedUser;
+    setEditing(found);
+    slot.openEdit(found.id, { ...found });
+  }, [askedUser, readOnly, users, slot]);
 
   const openNew = () => {
     setEditing(null);

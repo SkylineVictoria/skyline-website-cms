@@ -237,6 +237,8 @@ const STUDENT_LINK_LABELS: Record<string, string> = {
   // rule-policy: technical student-delete-registration 2026-12-07 owner (STUDENT-DELETE-REGISTRATION): table labels only; no configurable value.
   intake_enrolment_status_history: "Qualification status history", enrollment_application_status_history: "application status history",
   enrollment_application_courses: "application courses",
+  // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): table labels only; no configurable value.
+  portal_profiles: "portal sign-in (removed when it has no other role)",
 };
 export const studentLinkLabel = (table: string) => STUDENT_LINK_LABELS[table] ?? table.replace(/_/g, " ");
 /** What a student is linked to, per table (migration 20261125070517), for the delete confirmation. */

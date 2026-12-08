@@ -351,3 +351,31 @@ export async function masterWeekCall(action: "get" | "save", data: Record<string
 export const OFF_PANE = "holidays" as const;
 // rule-policy: technical holidays-step 2026-12-08 owner (HOLIDAYS-STEP): screen labels only; no configurable value.
 export const OFF_LABELS = { title: "Holidays", next: "Next: holidays", rebuilt: "The calendars will be rebuilt around these days when you finish." } as const;
+
+// PREREQ-SAME-ROOM (owner, 2026-12-08: "make diff time for pre req so coe regular and prereq same room same trainer diff time will do
+// the trick"): Fill with AI for a PreReq week takes 4-hour blocks (morning, afternoon, evening; weekdays first) in its regular week's rooms
+// with its regular week's trainers, at the times the regular week does not use; then the course's other rooms and trainers. Each block
+// needs the room and the trainer open then (Bookings, pencilled classes shared, the course's other weeks at other times).
+// rule-policy: technical prereq-same-room 2026-12-08 owner (PREREQ-SAME-ROOM): PreReq week fill order; no configurable value.
+const PREREQ_BLOCKS = [["09:00", "13:00"], ["13:00", "17:00"], ["18:00", "22:00"]] as const;
+type FillAv = { rooms: { id: string }[]; staff: { id: string }[]; roomOpen: (id: string, wd: number, s: number, e: number) => boolean; trainerOpen: (id: string, wd: number, s: number, e: number) => boolean };
+export function prereqFill(av: FillAv, regular: { roomId: string; trainerId: string }[], hours: number) {
+  // rule-policy: technical prereq-same-room 2026-12-08 owner (PREREQ-SAME-ROOM): PreReq week fill order; no configurable value.
+  const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const first = <T extends { id: string }>(list: T[], ids: string[]) => [...ids.flatMap((id) => list.filter((x) => x.id === id)), ...list.filter((x) => !ids.includes(x.id))];
+  const rooms = first(av.rooms, [...new Set(regular.map((r) => r.roomId).filter(Boolean))]);
+  const staff = first(av.staff, [...new Set(regular.map((r) => r.trainerId).filter(Boolean))]);
+  const out: { weekday: number; start: string; end: string; type: "theory"; roomId: string; trainerId: string }[] = [];
+  // rule-policy: technical prereq-same-room 2026-12-08 owner (PREREQ-SAME-ROOM): weekdays before the weekend, 4-hour blocks; no configurable value.
+  for (const wd of [1, 2, 3, 4, 5, 6, 7]) {
+    for (const [a, b] of PREREQ_BLOCKS) {
+  // rule-policy: technical prereq-same-room 2026-12-08 owner (PREREQ-SAME-ROOM): PreReq week fill order; no configurable value.
+      if (out.length * 4 >= hours) return out;
+      const s = mins(a), e = mins(b);
+      const room = rooms.find((r) => av.roomOpen(r.id, wd, s, e));
+      const trainer = room ? staff.find((t) => av.trainerOpen(t.id, wd, s, e)) : undefined;
+      if (room && trainer) out.push({ weekday: wd, start: a, end: b, type: "theory", roomId: room.id, trainerId: trainer.id });
+    }
+  }
+  return out;
+}

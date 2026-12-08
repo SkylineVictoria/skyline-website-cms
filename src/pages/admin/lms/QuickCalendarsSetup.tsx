@@ -10,7 +10,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, MAX_YEARS, cyclesCall, maxCyclesFor as cyclesThatFit, planTill, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, type VoeUnit } from "@/pages/admin/lib/masterDates";
-import { OFF_LABELS, OFF_PANE, defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
+import { OFF_LABELS, OFF_PANE, prereqFill, defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
 import { autoWeek, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
@@ -69,6 +69,8 @@ const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
 // PICK-ROOM-TRAINER (owner 2026-12-08: "select room and trainer with validation"): every session needs a room and a trainer before the
 // calendars are made; `missing` counts the sessions without one.
 // rule-policy: technical pick-room-trainer 2026-12-08 owner (PICK-ROOM-TRAINER): a session without a room or trainer holds Create back; no configurable value.
+/** PREREQ-SAME-ROOM: the regular calendar of each PreReq calendar. */
+const REGULAR_OF: Partial<Record<MasterCalendar, MasterCalendar>> = { coe_prereq: "coe", voe_prereq: "voe" };
 const weekCheck = (cal: MasterCalendar, w: WeekRow[]) => {
   const h = weekHrs(w), target = weeklyTarget(cal);
   const missing = w.filter((x) => !x.roomId || !x.trainerId).length;
@@ -77,9 +79,10 @@ const weekCheck = (cal: MasterCalendar, w: WeekRow[]) => {
   return { h, target, ok, block: !ok || missing > 0, missing };
 };
 
-function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, fillNow, onFilled, disabled, courseId }: {
+function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, fillNow, onFilled, disabled, courseId, regular = [] }: {
   cal: MasterCalendar; name: string; rows: WeekRow[]; onChange: (w: WeekRow[]) => void; open: boolean; onToggle: () => void;
   from: string; reserved: Reserved[]; fillNow: boolean; onFilled: () => void; disabled: boolean; courseId: string;
+  /** PREREQ-SAME-ROOM: the regular week of a PreReq week (its rooms and trainers are tried first, at other times). */ regular?: WeekRow[];
 }) {
   const av = useWeekAvailability(rows, from, "", reserved);
   const chk = weekCheck(cal, rows);
@@ -98,11 +101,12 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
   };
   // COURSE-ROOMS-ONLY: Fill with AI uses only the course's chosen rooms and trainers.
   const own = useCourseOnly(av, { courseId });
-  const fill = () => { onChange(autoWeek(own, chk.target)); };
+  const aiWeek = () => (cal === "coe_prereq" || cal === "voe_prereq" ? prereqFill(own, regular, chk.target) : autoWeek(own, chk.target));
+  const fill = () => { onChange(aiWeek()); };
   const leftMin = Math.max(0, Math.round((chk.target - chk.h) * 60));
   const fullNote = leftMin <= 0 ? `This week already has its ${fmtH(chk.target)} h. Shorten or remove a session to add another.` : "";
   const [picking, setPicking] = useState(false);
-  useEffect(() => { if (fillNow && av.loaded) { onChange(autoWeek(own, chk.target)); onFilled(); } },
+  useEffect(() => { if (fillNow && av.loaded) { onChange(aiWeek()); onFilled(); } },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when this card's turn in "Fill all four" comes and Bookings are read
     [fillNow, av.loaded]);
   return <section className="rounded-xl border border-background-200 bg-white" data-testid={`week-card-${cal}`}>
@@ -233,6 +237,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     return end;
   }, [start, rows, cycles, badCycles, isBreakDay]);
 
+  const pairRows = (cal: MasterCalendar): WeekRow[] => { const r = REGULAR_OF[cal]; return r ? weeks[r] ?? [] : []; };
   const shownCals = WEEK_CALS.filter((c) => !c.pre || !!prereq?.length);
   // WEEKLY-IS-BATCH-WEEK (owner 2026-12-08): the weekly timetables are the batch weeks, so this step finishes the setup.
   const changed = weeksDirty;
@@ -373,7 +378,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       </div>
       <div className="space-y-2">{shownCals.map((c) => <WeekCard key={c.cal} courseId={course.id} cal={c.cal} name={c.name} rows={weeks[c.cal] ?? []} disabled={!!busy}
         onChange={(w) => { setWeeks((m) => ({ ...m, [c.cal]: w })); setWeeksDirty(true); }} open={openCal === c.cal} onToggle={() => setOpenCal((o) => (o === c.cal ? "" : c.cal))}
-        from={start} reserved={reservedFor(c.cal)} fillNow={fillQueue[0] === c.cal} onFilled={() => setFillQueue((q) => q.slice(1))} />)}</div>
+        from={start} reserved={reservedFor(c.cal)} fillNow={fillQueue[0] === c.cal} onFilled={() => setFillQueue((q) => q.slice(1))}
+        regular={pairRows(c.cal)} />)}</div>
       {notMonday ? <p role="alert" className="text-sm font-semibold text-red-700">Pick a Monday.</p> : null}
       {cyclesProblem ? <p role="alert" className="text-sm font-semibold text-red-700">{cyclesProblem}</p> : null}
       {busy ? <p role="status" className="text-sm text-foreground-600">{busy}</p> : null}

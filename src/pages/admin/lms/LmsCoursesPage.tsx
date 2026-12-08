@@ -612,12 +612,16 @@ export default function LmsCoursesPage() {
 
   const pane: Pane = tab === "prereq" ? { folded: !masterList, toggle: () => setMasterList(v => !v), grid: paneGrid(!masterList) } : savedPane;
   /** The three ways to add a course: the Add course menu and the empty page's cards. */
-  const addWays = [
+  // SYNC-ONLY (owner, 2026-12-08: "only let Sync from Training.gov.au; hide the other 3 options"): Add a course, Add from documents and
+  // Import from aXcelerate are kept here but not offered.
+  // rule-policy: technical sync-only-add-course 2026-12-08 owner (SYNC-ONLY): which ways to add a course are offered; no configurable value.
+  const allAddWays = [
     { icon: "ri-search-line", label: "Add a course", hint: "Find a qualification on Training.gov.au and add it.", detail: "Search by code or name; the core units, packaging rules and nominal hours come with it.", run: () => setAddingCourse("tga") },
     { icon: "ri-refresh-line", label: "Sync from Training.gov.au", hint: "Import one qualification from SLIT's scope of registration.", detail: "Pick from the qualifications SLIT is registered to deliver.", run: () => setBulkSync(true) },
     { icon: "ri-file-upload-line", label: "Add from documents", hint: "Upload course documents; the qualification and units are found in them.", detail: "Drop in training and assessment documents; each file is filed under its unit.", run: () => setFromDocs(true) },
     ...(crmAllowed ? [{ icon: "ri-download-cloud-2-line", label: "Import from aXcelerate (CRM)", hint: "Bring in a course with its units, as the student import does.", detail: "Search aXcelerate by code or name; the course comes with its units, classes and trainers (a new course is a Draft).", run: () => setCrmImport(true) }] : []),
   ];
+  const addWays = allAddWays.filter(w => w.label === "Sync from Training.gov.au");
   const noCourses = !loading && !error && courses.length === 0;
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -819,12 +823,12 @@ export default function LmsCoursesPage() {
             ? "No courses yet. Add your first qualification and Skyline fills in its Training.gov.au and CRICOS details for you."
             : "No courses yet. An RTO Manager adds them; they will appear here as soon as they do."}</p>
         </div>
-        {canEdit ? <div className="mx-auto mt-8 grid max-w-5xl gap-4 md:grid-cols-3">
-          {addWays.map((way, index) => <button key={way.label} type="button" onClick={way.run}
+        {canEdit ? <div className={"mx-auto mt-8 grid gap-4 " + (addWays.length > 1 ? "max-w-5xl md:grid-cols-3" : "max-w-md")}>
+          {addWays.map((way) => <button key={way.label} type="button" onClick={way.run}
             className={"group flex flex-col rounded-xl border p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 "
-              + (index === 1 ? "border-primary-300 bg-primary-50/60 hover:border-primary-400" : "border-background-200 bg-background-50 hover:border-primary-300")}>
-            <span className={"flex h-11 w-11 items-center justify-center rounded-xl text-xl " + (index === 1 ? "bg-primary-600 text-white" : "bg-primary-100 text-primary-700")}><i className={way.icon} aria-hidden="true" /></span>
-            <span className="mt-4 flex flex-wrap items-center gap-2 font-heading text-base font-semibold text-foreground-950">{way.label}{index === 1 ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-2xs font-semibold text-white">Recommended</span> : null}</span>
+              + (way.label === "Sync from Training.gov.au" ? "border-primary-300 bg-primary-50/60 hover:border-primary-400" : "border-background-200 bg-background-50 hover:border-primary-300")}>
+            <span className={"flex h-11 w-11 items-center justify-center rounded-xl text-xl " + (way.label === "Sync from Training.gov.au" ? "bg-primary-600 text-white" : "bg-primary-100 text-primary-700")}><i className={way.icon} aria-hidden="true" /></span>
+            <span className="mt-4 flex flex-wrap items-center gap-2 font-heading text-base font-semibold text-foreground-950">{way.label}{way.label === "Sync from Training.gov.au" ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-2xs font-semibold text-white">Recommended</span> : null}</span>
             <span className="mt-1 text-sm text-foreground-600">{way.detail}</span>
             <span className="mt-auto inline-flex items-center gap-1 pt-4 text-sm font-semibold text-primary-700">Start<i className="ri-arrow-right-line transition-transform group-hover:translate-x-1" aria-hidden="true" /></span>
           </button>)}

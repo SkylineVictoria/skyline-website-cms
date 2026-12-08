@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### SYNC-ONLY (owner 2026-12-08: "only let Sync from Training.gov.au; hide the other 3 options"): frontend
+- Courses › Add course: the menu (and the empty-page cards) offer only Sync from Training.gov.au; Add a course, Add from documents and Import from aXcelerate (CRM) are hidden (code kept).
+- Hosted data, owner approved ("Yes, run it"): Keep running (intake_roll_forward) run for CPC30326 at about 07:20 UTC: CoE Regular batch +66 units (cycles 4-5), 321 classes; VoE +1 PreReq unit, 4 classes. CoE now has 24 unit starts in the next 12 months (was 0). Run from the CLI with the batch-admin override, so the lms_audit_log row has no staff user.
+
 ### REGULAR-FOLLOWS-MASTER (owner 2026-12-08: "a Regular batch always follows the master; when the master dates change the batch follows; don't allow a custom schedule for now"): frontend
 - Intakes › Regular batch: the greyed-out custom calendar choices are gone (batch calendar view, Add batch popup, batch details); a Regular batch shows "Follows the master CoE / VoE calendar: its unit dates move when the master calendar is saved". Its Change start is gone too. A batch that still had its own calendar (none on hosted, checked 2026-12-08) can only Follow the master again. The weekly class times (rooms, trainers) stay editable. With BATCHES-ROLL-WITH-MASTER the batch also gains the master's new cycles on every save.
 - Not done: a database refusal of own calendars (batch_calendar_choose / batch_calendar_save still accept it from an RPC); needs a migration with the lab.

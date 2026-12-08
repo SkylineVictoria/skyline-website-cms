@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### NEW-BATCH-ALLOWED (owner 2026-12-08: "allow to create batch"): frontend 3eeade32
+- Cohorts: + Batch is always clickable; while an active Regular / PreReq batch of the side has free seats it asks "Seats are still free in …. Make another batch anyway?" (relaxes NEW-BATCH-WHEN-FULL, 2026-12-07). Master-calendar-only for Regular unchanged.
+- "DELETE requires a WHERE clause" on Make it and assign (catch-up): already fixed by another session in 20261207280000_catch_up_where_and_return (hosted + repo); my duplicate migration was dropped, nothing applied. Highest hosted and local migration 20261208120100.
+- Checks: type-check, lint, build, business rules, AVETMISS gate PASS; SQL suites NOT RUN (no change to DB).
+
 ### COURSE-ENROLMENT-PAUSE (owner 2026-12-08): pause / reopen new enrolments per course and CoE / VoE side
 - Hosted + repo: 20261208120000_course_enrolment_pause and 20261208120100_enrolment_pause_offer_template, applied with execute_sql and recorded (md5 equal to the files). Highest hosted and local migration 20261208120100. Lab replay and SQL suites NOT RUN (no Docker); rolled-back hosted probes instead. cms_courses.status / is_active untouched; no backfill.
 - Database: course_enrolment_pauses, course_enrolment_open / _state, Admin-only course_enrolment_pause / _reopen (audited), cron course-enrolment-reopen 00:10 Melbourne; guard on submit, offer (both RPCs + insert trigger), CoE / VoE (issue_coe_voe, portal_coe_voe_issue), new Qualifications (intake_enrolments insert); join options and batch choices filtered; portal_course_options available / unavailableReason; parallel_batch_auto_create does nothing when paused; Admin override overloads (p_override_reason, audited enrolment_pause_override); course JSON enrolment; dashboard "Courses with enrolments paused". Pre-pause applications and existing Qualifications are exempt.

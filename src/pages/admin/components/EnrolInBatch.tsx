@@ -16,6 +16,7 @@ import AddBatchDrawer, { type MadeBatch } from "@/pages/admin/lms/AddBatchDrawer
 import { suggestionFromError } from "@/pages/admin/lib/weekSuggest";
 import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
+import UsiPanel from "@/components/shared/application-form/UsiPanel";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
@@ -197,6 +198,28 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   const [error, setError] = useState("");
   const [paused, setPaused] = useState("");
   const [done, setDone] = useState("");
+  // ENROL-USI-FIRST (owner 2026-12-08, "fix" on "AVETMISS details missing: a USI verified with the USI Registry"): the placement rule
+  // (USI-VERIFIED-PLACEMENT, intake_enrolments_avetmiss_required) is checked when the dialog opens, not only after Enrol fails: a student who
+  // needs a Registry-verified USI and has none gets the USI panel here, and Enrol waits until the Registry says Valid. The rule is unchanged.
+  // rule-policy: technical enrol-usi-first 2026-12-08 owner (ENROL-USI-FIRST): shows USI-VERIFIED-PLACEMENT before Enrol; the database keeps the rule; no configurable value.
+  const [usiBlock, setUsiBlock] = useState(false);
+  const [usiValue, setUsiValue] = useState("");
+  const [usiChecking, setUsiChecking] = useState(false);
+  const checkUsi = async () => {
+    setUsiChecking(true);
+    try {
+      const [need, ok, det] = await Promise.all([
+        supabase.rpc("student_usi_needs_verified", { p_student: studentId }),
+        supabase.rpc("student_usi_verified", { p_student: studentId }),
+        supabase.from("enrollment_students").select("usi:details->>usi_number").eq("id", studentId).maybeSingle(),
+      ]);
+      setUsiBlock(need.data === true && ok.data !== true);
+      setUsiValue(((det.data as { usi: string | null } | null)?.usi ?? "").trim());
+    } finally { setUsiChecking(false); }
+  };
+  useEffect(() => { if (open) void checkUsi(); else setUsiBlock(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening / student
+  }, [open, studentId]);
 
   useEffect(() => {
     if (!open) return;
@@ -365,7 +388,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   }, [batches, preferred, canWait]);
   const noApp = !!st && !!courseId && !st.applications.includes(courseId) && !options?.canDirect;
   // rule-policy: technical enrol-in-batch 2026-12-03 owner (ENROL-IN-BATCH): what blocks Enrol, as the database checks it; no configurable value.
-  const why = !st ? "" : st.missing.length ? "" : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
+  const why = !st ? "" : st.missing.length ? "" : usiBlock ? "Verify the student's USI first (above)." : !courseId ? "Pick the course." : noApp ? "The student needs an application for this course." : !side ? `${course?.code ?? "This course"} has no ${cal === "coe" ? "CoE" : "VoE"} batch yet.`
     // rule-policy: technical enrol-pick-batch 2026-12-05 owner (ENROL-PICK-BATCH): the admin picks the Regular / PreReq batch; Disabled only without students (database); wording and layout only, no configurable value.
     // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value.
     : batches && !regBatch ? (batches.regular.some((b) => ready(b, true, canWait)) ? "Pick a Regular batch." : "No Regular batch with a timetable was found.") : needsPre && batches && batches.prerequisite.length > 0 && !preBatch ? "Pick an active PreReq batch with a free seat."
@@ -474,6 +497,16 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
             </div>
             {checking ? <p className="text-xs text-foreground-500">Checking again…</p> : null}
           </section> : side ? <>
+            {usiBlock && !done ? <section className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3" data-testid="enrol-usi-first">
+              <p className="text-sm font-semibold text-red-800"><i className="ri-shield-user-line mr-1" aria-hidden="true" />Verify the student&rsquo;s USI before enrolling</p>
+              <p className="text-xs text-red-900">AVETMISS needs a USI the USI Registry says is Valid. {usiValue ? <>The student&rsquo;s USI is <b>{usiValue}</b>: verify it below.</> : "The student has no USI yet: find or create it below, or add it on the application."}</p>
+              {app ? <div className="rounded-md bg-white"><UsiPanel applicationId={app.id} usi={usiValue} onUsi={(v) => setUsiValue(v)} /></div>
+                : <p className="text-xs text-red-900">No application found for this student: verify the USI on their application first.</p>}
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant="outline" disabled={usiChecking} onClick={() => void checkUsi()}>{usiChecking ? "Checking…" : "Check again"}</Button>
+                {app ? <Link to={`/admin/applications/${encodeURIComponent(app.id)}`} className="text-xs font-semibold text-primary-700 hover:underline">Open the application</Link> : null}
+              </div>
+            </section> : null}
             {needsPre ? <section>
               {step(1, "PreReq batch", "pick the batch, then its run")}
               {batches ? <div className="mb-2"><BatchPicker kind="PreReq" batches={batches.prerequisite} picked={preBatch} onPick={setPreBatch} disabled={busy || !!done} onActivate={(b) => activate(b, "PreReq")} toggling={toggling} onView={setView} note={note} /></div> : null}

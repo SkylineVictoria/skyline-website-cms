@@ -6,6 +6,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### ENROL-USI-FIRST (frontend)
+- Enrol in batch checks the USI rule when it opens (student_usi_needs_verified / student_usi_verified, the same as USI-VERIFIED-PLACEMENT in intake_enrolments_avetmiss_required): a student who needs a Registry-verified USI and has none sees "Verify the student's USI before enrolling" with the USI panel of their application, Check again and Open the application; Enrol stays off with "Verify the student's USI first". The database rule is unchanged.
+- Checks: type-check, lint (0), build, business rules, AVETMISS gate, 11 offline tests PASS. Not clicked through in a browser; no live USI call made.
+
 ### PICK-THE-WEEK + session pop-up fix (frontend)
 - Calendars step: the session pop-up opened behind the course setup window (z 70 under the modal's 80), so a room and trainer could not be picked; it now opens on top (z 85). Only free rooms and trainers are listed (the "Not free then" lists are gone).
 - "Pick the week (20 h / 40 h)" on each weekly timetable: a pop-up of 4-hour blocks (9-1, 1-5, 6-10, Mon-Sun); only blocks with a room and a trainer free can be ticked, never past the week's hours; each block gets a room and trainer from the free ones (the week's first choice reused); "Use this week" needs exactly the hours and both on every block.

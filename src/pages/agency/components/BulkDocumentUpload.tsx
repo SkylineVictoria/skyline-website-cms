@@ -2,6 +2,11 @@ import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "rea
 import type { PendingUpload, WizardDoc, WizardStep } from "@/pages/agency/lib/wizardConfig";
 import { DOCUMENT_ACCEPT } from "../../../../supabase/functions/_shared/validation/person";
 import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
+import DocumentReadingState from "@/components/shared/application-form/DocumentReadingState";
+
+// BULK-SCAN-LOOK: the stages a file goes through while the bulk upload works out which document it is.
+// rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): the wording of the scan stages; no configurable value.
+const SCAN_STAGES = ["Opening the file", "Reading the document", "Working out which document it is…", "Almost there…"] as const;
 
 /**
  * BULK-DOCUMENTS (owner 2026-11-28: "upload all docs in one shot, then only the missing ones, then the card view and submit"). The
@@ -172,12 +177,19 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
       {staged.some((x) => x.origin === "pick") ? (
         <section className="space-y-2 rounded-lg border border-background-300 p-3" data-testid="bulk-staged">
           <p className="text-sm font-semibold">{staged.some((x) => x.origin === "pick" && x.status === "scanning") ? `Scanning ${staged.filter((x) => x.origin === "pick" && x.status === "scanning").length} of ${staged.filter((x) => x.origin === "pick").length} file${staged.filter((x) => x.origin === "pick").length === 1 ? "" : "s"} to see which document each one is…` : "These files were not attached:"}</p>
-          {staged.filter((x) => x.origin === "pick").map((item, index) => (
+          {/* BULK-SCAN-LOOK (owner, 2026-12-08: "show proper passport scanning, like the single document scanner"): each file being scanned
+              shows the single upload's reading card (its page, the scan line, the stages, the progress bar). */}
+          {/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): files being scanned in the bulk upload show the same reading card as the single upload; layout only, no configurable value. */}
+          {staged.some((x) => x.origin === "pick" && x.status === "scanning") ? <div className="grid gap-2 sm:grid-cols-2" data-testid="bulk-scanning">
+            {/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): files being scanned show the reading card; layout only, no configurable value. */ staged.filter((x) => x.origin === "pick" && x.status === "scanning").map((item) => (
+              <DocumentReadingState key={item.key} filename={item.file.name} file={item.file} phase="processing" stages={SCAN_STAGES} />))}
+          </div> : null}
+          {/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): files being scanned show the reading card; layout only, no configurable value. */ staged.filter((x) => x.origin === "pick").map((item, index) => item.status === "scanning" ? <span key={item.key} hidden data-testid={`bulk-file-${index}`} data-status={item.status} /> : (
             <div key={item.key} className="flex flex-wrap items-center gap-2 text-sm" data-testid={`bulk-file-${index}`} data-status={item.status}>
-              <i className={item.status === "scanning" ? "ri-loader-4-line animate-spin text-primary-600" : item.status === "ready" ? "ri-checkbox-circle-fill text-emerald-600" : "ri-error-warning-line text-amber-700"} aria-hidden="true" />
+              <i className={/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): the row of a file no longer being scanned; layout only, no configurable value. */ item.status === "ready" ? "ri-checkbox-circle-fill text-emerald-600" : "ri-error-warning-line text-amber-700"} aria-hidden="true" />
               <span className="min-w-0 flex-1 truncate" title={item.file.name}>{item.file.name}</span>
               <span className="text-xs text-foreground-600">
-                {item.status === "scanning" ? "Scanning…" : item.status === "ready" ? titleOf(item.type)
+                {/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): the row of a file no longer being scanned; layout only, no configurable value. */ item.status === "ready" ? titleOf(item.type)
                   : item.status === "other" ? "Not one of the documents this application needs"
                   : item.status === "unclear" ? "Could not be read clearly. Upload a clearer, complete copy"
                   : item.status === "notMine" ? `This seems to be someone else's document${named ? ` (not ${named.firstName} ${named.lastName})` : ""}: not attached`
@@ -191,8 +203,8 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
                   {steps.map((s) => <option key={s.step.id} value={s.step.id}>{s.step.title}</option>)}
                 </select>
               ) : null}
-              {item.status !== "scanning" ? <button type="button" onClick={() => setStaged((prev) => prev.filter((x) => x.key !== item.key))} aria-label={`Remove ${item.file.name}`}
-                className="rounded p-1 text-foreground-500 hover:bg-background-200"><i className="ri-close-line" aria-hidden="true" /></button> : null}
+              <button type="button" onClick={() => setStaged((prev) => prev.filter((x) => x.key !== item.key))} aria-label={`Remove ${item.file.name}`}
+                className="rounded p-1 text-foreground-500 hover:bg-background-200"><i className="ri-close-line" aria-hidden="true" /></button>
             </div>
           ))}
         </section>

@@ -6,6 +6,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### BULK-SCAN-LOOK (owner 2026-12-08: "show proper passport scanning, like the single document scanner"): frontend
+- New application › Documents (bulk upload): each file being scanned shows the single upload's reading card (page 1 / the picture with the scan line, the stages, the progress bar) in a two-column grid, instead of a "Scanning…" line. Files that end not attached keep their one-line rows.
+
 ### CMS-USER-REMOVE (owner 2026-12-08: "Deleting the user but it is not deleting"; "Go ahead now no problem let it delete the user"): migration 20261208140000 + cms-admin-users 34 (ca43382e), frontend d91993d1
 - Cause: Administration › Users › Remove user called cms-admin-users "delete", which only set the CMS user Inactive and answered {ok, identityPreserved}; the row stayed in the list and kept holding its email (zackjmu7@gmail.com, "Gourav Gupta").
 - Fix: public.cms_user_remove (service role only) deletes the CMS user and says whether its sign-in is still used by another role (HR staff, portal profile, platform admin, tenant member, other CMS user); cms-admin-users then deletes an unshared sign-in with auth.admin.deleteUser. The dialog says what happens (Account active stays the way to block without deleting); the toast says whether the sign-in went too.

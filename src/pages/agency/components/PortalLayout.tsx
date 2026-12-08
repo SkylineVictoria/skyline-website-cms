@@ -1,6 +1,7 @@
 import { RecordDrawer } from "@/router/recordDrawer";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { discardDrafts, unsavedDraftKeys } from "@/lib/assessment/autosave";
 import { ROLE_LABELS } from "@/pages/agency/lib/portalData";
@@ -105,7 +106,28 @@ export default function PortalLayout() {
     { to: "/agency/students", label: role === "agency_admin" ? `${ours} Students`.trim() : "My students", icon: "ri-user-3-line" },
     { ...entry, label: role === "agency_admin" ? `${ours} Applications`.trim() : "My applications" },
   ] : [entry]);
-  const nav = isSlit ? SLIT_NAV : isStudent ? STUDENT_NAV : role === "agency_admin" ? [...agencyNav, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution agents" : "Agents", icon: "ri-group-line" }] : agencyNav;
+  // STUDENT-APPLICATION-ONLY (owner 2026-12-08: "student must see only application"): until the student has a Qualification
+  // (enrolled), the portal is My applications only; the other student pages open once they are enrolled.
+  // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
+  const [enrolled, setEnrolled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!isStudent) return undefined;
+    let live = true;
+    void supabase.rpc("portal_my_qualifications").then(({ data, error }) => {
+      // A failed read never locks an enrolled student out: the full menu shows.
+      // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
+      if (live) setEnrolled(error ? true : Array.isArray(data) && data.length > 0);
+    });
+    return () => { live = false; };
+  }, [isStudent, scopeEpoch]);
+  // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
+  const applicantOnly = isStudent && enrolled !== true;
+  const applicantPath = (path: string) => path.startsWith("/agency/applications") || path.startsWith("/agency/notifications");
+  useEffect(() => {
+    // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
+    if (isStudent && enrolled === false && !applicantPath(location.pathname)) navigate("/agency/applications", { replace: true });
+  }, [isStudent, enrolled, location.pathname, navigate]);
+  const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : STUDENT_NAV) : role === "agency_admin" ? [...agencyNav, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution agents" : "Agents", icon: "ri-group-line" }] : agencyNav;
   const crumbs = buildCrumbs(location.pathname).map((crumb, index) => (index === 0 && isStudent ? { ...crumb, label: "Student Portal" } : crumb));
   // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
   const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";

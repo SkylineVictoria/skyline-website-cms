@@ -157,6 +157,10 @@ export default function NewApplicationPage() {
           if (!studentId) throw new Error("Your student record could not be found. Ask your agent or SLIT Administration.");
           // Every new application starts with: are you working with an agent? (owner 2026-11-26)
           const options = await studentAgencyOptions().catch(() => null);
+          // STUDENT-ONE-APPLICATION (owner 2026-12-08: "disable new application"): a student with an application never starts
+          // another; they go back to My applications, where it opens.
+          // rule-policy: technical student-one-application 2026-12-08 owner (STUDENT-ONE-APPLICATION): a student has one application; no new one from the portal; no configurable value.
+          if (options?.current?.hasApplications) { navigate("/agency/applications", { replace: true }); return; }
           setStudentOptions(options);
           // A direct student (signed up through Enroll now, applying to SLIT) is never asked about an agent: straight to the wizard
           // (owner 2026-11-27). Only a student recorded with an agency is asked, to confirm or change their agent.

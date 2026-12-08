@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### STUDENT-APPLICATION-ONLY + STUDENT-ONE-APPLICATION (owner 2026-12-08)
+- A student without a Qualification (portal_my_qualifications empty) sees only My applications; other student pages send them back there (notifications stay). Once enrolled, the full student menu shows; a failed read shows the full menu.
+- No New Application for a student: the header and empty-list buttons are gone (the first application still starts from "Yes, start my application" when they have none); /agency/applications/new sends a student who already has an application back to My applications. Unfinished applications open in the wizard as before.
+- Frontend only. Checks: type-check, lint (0), build, 11 offline tests, business rules, AVETMISS gate PASS. Not tested signed in as a student.
+
 ### USI-MISMATCH-DETAIL (owner 2026-12-08: "USI mismatch: show exactly what didn't match (wizard and staff panel)"): migration 20261208200000 + usi-service v12 + frontend
 - A USI check that does not match shows one row per field checked with the value we sent (First name / Family name or Single name / Date of birth: value — matches / does not match the USI record), for students, agents and staff, in the wizard's USI step and the staff USI panel; the generic text is replaced by "The USI exists, but the <field> doesn't match. Check the spelling exactly as on the student's (your) USI account (usi.gov.au), then press Verify again."; a failed name adds the Registry's rules (exact compare incl. hyphens / apostrophes / spaces, middle names not checked, one name = Single name). The Registry's own values are never shown (VerifyUSI returns Match / NoMatch only).
 - Stored per check: usi_calls.usi / usi_status / environment / sent / matches (shape-checked), application_usi.sent, audit detail; who / when / outcome as before. Details changed / stale compare the current values with the values sent (usi_details_changed); older checks fall back to the hash.
@@ -18,9 +23,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Migration 20261208190000_course_unit_order.sql: public.rto_course_units_order_save(course, codes) checks every active unit is listed once, prerequisites before the units that need them and the prerequisite units before the rest, then writes cms_course_units.sort (RTO Manager only, tenant-scoped; authenticated execute, anon none).
 - Hosted probe (rolled back, BSB50120 with a temporary prerequisite): wrong order refused (23514), prerequisite-first saved, missing / unknown unit refused (22023), non-manager / no JWT refused (42501); nothing left behind. Applied in one transaction with its history row; highest hosted and local migration 20261208190000. Lab not run (no Docker on this machine).
 
-### SIGN-PAGE-MOBILE (owner 2026-12-08): the student gives their mobile on the sign page, required
-- A student signing their own application (one-page, sign page) sees a required Mobile field above the declaration; empty or not a mobile number ("Enter your mobile number." / the PHONE-AU message) holds Sign and submit back and is named in the footer. It is saved as the application's mobile (routed to the student record like before). In that view Mobile is no longer counted or shown in Personal details; agents and staff are unchanged (Mobile still follows admissions.application_mobile_required).
-- Frontend only, no database guard added. Checks: type-check, lint (0), build, 11 offline tests, business rules, AVETMISS gate PASS. Not tested on a phone.
+### SIGN-PAGE-MOBILE withdrawn (owner 2026-12-08: "forget phone number")
+- The sign page's Mobile field (559d2427) is reverted: its check read the typed digits without the picked country and could refuse a valid number. Mobile is hidden again unless admissions.application_mobile_required is on, and the hidden mobile still never blocks Done (79615e12). The planned database check (student_mobile_check) was dropped before it was applied; hosted unchanged.
 
 ### HIDDEN-MOBILE-BLOCKS-DONE: a student could not finish Personal details (P-435)
 - STUDENT-PHONE-OPTIONAL hides Mobile unless admissions.application_mobile_required is on, and Submit already skipped it, but the card check (sectionIssues: Done, Next, "Still needed") and the progress count still treated the hidden, empty Mobile as missing, so Done on Personal details & Passport never finished. Both now skip the hidden mobile, like Submit. FORM-FOCUS-MISSING's "Still needed: Mobile" came from the same bug.

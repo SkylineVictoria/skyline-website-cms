@@ -1,5 +1,4 @@
 import { useLiveLocation } from "@/router/recordDrawerCore";
-import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 import { ruleBool } from "@/lib/businessRules";
 import { inSwitchView } from "@/lib/viewAs";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
@@ -447,14 +446,6 @@ export default function ApplicationWorkspace({
   const [consent, setConsent] = useState<ConsentState>({ declarations: {}, complete: false, password: { needed: false, password: "", valid: true } });
   // APPLICATION-STUDENT-SIGNS: only the student signs; an agent or staff member sends it to the student instead.
   const studentSigns = usePortalAuth().role === "student";
-  // SIGN-PAGE-MOBILE (owner 2026-12-08): the student gives their mobile on the sign page, required before Sign and submit.
-  // rule-policy: technical sign-page-mobile 2026-12-08 owner (SIGN-PAGE-MOBILE): the student's mobile is asked, required, on the sign page; no configurable value.
-  const askMobileOnSign = one && studentSigns && !readOnly;
-  const [signMobile, setSignMobile] = useState(() => String(mergedInitial.mobile ?? ""));
-  // rule-policy: technical sign-page-mobile 2026-12-08 owner (SIGN-PAGE-MOBILE): empty or not a mobile number holds Sign and submit back; no configurable value.
-  const signMobileProblem = askMobileOnSign ? (!signMobile.trim() ? "Enter your mobile number." : phoneProblem(signMobile, "mobile")) : "";
-  /** The mobile is not a Personal details answer here: hidden by the rule, or asked on the sign page. */
-  const mobileElsewhere = (name: string) => name === "mobile" && (mobileHidden(name) || askMobileOnSign);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
@@ -578,7 +569,7 @@ export default function ApplicationWorkspace({
       for (const field of section.fields) {
         if (!field.required) continue;
         // rule-policy: technical student-phone-optional 2026-12-08 owner (STUDENT-PHONE-OPTIONAL): a hidden mobile does not count in progress; no configurable value.
-        if (field.type === "static" || field.type === "table" || field.type === "terms" || (field.name === "mobile" && (mobileHidden(field.name) || askMobileOnSign))) continue;
+        if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
         if (!isConditionMet(field.showIf, values)) continue;
         total += 1;
         const category = field.type === "file" ? documentCategoryForField(field.name) : null;
@@ -592,7 +583,7 @@ export default function ApplicationWorkspace({
       overall: totalAll > 0 ? Math.round((doneAll / totalAll) * 100) : 0,
       sections: per,
     });
-  }, [sections, values, attachments, askMobileOnSign]);
+  }, [sections, values, attachments]);
 
   useEffect(() => {
     computeProgress();
@@ -1530,7 +1521,7 @@ export default function ApplicationWorkspace({
     const out: Array<{ name: string; label: string }> = [];
     for (const field of section.fields) {
       // rule-policy: technical student-phone-optional 2026-12-08 owner (STUDENT-PHONE-OPTIONAL): a hidden mobile is never a missing answer (the same rule as Submit); no configurable value.
-      if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileElsewhere(field.name)) continue;
+      if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
       if (!field.required && !field.format) continue;
       if (!isConditionMet(field.showIf, values)) continue;
       if (field.required ? fieldMissing(field) : fieldInvalid(field)) out.push({ name: field.name, label: field.label });
@@ -1546,8 +1537,6 @@ export default function ApplicationWorkspace({
   const handleSubmit = async () => {
     if (readOnly || submitting) return;
     setSubmitError("");
-    // rule-policy: technical sign-page-mobile 2026-12-08 owner (SIGN-PAGE-MOBILE): no submit without the student's mobile; no configurable value.
-    if (signMobileProblem) { setShowErrors(true); setSubmitError(signMobileProblem); formRef.current?.querySelector<HTMLInputElement>('[data-testid="sign-mobile"] input[name="mobile"]')?.focus(); return; }
     syncTypedSignature();
     const { missing, firstIndex } = collectMissing();
     setShowErrors(true);
@@ -1713,12 +1702,10 @@ export default function ApplicationWorkspace({
     && !["address_type", "holds_visa", "visa_copy", "english_upload", "checklist"].includes(field.name)
     && !["static", "table", "terms"].includes(field.type) && isConditionMet(field.showIf, values) && !hiddenField(field.name);
 
-  const renderField = (field: AppField, marks: boolean, onSignPage = false) => {
-    // SIGN-PAGE-MOBILE: the mobile is asked on the sign page (rendered there), not in Personal details.
-    if (askMobileOnSign && field.name === "mobile" && !onSignPage) return null;
+  const renderField = (field: AppField, marks: boolean) => {
     // The student's email and mobile are set once, uniquely, when the application is started; they are kept with the
     // form (saved, counted as filled) but not shown or editable here.
-    if (!onSignPage && ((contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) || mobileHidden(field.name))) {
+    if ((contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) || mobileHidden(field.name)) {
       if (field.type === "static") return null;
       const saved = String(mergedInitial[field.name] ?? (field.name === "confirm_email" ? mergedInitial.email ?? "" : ""));
       return <input key={field.name} type="hidden" name={field.name} defaultValue={saved} />;
@@ -1894,7 +1881,6 @@ export default function ApplicationWorkspace({
     });
   };
 
-  const mobileFieldDef = sections.flatMap((section) => section.fields).find((field) => field.name === "mobile");
   const renderSectionBody = (section: AppSection, index: number) => {
     const errorsShown = marksShown(index);
     const hasVisa = section.fields.some((field) => field.name === "visa_subclass");
@@ -2040,14 +2026,6 @@ export default function ApplicationWorkspace({
             {visaNote ? statusLine(visaNote) : null}
           </div>
         ) : null}
-        {askMobileOnSign && mobileFieldDef && isDeclarationSection(index) ? (
-          <div className="mb-3 grid grid-cols-1 gap-x-4 gap-y-1 md:grid-cols-2" data-testid="sign-mobile"
-            onInput={(event) => { const target = event.target as HTMLInputElement; if (target.name === "mobile") setSignMobile(target.value); }}>
-            {/* // rule-policy: technical sign-page-mobile 2026-12-08 owner (SIGN-PAGE-MOBILE): the mobile field on the sign page, required; no configurable value. */}
-            {renderField({ ...mobileFieldDef, label: "Mobile", required: true, description: "So SLIT can contact you about your application." }, errorsShown, true)}
-            {signMobile.trim() && signMobileProblem ? <p className="text-xs text-red-700 md:col-span-2" role="alert">{signMobileProblem}</p> : null}
-          </div>
-        ) : null}
         <div className="grid grid-cols-1 gap-x-4 gap-y-3 md:grid-cols-2">
           {section.fields
             .filter((field) => isConditionMet(field.showIf, values))
@@ -2148,7 +2126,6 @@ export default function ApplicationWorkspace({
     ? missingNow[0] ? `Still to fill in: ${missingNow[0]}${missingNow.length > 1 ? ` (and ${missingNow.length - 1} more)` : ""}`
       : documentProblems.find(Boolean) ? String(documentProblems.find(Boolean))
       : crossFieldProblems.flat()[0] ? crossFieldProblems.flat()[0].text
-      : signMobileProblem ? signMobileProblem
       : !consent.complete ? "Tick each declaration to agree to it."
       : !consent.signature ? "Draw your signature."
       : !consent.password.valid ? "Create your password to sign."
@@ -2217,7 +2194,7 @@ export default function ApplicationWorkspace({
                 icon: "ri-send-plane-line",
                 onClick: () => void handleSubmit(),
                 // The rule the submit always had (nothing missing, both confirmations), plus no wrong or unread document; the same for a resubmission.
-                disabled: missingNow.length > 0 || Boolean(signMobileProblem) || (studentSigns && (!consent.complete || !consent.signature || !consent.password.valid)) || documentProblems.some(Boolean) || crossFieldProblems.some((list) => list.length > 0),
+                disabled: missingNow.length > 0 || (studentSigns && (!consent.complete || !consent.signature || !consent.password.valid)) || documentProblems.some(Boolean) || crossFieldProblems.some((list) => list.length > 0),
                 busy: submitting,
                 busyLabel: !studentSigns ? "Sending…" : resubmitHere ? "Resubmitting…" : "Submitting…",
                 testId: "submit-application",

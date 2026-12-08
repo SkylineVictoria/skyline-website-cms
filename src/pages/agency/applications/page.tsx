@@ -58,12 +58,13 @@ export default function PortalApplicationsPage() {
         title={isStudent ? "Your applications" : isAgentOnly ? "My applications" : (agency?.name ? `${agency.name} Applications` : "Applications")}
         description={
           isStudent
-            ? `Your applications with ${agency?.name ?? "your agency"}. Open one to upload documents and fill in the form, or start a new one.`
+            ? `Your applications with ${agency?.name ?? "your agency"}. Open it to finish the form, sign and submit, and follow its progress.`
             : isAgentOnly
             ? "Applications assigned to you. You only ever see your own students — never another agent's."
             : `Every application belonging to ${agency?.name ?? "your agency"}, with filtering by agent, course, intake and status.`
         }
-        action={
+        // rule-policy: technical student-one-application 2026-12-08 owner (STUDENT-ONE-APPLICATION): no New Application for a student (the first one starts from the card below); no configurable value.
+        action={isStudent ? undefined :
           <Link
             to="/agency/applications/new"
             className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"
@@ -98,7 +99,7 @@ export default function PortalApplicationsPage() {
           error={error}
           onRetry={() => void load()}
           agents={isAgentOnly || isStudent ? undefined : agents.map((a) => ({ id: a.profileId, name: a.fullName }))}
-          emptyAction={
+          emptyAction={isStudent ? undefined :
             <Link
               to="/agency/applications/new"
               className="inline-flex items-center gap-2 whitespace-nowrap rounded-md bg-primary-500 px-4 py-2.5 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600"

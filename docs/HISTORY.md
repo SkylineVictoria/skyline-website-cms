@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### PICK-THE-WEEK + session pop-up fix (frontend)
+- Calendars step: the session pop-up opened behind the course setup window (z 70 under the modal's 80), so a room and trainer could not be picked; it now opens on top (z 85). Only free rooms and trainers are listed (the "Not free then" lists are gone).
+- "Pick the week (20 h / 40 h)" on each weekly timetable: a pop-up of 4-hour blocks (9-1, 1-5, 6-10, Mon-Sun); only blocks with a room and a trainer free can be ticked, never past the week's hours; each block gets a room and trainer from the free ones (the week's first choice reused); "Use this week" needs exactly the hours and both on every block.
+- Checks: type-check, lint (0), build, business rules, AVETMISS gate PASS. Not clicked through in a browser.
+
 ### PICK-ROOM-TRAINER + EXTRAS-TABS + STUDENT-PICKED-DATES (frontend)
 - Calendars step, session pop-up: every room and trainer is listed; rooms that are not free are greyed out with the reason (in another session, another timetable, no Bookings hours, not available then, booked); busy trainers stay pickable with a warning. Boxes without a room / trainer show "Pick a room" / "Pick a trainer" in red, and Create the calendars / Next waits until every session has both (chips change them).
 - Step 4 (fees, trainers, locations) is three tabs with Next between them; fee boxes are white with dark text (non-tuition no longer looks greyed out).

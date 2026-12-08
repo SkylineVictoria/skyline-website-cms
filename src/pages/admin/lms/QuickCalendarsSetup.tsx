@@ -13,6 +13,7 @@ import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, type VoeUnit } from "@/pages/a
 import { defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
 import { autoWeek, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
+import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
 type Break = { label: string; startDate: string; endDate: string };
@@ -77,6 +78,7 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
     onChange(next);
   };
   const fill = () => { onChange(autoWeek(av, chk.target)); };
+  const [picking, setPicking] = useState(false);
   useEffect(() => { if (fillNow && av.loaded) { onChange(autoWeek(av, chk.target)); onFilled(); } },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when this card's turn in "Fill all four" comes and Bookings are read
     [fillNow, av.loaded]);
@@ -91,7 +93,12 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
         {!rows.length ? "Not set" : chk.ok && chk.missing ? `${fmtH(chk.h)} h · ${chk.missing} to finish` : chk.ok ? `${fmtH(chk.h)} h ✓` : `${fmtH(chk.h)} h of ${fmtH(chk.target)}`}</span>
       <button type="button" disabled={disabled || !av.loaded} onClick={fill} title={av.loaded ? "Free rooms and trainers from Bookings" : from ? "Reading Bookings…" : "Pick the start date first"}
         className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />Fill with AI</button>
+      {/* PICK-THE-WEEK (owner 2026-12-08): pick the week's hours in a popup, free blocks only. */}
+      <button type="button" disabled={disabled || !from} onClick={() => setPicking(true)} data-testid={`week-pick-open-${cal}`} title={from ? `Pick the ${fmtH(chk.target)} h from the free blocks` : "Pick the start date first"}
+        className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-calendar-check-line" aria-hidden="true" />Pick the week ({fmtH(chk.target)} h)</button>
     </header>
+    {picking ? <WeekPickDialog av={av} target={chk.target} kindLabel={isVoeCal(cal) ? "VoE" : "CoE"} current={rows} onClose={() => setPicking(false)}
+      onUse={(next) => { setCapMsg(""); onChange(next); setPicking(false); if (!open) onToggle(); }} /> : null}
     {open ? <div className="border-t border-background-200 p-2.5">
       {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}
       {chk.block && !chk.ok ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}

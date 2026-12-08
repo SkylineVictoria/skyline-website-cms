@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { toMin, useWeekAvailability, WEEK_DAYS } from "@/pages/admin/lib/weekClasses";
+import { TrainerOptions, useCourseTrainers } from "@/pages/admin/lib/courseTrainers";
 
 interface Slot { date: string; start: string; end: string; rooms: string[]; trainers: string[] }
 interface Session { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; unitCode: string | null; unitEnds?: string | null }
@@ -50,6 +51,10 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
     });
     return () => { live = false; };
   }, [sessionId]);
+  // COURSE-TRAINERS (owner, 2026-12-08): the class's course trainers listed first; every other trainer can still be picked.
+  const [classBatch, setClassBatch] = useState<string | null>(null);
+  useEffect(() => { void supabase.from("class_sessions").select("batch_id").eq("id", sessionId).maybeSingle().then(({ data: b }) => setClassBatch((b as { batch_id: string | null } | null)?.batch_id ?? null)); }, [sessionId]);
+  const courseTrainers = useCourseTrainers(classBatch ? { batchId: classBatch } : undefined);
 
   // rule-policy: technical class-reschedule-from-here 2026-12-03 owner (CLASS-RESCHEDULE-FROM-HERE): the same length, so the same hours; no configurable value.
   const minutes = s ? toMin(hhmm(s.end)) - toMin(hhmm(s.start)) : 0;
@@ -231,7 +236,7 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
             {(roomId && !roomList.some((r) => r.id === roomId) ? [...av.rooms.filter((r) => r.id === roomId), ...roomList] : roomList).map((r) => <option key={r.id} value={r.id}>{r.name}{sharedLabel("room", r.id)}</option>)}</select></label>
           <label className="text-xs font-semibold text-foreground-700">Trainer<select className={field} value={trainerId} disabled={!roomId} onChange={(e) => { setTrainerId(e.target.value); setError(""); }}>
             <option value="">{!roomId ? "Pick the room first" : trainerList.length ? "Pick a free trainer" : "No trainer free then"}</option>
-            {(trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList).map((x) => <option key={x.id} value={x.id}>{x.name}{sharedLabel("trainer", x.id)}</option>)}</select></label>
+            <TrainerOptions list={trainerId && !trainerList.some((x) => x.id === trainerId) ? [...av.staff.filter((x) => x.id === trainerId), ...trainerList] : trainerList} course={courseTrainers} extra={(x) => ({ suffix: sharedLabel("trainer", x.id) })} /></select></label>
         </div>
       </section> : null}
 

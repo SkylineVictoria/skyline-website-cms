@@ -37,7 +37,7 @@ export default function ParallelWeekForm({ sourceId, end, week, onChange, onProb
   if (!week) return <LoadingState variant="table" rows={3} columns={6} label="Loading the first batch week" />;
   return <div className="space-y-2">
     <p className="text-xs text-foreground-600">It keeps the first batch&rsquo;s class days and units (same unit on the same day). Pick a room and trainer free then for each class; you can change its times.</p>
-    <WeekClassesTable week={week} onChange={onChange} av={av} />
+    <WeekClassesTable week={week} onChange={onChange} av={av} course={{ batchId: sourceId }} />
     {problems.length ? <ul className="list-disc rounded-md border border-amber-200 bg-amber-50 py-1.5 pl-7 pr-2 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
   </div>;
 }

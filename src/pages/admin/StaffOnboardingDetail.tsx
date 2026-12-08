@@ -667,7 +667,7 @@ export default function StaffOnboardingDetail() {
         ) : null}
       </Modal>
 
-      {payOpen && pay ? <PayDetailsDialog profileId={profile.id} current={pay} onClose={() => setPayOpen(false)}
+      {payOpen && pay ? <PayDetailsDialog profileId={profile.id} current={pay} courses={flow?.courses} onClose={() => setPayOpen(false)}
         onSaved={(next) => { setPayOpen(false); setFlow(next); setNotice("The pay details were saved. You can send the offer letter now."); void load(); }} /> : null}
       {offerOpen ? <SendOfferDialog profileId={profile.id} name={name} email={profile.email} resend={offerOpen === "resend"} onClose={() => { setOfferOpen(null); void load(); }}
         onDone={(result, message) => { setOfferOpen(null); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}

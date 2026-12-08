@@ -303,6 +303,8 @@ export interface StaffOnboarding {
   payDetails: OnboardingPayDetails; documentLinkSentAt: string | null; account: OnboardingAccount;
   offerLetter: { offerId: string; templateName: string; title: string; createdAt: string } | null;
   timeline: OnboardingTimelineEntry[];
+  /** COURSE-TRAINERS: the courses this person teaches (staff_courses_get), when the database sends them. */
+  courses?: { courseId: string; code: string; title: string; status: "suggested" | "confirmed" | "removed" }[];
 }
 export async function adminOnboarding(id: string): Promise<StaffOnboarding> {
   const { data, error } = await supabase.rpc("hr_admin_onboarding", { p_id: id });
@@ -337,6 +339,8 @@ export async function adminOnboardingCheck(id: string, section: OnboardingSectio
 export interface PayDetailsForm {
   jobTitle: string; department: string; employmentType: "full_time" | "part_time" | "contract" | ""; startDate: string; locationId: string; managerId: string;
   payBasis: "hourly" | "salary" | ""; rate: string; payScheduleId: string; hoursPerWeek: string; award: string; xeroEmployeeId: string;
+  /** COURSE-TRAINERS: optional, the courses they teach (saved as confirmed, source onboarding). */
+  courseIds?: string[];
 }
 export async function adminSavePayDetails(id: string, form: PayDetailsForm): Promise<StaffOnboarding> {
   const { data, error } = await supabase.rpc("hr_admin_onboarding_pay_save", { p_id: id, p_details: form });

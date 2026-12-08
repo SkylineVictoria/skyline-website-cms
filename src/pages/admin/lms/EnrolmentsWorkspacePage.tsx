@@ -783,7 +783,7 @@ export function NewCatchUpDialog({ enrolmentId, groupId, units, initial, single 
       </div>
       {/* // rule-policy: technical session-planner 2026-12-03 owner (SESSION-PLANNER): a suggested week from free rooms and trainers; no configurable value. */}
       <SessionPlanner av={av} onWeek={setWeek} disabled={busy} />
-      <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} />
+      <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} course={{ courseUnitId: units[0]?.unitId }} />
       {problems.length ? <ul className="list-disc rounded-md border border-amber-200 bg-amber-50 py-1.5 pl-7 pr-2 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {/* // rule-policy: technical catch-up-week 2026-12-02 owner (CATCH-UP-WEEK): hours and wording shown only; the database checks the batch. No configurable value. */}
       <p className="text-xs text-foreground-500">The units run back to back from the start date, each until its hours are taught; term breaks are skipped. The database checks the student, trainers and rooms before it makes the batch, named Student_Catchup_Unit.</p>

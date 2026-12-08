@@ -102,7 +102,7 @@ export default function CatchUpUnitEdit({ unitBatchId, onDone, onCancel }: { uni
         <button type="button" disabled={busy || !av.loaded} title="Picks free rooms and trainers from Bookings; change anything after" onClick={() => { const w = autoWeek(av, perWeek); if (w.length) { setWeek(w); setError(""); } else setError("No free room and trainer were found for those hours: try fewer hours a week."); }}
           className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Suggest sessions" : "Reading Bookings…"}</button>
       </span>)}
-      <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} />
+      <WeekClassesTable week={week} onChange={setWeek} av={av} disabled={busy} fitKey={start} course={{ unitBatchId }} />
     </section>
     {problems.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"><p className="font-semibold">Before saving</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-5">{problems.map((p) => <li key={p}>{p}</li>)}</ul></div> : null}

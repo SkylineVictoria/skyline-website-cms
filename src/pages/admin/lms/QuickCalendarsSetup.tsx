@@ -54,9 +54,9 @@ const weekCheck = (cal: MasterCalendar, w: WeekRow[]) => {
   return { h, target, ok, block: !ok };
 };
 
-function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, fillNow, onFilled, disabled }: {
+function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, fillNow, onFilled, disabled, courseId }: {
   cal: MasterCalendar; name: string; rows: WeekRow[]; onChange: (w: WeekRow[]) => void; open: boolean; onToggle: () => void;
-  from: string; reserved: Reserved[]; fillNow: boolean; onFilled: () => void; disabled: boolean;
+  from: string; reserved: Reserved[]; fillNow: boolean; onFilled: () => void; disabled: boolean; courseId: string;
 }) {
   const av = useWeekAvailability(rows, from, "", reserved);
   const chk = weekCheck(cal, rows);
@@ -79,7 +79,7 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
     {open ? <div className="border-t border-background-200 p-2.5">
       {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}
       {chk.block ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
-      <WeekClassesTable week={rows} onChange={onChange} av={av} autoFit={false} readOnly={disabled} />
+      <WeekClassesTable week={rows} onChange={onChange} av={av} autoFit={false} readOnly={disabled} course={{ courseId }} />
     </div> : null}
   </section>;
 }
@@ -289,7 +289,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         <button type="button" disabled={!!busy || !start || fillQueue.length > 0} onClick={() => setFillQueue(shownCals.map((c) => c.cal))} title={start ? "Free rooms and trainers from Bookings" : "Pick the start date first"}
           className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />{fillQueue.length ? "Filling…" : `Fill all ${shownCals.length === 4 ? "four" : "two"} with AI`}</button>
       </div>
-      <div className="space-y-2">{shownCals.map((c) => <WeekCard key={c.cal} cal={c.cal} name={c.name} rows={weeks[c.cal] ?? []} disabled={!!busy}
+      <div className="space-y-2">{shownCals.map((c) => <WeekCard key={c.cal} courseId={course.id} cal={c.cal} name={c.name} rows={weeks[c.cal] ?? []} disabled={!!busy}
         onChange={(w) => { setWeeks((m) => ({ ...m, [c.cal]: w })); setWeeksDirty(true); }} open={openCal === c.cal} onToggle={() => setOpenCal((o) => (o === c.cal ? "" : c.cal))}
         from={start} reserved={reservedFor(c.cal)} fillNow={fillQueue[0] === c.cal} onFilled={() => setFillQueue((q) => q.slice(1))} />)}</div>
       {notMonday ? <p role="alert" className="text-sm font-semibold text-red-700">Pick a Monday.</p> : null}

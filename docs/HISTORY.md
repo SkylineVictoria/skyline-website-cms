@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-08
+
+### COURSE-TRAINERS UI (step 1 of resource links), on branch, not on main yet
+- Repo now holds the hosted migrations 20261208001941 course_trainers, 002019 name_fix and 002058 review_fix (md5 equal to hosted). course_trainers_review() runs on hosted, so no fix was needed. No generated Supabase types file exists in the repo, so none was regenerated.
+- Course page: new "Trainers" tab (CourseTrainersTab). Suggested rows have Confirm / Remove. Confirmed rows have a main trainer star and Remove. Removed rows are folded away with Restore. "Add trainer" picks active staff.
+- Courses list: "X confirmed · Y to review" per course, and a "Needs review" filter that opens the Trainers tab.
+- HR onboarding pay step: "Courses they teach" multi-select, sent as courseIds and pre-filled from hr_admin_onboarding().courses. Staff profile: new "Courses" card, edited with staff_courses_set (manual).
+- Trainer pickers (class edit, reschedule, catch-up, batch week, parallel batch, master / PreReq weeks, new batch) list "This course's trainers" first (main, confirmed, suggested), then "Other trainers". Auto-fit prefers course trainers, and none is blocked.
+- Hosted rolled-back probe: AUR40226 lists 6 trainers. Refresh keeps confirmed (main) and removed. Onboarding with 2 courses gives both confirmed, and a manual save without one marks it removed.
+- Checks: type-check, lint (0 errors), build and 11 offline tests PASS; business rules PASS. AVETMISS gate FAILS because 20261208001941 creates public.course_trainers without admin_view_attach (hosted has no Switch view write-log trigger on it). It needs a new migration `select public.admin_view_attach('public.course_trainers');`, which waits on the owner, so this is not pushed to main.
+
 ## 2026-12-07
 
 ### NEW-BATCH-FROM-CALENDAR (owner: "not only catch-up but prereq and regular batch also can be scheduled from here")

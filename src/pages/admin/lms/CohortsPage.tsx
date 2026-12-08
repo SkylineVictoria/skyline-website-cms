@@ -1404,7 +1404,7 @@ function NewOnflyBatch({ type, initialCourse, group, assign, batchId, onCreated,
       </div>
       {/* // rule-policy: technical catch-up-end-from-hours 2026-12-03 owner (CATCH-UP-END-FROM-HOURS): a catch-up unit ends when its hours are taught (the student's need, else the unit's hours); the database refuses another end. No configurable value. */}
       {cuMode ? <SessionPlanner av={av} onWeek={setWeek} disabled={busy} /> : null}
-      <WeekClassesTable week={week} onChange={setWeek} av={av} fitKey={f.start} />
+      <WeekClassesTable week={week} onChange={setWeek} av={av} fitKey={f.start} course={{ courseId: f.course }} />
       {problems.length ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       <div className="flex justify-end gap-2 border-t border-background-200 pt-3"><button className={btn} onClick={onCancel}>Cancel</button>

@@ -5,6 +5,8 @@ import { EMPLOYMENT_TYPE_LABEL, STAFF_EMPLOYMENT_TYPES, typeOptions } from "@/li
 import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
 import { adminListStaff, adminSavePayDetails, type OnboardingPayDetails, type PayDetailsForm, type StaffListRow, type StaffOnboarding } from "@/lib/staffApi";
 import { payDetailsProblems, type PayDetailsInput } from "@/lib/staffStatus";
+import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainers";
 
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 
@@ -13,8 +15,8 @@ const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text
  * basis and rate, pay schedule, hours per week, reporting manager and the fields payroll and the Xero export use. Everything is
  * checked here and again by hr_admin_onboarding_pay_save; the values fill the offer letter.
  */
-export default function PayDetailsDialog({ profileId, current, onClose, onSaved }: {
-  profileId: string; current: OnboardingPayDetails; onClose: () => void; onSaved: (next: StaffOnboarding) => void;
+export default function PayDetailsDialog({ profileId, current, courses: taught = [], onClose, onSaved }: {
+  profileId: string; current: OnboardingPayDetails; courses?: StaffOnboarding["courses"]; onClose: () => void; onSaved: (next: StaffOnboarding) => void;
 }) {
   const e = current.employment;
   const p = current.pay;
@@ -23,7 +25,12 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved 
     locationId: e?.locationId ?? "", managerId: e?.managerId ?? "", payBasis: p.payBasis ?? "", rate: p.rate === null || p.rate === undefined ? "" : String(p.rate),
     payScheduleId: p.payScheduleId ?? "", hoursPerWeek: p.ordinaryHoursWeek === null || p.ordinaryHoursWeek === undefined ? "" : String(p.ordinaryHoursWeek),
     award: p.award ?? "", xeroEmployeeId: p.xeroEmployeeId ?? "",
+    // COURSE-TRAINERS (owner, 2026-12-08): pre-filled with the confirmed and suggested courses
+    courseIds: (taught ?? []).filter((c) => c.status !== "removed").map((c) => c.courseId),
   });
+  // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): optional "Courses they teach" on the offer details; the database saves them. No configurable value.
+  const [allCourses, setAllCourses] = useState<RtoCourse[]>([]);
+  useEffect(() => { rto<RtoCourse[]>("course_list").then(setAllCourses).catch(() => setAllCourses([])); }, []);
   const [problems, setProblems] = useState<Partial<Record<keyof PayDetailsInput, string>>>({});
   const [managerSearch, setManagerSearch] = useState("");
   const [managers, setManagers] = useState<StaffListRow[]>([]);
@@ -88,6 +95,9 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved 
             {currentManager ? <option value={currentManager.id}>{currentManager.name}</option> : null}
             {managers.map((m) => <option key={m.id} value={m.id}>{m.name || m.email}</option>)}
           </Select></Field>
+          <div className="sm:col-span-2" data-testid="pay-courses"><Field label="Courses they teach" hint="Optional. They are listed as this course's trainers.">
+            <CoursesMultiSelect courses={allCourses} value={form.courseIds ?? []} onChange={(ids) => patch({ courseIds: ids })} disabled={busy}
+              suggested={(taught ?? []).filter((c) => c.status === "suggested").map((c) => c.courseId)} /></Field></div>
           <Field label="Xero employee id" hint="Needed for the Xero export; you can add it later."><TextInput maxLength={80} value={form.xeroEmployeeId} onChange={(ev) => patch({ xeroEmployeeId: ev.target.value })} data-testid="pay-xero" /></Field>
         </div>
         {current.schedules.length === 0 ? <p className={ALERT}>There is no active pay schedule yet. Add one under HRMS › Pay Schedules first.</p> : null}

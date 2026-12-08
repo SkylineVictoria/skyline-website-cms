@@ -22,6 +22,8 @@ import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSectio
 import TrainingGovBulkSync from "@/pages/admin/components/rto/TrainingGovBulkSync";
 import CourseFromDocuments from "@/pages/admin/components/rto/CourseFromDocuments";
 import LmsUnitsPage from "./LmsUnitsPage";
+import CourseTrainersTab from "./CourseTrainersTab";
+import { courseTrainersReview, type CourseReview } from "@/pages/admin/lib/courseTrainers";
 import UnitHoursEditor from "./UnitHoursEditor";
 import StartDateBreaksEditor from "./StartDateBreaksEditor";
 import MasterTimetableTab from "./MasterTimetableTab";
@@ -34,7 +36,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import { isMissingDbObject } from "@/lib/dbErrors";
 import { deleteAxcelerateLines, deleteStudentLines, type DeleteAxcelerate, type DeleteStudent } from "@/pages/admin/lib/deleteImpact";
 
-type Tab = "overview" | "units" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
+type Tab = "overview" | "units" | "trainers" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
 const icon = (name: string) => <i className={name + " text-xl text-primary-600"} aria-hidden="true" />;
 
@@ -128,6 +130,12 @@ export default function LmsCoursesPage() {
   const [query, setQuery] = useState("");
   const [campus, setCampus] = useState("");
   const [activeOnly, setActiveOnly] = useState(false);
+  // COURSE-TRAINERS (owner, 2026-12-08): confirmed / to-review counts per course (course_trainers_review; Admin / RTO Manager, else empty).
+  // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): counts and a review filter on the course list; no configurable value.
+  const [review, setReview] = useState<Record<string, CourseReview>>({});
+  const [needsReview, setNeedsReview] = useState(false);
+  const loadReview = useCallback(() => { courseTrainersReview().then((l) => setReview(Object.fromEntries(l.map((r) => [r.courseId, r])))).catch(() => setReview({})); }, []);
+  useEffect(() => { loadReview(); }, [loadReview]);
   const [tab, setTab] = useState<Tab>("overview");
 
   const [error, setError] = useState("");
@@ -406,7 +414,7 @@ export default function LmsCoursesPage() {
     if (!params.get("course") || !courses.length) return;
     // The calendars are their own screens (LMS › Master calendar): an old link to the course's calendar tab opens it there.
     if (wanted === "master" || wanted === "voe") { navigate(`/admin/lms/master-calendar?course=${encodeURIComponent(params.get("course") ?? "")}${wanted === "voe" ? "&load=voe" : ""}`, { replace: true }); return; }
-    if (wanted === "units") setTab(wanted);
+    if (wanted === "units" || wanted === "trainers") setTab(wanted);
     if (params.get("setup")) setAutoSetup(true);
     setParams({}, { replace: true });
   }, [courses, params, setParams, navigate]);
@@ -490,9 +498,9 @@ export default function LmsCoursesPage() {
   }, [canEdit, load, selectedId, syncing]);
   const campuses = useMemo(() => Array.from(new Set(courses.map(c => c.campus).filter((x): x is string => !!x))).sort(), [courses]);
   const visible = useMemo(() => courses.filter(c =>
-    (!activeOnly || c.isActive) && (!campus || c.campus === campus) &&
+    (!activeOnly || c.isActive) && (!campus || c.campus === campus) && (!needsReview || (review[c.id]?.suggested ?? 0) > 0) &&
     (c.label + " " + c.code).toLowerCase().includes(query.trim().toLowerCase())
-  ), [courses, query, campus, activeOnly]);
+  ), [courses, query, campus, activeOnly, needsReview, review]);
   const selected = courses.find(c => c.id === selectedId);
   // Inactive units (electives not delivered) do not count toward the course.
   const units = (detail?.units ?? []).filter(unit => unit.isActive);
@@ -580,7 +588,9 @@ export default function LmsCoursesPage() {
   // daily calendars are on each intake (Intakes › an intake › Weekly and daily calendars); here only while the setup wizard needs them.
   // Owner 2026-11-28: the course view shows the course and its units only (no intakes, master or weekly calendars: those are their own
   // LMS screens, Intakes, Master calendar and Weekly calendar).
-  const tabs = [{ id: "overview", label: "Overview" }, { id: "units", label: "Units" }] as const;
+  // COURSE-TRAINERS (owner, 2026-12-08): the course's trainers, with how many still need a review.
+  const tabs = [{ id: "overview", label: "Overview" }, { id: "units", label: "Units" },
+    { id: "trainers", label: selectedId && review[selectedId]?.suggested ? `Trainers (${review[selectedId].suggested} to review)` : "Trainers" }] as const;
   const shownTab = tabs.some(t => t.id === tab) ? tab : "overview";
   const menuItem = "flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-background-100 disabled:opacity-50";
 
@@ -831,6 +841,8 @@ export default function LmsCoursesPage() {
         <div className="mt-2 flex items-center gap-2 text-xs">
           <button type="button" aria-pressed={activeOnly} onClick={() => setActiveOnly(v => !v)}
             className={"rounded-full border px-2.5 py-1 font-semibold " + (activeOnly ? "border-primary-500 bg-primary-50 text-primary-700" : "border-background-300 text-foreground-600")}>Active only</button>
+          {Object.values(review).some(r => r.suggested > 0) ? <button type="button" aria-pressed={needsReview} onClick={() => setNeedsReview(v => !v)} data-testid="courses-needs-review"
+            className={"rounded-full border px-2.5 py-1 font-semibold " + (needsReview ? "border-amber-500 bg-amber-50 text-amber-900" : "border-background-300 text-foreground-600")}>Needs review ({Object.values(review).filter(r => r.suggested > 0).length})</button> : null}
           {campuses.length ? <SearchableSelect aria-label="Campus" className="rounded-full border border-background-300 bg-transparent px-2 py-1 text-foreground-600" value={campus} onChange={e => setCampus(e.target.value)}>
             <option value="">All campuses</option>{campuses.map(x => <option key={x} value={x}>{x}</option>)}
           </SearchableSelect> : null}
@@ -840,11 +852,12 @@ export default function LmsCoursesPage() {
           {loading ? <LoadingState variant="list" rows={7} label="Loading courses" /> : visible.length === 0 ? <div className="px-3 py-8 text-center"><i className="ri-search-eye-line text-3xl text-foreground-300" aria-hidden="true" />
             <p className="mt-2 text-sm font-medium text-foreground-700">No matching courses</p>
             {query || activeOnly || campus ? <button type="button" onClick={() => { setQuery(""); setActiveOnly(false); setCampus(""); }} className="mt-2 text-xs font-semibold text-primary-700 underline">Clear search and filters</button> : null}</div> : visible.map(c =>
-            <button key={c.id} type="button" aria-pressed={selectedId === c.id} onClick={() => pick(c.id)}
+            <button key={c.id} type="button" aria-pressed={selectedId === c.id} onClick={() => { pick(c.id); if (needsReview) setTab("trainers"); }}
               className={"flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left transition-colors " + (selectedId === c.id ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100")}>
               <span className={"mt-1.5 h-2 w-2 shrink-0 rounded-full " + (c.isActive ? "bg-green-500" : "bg-background-300")} title={c.isActive ? "Active" : "Inactive"} />
               <span className="min-w-0"><span className="block text-sm font-semibold text-foreground-950">{c.code}</span>
-                <span className="line-clamp-2 block text-xs text-foreground-600">{c.name}</span></span>
+                <span className="line-clamp-2 block text-xs text-foreground-600">{c.name}</span>
+                {review[c.id] ? <span className="mt-0.5 block text-[11px] text-foreground-500" data-testid="course-trainer-count">{review[c.id].confirmed} confirmed{review[c.id].suggested ? <> · <b className="text-amber-800">{review[c.id].suggested} to review</b></> : null}</span> : null}</span>
             </button>)}
         </div>
       </section>
@@ -919,6 +932,7 @@ export default function LmsCoursesPage() {
                 <CourseFeesPage key={selectedId + ":fees:" + reloadKey} courseId={selectedId} /></section> : null}
               {shownTab === "overview" && detail && selected ? <TrainingGovOverview key={selectedId + ":" + reloadKey} courseId={selectedId} courseCode={selected.code} units={detail.units} /> : null}
               {shownTab === "overview" && detail && selected ? <div className="mt-4"><CricosOverview key={selectedId + ":cricos:" + reloadKey} courseId={selectedId} cricosCode={selected.cricos ?? ""} /></div> : null}
+              {shownTab === "trainers" && selectedId ? <CourseTrainersTab key={selectedId} courseId={selectedId} canEdit={canEdit} onChanged={loadReview} /> : null}
               {shownTab === "units" && selectedId ? <LmsUnitsPage key={selectedId + ":" + reloadKey} embeddedCourseId={selectedId} /> : null}
             </div>
           </>}

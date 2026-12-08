@@ -212,7 +212,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
             <i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Auto-fill with AI (free rooms, trainers, times)" : "Reading Bookings…"}</button> : null}
         </div>
         {autoNote ? <p className="mb-1 text-xs text-foreground-600">{autoNote}</p> : null}
-        <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} />
+        <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} course={{ courseId: course.id }} />
       </section>
       {problems.length && (dirty || !savedAt) ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       </>}

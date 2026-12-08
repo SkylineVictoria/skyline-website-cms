@@ -6,6 +6,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-08
 
+### ENROLMENT-NEEDS-SETUP (owner 2026-12-08: "without setup finished we can't make enrolment open; let it stay paused till setup is finished and 3 batches are created"; the 3 = PreReq, Regular, Catch-up per side): frontend, screen only
+- Courses › Enrolments switch: a course whose setup is not finished shows CoE and VoE Paused with Open greyed ("Enrolments paused until the setup is finished"). A side without an active PreReq, Regular and Catch-up batch cannot be opened while paused; a live side that is open keeps showing Open with a line naming the missing batch (hosted today: no Published course has all three on both sides, e.g. BSB80120 has no PreReq, CPC30326 VoE only Regular), so the screen never says Paused while applications are still accepted.
+- OPEN: the database check (course_enrolment_open / portal_course_options refusing these sides) needs a migration, lab replay + suites and a rolled-back hosted probe; no Docker on this machine, owner chose "screen now, DB later". Also open: a course with no prerequisite units can never have a PreReq batch.
+
+
 ### SYNC-ONLY (owner 2026-12-08: "only let Sync from Training.gov.au; hide the other 3 options"): frontend
 - Courses › Add course: the menu (and the empty-page cards) offer only Sync from Training.gov.au; Add a course, Add from documents and Import from aXcelerate (CRM) are hidden (code kept).
 - Hosted data, owner approved ("Yes, run it"): Keep running (intake_roll_forward) run for CPC30326 at about 07:20 UTC: CoE Regular batch +66 units (cycles 4-5), 321 classes; VoE +1 PreReq unit, 4 classes. CoE now has 24 unit starts in the next 12 months (was 0). Run from the CLI with the batch-admin override, so the lms_audit_log row has no staff user.

@@ -1,12 +1,50 @@
 // COURSE-ENROLMENT-PAUSE (owner 2026-12-08): the course header's "Published · Enrolments open" label, the Enrolments switch per side
 // (CoE: Open / Paused, VoE: Open / Paused) and an amber banner per paused side with "Open enrolments". Admin only; RTO Managers read.
 // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): an Admin's on / off switch per course side; no configurable value.
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { supabase } from "@/pages/admin/lib/supabase";
+
+// ENROLMENT-NEEDS-SETUP (owner, 2026-12-08: "without setup finished we can't make enrolment open; let it stay paused till setup is finished and
+// 3 batches are created"): a side (CoE / VoE) shows Paused and its Open is greyed until the course setup is finished and that side has an
+// active PreReq, Regular and Catch-up batch. Screen only for now; the database check follows (needs the lab).
+// rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): a side shows Paused and cannot be opened until setup is finished and it has a PreReq, Regular and Catch-up batch; screen only (database check to follow), no configurable value.
+const NEEDED: { kind: string; label: string }[] = [{ kind: "prerequisite", label: "PreReq" }, { kind: "regular", label: "Regular" }, { kind: "catch_up", label: "Catch-up" }];
+async function batchKinds(courseId: string): Promise<Record<Side, Set<string>>> {
+  const out: Record<Side, Set<string>> = { coe: new Set(), voe: new Set() };
+  // The course's live intakes (cohort_groups, one per CoE / VoE calendar) and their live batches.
+  const { data: groups } = await supabase.from("cohort_groups").select("id, calendar").eq("course_id", courseId).is("archived_at", null);
+  const side = new Map(((groups ?? []) as { id: string; calendar: string | null }[]).map((g) => [g.id, (g.calendar ?? "").toLowerCase()]));
+  if (!side.size) return out;
+  const { data: batches } = await supabase.from("intake_batches").select("group_id, cohort_type, is_active, archived_at").in("group_id", [...side.keys()]);
+  for (const b of (batches ?? []) as { group_id: string; cohort_type: string | null; is_active: boolean | null; archived_at: string | null }[]) {
+    const k = side.get(b.group_id);
+    if ((k === "coe" || k === "voe") && !b.archived_at && b.is_active !== false && b.cohort_type) out[k].add(b.cohort_type);
+  }
+  return out;
+}
 import { OPEN_STATE, SIDE_LABEL, enrolmentLabel, pauseBanner, pauseEnrolments, pausedSides, reopenEnrolments, type EnrolmentState, type Side } from "@/pages/admin/lib/enrolmentPause";
 
-export default function CourseEnrolmentControl({ courseId, status, state, isAdmin, onChanged }: { courseId: string; status: string;
-  state: EnrolmentState | null | undefined; isAdmin: boolean; onChanged: (s: EnrolmentState) => void }) {
+export default function CourseEnrolmentControl({ courseId, status, state, isAdmin, onChanged, setupDone }: { courseId: string; status: string;
+  state: EnrolmentState | null | undefined; isAdmin: boolean; onChanged: (s: EnrolmentState) => void;
+  /** ENROLMENT-NEEDS-SETUP: the course setup is finished (null while it is being worked out). */ setupDone?: boolean | null }) {
   const s = state ?? OPEN_STATE;
+  const [kinds, setKinds] = useState<Record<Side, Set<string>> | null>(null);
+  useEffect(() => {
+    let live = true;
+    setKinds(null);
+    void batchKinds(courseId).then((k) => { if (live) setKinds(k); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [courseId, setupDone]);
+  // Why a side cannot open yet ("" = it may).
+  const notReady = (k: Side): string => {
+    if (setupDone === false) return "the course setup is not finished";
+    const missing = kinds ? NEEDED.filter((n) => !kinds[k].has(n.kind)).map((n) => n.label) : [];
+    return missing.length ? `it has no ${missing.join(", ")} batch` : "";
+  };
+  const blocked = { coe: notReady("coe"), voe: notReady("voe") };
+  // Unfinished setup shows Paused; a live course missing a batch kind keeps its real state (Open is only refused while it is paused).
+  const shownOpen = (k: Side) => s[k].open && setupDone !== false;
+  const openRefused = (k: Side) => !!blocked[k] && !shownOpen(k);
   const [form, setForm] = useState<{ side: Side; reason: string; reopenOn: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -18,15 +56,17 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
   const seg = (on: boolean, tone: "open" | "paused") => "px-2.5 py-1 text-xs font-semibold first:rounded-l-md last:rounded-r-md border "
     + (on ? (tone === "open" ? "border-green-600 bg-green-600 text-white" : "border-amber-500 bg-amber-500 text-white") : "border-background-300 bg-white text-foreground-700 hover:bg-background-100");
   return <div className="mt-2 space-y-2" data-testid="course-enrolments">
-    <p className="text-xs font-semibold text-foreground-700" data-testid="course-status-label">{status || "Draft"} · {enrolmentLabel(s)}</p>
+    {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): the header says paused while the setup is unfinished; no configurable value. */}
+    <p className="text-xs font-semibold text-foreground-700" data-testid="course-status-label">{status || "Draft"} · {blocked.coe && blocked.voe ? "Enrolments paused until the setup is finished" : enrolmentLabel(s)}</p>
     <div className="flex flex-wrap items-center gap-3">
       <span className="text-xs font-semibold text-foreground-600">Enrolments</span>
       {(["coe", "voe"] as Side[]).map((k) => <span key={k} className="inline-flex items-center gap-1.5">
         <span className="text-xs font-semibold text-foreground-800">{SIDE_LABEL[k]}</span>
         <span role="group" aria-label={`${SIDE_LABEL[k]} enrolments`} className="inline-flex">
-          <button type="button" aria-pressed={s[k].open} disabled={!isAdmin || busy || s[k].open} className={seg(s[k].open, "open")}
-            onClick={() => void run(() => reopenEnrolments(courseId, k))}>Open</button>
-          <button type="button" aria-pressed={!s[k].open} disabled={!isAdmin || busy} className={seg(!s[k].open, "paused")}
+          {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): Open refused while the side is not ready; no configurable value. */}
+          <button type="button" aria-pressed={shownOpen(k)} disabled={!isAdmin || busy || shownOpen(k) || openRefused(k)} className={seg(shownOpen(k), "open") + (openRefused(k) ? " cursor-not-allowed opacity-50" : "")}
+            title={openRefused(k) ? `Stays paused: ${blocked[k]}.` : undefined} onClick={() => void run(() => reopenEnrolments(courseId, k))}>Open</button>
+          <button type="button" aria-pressed={!shownOpen(k)} disabled={!isAdmin || busy || (setupDone === false)} className={seg(!shownOpen(k), "paused")}
             onClick={() => setForm({ side: k, reason: s[k].reason ?? "", reopenOn: s[k].reopenOn ?? "" })}>Paused</button>
         </span></span>)}
       {!isAdmin ? <span className="text-[11px] text-foreground-500">Only an Admin can change this.</span> : null}
@@ -46,7 +86,11 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
           onClick={() => void run(() => pauseEnrolments(courseId, form.side, form.reason, form.reopenOn))} data-testid="pause-confirm">{busy ? "Saving…" : `Pause ${SIDE_LABEL[form.side]}`}</button>
       </div>
     </div> : null}
-    {pausedSides(s).map((k) => <div key={k} role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid={`pause-banner-${k}`}>
+    {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): why a side cannot open yet, and the pause banners of the sides that can; wording only, no configurable value. */}
+    {(["coe", "voe"] as Side[]).filter((k) => blocked[k]).map((k) => <p key={`ready-${k}`} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-950" data-testid={`enrolment-needs-setup-${k}`}>
+      <b>{SIDE_LABEL[k]}</b>{shownOpen(k) ? ` is open, but ${blocked[k]}: create it so every student has a place.` : ` stays paused: ${blocked[k]}. It can be opened once the setup is finished and it has a PreReq, Regular and Catch-up batch.`}</p>)}
+    {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): the pause banners of the sides that may open; no configurable value. */}
+    {pausedSides(s).filter((k) => !openRefused(k)).map((k) => <div key={k} role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid={`pause-banner-${k}`}>
       <span><b>{SIDE_LABEL[k]}:</b> {pauseBanner(s[k])}</span>
       {isAdmin ? <button type="button" disabled={busy} onClick={() => void run(() => reopenEnrolments(courseId, k))}
         className="rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 ring-1 ring-amber-400 hover:bg-amber-100 disabled:opacity-50">Open enrolments</button> : null}

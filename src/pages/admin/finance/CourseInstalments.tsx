@@ -19,19 +19,20 @@ interface CoursePlan { id: string; name: string; schedule: string; instalments: 
 interface CourseStudent { enrolmentId: string; studentId: string; studentName: string; studentNumber: string | null; status: string; type: string | null;
   commencementDate: string | null; invoicedCents: number; paidCents: number;
   plan: { id: string; name: string; status: PlanStatus; totalCents: number; next: { dueDate: string; amountCents: number } | null } | null }
-interface Overview { fees: { totalCents: number; tuitionCents: number; enrolmentCents: number; materialCents: number; depositCents: number } | null; plans: CoursePlan[]; students: CourseStudent[] }
+interface Overview { fees: { totalCents: number; tuitionCents: number; enrolmentCents: number; materialCents: number; depositCents: number; offerCents?: number } | null; plans: CoursePlan[]; students: CourseStudent[] }
 
 const money = (cents: number) => formatMoney(cents, "AUD");
 const day = (value: string | null | undefined) => (value ? new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
 const toCents = (dollars: string) => Math.round(Number(dollars.replace(/[$,\s]/g, "")) * 100);
 const errorText = (e: unknown, fallback: string) => (e instanceof Error ? (e.message === "Admins only" ? "Only administrators can manage course instalments." : e.message) : fallback);
-// FEES-DEPOSIT-PLAN (owner 2026-12-08: "non-tuition fees is for deposit, regular fees should get plan"): the course's fees come from its
-// fee lines (Course › Fees, course_fee_items, the course price without an intake); the non-tuition fees (application, enrolment,
-// registration, material) are the deposit and the tuition fee is what the plan spreads out.
+// FEES-DEPOSIT-PLAN (owner 2026-12-08: "non-tuition fees we collect at the time of the offer letter which we send and the student pays it;
+// the full tuition fee we collect with the plan"): the course's fees come from its fee lines (Course › Fees, course_fee_items, the course
+// price without an intake). The non-tuition fees (application, enrolment, registration, material) are paid with the offer letter and are
+// not in a plan; a plan collects the full tuition fee (its total = the tuition fee).
 // rule-policy: technical fees-deposit-plan 2026-12-08 owner (FEES-DEPOSIT-PLAN): non-tuition fees are the deposit, tuition is spread by the plan; no configurable value.
 const NON_TUITION = ["application", "enrolment", "registration", "material"];
-async function courseFeesFromItems(courseId: string): Promise<CourseFees | null> {
+async function courseFeesFromItems(courseId: string): Promise<(CourseFees & { offerCents: number }) | null> {
   const { data } = await supabase.from("course_fee_items").select("item_type,amount_cents").eq("course_id", courseId).is("intake_id", null);
   const rows = (data ?? []) as { item_type: string; amount_cents: number | null }[];
   if (!rows.length) return null;
@@ -40,7 +41,7 @@ async function courseFeesFromItems(courseId: string): Promise<CourseFees | null>
   const tuitionCents = sumOf(["tuition"]), depositCents = sumOf(NON_TUITION);
   if (!tuitionCents && !depositCents) return null;
   // rule-policy: technical fees-deposit-plan 2026-12-08 owner (FEES-DEPOSIT-PLAN): fee lines summed by type; no configurable value.
-  return { totalCents: tuitionCents + depositCents, tuitionCents, enrolmentCents: sumOf(["application", "enrolment", "registration"]), materialCents: sumOf(["material"]), depositCents };
+  return { totalCents: tuitionCents, tuitionCents, enrolmentCents: 0, materialCents: 0, depositCents: 0, offerCents: depositCents };
 }
 async function courseAdmin<T>(action: string, data: Record<string, unknown>): Promise<T> {
   const r = await supabase.rpc("course_instalments_admin", { p_action: action, p_data: data });
@@ -100,10 +101,10 @@ export default function CourseInstalments({ onOpen, fixedCourseId }: { onOpen?: 
         {/* // rule-policy: technical fees-deposit-plan 2026-12-08 owner (FEES-DEPOSIT-PLAN): non-tuition fees are the deposit, tuition is spread by the plan; no configurable value. */}
         {data.fees ? <div className="mt-2 grid gap-2 sm:grid-cols-3" data-testid="course-instalments-fees">
           {/* // rule-policy: technical fees-deposit-plan 2026-12-08 owner (FEES-DEPOSIT-PLAN): non-tuition fees are the deposit, tuition is spread by the plan; no configurable value. */}
-          <div className="rounded-md border border-background-200 bg-white p-2.5"><p className="text-xs text-foreground-500">Deposit · non-tuition fees</p><p className="text-base font-semibold">{money(data.fees.depositCents)}</p><p className="text-[11px] text-foreground-500">Paid first, before the start</p></div>
+          <div className="rounded-md border border-background-200 bg-white p-2.5"><p className="text-xs text-foreground-500">Non-tuition fees · with the offer letter</p><p className="text-base font-semibold">{money(data.fees.offerCents ?? data.fees.depositCents)}</p><p className="text-[11px] text-foreground-500">Paid when the student accepts the offer; not in the plan</p></div>
           {/* // rule-policy: technical fees-deposit-plan 2026-12-08 owner (FEES-DEPOSIT-PLAN): non-tuition fees are the deposit, tuition is spread by the plan; no configurable value. */}
-          <div className="rounded-md border border-background-200 bg-white p-2.5"><p className="text-xs text-foreground-500">Tuition fee · in the plan</p><p className="text-base font-semibold">{money(data.fees.tuitionCents)}</p><p className="text-[11px] text-foreground-500">Spread over the plan&rsquo;s instalments</p></div>
-          <div className="rounded-md border border-background-200 bg-white p-2.5"><p className="text-xs text-foreground-500">Total</p><p className="text-base font-semibold">{money(data.fees.totalCents)}</p></div>
+          <div className="rounded-md border border-background-200 bg-white p-2.5"><p className="text-xs text-foreground-500">Tuition fee · collected by the plan</p><p className="text-base font-semibold">{money(data.fees.tuitionCents)}</p><p className="text-[11px] text-foreground-500">The plan&rsquo;s total: the full tuition fee</p></div>
+          <div className="rounded-md border border-background-200 bg-white p-2.5"><p className="text-xs text-foreground-500">Course total</p><p className="text-base font-semibold">{money(data.fees.tuitionCents + (data.fees.offerCents ?? 0))}</p></div>
         </div>
           : <p className="mt-1 text-sm text-amber-800">No fees saved for this course yet: type the tuition and non-tuition fees on the Fees tab first.</p>}
       </section>
@@ -111,7 +112,8 @@ export default function CourseInstalments({ onOpen, fixedCourseId }: { onOpen?: 
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-foreground-900">How SLIT collects the money for {course?.code ?? "this course"}</h3>
           <Button icon="ri-add-line" onClick={() => setEdit("new")} data-testid="course-instalments-new">New instalment plan</Button></div>
-        {!own.length ? <p className="rounded border border-dashed border-background-300 p-4 text-sm text-foreground-600">No instalment plan for this course yet. Add one: e.g. a deposit 2 weeks before the start, 25% after 3 months, the rest after 6 months.</p> : null}
+        {/* // rule-policy: technical fees-deposit-plan 2026-12-08 owner (FEES-DEPOSIT-PLAN): a plan collects the tuition fee; example wording only, no configurable value. */}
+        {!own.length ? <p className="rounded border border-dashed border-background-300 p-4 text-sm text-foreground-600">No instalment plan for this course yet. Add one for the tuition fee: e.g. 50% on the first day and the rest after 3 months, or equal monthly instalments.</p> : null}
         {own.map((p) => <div key={p.id} className="rounded-lg border border-background-200 bg-white p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-semibold">{p.name}{!p.active ? <span className="ml-2"><Badge>Archived</Badge></span> : null} <span className="text-xs font-normal text-foreground-500">· {p.students} student{p.students === 1 ? "" : "s"}</span></p>
@@ -152,7 +154,7 @@ function StepsEditor({ courseId, value, fees, onClose, onSaved }: { courseId: st
   const [name, setName] = useState(existing?.name ?? "");
   const [steps, setSteps] = useState<PlanStep[]>(existing?.steps?.length ? existing.steps.map((s) => ({ ...s, value: s.value ?? "", offset: String(s.offset ?? "0") }))
     // rule-policy: technical fees-deposit-plan 2026-12-08 owner (FEES-DEPOSIT-PLAN): non-tuition fees are the deposit, tuition is spread by the plan; no configurable value.
-    : [{ label: "Deposit (non-tuition fees)", kind: "amount", value: fees?.depositCents ? (fees.depositCents / 100).toFixed(2) : "", offset: "-2", unit: "weeks" }, { label: "Tuition fee", kind: "rest", offset: "3", unit: "months" }]);
+    : [{ label: "Tuition, first part", kind: "percent", value: "50", offset: "0", unit: "days" }, { label: "Tuition, balance", kind: "rest", offset: "3", unit: "months" }]);
   const [agreement, setAgreement] = useState(existing?.agreementTemplateId ?? ""); const [notes, setNotes] = useState(existing?.notes ?? ""); const [active, setActive] = useState(existing?.active ?? true);
   const [signTemplates, setSignTemplates] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");

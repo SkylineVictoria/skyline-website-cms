@@ -14,7 +14,7 @@ type Part = "fees" | "payments" | "trainers" | "locations";
 const PARTS: { id: Part; label: string; icon: string; hint: string }[] = [
   { id: "fees", label: "Fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees, then Save fees." },
   // COURSE-PAYMENT-OPTIONS (owner 2026-12-08): right after Fees, the course's payment options (instalment plans) the admin offers students.
-  { id: "payments", label: "Payment options", icon: "ri-bank-card-line", hint: "Add how students can pay this course with New plan: e.g. a first part before the start and the rest spread out. Each student then gets one with Set up plan." },
+  { id: "payments", label: "Payment options", icon: "ri-bank-card-line", hint: "The non-tuition fees are paid with the offer letter. Add how students pay the full tuition fee with New plan (e.g. 50% on day one, the rest after 3 months). Each student then gets one with Set up plan." },
   { id: "trainers", label: "Trainers", icon: "ri-user-star-line", hint: "Pick a trainer from the list and Add trainer. Star the main one." },
   { id: "locations", label: "Locations and rooms", icon: "ri-map-pin-line", hint: "Pick the locations and rooms from the lists and confirm them. Star the main one." },
 ];

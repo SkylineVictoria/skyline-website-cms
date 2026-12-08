@@ -83,10 +83,11 @@ const friendly = (e: unknown) => e instanceof UsiError && e.stage === 'config' ?
   : e instanceof UsiError && e.stage === 'fault' && e.fault?.detailMessage ? `The USI Registry refused the request: ${e.fault.detailMessage}`
   : 'The USI Registry could not be reached. Try again in a few minutes.';
 
-async function record(service: SupabaseClient, client: UsiClient | null, callId: number, result: Record<string, unknown>) {
+async function record(service: SupabaseClient, client: UsiClient | null, callId: number, result: Record<string, unknown>): Promise<{ withdrawn?: boolean } | null> {
   const environment = client?.environment || (isProduction() ? 'production' : 'test');
-  const { error } = await service.rpc('usi_record', { p_call: callId, p_result: { environment, ...result } });
+  const { data, error } = await service.rpc('usi_record', { p_call: callId, p_result: { environment, ...result } });
   if (error) console.error('usi_record failed', error.code);
+  return (data ?? null) as { withdrawn?: boolean } | null;
 }
 
 /* ------------------------------------------------------------------ test mode */
@@ -234,7 +235,9 @@ async function locateAction(caller: SupabaseClient, service: SupabaseClient, bod
     const r = await client.locate({ userReference: `skyline-${grant!.callId}`, gender: usiGender(v), ...names, dateOfBirth, townCityOfBirth: town || undefined, email: email || undefined, mobile: mobile ?? undefined });
     const outcome = LOCATE[r.result] ?? (r.errors.length ? 'error' : 'no_match');
     const found = outcome === 'exact' && r.usi && !validateUsi(r.usi) ? r.usi : null;
-    await record(service, client, grant!.callId, { outcome, usi: found, locateResult: r.result, pending, errorCode: r.errors[0]?.code, error: r.errors.map((e) => e.message).join(' ') || undefined });
+    const recorded = await record(service, client, grant!.callId, { outcome, usi: found, locateResult: r.result, pending, errorCode: r.errors[0]?.code, error: r.errors.map((e) => e.message).join(' ') || undefined });
+    // USI-CONSENT-DEFAULT (owner 2026-12-08): the permission was unticked while the search ran: nothing found is used or shown.
+    if (recorded?.withdrawn) return json({ outcome: 'withdrawn', usi: null, pending: false, masked: false, environment: client.environment });
     const verified = found && !pending ? await followUpVerify(caller, service, client, applicationId, found) : null;
     const masked = !!found && pending && grant!.role === 'agent';
     return json({ outcome, usi: found && masked ? maskUsi(found) : found, pending: !!found && pending, masked, message: r.message, errors: r.errors, verified,

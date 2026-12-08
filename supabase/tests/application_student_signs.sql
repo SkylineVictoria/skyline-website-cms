@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(202);
+select plan(214);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -538,8 +538,14 @@ select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1')->>'locatedUsi
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1')->>'locatedUsi', 'BP6LKB3C7X', 'USI-WIZARD-LOCATE the student sees it in full');
 select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c1', false)$$, 'USI-WIZARD-LOCATE the student withdraws the permission');
-select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, 'US403', null, 'USI-WIZARD-LOCATE Yes is refused without the permission');
+-- USI-CONSENT-DEFAULT (owner 2026-12-08): unticking stops any search, so the found USI waiting for Yes is dropped too.
+select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1')->>'locatedUsi', null, 'USI-CONSENT-DEFAULT unticking drops the found USI waiting for Yes');
+select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '22023', 'There is no found USI waiting. Search again.', 'USI-CONSENT-DEFAULT Yes then has nothing to use');
 select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c1', true)$$, 'USI-WIZARD-LOCATE the permission is given again');
+reset role;
+-- fixture: found again by a new search (Locate is limited to 3 per application and day; this suite's other searches use them)
+update public.application_usi set located_usi = 'BP6LKB3C7X' where application_id = 'e5100000-0000-0000-0000-0000000000c1';
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select is(public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)->>'usi', 'BP6LKB3C7X', 'USI-WIZARD-LOCATE Yes returns the USI for the field');
 select throws_ok($$select public.usi_locate_confirm('e5100000-0000-0000-0000-0000000000c1', true)$$, '22023', null, 'USI-WIZARD-LOCATE nothing is waiting after Yes');
 insert into usi_t values ('student_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c1', 'locate')->>'callId')::bigint);
@@ -598,5 +604,29 @@ update public.enrollment_applications set data = jsonb_set(data, '{values,last_n
 select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1') ->> 'detailsChanged', 'false', 'MISMATCH-DETAIL spaces around a name are not a change (the values sent are compared)');
 select ok(public.usi_details_changed(jsonb_populate_record(null::public.application_usi, jsonb_build_object('person_hash', public.usi_person_hash('{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02"}'))),
   '{"first_name":"Adult","last_name":"Other","dob":"1999-04-02"}'), 'MISMATCH-DETAIL a check from before the values were kept still compares its hash');
+-- USI-CONSENT-DEFAULT (owner 2026-12-08, 20261208210000): the wizard ticks the permission by default (recorded who / when, default in the
+-- audit); an untick made on purpose stays (a default tick does not override it); a search unticked while it ran keeps nothing; the
+-- student's declaration at submission carries the wizard's permission sentence (new version, the old one kept for earlier signatures).
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
+ ('e5100000-0000-0000-0000-0000000000c2', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
+  'd5100000-0000-0000-0000-000000000002', 'draft', true, '{"values":{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02","place_of_birth":"Pune"}}');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select ok(public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', true, false, true)->>'consentAt' is not null, 'USI-CONSENT-DEFAULT the default tick is recorded (who / when, as a tick)');
+select ok(public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', false)->>'consentWithdrawnAt' is not null, 'USI-CONSENT-DEFAULT unticking is recorded');
+select ok(public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', true, false, true)->>'consentAt' is null, 'USI-CONSENT-DEFAULT a default tick does not override an untick made on purpose');
+select ok(public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', true)->>'consentWithdrawnAt' is null, 'USI-CONSENT-DEFAULT ticking again by hand clears the untick');
+insert into usi_t values ('agent_withdrawn', (public.usi_access('e5100000-0000-0000-0000-0000000000c2', 'locate')->>'callId')::bigint);
+select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c2', false)$$, 'USI-CONSENT-DEFAULT unticked while the search runs');
+reset role;
+select is(public.usi_record((select v from usi_t where k = 'agent_withdrawn'), '{"outcome":"exact","usi":"BNGH7C75FN","environment":"test","locateResult":"Exact"}')->>'withdrawn', 'true',
+  'USI-CONSENT-DEFAULT the search answers after the untick: reported as withdrawn');
+select is((select coalesce(usi, '-') || '/' || coalesce(located_usi, '-') from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c2'), '-/-', 'USI-CONSENT-DEFAULT ...and nothing found is kept');
+select is((select count(*) filter (where action = 'usi_consent_given' and detail ->> 'default' = 'true') || '/' || count(*) filter (where action = 'usi_consent_given')
+  || '/' || count(*) filter (where action = 'usi_consent_withdrawn') from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c2'), '1/2/2',
+  'USI-CONSENT-DEFAULT the audit log says which tick was the default');
+select is((select detail ->> 'permissionWithdrawn' from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c2' and action = 'usi_locate'), 'true', 'USI-CONSENT-DEFAULT the search entry says the permission was withdrawn');
+select is((select version || '|' || (body like '%I permit Skyline Institute of Technology to find or create my USI with the USI Registry using the details in this application.')::text
+  from public.application_declaration_texts where key = 'usi_permission' and active), '2026-12-08|true', 'USI-CONSENT-DEFAULT the student''s USI declaration carries the wizard''s permission sentence');
+select is((select active::text from public.application_declaration_texts where key = 'usi_permission' and version = '2026-11-25'), 'false', 'USI-CONSENT-DEFAULT the earlier text is kept (inactive) for earlier signatures');
 select * from finish();
 rollback;

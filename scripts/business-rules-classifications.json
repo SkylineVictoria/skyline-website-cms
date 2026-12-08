@@ -3632,5 +3632,22 @@
       "db1b24362ea86512ccee39dbdda4daf29ad1d698754a7c97de3a6f3417fbaf8c",
       "e4603f6bbc1ee0e3017c6b29d9aa9a07492652379b3ae6930b32067f688e2f77"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "usi-consent-default",
+    "reason": "USI-CONSENT-DEFAULT (owner 2026-12-08): USI permission ticked by default in the wizard, unticking stops any search, declaration text version; consent recording and copied USI record body only, no configurable value.",
+    "fingerprints": [
+      "1e5b062b7aeca0a79022e01bbbbce2949a99bb7f156e00a6df201239cf2c01e0",
+      "202276f27a58a1671527a30bb9165529a0bba2c2ba874b398526680e178de088",
+      "2fd4684ba760bd65ba4634c30dbe2efb8cb1d0cac98ec9bcaba021e15cf36734",
+      "944089a3fdbde7763cea2e6720c208f20ce85c2d63c9beae16b7db4761a4570f",
+      "9636cb2b087c2c9f3a614ba28720ea0cc64bb0c70f8fa0b2a41e13906044d1ae",
+      "c8e4de5ef01891dfef45da07ed1ee1b2ae723a91a87f070dec49b1c7b8bf56d9",
+      "caaa8c1490bef829335809ffcc7c3005a204d28de6e878ea94f6f6c85f023829",
+      "cb18110bfa63bfbc25579f75a950515ea8953e57755794ed8a186ed5114ec1b0",
+      "ec47b992eb26f050162bd8d8df265e26a09aa4f985c8307800a32bbd3693cebf",
+      "fef43326dca21dc9218352a721ab7729bb96d78665b62315b91eabe1c3a4b5d1"
+    ]
   }
 ]

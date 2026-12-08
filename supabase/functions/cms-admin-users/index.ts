@@ -291,10 +291,18 @@ Deno.serve(async (req) => {
         const { data: target, error: targetError } = await targetQuery.maybeSingle();
         if (targetError || !target) return json({ error: "Mapped profile not found." }, 404);
         if (target.auth_user_id === caller.id) return json({ error: "Use another administrator to revoke your access." }, 403);
-        const { error } = await admin.from("cms_users").update({ status: "Inactive" }).eq("id", target.id);
+        // CMS-USER-REMOVE (owner 2026-12-08): Remove deletes the CMS user (it used to only set it Inactive), then its sign-in through the
+        // Auth Admin API when nothing else uses it (a shared sign-in, e.g. an HR staff profile or a portal profile, is kept).
+        const { data: removed, error } = await admin.rpc("cms_user_remove", { p_id: target.id });
         if (error) return json({ error: error.message }, 400);
-        
-        return json({ ok: true, identityPreserved: true });
+        const r = (removed ?? {}) as { authUserId?: string | null; signInShared?: boolean };
+        let signInRemoved = false;
+        if (r.authUserId && r.signInShared === false) {
+          const { error: authError } = await admin.auth.admin.deleteUser(r.authUserId);
+          signInRemoved = !authError;
+          if (authError) console.warn("cms-admin-users: CMS user removed, sign-in kept", authError.message);
+        }
+        return json({ ok: true, removed: true, signInRemoved, identityPreserved: !signInRemoved });
       }
 
       case "list": {

@@ -2,7 +2,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(1071);
+select plan(1076);
 insert into public.agencies(id,name,code) values ('13000000-0000-0000-0000-000000000001','Positive A','P2-POS-A'),('13000000-0000-0000-0000-000000000002','Positive B','P2-POS-B');
 -- fixture (migration 20261117220000): an uploaded signed agreement makes the Active fixture businesses operational
 insert into public.business_documents(business_id, kind, file_name, storage_path) select a.id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || a.id::text || '/agreement.pdf' from public.agencies a where a.status = 'Active' and not coalesce(a.is_direct, false) and a.agreement_status = 'none' and not exists (select 1 from public.business_documents d where d.business_id = a.id);
@@ -2138,5 +2138,19 @@ select is(jsonb_array_length(public.portal_student_search('p')), 0, 'one charact
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select is((select count(*)::int from jsonb_array_elements(public.portal_student_search('pickme')) x), 3, 'a SLIT admin finds students of every agency');
 reset role;
+-- CMS-USER-REMOVE (owner 2026-12-08): Remove user deletes the CMS user and says whether its sign-in is still used by another role.
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('cd000000-0000-0000-0000-0000000000a1', 'zz.cmsdel.one@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('cd000000-0000-0000-0000-0000000000a2', 'zz.cmsdel.two@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.cms_users(id, name, email, role, status, auth_user_id) values
+ ('zz-cmsdel-one', 'ZZ Cmsdel One', 'zz.cmsdel.one@example.test', 'Editor', 'Inactive', 'cd000000-0000-0000-0000-0000000000a1'),
+ ('zz-cmsdel-two', 'ZZ Cmsdel Two', 'zz.cmsdel.two@example.test', 'Editor', 'Active', 'cd000000-0000-0000-0000-0000000000a2');
+insert into public.portal_profiles(auth_user_id, email) values ('cd000000-0000-0000-0000-0000000000a2', 'zz.cmsdel.two.portal@example.test');
+select is(public.cms_user_remove('zz-cmsdel-one')->'signInShared', 'false'::jsonb, 'cms users: Remove of a CMS-only user says its sign-in is not used elsewhere (CMS-USER-REMOVE)');
+select is((select count(*)::int from public.cms_users where id = 'zz-cmsdel-one'), 0, 'cms users: the removed CMS user is deleted, not set Inactive');
+select is(public.cms_user_remove('zz-cmsdel-two')->'signInShared', 'true'::jsonb, 'cms users: a sign-in that is also a portal profile is reported shared (kept)');
+select is(pg_temp.email_err($$select public.cms_user_remove('nobody')$$), 'P0002:', 'cms users: an unknown CMS user is refused');
+select ok(not has_function_privilege('authenticated', 'public.cms_user_remove(text)', 'execute') and has_function_privilege('service_role', 'public.cms_user_remove(text)', 'execute'),
+  'cms users: only the service role (cms-admin-users) runs the removal');
 select * from finish();
 rollback;

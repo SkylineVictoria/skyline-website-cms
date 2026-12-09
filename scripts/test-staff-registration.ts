@@ -4592,6 +4592,18 @@ test("wizard: where each pre-filled value came from, what could not be read, and
   assert.deepEqual([details.first_name, details.phone, details.emergency_phone, details.is_australian_citizen, details.date_of_birth, details.passport_number], ["Jo", "+61400000111", "", true, "", "N1234567"]);
 });
 
+test("link pages start signed out (LINK-SIGNS-OUT): only a link page opened with its token", async () => {
+  const { isLinkOpen } = await load.import<typeof import("../src/lib/linkSignOut.ts")>("../src/lib/linkSignOut.ts");
+  assert.equal(isLinkOpen("/staff/offer", "#t=abc"), true);
+  assert.equal(isLinkOpen("/staff/onboard", "#t=abc"), true);
+  assert.equal(isLinkOpen("/staff/welcome", "#t=abc"), true);
+  assert.equal(isLinkOpen("/sign", "#t=abc"), true);
+  assert.equal(isLinkOpen("/agency/application-invite", "#t=abc"), true);
+  assert.equal(isLinkOpen("/staff/offer", ""), false, "the signed-in staff member's own offer page is not a link");
+  assert.equal(isLinkOpen("/staff", "#t=abc"), false, "the staff workspace is not a link page");
+  assert.equal(isLinkOpen("/admin/staff", "#t=abc"), false);
+});
+
 test("onboarding classify (STAFF-BULK-SCAN): the student scanner says which document a file is; only an open documents link; nothing stored", async () => {
   const open = { hr_svc_onboarding_open: { data: { readOnly: false, mode: "documents" } } };
   const pdf = () => new File([PDF_BYTES], "scan.pdf", { type: "application/pdf" });

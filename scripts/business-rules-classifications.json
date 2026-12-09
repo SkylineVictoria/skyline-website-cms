@@ -4831,5 +4831,13 @@
       "fd48d744d66b4020f46af800ecafef075485ce0d8ef11620289038ff8015100c",
       "fe35a2fa78421275f0e5566a0b4e8fc0b5d68ecb022ace6879d15f1febe92ad9"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "storage-delete-hotfix",
+    "reason": "STORAGE-DELETE-HOTFIX (owner 2026-12-09): the signing-documents storage policies (Admin deletes and reads orphaned signing files only) through a security-definer helper. Access control, no configurable value.",
+    "fingerprints": [
+      "c0faf8bf8a9a82627f82a9919da61c228d9dc72a0ce808f7022e3401ee2ce40d"
+    ]
   }
 ]

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(59);
+select plan(67);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -239,5 +239,40 @@ select is((select string_agg(action || coalesce(':' || (detail->>'from') || '>' 
   'approve,approve,approve,hide,move:assessment>assessor', 'every review, move and visibility change is logged with who did it');
 select is((select (r->>'check')::boolean from jsonb_array_elements(public.lms_bulk_resources('unit-p2-review')) r where r->>'title' = 'Slides'), false,
   'a filed resource is not marked Check category when the rules agree with its folder');
+reset role;
+-- STORAGE-DELETE-HOTFIX (owner 2026-12-09): 20261209364000 made every signed-in delete fail ("permission denied for table sign_requests"):
+-- its signing-documents policy read hr.sign_requests, which signed-in users cannot read. No storage policy may read such a table.
+select is((select count(*)::int from pg_policy p join pg_depend d on d.classid = 'pg_policy'::regclass and d.objid = p.oid and d.refclassid = 'pg_class'::regclass
+    where p.polrelid = 'storage.objects'::regclass and d.refobjid <> 'storage.objects'::regclass
+      and (p.polroles @> array[0::oid] or p.polroles @> array['authenticated'::regrole::oid])
+      and not has_table_privilege('authenticated', d.refobjid, 'select')), 0, 'no storage policy reads a table signed-in users cannot read');
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('35000000-0000-0000-0000-0000000000a1', 'storage.student@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('25000000-0000-0000-0000-0000000000a1', '35000000-0000-0000-0000-0000000000a1', 'Storage student', 'storage.student@example.test');
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('55000000-0000-0000-0000-0000000000a1', '15000000-0000-0000-0000-000000000001', 'Storage Student', 'storage.student@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('25000000-0000-0000-0000-0000000000a1', '15000000-0000-0000-0000-000000000001', 'student', '55000000-0000-0000-0000-0000000000a1');
+insert into public.enrollment_applications(id, agency_id, student_id, status) values ('45000000-0000-0000-0000-0000000000a1', '15000000-0000-0000-0000-000000000001', '55000000-0000-0000-0000-0000000000a1', 'draft');
+insert into storage.objects(bucket_id, name) values ('enrollment-documents', '45000000-0000-0000-0000-0000000000a1/my-upload.pdf'),
+ ('signing-documents', '65000000-0000-0000-0000-0000000000a1/original.pdf'), ('signing-documents', '65000000-0000-0000-0000-0000000000a2/original.pdf');
+set local session_replication_role = replica;
+insert into hr.sign_requests(id, title, recipient_name, recipient_email, original_path, original_hash, created_by, reference)
+ values ('65000000-0000-0000-0000-0000000000a2', 'Storage fixture', 'Storage Person', 'storage.person@example.test', '65000000-0000-0000-0000-0000000000a2/original.pdf', repeat('a', 64), '35000000-0000-0000-0000-000000000009', 'STORAGE-FIXTURE');
+set local session_replication_role = origin;
+set local role authenticated;
+set local request.jwt.claim.sub='35000000-0000-0000-0000-0000000000a1';
+with changed as (delete from storage.objects where bucket_id = 'enrollment-documents' and name = '45000000-0000-0000-0000-0000000000a1/my-upload.pdf' returning id)
+select is((select count(*)::int from changed), 1, 'a student deletes their own upload on their draft application');
+select is(public.signing_document_admin_orphan('65000000-0000-0000-0000-0000000000a1/original.pdf'), false, 'the signing helper answers false for a non-admin (it reveals nothing)');
+with changed as (delete from storage.objects where bucket_id = 'signing-documents' returning id)
+select is((select count(*)::int from changed), 0, 'a student cannot delete signing documents');
+set local request.jwt.claim.sub='35000000-0000-0000-0000-000000000009';
+with changed as (delete from storage.objects where bucket_id = 'signing-documents' and name = '65000000-0000-0000-0000-0000000000a1/original.pdf' returning id)
+select is((select count(*)::int from changed), 1, 'a staff Admin deletes their own signing upload no sign request uses');
+with changed as (delete from storage.objects where bucket_id = 'signing-documents' and name = '65000000-0000-0000-0000-0000000000a2/original.pdf' returning id)
+select is((select count(*)::int from changed), 0, 'a signing file a sign request uses cannot be deleted');
+set local request.jwt.claim.sub='35000000-0000-0000-0000-000000000001';
+select lives_ok($$delete from storage.objects where bucket_id = 'signing-documents'$$, 'an agent delete on another bucket no longer fails on hr.sign_requests');
+reset role;
+select is(has_function_privilege('anon', 'public.signing_document_admin_orphan(text)', 'execute'), false, 'anon cannot call the signing helper');
 select * from finish();
 rollback;

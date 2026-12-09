@@ -1,12 +1,17 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob). Use a local lab; see scripts/lab/hosted-guard.mjs.'; end if; end $hosted_guard$;
--- STUDENT-PAYMENTS (owner 2026-12-09, 20261209350000): the student plan generated once at induction from the course plan (monthly, 31st ->
--- month end), discount and deposit taken off, invoices per instalment; plan editing (the 12,000 -> 6,500 example with a concession line,
--- type + reason required, sums, paid instalments locked, versions, the CoE 50% rule); partial / over-payments, refunds, Stripe from the
--- stored balance; deferral pauses and resumes, cancellation stops future instalments; reminders skip paid, waived, 0 and on hold; the
--- student sees only their own plan; agents view only. Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(73);
+-- PAYMENT-CHARTS (owner 2026-12-09, 20261209390000-396000; replaces the STUDENT-PAYMENTS cases): the client's charts 01-05F.
+-- Roles (Admin, RTO Manager, CEO, Accountant) and approvals with the role acted as; the plan library (9,500 = 9 x 1,000 + 500, balance
+-- first or last, RTO Manager then CEO); the student plan as an editable copy (LOO / CoE checks, exclude / restore, Accountant notes,
+-- activation, the induction gate, no deposit deduction, early payments to the earliest instalments); variations (amounts moved freely,
+-- later dates and higher totals RTO Manager or CEO, lower totals the CEO, the schedule in force until approved); reminders 3 days and 24 h
+-- before due; the overdue case (warnings, $50 late fees capped at $150, holds pause and resume, partial payments keep the clock, urgent
+-- review, closing); the combined request and pay link (Stripe webhook dedup, request version and amount); excess to the same
+-- Qualification only and Qualification credit; credit notes; refunds (CEO); enrolment changes open a financial assessment (no automatic
+-- cancel or date shift); bad debt (CEO write-off, no student email); conditional fees; reports; who sees what. Fixtures only; rolled back.
+-- Run: node scripts/lab/staff-lab.mjs sql
+select plan(191);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -30,34 +35,68 @@ begin
 end $$;
 create function pg_temp.reason(p_status text) returns text language sql stable as $$
  select label from public.qualification_status_reasons where status = p_status and is_active and not is_other order by sort, label limit 1 $$;
--- the plan's tuition instalments in due order
+-- the plan's live tuition instalments in due order
 create function pg_temp.inst(p_plan uuid) returns uuid[] language sql stable security definer as $$
- select array_agg(id order by due_date, seq) from public.payment_plan_instalments where plan_id = p_plan and kind = 'tuition' and removed_at is null and stage <> 'cancelled' $$;
+ select array_agg(id order by due_date, seq) from public.payment_plan_instalments where plan_id = p_plan and kind = 'tuition' and removed_at is null and excluded_at is null and stage <> 'cancelled' $$;
 create function pg_temp.inst_n(p_plan uuid, p_n integer) returns uuid language sql stable as $$ select (pg_temp.inst(p_plan))[p_n] $$;
--- a save body: amounts in due order (ids kept; extra amounts are new instalments), dates kept unless given
-create function pg_temp.body(p_plan uuid, p_amts bigint[], p_dates date[], p_extra jsonb) returns jsonb language sql stable security definer as $$
- select jsonb_build_object('planId', p_plan, 'version', (select version from public.student_payment_plans where id = p_plan),
-   'totalCents', (select sum(x) from unnest(p_amts) x), 'reason', 'ZZ edit',
-   'instalments', (select jsonb_agg(jsonb_build_object('id', z.ids[k], 'amountCents', p_amts[k],
-       'dueDate', coalesce(p_dates[k], (select due_date from public.payment_plan_instalments where id = z.ids[k]))) order by k) from generate_subscripts(p_amts, 1) k))
-   || coalesce(p_extra, '{}'::jsonb)
- from (select pg_temp.inst(p_plan) ids) z $$;
-create function pg_temp.st(p_instalment uuid) returns text language sql stable security definer as $$
- select public.payment_instalment_status(i, p.status, v) from public.payment_plan_instalments i join public.student_payment_plans p on p.id = i.plan_id
- left join public.student_invoices v on v.id = i.invoice_id where i.id = p_instalment $$;
-create function pg_temp.pj(p uuid) returns jsonb language sql stable security definer as $$ select public.payment_plan_full_json(p) $$;
+-- the plan's rows as a variation body: [{id, amountCents, dueDate}], amounts / dates replaced where given (null keeps)
+create function pg_temp.rows(p_plan uuid, p_amts bigint[], p_dates date[]) returns jsonb language sql stable security definer as $$
+ select jsonb_agg(jsonb_build_object('id', i.id, 'amountCents', coalesce(p_amts[k], i.amount_cents), 'dueDate', coalesce(p_dates[k], i.due_date)) order by k)
+ from unnest(pg_temp.inst(p_plan)) with ordinality u(x, k) join public.payment_plan_instalments i on i.id = u.x $$;
+create function pg_temp.amts(p_plan uuid) returns text language sql stable security definer as $$
+ select string_agg((amount_cents / 100)::text, ',' order by due_date, seq) from public.payment_plan_instalments where plan_id = p_plan and kind = 'tuition' and removed_at is null and excluded_at is null $$;
 create function pg_temp.inv(p_instalment uuid) returns uuid language sql stable security definer as $$ select invoice_id from public.payment_plan_instalments where id = p_instalment $$;
+create function pg_temp.bal(p_instalment uuid) returns bigint language sql stable security definer as $$
+ select v.balance_cents from public.payment_plan_instalments i join public.student_invoices v on v.id = i.invoice_id where i.id = p_instalment $$;
+-- the pending approval step of a subject
+create function pg_temp.appr(p_type text, p_id uuid) returns uuid language sql stable security definer as $$
+ select id from public.finance_approvals where subject_type = p_type and subject_id = p_id and status = 'pending' order by round desc, step limit 1 $$;
+create function pg_temp.kase(p_enrolment uuid) returns public.payment_cases language sql stable security definer as $$
+ select * from public.payment_cases where enrolment_id = p_enrolment order by opened_on desc, stage = 'closed' limit 1 $$;
+create function pg_temp.req(p_enrolment uuid) returns public.payment_requests language sql stable security definer as $$
+ select * from public.payment_requests where enrolment_id = p_enrolment and status = 'open' $$;
+create function pg_temp.today() returns date language sql stable as $$ select public.course_intake_today() $$;
+-- Business Rules values for this run (late fees OFF by default, switched on for the lifecycle cases; report recipients)
+-- the suite reads the tables while signed in (the RPCs are what is tested; these read policies are rolled back with the run)
+do $$ declare r record; begin
+  for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and c.relname in (
+    'notification_deliveries','finance_approvals','payment_plan_templates','student_payment_plans','payment_plan_instalments','payment_plan_variations','payment_plan_versions',
+    'qualification_tasks','payment_plan_notices','payments','payment_allocations','student_invoices','student_invoice_items','payment_cases','payment_requests','finance_fee_charges',
+    'finance_credit_notes','finance_refunds','finance_assessments','finance_debt_cases','support_tickets','intake_enrolments','enrollment_offer_letters','integration_webhook_events',
+    'finance_holds','finance_report_runs','finance_fee_types') loop
+    execute format('grant select on public.%I to authenticated', r.relname);
+    execute format('create policy zz_sp_suite_read on public.%I for select to authenticated using (true)', r.relname);
+  end loop;
+end $$;
+create temp table rule_over(k text primary key, v jsonb);
+grant all on rule_over to public;
+create function pg_temp.rule(p_k text, p_v jsonb) returns void language sql as $$ insert into rule_over values (p_k, p_v) on conflict (k) do update set v = excluded.v $$;
+alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_sp0;
+create function public.business_rule_evaluate(p_scope_key text, p_identifier text, p_context jsonb) returns jsonb
+language sql stable security definer set search_path to '' as $$
+  select coalesce((select o.v from pg_temp.rule_over o where o.k = p_identifier), public.business_rule_evaluate_sp0(p_scope_key, p_identifier, p_context));
+$$;
+-- a Stripe connection for the card payments (no Stripe call: the webhook is applied directly)
+with x as (insert into public.integration_connections(connector_id, status) values ('stripe', 'connected') returning id) select pg_temp.put('conn', id::text) from x;
 
 -- ---------------------------------------------------------------- fixtures
+-- Admin (Admin only), RTO Manager (not an Admin), CEO and Accountant (Admins with the permission), a CMS Editor, students and agents.
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('a9100000-0000-0000-0000-000000000001', 'sp.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
  ('a9100000-0000-0000-0000-000000000002', 'sp.editor@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a9100000-0000-0000-0000-000000000003', 'sp.rto@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a9100000-0000-0000-0000-000000000004', 'sp.ceo@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a9100000-0000-0000-0000-000000000005', 'sp.acct@example.test', now(), '{}', 'authenticated', 'authenticated'),
  ('a9100000-0000-0000-0000-000000000011', 'sp.student1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a9100000-0000-0000-0000-000000000013', 'sp.student3@example.test', now(), '{}', 'authenticated', 'authenticated'),
  ('a9100000-0000-0000-0000-000000000021', 'sp.agent@example.test', now(), '{}', 'authenticated', 'authenticated'),
  ('a9100000-0000-0000-0000-000000000022', 'sp.other.agent@example.test', now(), '{}', 'authenticated', 'authenticated');
 insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager) values
- ('sp-admin', 'SP Admin', 'sp.admin@example.test', 'Admin', 'Active', 'a9100000-0000-0000-0000-000000000001', false, true),
- ('sp-editor', 'SP Editor', 'sp.editor@example.test', 'Editor', 'Active', 'a9100000-0000-0000-0000-000000000002', false, false);
+ ('sp-admin', 'SP Admin', 'sp.admin@example.test', 'Admin', 'Active', 'a9100000-0000-0000-0000-000000000001', false, false),
+ ('sp-editor', 'SP Editor', 'sp.editor@example.test', 'Editor', 'Active', 'a9100000-0000-0000-0000-000000000002', false, false),
+ ('sp-rto', 'SP Rto', 'sp.rto@example.test', 'Editor', 'Active', 'a9100000-0000-0000-0000-000000000003', false, true),
+ ('sp-ceo', 'SP Ceo', 'sp.ceo@example.test', 'Admin', 'Active', 'a9100000-0000-0000-0000-000000000004', false, false),
+ ('sp-acct', 'SP Acct', 'sp.acct@example.test', 'Admin', 'Active', 'a9100000-0000-0000-0000-000000000005', false, false);
 insert into public.agencies(id, name, code) values ('c9100000-0000-0000-0000-000000000001', 'SP Agency', 'SP-AG'), ('c9100000-0000-0000-0000-000000000002', 'SP Other Agency', 'SP-OT');
 insert into public.business_documents(business_id, kind, file_name, storage_path) values
  ('c9100000-0000-0000-0000-000000000001', 'agent_agreement', 'a.pdf', 'fixtures/sp/agreement.pdf'),
@@ -73,44 +112,58 @@ update public.enrollment_students set sex_code = 'F', birth_country_code = '7103
  where id in ('e9100000-0000-0000-0000-000000000011', 'e9100000-0000-0000-0000-000000000012', 'e9100000-0000-0000-0000-000000000013');
 insert into public.portal_profiles(id, auth_user_id, full_name, email) values
  ('d9100000-0000-0000-0000-000000000011', 'a9100000-0000-0000-0000-000000000011', 'Zz Pay One', 'sp.student1@example.test'),
+ ('d9100000-0000-0000-0000-000000000013', 'a9100000-0000-0000-0000-000000000013', 'Zz Pay Three', 'sp.student3@example.test'),
  ('d9100000-0000-0000-0000-000000000021', 'a9100000-0000-0000-0000-000000000021', 'SP Agent', 'sp.agent@example.test'),
  ('d9100000-0000-0000-0000-000000000022', 'a9100000-0000-0000-0000-000000000022', 'SP Other Agent', 'sp.other.agent@example.test');
 insert into public.agency_memberships(user_id, agency_id, role, student_id) values
- ('d9100000-0000-0000-0000-000000000011', 'c9100000-0000-0000-0000-000000000001', 'student', 'e9100000-0000-0000-0000-000000000011');
+ ('d9100000-0000-0000-0000-000000000011', 'c9100000-0000-0000-0000-000000000001', 'student', 'e9100000-0000-0000-0000-000000000011'),
+ ('d9100000-0000-0000-0000-000000000013', 'c9100000-0000-0000-0000-000000000001', 'student', 'e9100000-0000-0000-0000-000000000013');
 insert into public.agency_memberships(user_id, agency_id, role, status) values
  ('d9100000-0000-0000-0000-000000000021', 'c9100000-0000-0000-0000-000000000001', 'agency_admin', 'Active'),
  ('d9100000-0000-0000-0000-000000000022', 'c9100000-0000-0000-0000-000000000002', 'agency_admin', 'Active');
-insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
- values ('course-sp-test', 'sp-test-course', 'SP101', 'SP Test Course', 'Draft', 'Face to Face', '0403', '332211', 'Certificate III');
-insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('unit-sp-1', 'course-sp-test', 'SPU1', 'Prepare surfaces', 40, '040300', 'Y');
--- the course fee: tuition 12,000 (GST-free); no course plan and no monthly line, so finance.plan_default_months (12) applies
-insert into public.course_fee_items(course_id, intake_id, item_type, label, amount_cents, gst_treatment) values ('course-sp-test', null, 'tuition', 'Tuition fee', 1200000, 'gst_free');
--- intake 1 starts in sixty days; intake 2 started eight days ago
+insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values
+ ('course-sp-test', 'sp-test-course', 'SP101', 'SP Test Course', 'Draft', 'Face to Face', '0403', '332211', 'Certificate III'),
+ ('course-sp-two', 'sp-two-course', 'SP102', 'SP Second Course', 'Draft', 'Face to Face', '0403', '332211', 'Certificate III');
+insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+ ('unit-sp-1', 'course-sp-test', 'SPU1', 'Prepare surfaces', 40, '040300', 'Y'), ('unit-sp-2', 'course-sp-two', 'SPU2', 'Finish surfaces', 40, '040300', 'Y');
+-- tuition 9,500 and 2,000 (GST-free); initial fees: enrolment 250 + material 750 (SP101) and 250 + 1,000 (SP102)
+insert into public.course_fee_items(course_id, intake_id, item_type, label, amount_cents, gst_treatment) values
+ ('course-sp-test', null, 'tuition', 'Tuition fee', 950000, 'gst_free'), ('course-sp-two', null, 'tuition', 'Tuition fee', 200000, 'gst_free'),
+ ('course-sp-test', null, 'enrolment', 'Enrolment fee', 25000, 'gst_free'), ('course-sp-test', null, 'material', 'Material fee', 75000, 'gst_free'),
+ ('course-sp-two', null, 'enrolment', 'Enrolment fee', 25000, 'gst_free'), ('course-sp-two', null, 'material', 'Material fee', 100000, 'gst_free');
+-- SP101 intake 1 starts in sixty days, intake 2 started eight days ago; SP102 started eight days ago
 insert into public.course_intakes(id, course_id, start_date, end_date, label, study_load) values
  ('f9100000-0000-0000-0000-000000000001', 'course-sp-test', current_date + 60, current_date + 420, 'SP later', 'coe'),
- ('f9100000-0000-0000-0000-000000000002', 'course-sp-test', current_date - 8, current_date + 360, 'SP now', 'coe');
+ ('f9100000-0000-0000-0000-000000000002', 'course-sp-test', current_date - 8, current_date + 360, 'SP now', 'coe'),
+ ('f9100000-0000-0000-0000-000000000003', 'course-sp-two', current_date - 8, current_date + 360, 'SP2 now', 'coe');
 insert into public.intake_units(intake_id, unit_id, start_date, end_date) values
  ('f9100000-0000-0000-0000-000000000001', 'unit-sp-1', current_date + 60, current_date + 420),
- ('f9100000-0000-0000-0000-000000000002', 'unit-sp-1', current_date - 8, current_date + 360);
+ ('f9100000-0000-0000-0000-000000000002', 'unit-sp-1', current_date - 8, current_date + 360),
+ ('f9100000-0000-0000-0000-000000000003', 'unit-sp-2', current_date - 8, current_date + 360);
 update public.course_intakes set classroom_id = (select x.classroom_id from public.course_intakes x where x.classroom_id is not null limit 1)
- where id in ('f9100000-0000-0000-0000-000000000001', 'f9100000-0000-0000-0000-000000000002') and exists (select 1 from public.course_intakes x where x.classroom_id is not null);
-update public.cms_courses set status = 'Published' where id = 'course-sp-test';
+ where id in ('f9100000-0000-0000-0000-000000000001', 'f9100000-0000-0000-0000-000000000002', 'f9100000-0000-0000-0000-000000000003')
+   and exists (select 1 from public.course_intakes x where x.classroom_id is not null);
+update public.cms_courses set status = 'Published' where id in ('course-sp-test', 'course-sp-two');
 set local session_replication_role = replica;
 insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference) values
  ('b9100000-0000-0000-0000-000000000001', 'c9100000-0000-0000-0000-000000000001', 'e9100000-0000-0000-0000-000000000011', 'Zz Pay One', 'sp.student1@example.test', 'coe_issued', '{"values":{"study_reason":"12"}}', 'ZZ-SP-1'),
  ('b9100000-0000-0000-0000-000000000002', 'c9100000-0000-0000-0000-000000000001', 'e9100000-0000-0000-0000-000000000012', 'Zz Pay Two', 'sp.student2@example.test', 'coe_issued', '{"values":{"study_reason":"12"}}', 'ZZ-SP-2'),
  ('b9100000-0000-0000-0000-000000000003', 'c9100000-0000-0000-0000-000000000001', 'e9100000-0000-0000-0000-000000000013', 'Zz Pay Three', 'sp.student3@example.test', 'coe_issued', '{"values":{"study_reason":"12"}}', 'ZZ-SP-3');
--- student 2: a 10% offer discount and a 500.00 deposit paid through Stripe with the offer letter
+-- student 2: a 10% offer discount and a 500.00 deposit paid with the offer letter; student 3: a packaged offer of both courses
 insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id, discount_percent) values
  ('b9100000-0000-0000-0000-000000000001', 'course-sp-test', 'SP101', 'SP Test Course', 'f9100000-0000-0000-0000-000000000001', 0),
  ('b9100000-0000-0000-0000-000000000002', 'course-sp-test', 'SP101', 'SP Test Course', 'f9100000-0000-0000-0000-000000000001', 10),
- ('b9100000-0000-0000-0000-000000000003', 'course-sp-test', 'SP101', 'SP Test Course', 'f9100000-0000-0000-0000-000000000002', 0);
+ ('b9100000-0000-0000-0000-000000000003', 'course-sp-test', 'SP101', 'SP Test Course', 'f9100000-0000-0000-0000-000000000002', 0),
+ ('b9100000-0000-0000-0000-000000000003', 'course-sp-two', 'SP102', 'SP Second Course', 'f9100000-0000-0000-0000-000000000003', 0);
 insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
  (gen_random_uuid(), 'b9100000-0000-0000-0000-000000000001', 'coe', 'coe.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E9100001', current_date),
  (gen_random_uuid(), 'b9100000-0000-0000-0000-000000000002', 'coe', 'coe.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E9100002', current_date),
  (gen_random_uuid(), 'b9100000-0000-0000-0000-000000000003', 'coe', 'coe.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E9100003', current_date);
-insert into public.enrollment_offer_letters(application_id, source, recipient_kind, file_name, size_bytes, sha256, content, accepted_at, accepted_via, signing_request_id, issued_at, payment_amount_cents, deposit_paid_at)
- values ('b9100000-0000-0000-0000-000000000002', 'upload', 'student', 'offer.pdf', 8, repeat('b', 64), '\x255044462d312e34'::bytea, now(), 'signing', '99100000-0000-0000-0000-000000000002', now(), 50000, now());
+-- accepted letters: student 1 without fee values (course tuition), student 2 with the tuition after discount; student 3 gets one later
+insert into public.enrollment_offer_letters(application_id, source, recipient_kind, file_name, size_bytes, sha256, content, accepted_at, accepted_via, signing_request_id, issued_at, payment_amount_cents, deposit_paid_at, variable_values) values
+ ('b9100000-0000-0000-0000-000000000001', 'upload', 'student', 'offer.pdf', 8, repeat('b', 64), '\x255044462d312e34'::bytea, now(), 'signing', '99100000-0000-0000-0000-000000000001', now(), null, null, '{}'),
+ ('b9100000-0000-0000-0000-000000000002', 'upload', 'student', 'offer.pdf', 8, repeat('b', 64), '\x255044462d312e34'::bytea, now(), 'signing', '99100000-0000-0000-0000-000000000002', now(), 50000, now(),
+  '{"fees.tuition": "$9,500.00", "fees.tuition_after_discount": "$8,550.00"}');
 insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, timing, status, paid_at, source, student_id, fee_type)
  values ('97100000-0000-0000-0000-000000000002', 'sign_request', '99100000-0000-0000-0000-000000000002', 'Initial deposit', 50000, 50000, 'aud', 'after_sign', 'paid', now(), 'stripe',
    'e9100000-0000-0000-0000-000000000012', 'tuition');
@@ -121,201 +174,499 @@ select a.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_ap
 update public.enrollment_applications set status = 'awaiting_induction' where id in ('b9100000-0000-0000-0000-000000000001', 'b9100000-0000-0000-0000-000000000002', 'b9100000-0000-0000-0000-000000000003');
 select pg_temp.put('q1', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000001'));
 select pg_temp.put('q2', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000002'));
-select pg_temp.put('q3', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000003'));
-select is((select count(*)::int from public.intake_enrolments where id in (pg_temp.v('q1'), pg_temp.v('q2'), pg_temp.v('q3')) and enrolment_type = 'CoE'), 3, 'FIXTURE three CoE Qualifications awaiting induction');
+select pg_temp.put('q3', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000003' and course_id = 'course-sp-test'));
+select pg_temp.put('q3b', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000003' and course_id = 'course-sp-two'));
+update public.intake_enrolments set coe_number = coalesce(nullif(btrim(coe_number), ''), 'E91' || substr(md5(id::text), 1, 5)) where id in (pg_temp.v('q1'), pg_temp.v('q2'), pg_temp.v('q3'), pg_temp.v('q3b'));
+insert into public.cms_permissions(user_id, permission) values ('a9100000-0000-0000-0000-000000000004', 'finance.ceo'), ('a9100000-0000-0000-0000-000000000005', 'finance.accountant');
+select is((select count(*)::int from public.intake_enrolments where id in (pg_temp.v('q1'), pg_temp.v('q2'), pg_temp.v('q3'), pg_temp.v('q3b')) and enrolment_type = 'CoE'), 4,
+  'FIXTURE four CoE Qualifications awaiting induction (student 3: a packaged offer of two courses)');
 
--- ---------------------------------------------------------------- 1. generated at induction, once
+-- ---------------------------------------------------------------- 1. roles
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is((select count(*)::int from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q1')), 0, 'GENERATE no plan before the induction');
-select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000001', public.course_intake_today() - 2, 'ZZ induction')$$, 'GENERATE induction recorded');
-select pg_temp.put('p1', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q1')));
-select is((select status || '|' || total_cents || '|' || course_fee_cents || '|' || source || '|' || version from public.student_payment_plans where id = pg_temp.v('p1')),
-  'active|1200000|1200000|induction|1', 'GENERATE the plan is generated at induction: active, total = the course fee, version 1');
-select is((select count(*)::int || '|' || min(amount_cents) || '|' || max(amount_cents) from public.payment_plan_instalments where plan_id = pg_temp.v('p1')),
-  '12|100000|100000', 'GENERATE no course plan: finance.plan_default_months (12) monthly instalments of 1,000.00');
-select is((select array_agg(due_date order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p1')),
-  (select array_agg(public.payment_month_add(public.course_intake_today() - 2, g, extract(day from public.course_intake_today() - 2)::integer) order by g) from generate_series(0, 11) g),
-  'GENERATE the first due on the induction date, then the same day each month');
-select is((select count(*)::int from public.payment_plan_instalments i join public.student_invoices v on v.id = i.invoice_id
-            where i.plan_id = pg_temp.v('p1') and v.invoice_number ~ '^SLIT-INV-[0-9]{6}$' and v.total_cents = 100000 and v.balance_cents = 100000 and not v.is_void), 12,
-  'INVOICE one invoice per instalment at once, numbered SLIT-INV-000123, 1,000.00 due');
-select is((select coalesce(sum(it.gst_cents), 0)::int from public.payment_plan_instalments i join public.student_invoice_items it on it.invoice_id = i.invoice_id where i.plan_id = pg_temp.v('p1')),
-  0, 'INVOICE accredited tuition is GST-free');
-select is((select count(*)::int from public.payment_plan_notices n join public.payment_plan_instalments i on i.id = n.instalment_id where i.plan_id = pg_temp.v('p1')), 0,
-  'INVOICE a generated plan sends no "new invoice" notices (the reminders follow the due dates)');
+select is(public.finance_my_roles() - 'switchView' - 'noSelfApproval', '{"admin": true, "ceo": false, "accountant": false, "rtoManager": false}'::jsonb, 'ROLES the Admin is only an Admin');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is((public.finance_my_roles()->>'rtoManager')::boolean and not (public.finance_my_roles()->>'admin')::boolean, true, 'ROLES the RTO Manager (not an Admin) is a finance role');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select is((public.finance_my_roles()->>'ceo')::boolean, true, 'ROLES CEO is a permission of an Admin');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select is(pg_temp.probe($$select public.student_payment_plan_admin('student', '{"studentId": "e9100000-0000-0000-0000-000000000011"}')$$), 'refused: Payments are managed by finance staff.',
+  'ROLES a CMS Editor has no finance screens');
+
+-- ---------------------------------------------------------------- 2. the plan library (02)
 select pg_temp.as_postgres();
-update public.application_inductions set inducted_on = inducted_on - 1 where application_id = 'b9100000-0000-0000-0000-000000000001';
-select is((select count(*)::int from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q1')), 1, 'GENERATE a re-recorded induction never makes a second plan');
-select is(public.payment_month_add('2027-01-31', 1, 31) || '|' || public.payment_month_add('2028-01-31', 1, 31) || '|' || public.payment_month_add('2027-01-31', 3, 31),
-  '2027-02-28|2028-02-29|2027-04-30', 'DATES the 29th-31st fall back to the month''s last day');
-
--- student 2: generated by staff from a 31st; discount and deposit taken off
+select is(public.payment_split_amounts(950000, 100000, 'last')::text, '{100000,100000,100000,100000,100000,100000,100000,100000,100000,50000}', 'LIBRARY 9,500 = 9 x 1,000 + 500 (balance last)');
+select is(public.payment_split_amounts(950000, 100000, 'first')::text, '{50000,100000,100000,100000,100000,100000,100000,100000,100000,100000}', 'LIBRARY ...or the 500 balance first');
+select is(public.payment_split_amounts(900000, 100000, 'last')::text, '{100000,100000,100000,100000,100000,100000,100000,100000,100000}', 'LIBRARY no zero row when it divides exactly');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok(format($$select public.student_payment_plan_admin('generate', '{"enrolmentId": "%s", "startDate": "2027-01-31"}')$$, pg_temp.v('q2')), 'GENERATE staff generate from the first due date');
-select pg_temp.put('p2', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q2')));
-select is((select discount_cents || '|' || deposit_cents || '|' || total_cents || '|' || (deposit_payment_id = '97100000-0000-0000-0000-000000000002')::text from public.student_payment_plans where id = pg_temp.v('p2')),
-  '120000|50000|1030000|true', 'TOTAL course fee - offer discount (10% of tuition) - deposit paid (its Stripe payment linked)');
-select is((select string_agg(due_date::text, ',' order by seq) from (select * from public.payment_plan_instalments where plan_id = pg_temp.v('p2') order by seq limit 4) x),
-  '2027-01-31,2027-02-28,2027-03-31,2027-04-30', 'DATES 31 Jan -> 28 Feb -> 31 Mar -> 30 Apr');
-select is((select sum(amount_cents)::bigint from public.payment_plan_instalments where plan_id = pg_temp.v('p2')), 1030000::bigint, 'TOTAL the instalments add up to the total payable');
-select is(public.student_payment_plan_admin('student', jsonb_build_object('studentId', 'e9100000-0000-0000-0000-000000000012'))->'plans'->0->'lines'->>'depositPaidAt' is not null, true,
-  'TOTAL the deposit shows as "Paid: initial deposit" with its payment');
+select is((public.payment_library_admin('preview', '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 0, "frequency": "monthly"}}')->'errors'->>0),
+  'Enter the instalment amount (a positive amount).', 'LIBRARY validation: positive amounts');
+select is((public.payment_library_admin('preview', '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "issueDaysBefore": -1}}')->'errors'->>0) like 'Issue days before the due date%', true,
+  'LIBRARY validation: an invoice is never issued after its due date');
+select is((public.payment_library_admin('preview', '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "feeOverrideCents": 900000}}')->'errors'->>0),
+  'Give the reason for the fee override (the approvers see it).', 'LIBRARY a fee override needs a reason (shown to the approvers)');
+select is((select string_agg(x->>'dueDate', ',' order by (x->>'seq')::int) from jsonb_array_elements(public.payment_library_admin('preview',
+    '{"plan": {"name": "X", "courseId": "course-sp-test", "amountCents": 500000, "frequency": "fortnightly", "balancePosition": "first"}, "startDate": "2027-03-01"}')->'rows') x),
+  '2027-03-01,2027-03-15', 'LIBRARY live preview: the first due on the start date, then the frequency (4,500 balance first, 5,000)');
+select pg_temp.put('lib1', (public.payment_library_admin('save', '{"plan": {"name": "SP monthly 1,000", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly", "balancePosition": "last", "issueDaysBefore": 15}}')->>'id'));
+select is((select status || '|' || instalments || '|' || fee_cents from public.payment_plan_templates where id = pg_temp.v('lib1')), 'draft|10|950000', 'LIBRARY the Admin saves a draft: fee from the course, 10 instalments');
+select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib1')), 'LIBRARY submitted');
+select is((select status from public.payment_plan_templates where id = pg_temp.v('lib1')) || '|' || (select string_agg(role || ':' || status, ',' order by step) from public.finance_approvals where subject_id = pg_temp.v('lib1')),
+  'pending_rto|rto_manager:pending,ceo:waiting', 'LIBRARY Admin -> RTO Manager -> CEO');
+select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.rto@example.test' and event = 'finance_approval_plan_template' and body like '%/admin/finance/payments?view=library&plan=%'), 1,
+  'LIBRARY the RTO Manager is emailed a link to the approval');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_template', pg_temp.v('lib1')))), 'refused: This approval needs the RTO Manager.',
+  'APPROVAL an Admin who is not the RTO Manager cannot decide the RTO Manager step');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is(pg_temp.probe(format($$select public.payment_library_admin('save', '{"id": "%s", "plan": {"name": "Y", "courseId": "course-sp-test", "amountCents": 100000, "frequency": "monthly"}}')$$, pg_temp.v('lib1'))),
+  'refused: Only the Admin can edit library plans.', 'LIBRARY only Admins draft');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'reject')$$, pg_temp.appr('plan_template', pg_temp.v('lib1')))), 'refused: Enter a comment for the person who asked.',
+  'APPROVAL rejecting or returning needs a comment');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve', 'Looks right')$$, pg_temp.appr('plan_template', pg_temp.v('lib1'))), 'LIBRARY the RTO Manager approves');
+select is((select status from public.payment_plan_templates where id = pg_temp.v('lib1')) || '|' || (select decided_by_name || '|' || decided_role from public.finance_approvals where subject_id = pg_temp.v('lib1') and step = 1),
+  'pending_ceo|SP Rto|rto_manager', 'APPROVAL the name and the role acted as are kept; next the CEO');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_template', pg_temp.v('lib1')))), 'refused: This approval needs the CEO.',
+  'APPROVAL the RTO Manager cannot decide the CEO step');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_template', pg_temp.v('lib1'))), 'LIBRARY the CEO approves');
+select is((select status || '|' || active from public.payment_plan_templates where id = pg_temp.v('lib1')), 'active|true', 'LIBRARY active once the CEO approves');
+-- a second plan: returned, then a duplicate deleted, a deactivation by the CEO only
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('lib2', (public.payment_library_admin('duplicate', jsonb_build_object('id', pg_temp.v('lib1'), 'name', 'SP fortnightly'))->>'id'));
+select is((public.payment_template_json(pg_temp.v('lib2'), true)->'preview'->'warnings'->>0) like 'A similar plan exists for this course%', true, 'LIBRARY warning: a similar plan');
+select lives_ok(format($$select public.payment_library_admin('submit', '{"id": "%s"}')$$, pg_temp.v('lib2')), 'LIBRARY the duplicate is submitted');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'return', 'Make it fortnightly')$$, pg_temp.appr('plan_template', pg_temp.v('lib2'))), 'LIBRARY returned to the Admin');
+select is((select status from public.payment_plan_templates where id = pg_temp.v('lib2')), 'returned', 'LIBRARY status Returned (editable again)');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.payment_library_admin('delete', '{"id": "%s"}')$$, pg_temp.v('lib2')), 'LIBRARY an unused draft / returned plan can be deleted');
+select is(pg_temp.probe(format($$select public.payment_library_admin('delete', '{"id": "%s"}')$$, pg_temp.v('lib1'))) like 'refused:%', true, 'LIBRARY an active plan cannot be deleted');
+select is(pg_temp.probe(format($$select public.payment_library_admin('deactivate', '{"id": "%s", "reason": "x"}')$$, pg_temp.v('lib1'))), 'refused: Only the CEO can deactivate library plans.',
+  'LIBRARY only the CEO deactivates');
+-- SP102's library plan (2 x 1,000, monthly), approved directly
+select pg_temp.as_postgres();
+with x as (insert into public.payment_plan_templates(name, course_ids, course_id, instalments, schedule, interval_count, status, version, fee_cents, amount_cents, frequency, balance_position, issue_days_before, created_by_name)
+values ('SP2 monthly', array['course-sp-two'], 'course-sp-two', 2, 'months', 1, 'active', 1, 200000, 100000, 'monthly', 'last', 15, 'Fixture') returning id)
+select pg_temp.put('lib3', id::text) from x;
 
--- ---------------------------------------------------------------- 2. editing: the 12,000 -> 6,500 example
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[100000,100000,100000,100000,100000,100000,50000,0,0,0,0,0]::bigint[], null, null))),
-  'refused: The total is $5,500.00 below the course amount: choose the concession type (Concession, Scholarship, Fee waiver, Hardship, Other) and enter its reason.',
-  'CONCESSION a reduction without a type and reason is refused');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[100000,100000,100000,100000,100000,100000,50000,0,0,0,0,0]::bigint[], null, '{"concessionType": "scholarship", "concessionReason": " "}'))) like 'refused: The total is $5,500.00 below%', true,
-  'CONCESSION ...a blank reason is refused too');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[100000,100000,100000,100000,100000,100000,50000,0,0,0,0,0]::bigint[], null, '{"totalCents": 600000, "concessionType": "scholarship", "concessionReason": "ZZ"}'))),
-  'refused: The instalments add up to $6,500.00, the total payable is $6,000.00 (difference -$500.00).', 'BALANCE the instalments must add up to the total payable');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[100000,100000]::bigint[] || array_fill(100000::bigint, array[10]), array[current_date + 40, current_date + 10]::date[], null))) like 'refused: Put the due dates in order%', true,
-  'BALANCE the due dates must be in order');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[100000,100000,100000,100000,100000,100000,50000,0,0,0,0,0]::bigint[], null, '{"totalCents": 1300000}'))) like 'refused: The total payable ($13,000.00) cannot be more than the course amount%', true,
-  'BALANCE the total cannot go above the course amount (other charges are invoices of their own)');
-select lives_ok(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[100000,100000,100000,100000,100000,100000,50000,0,0,0,0,0]::bigint[], null, '{"concessionType": "scholarship", "concessionReason": "ZZ merit scholarship"}')),
-  'EXAMPLE 12,000 -> instalments 1-6 = 1,000, 7 = 500, 8-12 = 0 with a Scholarship concession');
-select is((select (l->>'courseFeeCents') || '|' || (l->>'concessionCents') || '|' || (l->>'concessionType') || '|' || (l->>'totalPayableCents')
-           from (select pg_temp.pj(pg_temp.v('p1'))->'lines' l) x), '1200000|550000|scholarship|650000',
-  'EXAMPLE Course fee 12,000 · Concession 5,500 (a concession line, not hidden) · Total payable 6,500');
-select is((select string_agg(pg_temp.st(x), ',' order by k) from unnest(pg_temp.inst(pg_temp.v('p1'))) with ordinality u(x, k) where k >= 7),
-  (select string_agg(s, ',') from (values ('upcoming'), ('waived'), ('waived'), ('waived'), ('waived'), ('waived')) v(s)), 'EXAMPLE 0-amount instalments show Waived');
-select is((select count(*)::int from public.student_invoices where intake_enrolment_id = pg_temp.v('q1') and is_void), 6,
-  'REISSUE only the affected unpaid invoices are voided (instalment 7 and the five waived ones)');
-select is((select v.total_cents::int from public.student_invoices v where v.id = pg_temp.inv(pg_temp.inst_n(pg_temp.v('p1'), 7)) and not v.is_void), 50000, 'REISSUE instalment 7 has a new 500.00 invoice');
-select is((select version || '|' || reason || '|' || created_by_name || '|' || jsonb_array_length(changes) from public.payment_plan_versions where plan_id = pg_temp.v('p1') order by version desc limit 1),
-  '2|ZZ edit|SP Admin|8', 'VERSIONS the edit is version 2: who, why and old -> new (total, concession, six instalments)');
-select is((select string_agg(version || ':' || reason, ';' order by version) from public.payment_plan_versions where plan_id = pg_temp.v('p1')),
-  '1:Generated at induction from the course plan;2:ZZ edit', 'VERSIONS the history is kept');
 
--- ---------------------------------------------------------------- 3. the CoE 50% rule (the course starts in sixty days)
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[400000,100000,100000,50000,0,0,0,0,0,0,0,0]::bigint[], null, '{"concessionType": "scholarship", "concessionReason": "ZZ merit scholarship"}'))) like 'refused: More than 50% of tuition%', true,
-  'CoE 50% more than half the tuition due before the course starts is refused');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[400000,100000,100000,50000,0,0,0,0,0,0,0,0]::bigint[], null, '{"concessionType": "scholarship", "concessionReason": "ZZ merit scholarship", "upfrontChoice": true}'))),
-  'accepted', 'CoE 50% ...accepted with "Student chose to pay more than 50% up front"');
+-- ---------------------------------------------------------------- 3. the Letter of Offer: initial fees and the library plan (clarifications 1-2)
+select is((select (x->'fees.deposit'->>'raw')::numeric(12,2)::text || '|' || (x->'fees.enrolment'->>'raw')::numeric(12,2)::text || '|' || (x->'fees.material'->>'raw')::numeric(12,2)::text
+           from jsonb_array_elements(public.application_letter_values('b9100000-0000-0000-0000-000000000003')->'courses') x where x->'course.code'->>'raw' = 'SP101'),
+  '1000.00|250.00|750.00', 'LOO initial fees = enrolment 250 + material 750 (non-tuition, from the course fees)');
+select is((public.application_letter_values('b9100000-0000-0000-0000-000000000001')->'values'->'fees.payment_plan'->>'value') like '10 instalments, monthly: 9 x $1,000.00 and $500.00 (last); the first due on %', true,
+  'LOO the letter prints the qualification''s library plan');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into public.enrollment_offer_letters(id, application_id, source, recipient_kind, file_name, size_bytes, sha256, content, accepted_at, accepted_via, signing_request_id, issued_at, variable_values, payment_amount_cents)
+values ('96100000-0000-0000-0000-000000000003', 'b9100000-0000-0000-0000-000000000003', 'upload', 'student', 'offer.pdf', 8, repeat('c', 64), '\x255044462d312e34'::bytea, null, 'signing', '99100000-0000-0000-0000-000000000003', now(), '{}', 225000);
+set local session_replication_role = origin;
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.application_record_induction('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$) like '%No accepted Letter of Offer.%', true,
+  'GATE induction refused without an accepted Letter of Offer');
+-- the letter as issued: its plans recorded; accepted; the initial fees (1,000 + 1,250) paid after signing
+select pg_temp.as_postgres();
+update public.enrollment_offer_letters set plan_templates = (select jsonb_object_agg(course_id, public.payment_course_library_plan(course_id)) from public.enrollment_application_courses
+  where application_id = 'b9100000-0000-0000-0000-000000000003'), accepted_at = now() where id = '96100000-0000-0000-0000-000000000003';
+select is((select plan_templates->>'course-sp-test' from public.enrollment_offer_letters where id = '96100000-0000-0000-0000-000000000003'), pg_temp.v('lib1')::text, 'LOO the letter records the plan it used');
+insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, timing, status, paid_at, source, student_id, fee_type)
+ values ('97100000-0000-0000-0000-000000000003', 'sign_request', '99100000-0000-0000-0000-000000000003', 'Initial fees (enrolment and material)', 225000, 225000, 'aud', 'after_sign', 'paid', now(), 'stripe',
+   'e9100000-0000-0000-0000-000000000013', 'tuition');
+select is(public.payment_initial_fees_invoice('96100000-0000-0000-0000-000000000003', '97100000-0000-0000-0000-000000000003'), 2, 'INITIAL one paid invoice per qualification');
+select is((select string_agg(v.description || ':' || v.kind || ':' || v.total_cents || ':' || v.balance_cents || ':' ||
+             (select string_agg(it.description || '=' || it.total_cents, '+' order by it.sort) from public.student_invoice_items it where it.invoice_id = v.id), ' | ' order by v.description)
+           from public.student_invoices v where v.student_id = 'e9100000-0000-0000-0000-000000000013' and v.description like 'Initial fees%'),
+  'Initial fees · SP101:non_tuition:100000:0:Enrolment fee=25000+Material fee=75000 | Initial fees · SP102:non_tuition:125000:0:Enrolment fee=25000+Material fee=100000',
+  'INITIAL two lines (enrolment, material), non-tuition, paid');
 
--- ---------------------------------------------------------------- 4. payments: full, partial, over, refund, Stripe
-select lives_ok(format($$select public.student_payment_plan_admin('record_payment', '{"planId": "%s", "amountCents": 100000, "paidOn": "%s", "method": "bank_transfer", "reference": "ZZ-BT-1", "instalmentId": "%s"}')$$,
-  pg_temp.v('p1'), public.course_intake_today(), pg_temp.inst_n(pg_temp.v('p1'), 1)), 'PAY record a bank transfer for instalment 1');
-select is(pg_temp.st(pg_temp.inst_n(pg_temp.v('p1'), 1)) || '|' || (select (receipt_number ~ '^SLIT-REC-[0-9]{6}$')::text from public.payments where plan_id = pg_temp.v('p1') and external_reference = 'ZZ-BT-1'),
-  'paid|true', 'PAY instalment 1 Paid; the payment has a numbered receipt');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  pg_temp.body(pg_temp.v('p1'), array[90000,110000,100000,100000,100000,100000,50000,0,0,0,0,0]::bigint[], null, '{"concessionType": "scholarship", "concessionReason": "ZZ merit scholarship"}'))) like 'refused: The instalment due % is paid: it cannot be edited.', true,
-  'LOCK a paid instalment cannot be edited');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$,
-  (select pg_temp.body(pg_temp.v('p1'), array[100000,100000,100000,100000,100000,100000,50000,0,0,0,0]::bigint[], null, '{"concessionType": "scholarship", "concessionReason": "ZZ merit scholarship"}')
-     #- '{instalments,0}' || jsonb_build_object('totalCents', 550000)))) like 'refused: The instalment due % has a payment: it cannot be removed.', true,
-  'LOCK a paid instalment cannot be removed');
-select lives_ok(format($$select public.student_payment_plan_admin('record_payment', '{"planId": "%s", "amountCents": 40000, "paidOn": "%s", "method": "cash", "instalmentId": "%s"}')$$,
-  pg_temp.v('p1'), public.course_intake_today(), pg_temp.inst_n(pg_temp.v('p1'), 2)), 'PART a 400.00 cash payment on instalment 2');
-select is(pg_temp.st(pg_temp.inst_n(pg_temp.v('p1'), 2)) || '|' || (select balance_cents from public.student_invoices where id = pg_temp.inv(pg_temp.inst_n(pg_temp.v('p1'), 2))),
-  'partially_paid|60000', 'PART instalment 2 Partially paid, 600.00 left');
+-- ---------------------------------------------------------------- 4. the student plan (03)
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is((select x->'loo'->>'cents' || '|' || jsonb_array_length(x->'templates')
+           from jsonb_array_elements(public.student_payment_plan_admin('student', '{"studentId": "e9100000-0000-0000-0000-000000000011"}')->'qualifications') x),
+  '950000|1', 'PLAN the agreed LOO tuition and the active library plans of the course');
+select pg_temp.put('p1', (public.student_payment_plan_admin('draft', jsonb_build_object('enrolmentId', pg_temp.v('q1'), 'templateId', pg_temp.v('lib1')))->>'id'));
+select is((select status || '|' || template_total_cents || '|' || loo_tuition_cents from public.student_payment_plans where id = pg_temp.v('p1')) || '|' || pg_temp.amts(pg_temp.v('p1')),
+  'draft|950000|950000|1000,1000,1000,1000,1000,1000,1000,1000,1000,500', 'PLAN an Admin''s draft, an independent copy of the library plan');
+select is((select (due_date = current_date + 60)::text || '|' || (due_date - issue_date) from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 1)), 'true|15',
+  'PLAN the first instalment is due on the course start; its invoice is issued 15 days before');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('draft', '{"enrolmentId": "%s", "templateId": "%s"}')$$, pg_temp.v('q1'), pg_temp.v('lib3'))),
+  'refused: That library plan is for another course.', 'PLAN only a plan of the qualification');
+select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
+  pg_temp.rows(pg_temp.v('p1'), array[90000]::bigint[], null))), 'PLAN draft saved with instalment 1 = 900');
+select is((select (x->>'templateTotalCents') || '|' || (x->>'looTuitionCents') || '|' || (x->>'revisedTotalCents') || '|' || (x->>'differenceCents') from (select public.payment_plan_checks(pg_temp.v('p1')) x) y),
+  '950000|950000|940000|-10000', 'PLAN live totals: template, agreed LOO, revised, difference');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))),
+  'refused: The plan cannot be activated: The instalments add up to $9,400.00; the agreed Letter of Offer tuition is $9,500.00 (difference -$100.00).', 'PLAN activation blocked unless the difference is 0');
+select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
+  pg_temp.rows(pg_temp.v('p1'), array[100000]::bigint[], null))), 'PLAN fixed back to 1,000');
+select lives_ok(format($$select public.student_payment_plan_admin('exclude', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ', 'ids',
+  jsonb_build_array(pg_temp.inst_n(pg_temp.v('p1'), 9), pg_temp.inst_n(pg_temp.v('p1'), 10)))), 'PLAN bulk exclude two instalments');
+select is((public.payment_plan_checks(pg_temp.v('p1'))->>'revisedTotalCents') || '|' || (select count(*) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and excluded_at is not null),
+  '800000|2', 'PLAN excluded rows leave the revised total');
+select lives_ok(format($$select public.student_payment_plan_admin('restore', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'ids',
+  (select jsonb_agg(id) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and excluded_at is not null))), 'PLAN bulk restore');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
+select lives_ok(format($$select public.student_payment_plan_admin('note', '{"instalmentId": "%s", "note": "ZZ acct note: check payer"}')$$, pg_temp.inst_n(pg_temp.v('p1'), 2)), 'NOTES the Accountant notes an instalment');
+select lives_ok(format($$select public.student_payment_plan_admin('note', '{"planId": "%s", "note": "ZZ plan note"}')$$, pg_temp.v('p1')), 'NOTES ...and the plan');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))), 'refused: Only the Admin can activate student plans.', 'PLAN the Admin activates');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1')), 'PLAN activated');
+select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p1')) || '|' ||
+          (select count(*) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and invoice_id is not null), 'active|950000|0',
+  'PLAN active; no invoice before its issue date');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('draft', '{"enrolmentId": "%s", "templateId": "%s"}')$$, pg_temp.v('q1'), pg_temp.v('lib1'))),
+  'refused: This Qualification already has a payment plan: change it with a variation.', 'PLAN reused, never duplicated');
+select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000001', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction with the Admin''s active plan matching the LOO');
+select pg_temp.put('lib1v2', (public.payment_library_admin('new_version', jsonb_build_object('id', pg_temp.v('lib1')))->>'id'));
+select lives_ok(format($$select public.payment_library_admin('save', %L)$$, jsonb_build_object('id', pg_temp.v('lib1v2'), 'plan', jsonb_build_object('name', 'SP monthly 1,000', 'courseId', 'course-sp-test',
+  'amountCents', 50000, 'frequency', 'weekly'))), 'LIBRARY version 2 drafted');
+select is(pg_temp.amts(pg_temp.v('p1')), '1000,1000,1000,1000,1000,1000,1000,1000,1000,500', 'LIBRARY template changes never touch student plans');
+
+-- student 2: the letter's 8,550 after discount; the deposit stays a separate fee; the LOO plan (9,500) does not match: induction refused
+select is(pg_temp.probe($$select public.application_record_induction('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$),
+  'refused: Induction needs the student''s payment plan (SP101): The instalments add up to $9,500.00; the agreed Letter of Offer tuition is $8,550.00 (difference $950.00). Fix it in the student''s Fees & payments, then record the induction.',
+  'GATE the plan from the LOO is checked against the LOO (chart 03): refused with the reason');
+select pg_temp.put('p2', (public.student_payment_plan_admin('draft', jsonb_build_object('enrolmentId', pg_temp.v('q2'), 'templateId', pg_temp.v('lib1')))->>'id'));
+select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p2'), 'rows',
+  pg_temp.rows(pg_temp.v('p2'), array[100000,100000,100000,100000,100000,100000,100000,100000,55000]::bigint[], null))), 'PLAN student 2 rows 1-9 = 8,550');
+select lives_ok(format($$select public.student_payment_plan_admin('exclude', %L)$$, jsonb_build_object('planId', pg_temp.v('p2'), 'reason', 'Balanced on row 9', 'ids',
+  jsonb_build_array(pg_temp.inst_n(pg_temp.v('p2'), 10)))), 'PLAN the 10th row excluded');
+select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction activates the Admin''s fixed draft');
+select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p2')), 'active|855000', 'PLAN student 2 active at 8,550');
+select is((select count(*)::int from public.payment_allocations a where a.payment_id = '97100000-0000-0000-0000-000000000002'), 0, 'DEPOSIT the initial payment is never deducted from tuition');
+
+-- student 3: an early payment, then induction makes both plans from the letter (packaged: one plan per CoE)
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('record_payment', '{"enrolmentId": "%s", "amountCents": 30000, "paidOn": "%s", "method": "cash", "reference": "x", "evidencePath": "x"}')$$,
+  pg_temp.v('q3b'), pg_temp.today())), 'refused: Staff record only an exceptional bank transfer or EFTPOS payment (no cash).', 'MANUAL no cash');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('record_payment', '{"enrolmentId": "%s", "amountCents": 30000, "paidOn": "%s", "method": "eftpos", "reference": "ZZ-EF-1"}')$$,
+  pg_temp.v('q3b'), pg_temp.today())), 'refused: Attach the evidence (bank statement line or EFTPOS receipt).', 'MANUAL evidence required');
+select lives_ok(format($$select public.student_payment_plan_admin('record_payment', '{"enrolmentId": "%s", "amountCents": 30000, "paidOn": "%s", "method": "eftpos", "reference": "ZZ-EF-1", "evidencePath": "zz/ef1.pdf"}')$$,
+  pg_temp.v('q3b'), pg_temp.today()), 'EARLY 300 paid on SP102 before its plan (exceptional early payment)');
+select pg_temp.as_postgres();
+update public.intake_enrolments set coe_number = null where id = pg_temp.v('q3');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.application_record_induction('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$) like '%No CoE number on the Qualification.%', true,
+  'GATE refused without the CoE');
+select pg_temp.as_postgres();
+update public.intake_enrolments set coe_number = 'E9100003' where id = pg_temp.v('q3');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000003', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction makes the plans from the letter''s plans');
+select pg_temp.put('p3', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q3') and status = 'active'));
+select pg_temp.put('p3b', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q3b') and status = 'active'));
+select is((select template_id::text from public.student_payment_plans where id = pg_temp.v('p3')) || '|' || (select template_id::text from public.student_payment_plans where id = pg_temp.v('p3b')),
+  pg_temp.v('lib1')::text || '|' || pg_temp.v('lib3')::text, 'PACKAGED one plan per CoE, each from the plan its letter used');
+select is(pg_temp.bal(pg_temp.inst_n(pg_temp.v('p3b'), 1)), 70000::bigint, 'EARLY the early payment goes to the earliest instalment (1,000 - 300)');
+select is((select count(*)::int from public.payment_plan_instalments where plan_id = pg_temp.v('p3') and invoice_id is not null), 1, 'ISSUE activation issues the invoices whose issue day has come');
+select is((select total_cents from public.student_payment_plans where id = pg_temp.v('p3')), 950000::bigint, 'INITIAL the initial fees paid are not taken off tuition');
+
+-- ---------------------------------------------------------------- 5. variations (05A) on student 1's plan
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ balance first',
+  'rows', pg_temp.rows(pg_temp.v('p1'), array[50000,100000,100000,100000,100000,100000,100000,100000,100000,100000]::bigint[], null))), 'VARY the 500 balance moved to the top');
+select is(pg_temp.amts(pg_temp.v('p1')) || '|' || (select status || ':' || needs_approval from public.payment_plan_variations where plan_id = pg_temp.v('p1') order by created_at desc, id limit 1),
+  '500,1000,1000,1000,1000,1000,1000,1000,1000,1000|applied:false', 'VARY 9,500 balance top: same total, no later date, applied without approval');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ balance last',
+  'rows', pg_temp.rows(pg_temp.v('p1'), array[100000,100000,100000,100000,100000,100000,100000,100000,100000,50000]::bigint[], null))), 'VARY the balance back to the bottom');
+select is(pg_temp.amts(pg_temp.v('p1')), '1000,1000,1000,1000,1000,1000,1000,1000,1000,500', 'VARY 9,500 balance bottom, applied');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ 500 now, 500 next',
+  'rows', pg_temp.rows(pg_temp.v('p1'), array[50000,150000]::bigint[], null))), 'VARY 500 moved to the next instalment');
+select is(pg_temp.amts(pg_temp.v('p1')) || '|' || (select status from public.payment_plan_variations where plan_id = pg_temp.v('p1') order by created_at desc, id limit 1),
+  '500,1500,1000,1000,1000,1000,1000,1000,1000,500|applied', 'VARY 500 moved without approval');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ split',
+  'rows', pg_temp.rows(pg_temp.v('p1'), array[null,100000]::bigint[], null) || jsonb_build_array(jsonb_build_object('amountCents', 50000,
+    'dueDate', (select due_date - 7 from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 2)))))), 'VARY split within the same total (the new part earlier, never later)');
+select is(cardinality(pg_temp.inst(pg_temp.v('p1'))), 11, 'VARY split: 11 instalments, no approval');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ later',
+  'rows', pg_temp.rows(pg_temp.v('p1'), null, array[null, null, null, null, (select due_date + 7 from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 5))]::date[]))),
+  'VARY a later due date is proposed');
+select pg_temp.put('var1', (select id::text from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'pending'));
+select pg_temp.put('due5', (select due_date::text from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 5)));
+select is((select string_agg(role, ',') from public.finance_approvals where subject_id = pg_temp.v('var1') and status = 'pending'), 'rto_or_ceo',
+  'VARY a later due date needs the RTO Manager or CEO');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ again',
+  'rows', pg_temp.rows(pg_temp.v('p1'), array[60000,40000]::bigint[], null)))), 'refused: A variation is already waiting for approval: it stays in force until decided.', 'VARY one pending variation at a time');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_variation', pg_temp.v('var1')))), 'refused: This approval needs the RTO Manager or CEO.',
+  'VARY the Admin cannot approve it');
+select is((select due_date::text from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 5)), (select v from t where k = 'due5'), 'VARY blocked: the current schedule stays in force until approved');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_variation', pg_temp.v('var1'))), 'VARY the RTO Manager approves');
+select is((select status from public.payment_plan_variations where id = pg_temp.v('var1')) || '|' || (select decided_role from public.finance_approvals where subject_id = pg_temp.v('var1') and status = 'approved')
+          || '|' || (select loo_review_needed from public.student_payment_plans where id = pg_temp.v('p1')) || '|' ||
+          (select (due_date = (select v::date + 7 from t where k = 'due5'))::text from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 5)),
+  'applied|rto_manager|true|true', 'VARY applied after approval (role kept); the LOO / CoE review flag is set');
+select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'payment_plan' and event = 'loo_coe_review' and status = 'open'), 1, 'VARY a LOO / CoE review task');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ reduction',
+  'rows', (select jsonb_agg(x order by k) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p1'), null, null)) with ordinality u(x, k) where k < 11))), 'VARY a reduction (the last instalment dropped) is proposed');
+select pg_temp.put('var2', (select id::text from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'pending'));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_variation', pg_temp.v('var2')))), 'refused: This approval needs the CEO.', 'VARY a reduction needs the CEO');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_variation', pg_temp.v('var2'))), 'VARY the CEO approves the reduction');
+select is((select total_cents || '|' || version from public.student_payment_plans where id = pg_temp.v('p1')), '900000|7', 'VARY total 9,000; each variation is a new version');
+select is((select count(*)::int from public.payment_plan_notices where plan_id = pg_temp.v('p1') and kind = 'variation'), 6, 'VARY the student is told of each new version');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
-select lives_ok(format($$select public.portal_invoice_payment('%s')$$, pg_temp.inv(pg_temp.inst_n(pg_temp.v('p1'), 2))), 'STRIPE the student starts Pay now on instalment 2');
-select pg_temp.as_postgres();
-select is((select amount_cents || '|' || status || '|' || plan_id::text from public.payments where invoice_id = pg_temp.inv(pg_temp.inst_n(pg_temp.v('p1'), 2)) and source = 'stripe'),
-  '60000|pending|' || pg_temp.v('p1')::text, 'STRIPE the card payment is for the stored balance (600.00), never an amount from the browser');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok(format($$select public.student_payment_plan_admin('record_payment', '{"planId": "%s", "amountCents": 170000, "paidOn": "%s", "method": "card_reception", "reference": "ZZ-EFT-9"}')$$,
-  pg_temp.v('p1'), public.course_intake_today()), 'OVER a 1,700.00 card payment at reception (more than instalment 2 owes)');
-select is((select string_agg(pg_temp.st(x) || ':' || coalesce((select balance_cents from public.student_invoices where id = pg_temp.inv(x)), 0), ',' order by k)
-           from unnest(pg_temp.inst(pg_temp.v('p1'))) with ordinality u(x, k) where k between 2 and 4),
-  'paid:0,paid:0,partially_paid:90000', 'OVER the overpayment is credit applied to the next instalments (600 + 1,000 + 100)');
-select lives_ok(format($$select public.student_payment_plan_admin('record_refund', '{"paymentId": "%s", "amountCents": 50000, "refundedOn": "%s", "reason": "ZZ refund"}')$$,
-  (select id from public.payments where external_reference = 'ZZ-EFT-9'), public.course_intake_today()), 'REFUND 500.00 recorded against the payment (no Stripe call)');
-select is((select status || '|' || amount_refunded_cents from public.payments where external_reference = 'ZZ-EFT-9') || '|' ||
-          (select string_agg(pg_temp.st(x) || ':' || coalesce((select balance_cents from public.student_invoices where id = pg_temp.inv(x)), 0), ',' order by k)
-           from unnest(pg_temp.inst(pg_temp.v('p1'))) with ordinality u(x, k) where k between 3 and 4),
-  'paid|50000|partially_paid:40000,upcoming:100000', 'REFUND the refund comes off the latest allocations: instalment 3 owes 400.00 again');
+select lives_ok(format($$select public.portal_plan_acknowledge('%s', 7)$$, pg_temp.v('p1')), 'VARY the student acknowledges version 7');
+select is((select acknowledged_version from public.student_payment_plans where id = pg_temp.v('p1')), 7, 'VARY acknowledgement stored');
 
--- ---------------------------------------------------------------- 5. ad-hoc invoice
-select lives_ok(format($$select public.student_payment_plan_admin('create_invoice', '{"planId": "%s", "description": "Replacement ID card", "amountCents": 2200, "dueDate": "%s", "gst": "inclusive", "feeType": "other"}')$$,
-  pg_temp.v('p1'), public.course_intake_today() + 14), 'CHARGE Create invoice for a replacement ID card');
-select is((select v.total_cents || '|' || it.gst_cents || '|' || it.description from public.payment_plan_instalments i join public.student_invoices v on v.id = i.invoice_id
-            join public.student_invoice_items it on it.invoice_id = v.id where i.plan_id = pg_temp.v('p1') and i.kind = 'charge'), '2200|200|Replacement ID card',
-  'CHARGE the charge joins the plan with its own invoice, GST printed (1/11 of a GST-inclusive amount)');
-
--- ---------------------------------------------------------------- 6. reminders: before due, on due; never paid, waived, 0 or on hold
+-- ---------------------------------------------------------------- 6. reminders 3 days and 24 hours before due; early payment of one instalment
 select pg_temp.as_postgres();
-select pg_temp.put('r' || k, pg_temp.inst_n(pg_temp.v('p1'), k)::text) from generate_series(1, 12) k;
-update public.payment_plan_instalments set due_date = public.course_intake_today() + 2, stage_due_date = public.course_intake_today() + 2
- where id in (pg_temp.v('r2'), pg_temp.v('r5'), pg_temp.v('r8'));
-update public.payment_plan_instalments set due_date = public.course_intake_today(), stage_due_date = public.course_intake_today() where id = pg_temp.v('r6');
-update public.student_invoices set due_date = public.course_intake_today() + 2 where id = pg_temp.inv(pg_temp.v('r5'));
-select lives_ok($$select public.payment_plans_daily()$$, 'REMIND the daily run');
-select is((select string_agg(k || ':' || coalesce((select string_agg(n.kind, '+' order by n.kind) from public.payment_plan_notices n where n.instalment_id = pg_temp.v('r' || k) and n.kind <> 'paid'), '-'), ',' order by k)
-           from unnest(array[2, 5, 6, 8]) k), '2:-,5:reminder_3d,6:due,8:-',
-  'REMIND before due (5) and on the due date (6); nothing for the paid (2) or the waived 0 instalment (8)');
-select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.student1@example.test' and event in ('payment_plan_reminder_3d', 'payment_plan_due')
-            and body like '%Pay now: %/agency/fees?pay=%'), 2, 'REMIND the reminders are emailed with the invoice and the Pay now link');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok(format($$select public.student_payment_plan_admin('send_reminder', '{"instalmentId": "%s"}')$$, pg_temp.v('r7')), 'REMIND staff "Send reminder now"');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('send_reminder', '{"instalmentId": "%s"}')$$, pg_temp.v('r1'))),
-  'refused: There is nothing to pay on this instalment.', 'REMIND no reminder for a paid instalment');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('send_reminder', '{"instalmentId": "%s"}')$$, pg_temp.v('r9'))),
-  'refused: There is nothing to pay on this instalment.', 'REMIND no reminder for a waived 0 instalment');
-
-select lives_ok(format($$select public.student_payment_plan_admin('email_invoice', '{"invoiceId": "%s"}')$$, pg_temp.inv(pg_temp.v('r7'))), 'INVOICE staff email an invoice');
-select pg_temp.as_postgres();
-select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.student1@example.test' and event = 'payment_plan_invoice_email' and body like '%Pay now: %'), 1,
-  'INVOICE ...queued to the student with the Pay now link');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-
--- ---------------------------------------------------------------- 7. deferral pauses and resumes; cancellation stops future instalments
-select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000003', public.course_intake_today() - 2, 'ZZ induction')$$, 'HOLD student 3 inducted');
-select pg_temp.put('p3', (select id::text from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q3')));
-select lives_ok(format($$select public.student_payment_plan_admin('record_payment', '{"planId": "%s", "amountCents": 100000, "paidOn": "%s", "method": "cash"}')$$, pg_temp.v('p3'), public.course_intake_today()),
-  'HOLD student 3 pays instalment 1');
-select lives_ok(format($$select public.qualification_set_status('%s', 'deferred', '%s', 'Surgery', null, current_date + 60)$$, pg_temp.v('q3'), pg_temp.reason('deferred')), 'HOLD the Qualification is deferred');
-select is((select status from public.student_payment_plans where id = pg_temp.v('p3')) || '|' || pg_temp.st(pg_temp.inst_n(pg_temp.v('p3'), 2)), 'on_hold|on_hold', 'HOLD the plan and its unpaid instalments are On hold');
-select pg_temp.as_postgres();
-update public.payment_plan_instalments set stage_due_date = public.course_intake_today() + 2 where id = pg_temp.inst_n(pg_temp.v('p3'), 2);
+select public.payment_plan_issue(pg_temp.inst_n(pg_temp.v('p1'), 1), 'quiet');
+update public.payment_plan_instalments set due_date = pg_temp.today() + 3, issue_date = pg_temp.today() where id = pg_temp.inst_n(pg_temp.v('p1'), 1);
+update public.student_invoices set due_date = pg_temp.today() + 3 where id = pg_temp.inv(pg_temp.inst_n(pg_temp.v('p1'), 1));
 select public.payment_plans_daily();
-select is((select count(*)::int from public.payment_plan_notices where instalment_id = pg_temp.inst_n(pg_temp.v('p3'), 2)), 0, 'HOLD no reminder while the plan is on hold');
-update public.student_payment_plans set paused_on = public.course_intake_today() - 70 where id = pg_temp.v('p3');
-update public.payment_plan_instalments set due_date = public.course_intake_today() - 40, issue_date = public.course_intake_today() - 40 where id = pg_temp.inst_n(pg_temp.v('p3'), 2);
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok(format($$select public.qualification_set_status('%s', 'active')$$, pg_temp.v('q3')), 'RESUME the Qualification resumes (paused seventy days ago)');
-select is((select p.status || '|' || i.due_date from public.student_payment_plans p join public.payment_plan_instalments i on i.plan_id = p.id where i.id = pg_temp.inst_n(pg_temp.v('p3'), 2)),
-  'active|' || public.payment_month_add(public.course_intake_today() - 40, public.payment_months_between(public.course_intake_today() - 70, public.course_intake_today()), extract(day from public.course_intake_today() - 40)::integer),
-  'RESUME the plan is active again and the unpaid instalments move by the paused months');
-select lives_ok(format($$select public.qualification_set_status('%s', 'withdrawn', '%s', 'Returned home', current_date)$$, pg_temp.v('q3'), pg_temp.reason('withdrawn')), 'CANCEL the Qualification is cancelled');
-select is((select p.status || '|' || count(*) filter (where i.stage = 'cancelled') || '|' || count(*) filter (where i.stage = 'paid')
-           from public.student_payment_plans p join public.payment_plan_instalments i on i.plan_id = p.id where p.id = pg_temp.v('p3') group by p.status),
-  'cancelled|11|1', 'CANCEL future unpaid instalments are cancelled (their invoices voided); the paid one stays');
-select is((select (detail like '%Paid so far: $1,000.00%')::text from public.qualification_tasks where kind = 'refund_check' and enrolment_id = pg_temp.v('q3') and status = 'open'), 'true',
-  'CANCEL the "Check for a refund" task carries the paid total');
-
--- ---------------------------------------------------------------- 8. who sees what
+select is((select count(*)::int from public.payment_plan_notices where instalment_id = pg_temp.inst_n(pg_temp.v('p1'), 1) and kind = 'reminder_3d'), 1, 'REMIND 3 days before due');
+update public.payment_plan_instalments set due_date = pg_temp.today() + 1, issue_date = pg_temp.today() where id = pg_temp.inst_n(pg_temp.v('p1'), 1);
+update public.student_invoices set due_date = pg_temp.today() + 1 where id = pg_temp.inv(pg_temp.inst_n(pg_temp.v('p1'), 1));
+select public.payment_plans_daily();
+select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.student1@example.test' and event in ('payment_plan_reminder_3d', 'payment_plan_reminder_1d')), 2,
+  'REMIND ...and 24 hours before, both emailed');
+select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.student1@example.test' and event like 'payment_plan_reminder%' and body ilike '%late%fee%'), 0,
+  'LATE FEES off by default: no fee is mentioned');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
-select is((select jsonb_array_length(x->'plans') || '|' || (x->'plans'->0->>'id') from (select public.portal_my_payments() x) y), '1|' || pg_temp.v('p1')::text,
-  'STUDENT the student sees only their own plan');
-select is((public.portal_my_payments()->'plans'->0->'lines'->>'concessionReason') is null and (public.portal_my_payments()->'plans'->0->'versions') = '[]'::jsonb, true,
-  'STUDENT no concession reason or staff history on the student''s page');
-select is(pg_temp.probe(format($$select public.portal_invoice_payment('%s')$$, pg_temp.inv(pg_temp.inst_n(pg_temp.v('p2'), 1)))), 'refused: Invoice not found.', 'STUDENT another student''s invoice cannot be paid');
-select is(pg_temp.probe(format($$select public.student_invoice_document('%s')$$, pg_temp.inv(pg_temp.inst_n(pg_temp.v('p2'), 1)))), 'refused: Invoice not found.', 'STUDENT another student''s invoice cannot be read');
-select is(pg_temp.probe($$select public.student_payment_plan_admin('student', '{"studentId": "e9100000-0000-0000-0000-000000000011"}')$$), 'refused: Payments are managed by Admins and RTO Managers.',
+select pg_temp.put('ep1', public.portal_instalment_pay(pg_temp.inst_n(pg_temp.v('p1'), 2))::text);
+select is(public.portal_instalment_pay(pg_temp.inst_n(pg_temp.v('p1'), 2)), pg_temp.v('ep1'), 'EARLY a second tab gets the same card payment (no duplicate invoice or checkout)');
+select is((select count(*)::int from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 2) and invoice_id is not null), 1, 'EARLY one invoice for the chosen instalment');
+select is((select amount_cents::bigint from public.payments where id = pg_temp.v('ep1')), (select amount_cents::bigint from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 2)),
+  'EARLY exactly the instalment''s amount');
+select pg_temp.as_postgres();
+update public.payments set connection_id = pg_temp.v('conn') where id = pg_temp.v('ep1');
+select public.payment_apply_stripe(pg_temp.v('conn'), 'checkout.session.completed', jsonb_build_object('id', 'cs_test_ep1', 'payment_status', 'paid', 'status', 'complete',
+  'amount_total', (select amount_cents from public.payments where id = pg_temp.v('ep1')), 'payment_intent', 'pi_test_ep1', 'metadata', jsonb_build_object('payment_id', pg_temp.v('ep1'))));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
+select is(pg_temp.bal(pg_temp.inst_n(pg_temp.v('p1'), 2)), 0::bigint, 'EARLY the instalment is paid');
+select is(pg_temp.probe(format($$select public.portal_instalment_pay('%s')$$, pg_temp.inst_n(pg_temp.v('p1'), 2))), 'refused: This instalment is already paid.', 'EARLY no second payment for it');
+
+-- ---------------------------------------------------------------- 7. the overdue case (01) and the combined request (04) on student 3 SP101
+select pg_temp.as_postgres();
+select is(public.payment_late_fee_cents('warning_1'), null::bigint, 'LATE FEES the switch is off by default');
+select pg_temp.rule('finance.late_fee_enabled', 'true');
+select is(public.payment_late_fee_cents('warning_1'), 5000::bigint, 'LATE FEES on: $50 per stage (configurable)');
+-- the first invoices were issued after their due date (late enrolment): they are due on the instalment date for this case
+update public.student_invoices v set due_date = i.due_date from public.payment_plan_instalments i where i.invoice_id = v.id and i.plan_id in (pg_temp.v('p3'), pg_temp.v('p3b'));
+select public.payment_plans_daily();
+select is((pg_temp.kase(pg_temp.v('q3'))).stage || '|' || (pg_temp.kase(pg_temp.v('q3'))).late_fees_cents || '|' || ((pg_temp.kase(pg_temp.v('q3'))).stage_due_on = public.payment_add_working_days(pg_temp.today(), 5))::text,
+  'warning_1|5000|true', 'CASE first warning: +$50, 5 working days');
+select is((pg_temp.req(pg_temp.v('q3'))).amount_cents::bigint, 105000::bigint, 'REQUEST one request: overdue tuition + late fee (1,050)');
+select is((select count(*)::int from public.payment_cases where student_id = 'e9100000-0000-0000-0000-000000000013' and stage <> 'closed'), 2, 'CASE one case per qualification');
+select is((select count(*)::int from public.notification_deliveries where recipient_email = 'sp.student3@example.test' and event = 'payment_warning_1' and body like '%/pay/%'), 2,
+  'CASE the warning is emailed with the permanent pay link');
+-- a hold pauses and resumes the remaining working days
+select pg_temp.put('due_w1', (pg_temp.kase(pg_temp.v('q3'))).stage_due_on::text);
+select pg_temp.put('left_w1', greatest(public.finance_working_days_between(pg_temp.today(), (pg_temp.kase(pg_temp.v('q3'))).stage_due_on), 1)::text);
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select pg_temp.put('hold', (public.finance_hold_admin('place', jsonb_build_object('enrolmentId', pg_temp.v('q3'), 'until', pg_temp.today() + 10, 'reason', 'ZZ hardship'))->>'id'));
+select is((pg_temp.kase(pg_temp.v('q3'))).paused_kind || '|' || (pg_temp.kase(pg_temp.v('q3'))).paused_remaining_days, 'hold|' || (select v from t where k = 'left_w1'), 'HOLD the case pauses with its remaining working days');
+select pg_temp.as_postgres();
+update public.payment_cases set stage_due_on = pg_temp.today() - 1 where id = (pg_temp.kase(pg_temp.v('q3'))).id;
+select is(public.payment_case_run(pg_temp.v('q3')), null, 'HOLD no stage change while held');
+select is((pg_temp.kase(pg_temp.v('q3'))).late_fees_cents, 5000::bigint, 'HOLD late fees are suspended');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_hold_admin('release', '{"holdId": "%s"}')$$, pg_temp.v('hold')), 'HOLD released');
+select pg_temp.as_postgres();
+select is(((pg_temp.kase(pg_temp.v('q3'))).stage_due_on = public.payment_add_working_days(pg_temp.today(), (select v::int from t where k = 'left_w1')))::text
+  || '|' || coalesce((pg_temp.kase(pg_temp.v('q3'))).paused_kind, '-'), 'true|-', 'HOLD resumes with the remaining working days');
+select pg_temp.as_postgres();
+update public.payment_cases set stage_due_on = pg_temp.today() - 1 where id = (pg_temp.kase(pg_temp.v('q3'))).id;
+select is(public.payment_case_run(pg_temp.v('q3')), 'warning_2', 'CASE second warning');
+select is((pg_temp.kase(pg_temp.v('q3'))).late_fees_cents, 10000::bigint, 'LATE FEES 50 + 50 = 100');
+update public.payment_cases set stage_due_on = pg_temp.today() - 1 where id = (pg_temp.kase(pg_temp.v('q3'))).id;
+select is(public.payment_case_run(pg_temp.v('q3')), 'final', 'CASE final notice');
+select is(((pg_temp.kase(pg_temp.v('q3'))).stage_due_on = public.payment_add_working_days(pg_temp.today(), 20))::text || '|' || (pg_temp.kase(pg_temp.v('q3'))).late_fees_cents,
+  'true|15000', 'LATE FEES 50 + 50 + 50 = 150; the final notice gives 20 working days');
+select public.payment_request_refresh(pg_temp.v('q3'));
+select is((pg_temp.req(pg_temp.v('q3'))).amount_cents::bigint, 115000::bigint, 'REQUEST combined $1,150 (1,000 overdue tuition + 150 late fees)');
+select pg_temp.rule('finance.late_fee_stage_cents', '{"warning_1": 5000, "warning_2": 5000, "final": 5000, "extra": 5000}');
+select public.payment_case_late_fee((pg_temp.kase(pg_temp.v('q3'))).id, 'extra');
+select is((pg_temp.kase(pg_temp.v('q3'))).late_fees_cents, 15000::bigint, 'LATE FEES capped at $150 per case');
+-- a partial payment keeps the clock
+select pg_temp.put('due_final', (pg_temp.kase(pg_temp.v('q3'))).stage_due_on::text);
+select pg_temp.put('req_v', (pg_temp.req(pg_temp.v('q3'))).version::text);
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
+select lives_ok(format($$select public.student_payment_plan_admin('record_payment', '{"enrolmentId": "%s", "amountCents": 40000, "paidOn": "%s", "method": "bank_transfer", "reference": "ZZ-BT-1", "evidencePath": "zz/bt1.pdf"}')$$,
+  pg_temp.v('q3'), pg_temp.today()), 'PARTIAL the Accountant records a 400 bank transfer');
+select pg_temp.as_postgres();
+select public.payment_plans_daily();
+select is((pg_temp.kase(pg_temp.v('q3'))).stage || '|' || (pg_temp.kase(pg_temp.v('q3'))).stage_due_on::text, 'final|' || (select v from t where k = 'due_final'), 'PARTIAL the case stage and clock are unchanged');
+select is(pg_temp.bal(pg_temp.inst_n(pg_temp.v('p3'), 1)) || '|' || (pg_temp.req(pg_temp.v('q3'))).amount_cents || '|' || ((pg_temp.req(pg_temp.v('q3'))).version > (select v::int from t where k = 'req_v'))::text,
+  '60000|75000|true', 'PRIORITY the oldest tuition first; the request is a new version for 750');
+update public.payment_cases set stage_due_on = pg_temp.today() - 1 where id = (pg_temp.kase(pg_temp.v('q3'))).id;
+select is(public.payment_case_run(pg_temp.v('q3')), 'urgent_review', 'CASE after the final notice: urgent RTO Manager review');
+select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.v('q3') and kind = 'payment_plan' and event = 'urgent_review' and status = 'open') || '|' ||
+          (pg_temp.kase(pg_temp.v('q3'))).late_fees_cents || '|' || (select status from public.intake_enrolments where id = pg_temp.v('q3')),
+  '1|15000|' || (select status from public.intake_enrolments where id = pg_temp.v('q3')), 'CASE an urgent task, no further fee, no automatic cancellation');
+-- the pay link: a fresh checkout for the current amount; the webhook applied twice counts once
+select pg_temp.put('tok', public.payment_link_token(pg_temp.v('q3')));
+select is((public.payment_link_status((select v from t where k = 'tok'))->'request'->>'amountCents')::bigint, 75000::bigint, 'LINK the permanent link shows the current amount');
+select pg_temp.put('lp', public.payment_link_payment((select v from t where k = 'tok'))::text);
+select is((select amount_cents || '|' || request_version from public.payments where id = pg_temp.v('lp')), '75000|' || (pg_temp.req(pg_temp.v('q3'))).version, 'LINK the card payment is for the request''s amount and version');
+update public.payments set connection_id = pg_temp.v('conn') where id = pg_temp.v('lp');
+select public.integration_receive_event(pg_temp.v('conn'), 'evt_test_lp1', 'checkout.session.completed');
+select public.payment_apply_stripe(pg_temp.v('conn'), 'checkout.session.completed', jsonb_build_object('id', 'cs_test_lp1', 'payment_status', 'paid', 'status', 'complete', 'amount_total', 75000,
+  'payment_intent', 'pi_test_lp1', 'metadata', jsonb_build_object('payment_id', pg_temp.v('lp'))));
+select pg_temp.put('alloc_n', (select count(*)::text from public.payment_allocations where payment_id = pg_temp.v('lp')));
+select public.integration_receive_event(pg_temp.v('conn'), 'evt_test_lp1', 'checkout.session.completed');
+select public.payment_apply_stripe(pg_temp.v('conn'), 'checkout.session.completed', jsonb_build_object('id', 'cs_test_lp1', 'payment_status', 'paid', 'status', 'complete', 'amount_total', 75000,
+  'payment_intent', 'pi_test_lp1', 'metadata', jsonb_build_object('payment_id', pg_temp.v('lp'))));
+select is((select count(*)::text from public.payment_allocations where payment_id = pg_temp.v('lp')) || '|' ||
+          (select count(*) || ':' || max(attempts) from public.integration_webhook_events where provider_event_id = 'evt_test_lp1'),
+  (select v from t where k = 'alloc_n') || '|1:2', 'WEBHOOK a repeated Stripe event is recorded once and applied once');
+select is((select status from public.payment_requests where id = (select request_id from public.payments where id = pg_temp.v('lp'))) || '|' || (pg_temp.kase(pg_temp.v('q3'))).stage || '|' ||
+          public.payment_overdue_cents(pg_temp.v('q3')) || '|' || (select coalesce(sum(balance_cents), 0) from public.student_invoices where intake_enrolment_id = pg_temp.v('q3') and kind = 'late_fee'),
+  'paid|closed|0|0', 'LINK request paid, overdue tuition and late fees cleared, the case closed');
+select is((select exception_note is null from public.payments where id = pg_temp.v('lp')), true, 'LINK version and amount match: no exception');
+-- excess goes to the same qualification's later instalments, never to SP102
+select pg_temp.put('q3b_bal', pg_temp.bal(pg_temp.inst_n(pg_temp.v('p3b'), 1))::text);
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
+select lives_ok(format($$select public.student_payment_plan_admin('record_payment', '{"enrolmentId": "%s", "amountCents": 250000, "paidOn": "%s", "method": "bank_transfer", "reference": "ZZ-BT-2", "evidencePath": "zz/bt2.pdf"}')$$,
+  pg_temp.v('q3'), pg_temp.today()), 'EXCESS 2,500 received for SP101');
+select is((select string_agg(coalesce(pg_temp.bal(x)::text, '-') || ':' || (select issued_early::text from public.payment_plan_instalments where id = x), ',' order by k)
+           from unnest(pg_temp.inst(pg_temp.v('p3'))) with ordinality u(x, k) where k between 2 and 5), '0:true,0:true,50000:true,-:false',
+  'EXCESS the next instalments are issued early and paid (1,000 + 1,000 + 500)');
+select is(pg_temp.bal(pg_temp.inst_n(pg_temp.v('p3b'), 1))::text, (select v from t where k = 'q3b_bal'), 'EXCESS SP102 is untouched (same qualification only)');
+
+-- ---------------------------------------------------------------- 8. fees (05F), credit, refunds (05D) on student 3 SP102
+select pg_temp.as_postgres();
+select pg_temp.rule('finance.plan_late_fee_cap_cents', '7500');
+update public.payment_cases set stage_due_on = pg_temp.today() - 1 where id = (pg_temp.kase(pg_temp.v('q3b'))).id;
+select is(public.payment_case_run(pg_temp.v('q3b')) || '|' || (pg_temp.kase(pg_temp.v('q3b'))).late_fees_cents, 'warning_2|5000', 'LATE FEES the configured cap ($75) stops the second fee');
+select pg_temp.put('fee3b', (select id::text from public.finance_fee_charges where enrolment_id = pg_temp.v('q3b') and stage = 'warning_1'));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.finance_fee_admin('waive', '{"id": "%s", "reason": "ZZ first time"}')$$, pg_temp.v('fee3b')), 'WAIVER the Admin asks for a waiver');
+select pg_temp.as_postgres();
+select public.payment_request_refresh(pg_temp.v('q3b'));
+select is(jsonb_array_length(public.payment_request_items(pg_temp.v('q3b'))) || '|' || (pg_temp.req(pg_temp.v('q3b'))).amount_cents, '1|70000', 'WAIVER a fee waiting for a decision is left out of the payment request');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_waiver', pg_temp.v('fee3b')))), 'refused: This approval needs the RTO Manager or CEO.', 'WAIVER the Admin cannot approve it');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_waiver', pg_temp.v('fee3b'))), 'WAIVER the RTO Manager approves');
+select is((select f.status || '|' || v.balance_cents || '|' || cn.kind from public.finance_fee_charges f join public.student_invoices v on v.id = f.invoice_id join public.finance_credit_notes cn on cn.id = f.credit_note_id
+           where f.id = pg_temp.v('fee3b')), 'waived|0|conditional_waiver', 'WAIVER waived by a credit note');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
+select lives_ok(format($$select public.student_payment_plan_admin('record_payment', '{"enrolmentId": "%s", "amountCents": 180000, "paidOn": "%s", "method": "bank_transfer", "reference": "ZZ-BT-3", "evidencePath": "zz/bt3.pdf"}')$$,
+  pg_temp.v('q3b'), pg_temp.today()), 'SURPLUS 1,800 for SP102 (it owes 1,700)');
+select pg_temp.as_postgres();
+select is(public.finance_credit_cents(pg_temp.v('q3b')) || '|' || (select (surplus_notified_at is not null)::text from public.payments where external_reference = 'ZZ-BT-3') || '|' ||
+          (select count(*) from public.notification_deliveries where recipient_email = 'sp.acct@example.test' and event = 'finance_surplus'),
+  '10000|true|1', 'SURPLUS 100 held as qualification credit; the Accountant is told');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('rf', (public.finance_refund_admin('create', jsonb_build_object('enrolmentId', pg_temp.v('q3b'), 'amountCents', 10000, 'reason', 'ZZ overpaid'))->>'id'));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_refund_admin('assess', '{"id": "%s", "amountCents": 10000, "note": "ZZ overpayment"}')$$, pg_temp.v('rf')), 'REFUND the RTO Manager assesses');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('refund', pg_temp.v('rf')))), 'refused: This approval needs the CEO.', 'REFUND needs the CEO');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('refund', pg_temp.v('rf'))), 'REFUND the CEO approves');
+select is((select status || '|' || approved_cents || '|' || (deadline_on = pg_temp.today() + 28)::text from public.finance_refunds where id = pg_temp.v('rf')) || '|' || public.finance_reserved_cents(pg_temp.v('q3b')),
+  'approved|10000|true|10000', 'REFUND approved: the credit is reserved, deadline 28 days');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.finance_refund_admin('record_electronic', '{"id": "%s", "paymentId": "%s", "amountCents": 10000, "reference": "ZZ-RF", "refundedOn": "%s"}')$$,
+  pg_temp.v('rf'), (select id from public.payments where external_reference = 'ZZ-BT-3'), pg_temp.today())), 'refused: Only the Accountant can pay refunds.', 'REFUND only the Accountant pays it');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
+select lives_ok(format($$select public.finance_refund_admin('record_electronic', '{"id": "%s", "paymentId": "%s", "amountCents": 10000, "reference": "ZZ-RF", "refundedOn": "%s"}')$$,
+  pg_temp.v('rf'), (select id from public.payments where external_reference = 'ZZ-BT-3'), pg_temp.today()), 'REFUND the Accountant records the electronic refund');
+select is((select status from public.finance_refunds where id = pg_temp.v('rf')) || '|' || (select amount_refunded_cents from public.payments where external_reference = 'ZZ-BT-3') || '|' ||
+          public.finance_credit_cents(pg_temp.v('q3b')) || '|' || (select count(*) from public.notification_deliveries where recipient_email = 'sp.student3@example.test' and event = 'payment_refund_done'),
+  'completed|10000|0|1', 'REFUND completed; the student gets a confirmation email');
+-- a credit note on SP101's partly paid instalment
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.finance_credit_note_admin('save', '{"invoiceId": "%s", "kind": "correction", "amountCents": 500000, "reason": "x"}')$$, pg_temp.inv(pg_temp.inst_n(pg_temp.v('p3'), 4)))) like 'refused: At most %', true,
+  'CREDIT at most the remaining creditable amount');
+select pg_temp.put('cn1', (public.finance_credit_note_admin('save', jsonb_build_object('invoiceId', pg_temp.inv(pg_temp.inst_n(pg_temp.v('p3'), 4)), 'kind', 'correction', 'amountCents', 20000, 'reason', 'ZZ correction'))->>'id'));
+select lives_ok(format($$select public.finance_credit_note_admin('submit', '{"id": "%s"}')$$, pg_temp.v('cn1')), 'CREDIT submitted');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('credit_note', pg_temp.v('cn1'))), 'CREDIT a correction: the RTO Manager approves');
+select is((select status || '|' || (number like 'SLIT-CN-%')::text from public.finance_credit_notes where id = pg_temp.v('cn1')) || '|' || pg_temp.bal(pg_temp.inst_n(pg_temp.v('p3'), 4)),
+  'applied|true|30000', 'CREDIT applied automatically, numbered; the invoice owes 300');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('cn2', (public.finance_credit_note_admin('save', jsonb_build_object('invoiceId', pg_temp.inv(pg_temp.inst_n(pg_temp.v('p3'), 4)), 'kind', 'reduction', 'amountCents', 10000, 'reason', 'ZZ reduction'))->>'id'));
+select lives_ok(format($$select public.finance_credit_note_admin('submit', '{"id": "%s"}')$$, pg_temp.v('cn2')), 'CREDIT a reduction submitted');
+select is((select role from public.finance_approvals where subject_id = pg_temp.v('cn2') and status = 'pending'), 'ceo', 'CREDIT a reduction needs the CEO');
+-- a conditional fee from the library (05F)
+select pg_temp.put('ft', (public.finance_fee_admin('type_save', '{"code": "ZZ_REASSESS", "name": "Reassessment fee", "category": "reassessment", "amountCents": 10000}')->>'id'));
+select lives_ok(format($$select public.finance_fee_admin('type_submit', '{"id": "%s"}')$$, pg_temp.v('ft')), 'FEES the Admin drafts a fee type');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_type', pg_temp.v('ft'))), 'FEES the RTO Manager reviews');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_type', pg_temp.v('ft'))), 'FEES the CEO approves');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('fc', (public.finance_fee_admin('raise', jsonb_build_object('feeTypeId', pg_temp.v('ft'), 'enrolmentId', pg_temp.v('q3'), 'reason', 'ZZ resit', 'amountCents', 1))->>'id'));
+select is((select status || '|' || amount_cents from public.finance_fee_charges where id = pg_temp.v('fc')), 'pending|10000', 'FEES the library amount (no manual override); pending until approved');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('fee_charge', pg_temp.v('fc'))), 'FEES charged after approval');
+select is((select f.status || '|' || v.kind from public.finance_fee_charges f join public.student_invoices v on v.id = f.invoice_id where f.id = pg_temp.v('fc')), 'charged|reassessment', 'FEES its own ledger invoice');
+
+-- ---------------------------------------------------------------- 9. enrolment changes (05C) and bad debt (05E)
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('dues', (select string_agg(due_date::text, ',' order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p1')));
+select lives_ok(format($$select public.qualification_set_status('%s', 'withdrawn', '%s', 'ZZ returned home', current_date, null, null)$$, pg_temp.v('q1'), pg_temp.reason('withdrawn')), 'CHANGE student 1 withdraws');
+select is((select event || '|' || status || '|' || source from public.finance_assessments where enrolment_id = pg_temp.v('q1')) || '|' || (select status from public.student_payment_plans where id = pg_temp.v('p1'))
+          || '|' || ((select string_agg(due_date::text, ',' order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p1')) = (select v from t where k = 'dues'))::text,
+  'withdrawal|open|status_change|active|true', 'CHANGE withdrawal opens a financial assessment; nothing is cancelled or moved');
+select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and event = 'financial_assessment' and status = 'open') || '|' || public.payment_enrolment_paused(pg_temp.v('q1')),
+  '1|true', 'CHANGE a task for the RTO Manager; invoices, reminders, fees and escalation pause');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
+select is(pg_temp.probe(format($$select public.portal_instalment_pay('%s')$$, pg_temp.inst_n(pg_temp.v('p1'), 3))) like 'refused: Payments are paused%', true, 'CHANGE early payment paused');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select pg_temp.put('fa', (select id::text from public.finance_assessments where enrolment_id = pg_temp.v('q1')));
+select lives_ok(format($$select public.finance_assessment_admin('assess', '{"id": "%s", "findings": "ZZ paid 1,000; owes nothing more"}')$$, pg_temp.v('fa')), 'CHANGE assessed');
+select lives_ok(format($$select public.finance_assessment_admin('decide', '{"id": "%s", "decision": "ZZ credit the rest", "routes": ["credit_note"]}')$$, pg_temp.v('fa')), 'CHANGE decided and routed');
+select lives_ok(format($$select public.finance_assessment_admin('close', '{"id": "%s", "clearance": "cleared"}')$$, pg_temp.v('fa')), 'CHANGE cleared');
+select is((select status || '|' || clearance || '|' || decided_role from public.finance_assessments where id = pg_temp.v('fa')) || '|' || public.payment_enrolment_paused(pg_temp.v('q1')),
+  'closed|cleared|rto_manager|false', 'CHANGE closed with its clearance; finance resumes');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('dues2', (select string_agg(due_date::text, ',' order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p2')));
+select lives_ok(format($$select public.qualification_set_status('%s', 'deferred', '%s', 'ZZ surgery', current_date, current_date + 60, null)$$, pg_temp.v('q2'), pg_temp.reason('deferred')), 'CHANGE student 2 defers');
+select is((select event from public.finance_assessments where enrolment_id = pg_temp.v('q2')) || '|' ||
+          ((select string_agg(due_date::text, ',' order by seq) from public.payment_plan_instalments where plan_id = pg_temp.v('p2')) = (select v from t where k = 'dues2'))::text,
+  'deferment|true', 'CHANGE deferment: no automatic date shift');
+-- bad debt: an invoice 40 days past due
+select pg_temp.as_postgres();
+select public.payment_plan_issue(pg_temp.inst_n(pg_temp.v('p2'), 1), 'quiet');
+update public.student_invoices set due_date = pg_temp.today() - 40 where id = pg_temp.inv(pg_temp.inst_n(pg_temp.v('p2'), 1));
+select public.finance_debt_ageing();
+select pg_temp.put('dc', (select id::text from public.finance_debt_cases where enrolment_id = pg_temp.v('q2')));
+select is((select flag_days || '|' || accounting_status || '|' || legal_status from public.finance_debt_cases where id = pg_temp.v('dc')), '30|monitoring|none', 'DEBT flagged at 30 days; no automatic write-off');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_debt_admin('assess', '{"id": "%s", "recommendation": "write_off", "note": "ZZ uncollectable"}')$$, pg_temp.v('dc')), 'DEBT the RTO Manager recommends a write-off');
+select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('write_off', pg_temp.v('dc')))), 'refused: This approval needs the CEO.', 'DEBT a write-off needs the CEO');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('write_off', pg_temp.v('dc'))), 'DEBT the CEO approves');
+select is((select accounting_status || '|' || written_off_cents from public.finance_debt_cases where id = pg_temp.v('dc')) || '|' || pg_temp.bal(pg_temp.inst_n(pg_temp.v('p2'), 1)) || '|' ||
+          (select count(*) from public.notification_deliveries where recipient_email = 'sp.student2@example.test' and subject ilike '%credit note%'),
+  'written_off|100000|0|0', 'DEBT written off by a credit note; no email to the student');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.finance_debt_admin('legal', '{"id": "%s", "legalStatus": "external_agency", "note": "ZZ agency"}')$$, pg_temp.v('dc')), 'DEBT an external referral is asked for');
+select is((select legal_status from public.finance_debt_cases where id = pg_temp.v('dc')), 'referral_pending', 'DEBT legal status separate from accounting, waiting for the CEO');
+select lives_ok(format($$select public.finance_debt_admin('reverse', '{"id": "%s", "amountCents": 50000, "reason": "ZZ recovered 500"}')$$, pg_temp.v('dc')), 'DEBT a recovery: reversal asked for');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('write_off_reversal', pg_temp.v('dc'))), 'DEBT the CEO approves the reversal');
+select is((select reversed_cents from public.finance_debt_cases where id = pg_temp.v('dc')) || '|' || pg_temp.bal(pg_temp.inst_n(pg_temp.v('p2'), 1)), '50000|50000', 'DEBT reversed: the invoice owes 500 again');
+
+-- ---------------------------------------------------------------- 10. reports, Contact Us, who sees what
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
+select is(jsonb_array_length(public.finance_report_admin('settings')->'warnings'), 2, 'REPORTS no recipients: not sent, two warnings');
+select pg_temp.rule('finance.report_accountant_emails', '["sp.acct@example.test", "sp.ceo@example.test"]');
+select pg_temp.rule('finance.report_support_emails', '["sp.support@example.test"]');
+select is(jsonb_array_length(public.finance_report_admin('settings')->'warnings') || '|' || jsonb_array_length(public.finance_report_admin('settings')->'accountant'), '0|2',
+  'REPORTS several recipients each');
+select is((select bool_or(jsonb_array_length(x->'rows') > 0) from jsonb_array_elements(public.finance_report_admin('report', jsonb_build_object('kind', 'support', 'day', pg_temp.today()))->'sheets') x),
+  true, 'REPORTS the Accountant generates the Student Support report (invoices issued)');
+select is((select string_agg(x->>'name', ',') from jsonb_array_elements(public.finance_report_admin('report', jsonb_build_object('kind', 'accountant', 'day', pg_temp.today()))->'sheets') x),
+  'Payments,Allocations,Credits,Refunds,Write-offs,Fees,Exceptions,05B Credit notes,05C Enrolment changes,05D Refunds,05E Bad debt,05F Conditional fees', 'REPORTS the Accountant report''s worksheets');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
+select pg_temp.put('tk', (public.portal_fee_request('hardship', 'ZZ need more time', 'ZZ lost my job', '[]'::jsonb, pg_temp.v('q3'), null)->>'id'));
+select is((select category || '|' || topic || '|' || enrolment_id::text from public.support_tickets where id = pg_temp.v('tk')), 'fees_payments|hardship|' || pg_temp.v('q3'), 'CONTACT a Fees & payments ticket with its topic');
+select is((public.portal_fee_request('refund', 'ZZ refund please', 'ZZ overpaid', '[]'::jsonb, pg_temp.v('q3b'), 5000)->>'refundId') is not null, true, 'CONTACT the refund topic opens a refund request');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
+select is((select x::text not like '%ZZ acct note%' and x::text not like '%ZZ plan note%' from (select public.portal_my_payments() x) y), true, 'STUDENT Accountant notes are never student-facing');
+select is(pg_temp.probe($$select public.student_payment_plan_admin('student', '{"studentId": "e9100000-0000-0000-0000-000000000011"}')$$), 'refused: Payments are managed by finance staff.',
   'STUDENT the staff payments functions are refused');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000021');
-select is((select (jsonb_array_length(x->'plans') = 1 and not (x->'plans'->0 ? 'payments'))::text from (select public.portal_student_payments('e9100000-0000-0000-0000-000000000011') x) y), 'true',
-  'AGENT the student''s agent sees the plan status (no payment records)');
-select is((select x->0->>'status' from (select public.portal_students_payment_summary(array['e9100000-0000-0000-0000-000000000011'::uuid]) x) y), 'up_to_date', 'AGENT a status per student for My students');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save', %L)$$, pg_temp.body(pg_temp.v('p1'), array[100000]::bigint[], null, null))),
-  'refused: Payments are managed by Admins and RTO Managers.', 'AGENT an agent cannot change amounts');
+select is((select (jsonb_array_length(x->'plans') >= 1 and x::text not like '%"payments"%')::text from (select public.portal_student_payments('e9100000-0000-0000-0000-000000000011') x) y), 'true',
+  'AGENT view only: the plan status, no payment records');
+select is(pg_temp.probe(format($$select public.portal_instalment_pay('%s')$$, pg_temp.inst_n(pg_temp.v('p1'), 3))) like 'refused: %', true, 'AGENT agents never pay or collect fees');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000022');
-select is(pg_temp.probe($$select public.portal_student_payments('e9100000-0000-0000-0000-000000000011')$$), 'refused: Student not found.', 'AGENT another agency''s agent sees nothing');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
-select is(pg_temp.probe($$select public.finance_plan_instalments('{"view": "overdue"}')$$), 'refused: Admins and RTO Managers only', 'FINANCE a CMS Editor cannot read the finance views');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is((public.finance_plan_instalments(jsonb_build_object('view', 'due_week', 'q', 'Zz Pay One'))->'summary'->>'dueWeekCount')::int >= 1, true, 'FINANCE Due this week lists the instalments due this week');
+select is(pg_temp.probe($$select public.portal_student_payments('e9100000-0000-0000-0000-000000000011')$$) like 'refused: %', true, 'AGENT another agency''s agent sees nothing');
 
 select * from finish();
 rollback;

@@ -79,6 +79,15 @@ async function worker() {
         formTemplate: info.formTemplate && typeof info.formTemplate === "object" ? info.formTemplate as ApplicationFormTemplate : null,
         institute: info.institute && typeof info.institute === "object" ? info.institute as Record<string, string> : null };
     },
+    financeReport: async (d) => {
+      const { data, error } = await admin.rpc("finance_report_for_delivery", { p_delivery: d.id });
+      if (error) throw new Error("finance report");
+      if (!data || typeof data !== "object") return null;
+      const r = data as { fileName?: unknown; report?: { sheets?: unknown } };
+      const sheets = Array.isArray(r.report?.sheets) ? (r.report!.sheets as Record<string, unknown>[]).map((x) => ({ name: String(x.name ?? ""),
+        columns: Array.isArray(x.columns) ? (x.columns as unknown[]).map(String) : [], rows: Array.isArray(x.rows) ? (x.rows as unknown[]).filter(Array.isArray) as unknown[][] : [] })) : [];
+      return { fileName: typeof r.fileName === "string" && r.fileName ? r.fileName : "finance-report.xlsx", sheets };
+    },
     storeSignedCopy: async (d, contentBase64) => {
       const { error } = await admin.rpc("notification_store_signed_copy", { p_id: d.id, p_lease: d.leaseToken, p_content: contentBase64 });
       if (error) throw new Error("signed copy not stored");

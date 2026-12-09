@@ -11,8 +11,16 @@
 //   webhook_sync {tenantId}          creates or updates the Stripe webhook endpoint with the payment events (integration administrator)
 //   invoice_checkout {invoiceId, returnUrl}  PAYMENT-PLANS: a Stripe Checkout URL for the full balance of the signed-in student's plan invoice
 //   invoice_confirm {paymentId}      after the redirect back: re-reads that payment from Stripe and records it (the student who owns it)
+// PAYMENT-CHARTS (2026-12-09, charts 01 / 04 / 05D)
+//   link_status   {token}             the permanent pay link (no account): what is overdue now, as one combined request
+//   link_checkout {token, returnUrl}  a Stripe Checkout URL for the current request (stale sessions of replaced requests are expired first)
+//   link_confirm  {token, paymentId}  after the redirect back: re-reads that payment from Stripe and records it
+//   instalment_checkout {instalmentId, returnUrl}  the signed-in student pays one upcoming instalment early, its full amount only
+//   refund_execute {refundId, paymentId, amountCents}  the Accountant pays an approved refund back to the card (Stripe refund)
+//   settlement_sync {}                the daily cron (service caller): Stripe fee, net and payout of card payments; pending card refunds
 // Secrets come from Vault through integration_credential_read and never leave this function. Amounts come only from public.payments.
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
+import { isServiceCaller } from "../_shared/service-role.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-tenant-domain",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -20,6 +28,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN = /^(?:[a-f0-9]{64}|[A-Za-z0-9_-]{43})$/;
 const LINK_INVALID = "This signing link is invalid or expired.";
+const PAY_LINK_INVALID = "This payment link is not valid. Use the link in your latest email, or sign in to Fees & payments.";
+const PAY_TOKEN = /^[a-f0-9]{48}$/;
+const melbourneDay = (seconds: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date(seconds * 1000));
 const PAYABLE = ["pending", "open", "failed"];
 // charge.succeeded / charge.updated carry the receipt URL of a paid deposit (OFFER-DEPOSIT).
 export const WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed",
@@ -122,6 +133,56 @@ Deno.serve(async (req) => {
     return (await loadPayment("id", p.id)) ?? p;
   };
 
+  // A Stripe Checkout session for a payment (reused while it is still open on the same connection). Concurrent first clicks share the
+  // idempotency key (checkout_count), so two tabs get the same session.
+  const openCheckout = async (p: Payment, connectionId: string, back: URL, email: string | null, successParams: Record<string, string> = {}) => {
+    if (p.status === "open" && p.checkout_url && p.connection_id === connectionId && p.checkout_expires_at && Date.parse(p.checkout_expires_at) > Date.now() + 120000) {
+      return p.checkout_url;
+    }
+    const success = new URL(back.href); success.searchParams.set("payment", "success");
+    for (const [k, v] of Object.entries(successParams)) success.searchParams.set(k, v);
+    const cancel = new URL(back.href); cancel.searchParams.set("payment", "cancelled");
+    const form = new URLSearchParams({
+      mode: "payment",
+      "line_items[0][quantity]": "1",
+      "line_items[0][price_data][currency]": p.currency,
+      "line_items[0][price_data][unit_amount]": String(p.amount_cents),
+      "line_items[0][price_data][product_data][name]": p.description.slice(0, 250),
+      client_reference_id: p.id,
+      "metadata[payment_id]": p.id,
+      "metadata[subject_type]": p.subject_type,
+      "metadata[subject_id]": p.subject_id,
+      "payment_intent_data[metadata][payment_id]": p.id,
+      "payment_intent_data[metadata][subject_id]": p.subject_id,
+      "payment_intent_data[description]": p.description.slice(0, 500),
+      success_url: success.href,
+      cancel_url: cancel.href,
+      expires_at: String(Math.floor(Date.now() / 1000) + 31 * 60),
+    });
+    if (email) form.set("customer_email", email);
+    const attempt = p.checkout_count + 1;
+    const session = await stripe(connectionId, "POST", "checkout/sessions", form, `skyline-checkout-${p.id}-${attempt}-${p.amount_cents}-${p.currency}`);
+    if (typeof session.url !== "string" || typeof session.id !== "string") throw new Fail("Stripe returned an unexpected response. Please try again.", 502);
+    const { data: claimed, error: ue } = await db.from("payments").update({ status: "open", connection_id: connectionId, stripe_checkout_session_id: session.id,
+      checkout_url: session.url, checkout_expires_at: new Date(Number(session.expires_at) * 1000).toISOString(), checkout_count: attempt,
+      livemode: session.livemode === true, failure_reason: null, updated_at: new Date().toISOString() })
+      .eq("id", p.id).eq("checkout_count", p.checkout_count).neq("status", "paid").select("id");
+    if (ue) throw new Fail("The payment could not be started. Please try again.", 500);
+    if (!claimed?.length) {
+      const latest = await loadPayment("id", p.id);
+      if (latest?.checkout_url) return latest.checkout_url;
+      throw new Fail("The payment changed. Please reload the page.", 409);
+    }
+    return session.url as string;
+  };
+  const connectionFor = async (p: Payment) => (await stripeConnection(p.tenant_id)) ?? (p.tenant_id ? await stripeConnection(null) : null);
+  const rate = async (key: string, limit: number) => {
+    const r = await db.rpc("signing_service", { p_action: "rate", p_hash: null, p_id: null, p_data: { key, limit, seconds: 600 } });
+    return r.data === false;
+  };
+  // A refund transaction's Stripe refund, by its id or the metadata the refund was made with.
+  const refundStatus = (status: unknown) => status === "succeeded" ? "succeeded" : status === "failed" || status === "canceled" ? "failed" : "pending";
+
   try {
     const raw = await req.text(); if (raw.length > 8000) return json({ error: "Request too large." }, 413);
     let body: Record<string, unknown>; try { body = JSON.parse(raw); } catch { return json({ error: "Invalid JSON." }, 400); }
@@ -130,10 +191,6 @@ Deno.serve(async (req) => {
     // ---------------------------------------------------------------- link holders
     if (["status", "checkout", "confirm"].includes(action)) {
       const token = String(body.token ?? "");
-      const rate = async (key: string, limit: number) => {
-        const r = await db.rpc("signing_service", { p_action: "rate", p_hash: null, p_id: null, p_data: { key, limit, seconds: 600 } });
-        return r.data === false;
-      };
       if (ip && await rate(`pay:${ip.replace(/[^A-Za-z0-9.:_-]/g, "").slice(0, 60) || "unknown"}`, 60)) throw new Fail("Too many requests. Please wait a few minutes and try again.", 429);
       if (!TOKEN.test(token)) throw new Fail(LINK_INVALID, 403);
       const hash = await sha256Hex(token);
@@ -201,6 +258,95 @@ Deno.serve(async (req) => {
       return json({ url: session.url });
     }
 
+    // ---------------------------------------------------------------- the permanent pay link (chart 04): no account, the emailed token
+    if (["link_status", "link_checkout", "link_confirm"].includes(action)) {
+      const token = String(body.token ?? "");
+      if (ip && await rate(`paylink:${ip.replace(/[^A-Za-z0-9.:_-]/g, "").slice(0, 60) || "unknown"}`, 60)) throw new Fail("Too many requests. Please wait a few minutes and try again.", 429);
+      if (!PAY_TOKEN.test(token)) throw new Fail(PAY_LINK_INVALID, 403);
+      const status = async () => {
+        const r = await db.rpc("payment_link_status", { p_token: token });
+        if (r.error) throw new Fail(r.error.code === "P0002" ? PAY_LINK_INVALID : "The payment details could not be loaded. Please try again.", r.error.code === "P0002" ? 403 : 500);
+        return r.data as Record<string, unknown>;
+      };
+      if (action === "link_status") return json(await status());
+      if (action === "link_confirm") {
+        if (typeof body.paymentId !== "string" || !UUID.test(body.paymentId)) throw new Fail("Select a payment.");
+        const { data: link } = await db.from("payment_links").select("enrolment_id").eq("token", token).maybeSingle();
+        if (!link) throw new Fail(PAY_LINK_INVALID, 403);
+        const { data: own } = await db.from("payments").select("id").eq("id", body.paymentId).eq("intake_enrolment_id", link.enrolment_id).maybeSingle();
+        if (!own) throw new Fail("Payment not found.", 404);
+        const p = await loadPayment("id", body.paymentId);
+        const after = p ? await syncFromStripe(p) : null;
+        return json({ ...(await status()), payment: after ? { id: after.id, status: after.status, receiptUrl: after.receipt_url ?? null } : null });
+      }
+      // link_checkout: sessions of replaced requests are expired first, so an old amount cannot be paid any more.
+      const back = returnUrlAllowed(body.returnUrl);
+      if (!back) throw new Fail("Invalid return address.", 400);
+      const stale = await db.rpc("payment_link_stale_sessions", { p_token: token });
+      for (const x of (Array.isArray(stale.data) ? stale.data : []) as { connectionId: string; sessionId: string }[]) {
+        try { await stripe(x.connectionId, "POST", `checkout/sessions/${encodeURIComponent(x.sessionId)}/expire`, new URLSearchParams()); } catch { /* already expired or completed */ }
+      }
+      const prepared = await db.rpc("payment_link_payment", { p_token: token });
+      if (prepared.error || typeof prepared.data !== "string") {
+        throw new Fail(prepared.error?.code === "P0002" ? PAY_LINK_INVALID : prepared.error?.message ?? "The payment could not be started.", prepared.error?.code === "P0002" ? 403 : 409);
+      }
+      const p = await loadPayment("id", prepared.data);
+      if (!p) throw new Fail("The payment could not be started.", 500);
+      const connection = await connectionFor(p);
+      if (!connection) throw new Fail("Online payment is not set up yet. Please contact us.", 503);
+      return json({ url: await openCheckout(p, connection.id, back, p.payer_email, { paymentId: p.id }) });
+    }
+
+    // ---------------------------------------------------------------- the daily settlement cron (service caller, no user)
+    if (action === "settlement_sync") {
+      if (!isServiceCaller(authorization, serviceKey, url)) throw new Fail("Service caller required.", 403);
+      const pending = await db.rpc("payment_settlement_pending");
+      const rows = (Array.isArray(pending.data) ? pending.data : []) as { id: string; connectionId: string; intentId: string; txn: string | null; needPayout: boolean }[];
+      const payouts = new Map<string, Map<string, { payout: string; on: string }>>();
+      const payoutMap = async (connectionId: string) => {
+        if (payouts.has(connectionId)) return payouts.get(connectionId)!;
+        const map = new Map<string, { payout: string; on: string }>();
+        const list = await stripe(connectionId, "GET", "payouts?limit=10&status=paid");
+        for (const po of (Array.isArray(list?.data) ? list.data : []).slice(0, 10)) {
+          const txns = await stripe(connectionId, "GET", `balance_transactions?payout=${encodeURIComponent(po.id)}&limit=100`);
+          for (const t of Array.isArray(txns?.data) ? txns.data : []) if (typeof t.id === "string") map.set(t.id, { payout: po.id, on: melbourneDay(Number(po.arrival_date)) });
+        }
+        payouts.set(connectionId, map);
+        return map;
+      };
+      let recorded = 0, refunds = 0;
+      for (const row of rows.slice(0, 50)) {
+        try {
+          let txn = row.txn, fee: number | null = null, net: number | null = null;
+          if (!txn) {
+            const pi = await stripe(row.connectionId, "GET", `payment_intents/${encodeURIComponent(row.intentId)}?expand[]=latest_charge.balance_transaction`);
+            const bt = pi?.latest_charge?.balance_transaction;
+            if (bt && typeof bt === "object" && typeof bt.id === "string") { txn = bt.id; fee = Number(bt.fee); net = Number(bt.net); }
+          }
+          if (!txn) continue;
+          const hit = row.needPayout ? (await payoutMap(row.connectionId)).get(txn) : undefined;
+          const r = await db.rpc("payment_settlement_record", { p_payment: row.id, p_fee: fee, p_net: net, p_txn: txn, p_payout: hit?.payout ?? null, p_settled: hit?.on ?? null });
+          if (!r.error) recorded++;
+        } catch { /* the next run tries again */ }
+      }
+      // Card refunds Stripe had not finished (or a call that timed out): found by the transaction id in the refund's metadata.
+      const { data: open } = await db.from("finance_refund_transactions").select("id,payment_id,stripe_refund_id").eq("status", "pending").eq("method", "stripe").limit(20);
+      for (const t of open ?? []) {
+        try {
+          const { data: y } = await db.from("payments").select("connection_id,stripe_payment_intent_id").eq("id", t.payment_id).maybeSingle();
+          if (!y?.connection_id || !y.stripe_payment_intent_id) continue;
+          const list = await stripe(y.connection_id, "GET", `refunds?payment_intent=${encodeURIComponent(y.stripe_payment_intent_id)}&limit=100`);
+          const hit = (Array.isArray(list?.data) ? list.data : []).find((x: { id: string; metadata?: Record<string, string> }) => x.id === t.stripe_refund_id || x.metadata?.refund_tx === t.id);
+          if (!hit) continue;
+          const st = refundStatus(hit.status);
+          if (st === "pending") continue;
+          const r = await db.rpc("finance_refund_tx_result", { p_tx: t.id, p_status: st, p_stripe_id: hit.id, p_failure: st === "failed" ? String(hit.failure_reason ?? hit.status).slice(0, 200) : null });
+          if (!r.error) refunds++;
+        } catch { /* the next run tries again */ }
+      }
+      return json({ ok: true, payments: rows.length, recorded, refunds });
+    }
+
     // ---------------------------------------------------------------- administrators
     if (!authorization.startsWith("Bearer ")) throw new Fail("Sign in required.", 401);
     const { data: user, error: userError } = await caller.auth.getUser();
@@ -264,6 +410,48 @@ Deno.serve(async (req) => {
         throw new Fail("The payment changed. Please reload the page.", 409);
       }
       return json({ url: session.url });
+    }
+
+    // PAYMENT-CHARTS (clarification 3): one upcoming instalment paid early, exactly its amount. The database refuses a paid, overdue or
+    // paused instalment and reuses the instalment's pending payment, so a second tab gets the same Checkout session.
+    if (action === "instalment_checkout") {
+      if (typeof body.instalmentId !== "string" || !UUID.test(body.instalmentId)) throw new Fail("Select an instalment.");
+      const back = returnUrlAllowed(body.returnUrl);
+      if (!back) throw new Fail("Invalid return address.", 400);
+      const prepared = await caller.rpc("portal_instalment_pay", { p_instalment: body.instalmentId });
+      if (prepared.error || typeof prepared.data !== "string") throw new Fail(prepared.error?.message ?? "The payment could not be started.", 409);
+      const p = await loadPayment("id", prepared.data);
+      if (!p) throw new Fail("The payment could not be started.", 500);
+      if (p.status === "paid") throw new Fail("This instalment is already paid.", 409);
+      if (p.status === "processing") throw new Fail("Your payment is being processed. Check back shortly.", 409);
+      const connection = await connectionFor(p);
+      if (!connection) throw new Fail("Online payment is not set up yet. Please contact us.", 503);
+      return json({ url: await openCheckout(p, connection.id, back, p.payer_email, { paymentId: p.id }) });
+    }
+
+    // PAYMENT-CHARTS (chart 05D): the Accountant pays an approved refund back to the card it came from. The database checks the role
+    // (never in Switch view), the approval, the amount left and the payment; the Stripe call is idempotent on the transaction id.
+    if (action === "refund_execute") {
+      if (typeof body.refundId !== "string" || !UUID.test(body.refundId) || typeof body.paymentId !== "string" || !UUID.test(body.paymentId)) throw new Fail("Select the refund and the payment.");
+      const amount = Number(body.amountCents);
+      if (!Number.isInteger(amount) || amount <= 0) throw new Fail("Enter the amount.");
+      const prep = await caller.rpc("finance_refund_prepare", { p_refund: body.refundId, p_payment: body.paymentId, p_amount: amount });
+      if (prep.error || !prep.data) throw new Fail(prep.error?.message ?? "The refund could not be started.", prep.error?.code === "42501" ? 403 : 409);
+      const tx = prep.data as { txId: string; connectionId: string; paymentIntent: string; amountCents: number; number: string };
+      let refund: Record<string, unknown>;
+      try {
+        refund = await stripe(tx.connectionId, "POST", "refunds", new URLSearchParams({ payment_intent: tx.paymentIntent, amount: String(tx.amountCents),
+          "metadata[refund_tx]": tx.txId, "metadata[refund_number]": tx.number, reason: "requested_by_customer" }), `skyline-refund-${tx.txId}`);
+      } catch (error) {
+        // Stripe refused it: the transaction fails and the Accountant can try again. A timeout stays pending for the daily check.
+        if (error instanceof Fail) await db.rpc("finance_refund_tx_result", { p_tx: tx.txId, p_status: "failed", p_stripe_id: null, p_failure: error.message.slice(0, 200) });
+        throw error;
+      }
+      const st = refundStatus(refund.status);
+      const r = await db.rpc("finance_refund_tx_result", { p_tx: tx.txId, p_status: st, p_stripe_id: typeof refund.id === "string" ? refund.id : null,
+        p_failure: st === "failed" ? String(refund.failure_reason ?? refund.status).slice(0, 200) : null });
+      if (r.error) throw new Fail("Stripe made the refund, but it could not be recorded. It will be picked up by the daily check.", 500);
+      return json({ status: st, result: r.data });
     }
 
     if (action === "refresh") {

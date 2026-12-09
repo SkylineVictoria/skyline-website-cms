@@ -251,6 +251,8 @@ export interface DeliveryPort {
   coeDocument?(delivery: ClaimedDelivery): Promise<CoeDocumentInfo | null>;
   /** Optional: the offer letter PDF for offer_letter_issued deliveries. Throws when it cannot be read; null when there is none. */
   offerLetter?(delivery: ClaimedDelivery): Promise<{ fileName: string; sizeBytes: number; contentBase64: string } | null>;
+  /** Optional (PAYMENT-CHARTS): the daily finance report of a finance_report_* delivery, as finance_daily_report returns it; null when it has none. */
+  financeReport?(delivery: ClaimedDelivery): Promise<{ fileName: string; sheets: { name: string; columns: string[]; rows: unknown[][] }[] } | null>;
   /** Optional: stores the signed application PDF in the portal (once per submission, lease-checked in the database). */
   storeSignedCopy?(delivery: ClaimedDelivery, contentBase64: string): Promise<void>;
   record(delivery: ClaimedDelivery, outcome: "accepted" | "failed" | "unknown", messageId: string | null, errorCode: string | null, retry: boolean, delaySeconds: number): Promise<boolean>;
@@ -278,6 +280,19 @@ export async function composeBody(port: DeliveryPort, delivery: ClaimedDelivery)
     if (!(letter.sizeBytes > 0 && letter.sizeBytes <= 3 * 1024 * 1024) || !letter.contentBase64) throw new AttachmentUnavailableError("offer letter size");
     const name = /\.pdf$/i.test(letter.fileName) ? letter.fileName : `${letter.fileName || "Offer letter"}.pdf`;
     return { textBody: delivery.body, attachments: [{ name: name.replace(/[^\w .()-]/g, "_"), contentType: "application/pdf", contentBase64: letter.contentBase64 }] };
+  }
+  // PAYMENT-CHARTS: the daily Student Support / Accountant reports go out as an Excel workbook. The worksheets are built here and never stored.
+  if (delivery.event?.startsWith("finance_report_") && port.financeReport) {
+    let report: Awaited<ReturnType<NonNullable<DeliveryPort["financeReport"]>>>;
+    try { report = await port.financeReport(delivery); } catch { throw new AttachmentUnavailableError("finance report"); }
+    if (!report) return { textBody: delivery.body };
+    const { buildXlsx } = await import("./xlsx.ts");
+    const bytes = buildXlsx(report.sheets);
+    if (bytes.length > 8 * 1024 * 1024) return { textBody: `${delivery.body}
+
+The report is too large to attach: download it in Finance › Payments › Reports.` };
+    return { textBody: delivery.body, attachments: [{ name: report.fileName.replace(/[^w .()-]/g, "_"),
+      contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBase64: toBase64(bytes) }] };
   }
   if (delivery.event !== "application_submitted" || !port.submission) return { textBody: delivery.body };
   let info: SubmissionInfo | null = null;

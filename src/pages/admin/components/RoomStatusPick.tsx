@@ -24,6 +24,8 @@ export default function RoomStatusPick({ name, isActive, capacity, disabled, onS
     const on = next === "active";
     if (on === isActive) return;
     if (on && !(capacity && capacity > 0)) { setError(""); setAsk(""); return; }
+    // INACTIVE-PULLED (owner 2026-12-09): an inactive room is taken out of every upcoming class (the database does it).
+    if (!on && !window.confirm(`Make ${name} inactive? It is taken out of every upcoming class and weekly timetable (those classes show "No room" until a room is picked). Past classes keep it.`)) return;
     void save({ isActive: on });
   };
   const seats = Number(ask ?? "");

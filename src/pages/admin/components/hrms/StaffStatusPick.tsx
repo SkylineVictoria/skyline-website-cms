@@ -32,7 +32,11 @@ export default function StaffStatusPick({ id, name, status, isTrainer, onDone, o
     if (next === status) return;
     setBusy(true);
     try {
-      if (next === "inactive") { await adminDeactivateStaff(id, ""); onDone("Marked inactive."); return; }
+      // INACTIVE-PULLED (owner 2026-12-09): an inactive trainer is taken off their courses and upcoming classes (the database does it).
+      if (next === "inactive") {
+        if (!window.confirm(`Make ${name ?? "this person"} inactive?${isTrainer ? " They are taken off all their courses and out of every upcoming class (those classes show \"No trainer\" until one is picked)." : ""} Past classes keep them.`)) return;
+        await adminDeactivateStaff(id, ""); onDone(isTrainer ? "Marked inactive, and taken off their courses and upcoming classes." : "Marked inactive."); return;
+      }
       if (isTrainer) {
         const mine = await staffCoursesGet(id).catch(() => []);
         if (!mine.some((c) => c.status === "confirmed")) { await openPicker(); return; }

@@ -4592,6 +4592,28 @@ test("wizard: where each pre-filled value came from, what could not be read, and
   assert.deepEqual([details.first_name, details.phone, details.emergency_phone, details.is_australian_citizen, details.date_of_birth, details.passport_number], ["Jo", "+61400000111", "", true, "", "N1234567"]);
 });
 
+test("onboarding classify (STAFF-BULK-SCAN): the student scanner says which document a file is; only an open documents link; nothing stored", async () => {
+  const open = { hr_svc_onboarding_open: { data: { readOnly: false, mode: "documents" } } };
+  const pdf = () => new File([PDF_BYTES], "scan.pdf", { type: "application/pdf" });
+  const run = linkDeps({ db: open });
+  const seen: string[] = [];
+  const deps = { ...run.deps, detectType: async (f: { filename: string }) => { seen.push(f.filename); return { type: "Passport" }; } };
+  const ok = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), deps);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, { type: "Passport", step: "passport" });
+  assert.deepEqual(seen, ["scan.pdf"]);
+  assert.ok(!run.calls.some(([n]) => n === "hr_svc_document_add" || n === "upload"), "nothing is stored");
+  const visa = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), { ...run.deps, detectType: async () => ({ type: "Australian Visa" }) });
+  assert.deepEqual(visa.body, { type: "Australian Visa", step: "visa" });
+  const unclear = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), { ...run.deps, detectType: async () => ({ error: "x", status: 422 }) });
+  assert.deepEqual(unclear.body, { type: "Unclear", step: "" });
+  const down = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), { ...run.deps, detectType: async () => ({ error: "x", status: 503 }) });
+  assert.equal(down.status, 503);
+  const closed = linkDeps({ db: { hr_svc_onboarding_open: { data: { readOnly: true, mode: "documents" } } } });
+  const refused = await onboard.handleOnboarding(linkRequest("classify", {}, pdf()), { ...closed.deps, detectType: async () => ({ type: "Passport" }) });
+  assert.equal(refused.status, 400, "a sent link cannot scan");
+});
+
 test("onboarding address_search: the student form's Geoscape lookup through the private link, typing as the fallback", async () => {
   assert.ok((onboard.ACTIONS as readonly string[]).includes("address_search"));
   const open = { hr_svc_onboarding_open: { data: { readOnly: false, mode: "documents" } } };

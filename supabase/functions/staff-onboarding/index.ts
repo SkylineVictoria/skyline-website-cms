@@ -6,7 +6,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
-import { createDocumentCategoryCheck } from "../_shared/document-extraction/classify.ts";
+import { createDocumentCategoryCheck, createDocumentTypeDetector } from "../_shared/document-extraction/classify.ts";
 import { checkDocumentOwnership } from "../_shared/document-ownership.ts";
 import { recordDocumentCategory } from "../_shared/validated-document-storage.ts";
 import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
@@ -34,6 +34,8 @@ const mailEnv: Record<string, string> = { SUPABASE_URL };
 for (const name of HR_MAIL_ENV) mailEnv[name] = Deno.env.get(name) ?? "";
 const fetchForReader = readerFetch({ SUPABASE_URL, EF_OPENAI_API_URL: Deno.env.get("EF_OPENAI_API_URL") ?? "" });
 const checkCategory = createDocumentCategoryCheck({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
+// STAFF-BULK-SCAN (owner 2026-12-09): the student bulk upload's detector (document-classify), for the staff link's bulk upload.
+const detectType = createDocumentTypeDetector({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
 for (const name of ["EF_DOCUMENT_EXTRACTION_PROVIDER", "EF_DOCUMENT_EXTRACTION_ROUTES", "EF_AZURE_DOCUMENT_ENDPOINT", "EF_AZURE_DOCUMENT_API_KEY", "EF_AZURE_DOCUMENT_MODEL", "EF_AZURE_DOCUMENT_MODEL_MAP", "EF_AZURE_DOCUMENT_API_VERSION"]) providerConfig[name] = Deno.env.get(name) ?? "";
 
 // The address search uses the SAME key and helper as the address-search function (the student form's): the key stays on the server.
@@ -142,6 +144,8 @@ Deno.serve(async (req) => {
     stampOffer: async (original, signature) => (await offerPdfModule()).stampSignedOffer(original, signature, await loadLetterhead(admin)),
     now: () => new Date(),
     searchAddress: (query) => searchAddresses(query, ADDRESS_KEY, addressFetch),
+    // rule-policy: technical staff-bulk-scan 2026-12-09 owner (STAFF-BULK-SCAN): the detector's answer passed on; no configurable value.
+    detectType: async (file) => { const r = await detectType(file); return "error" in r ? { error: r.error, status: r.status } : { type: r.type }; },
     newCode,
     sendCodeEmail: async (to, name, code) => {
       const provider = selectHrMailProvider(mailEnv); const config = readHrMailConfig(mailEnv);

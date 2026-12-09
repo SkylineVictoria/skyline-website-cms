@@ -9,8 +9,12 @@ import { supabase } from "@/pages/admin/lib/supabase";
 // active PreReq, Regular and Catch-up batch. Screen only for now; the database check follows (needs the lab).
 // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): a side shows Paused and cannot be opened until setup is finished and it has a PreReq, Regular and Catch-up batch; screen only (database check to follow), no configurable value.
 const NEEDED: { kind: string; label: string }[] = [{ kind: "prerequisite", label: "PreReq" }, { kind: "regular", label: "Regular" }, { kind: "catch_up", label: "Catch-up" }];
-async function batchKinds(courseId: string): Promise<Record<Side, Set<string>>> {
-  const out: Record<Side, Set<string>> = { coe: new Set(), voe: new Set() };
+// OPEN-WITHOUT-PREREQ (owner 2026-12-09: "Open should be activated after the wizard, why still greyed out"): a course with no prerequisite
+// units has no PreReq batch, so it needs only a Regular and a Catch-up batch to open.
+async function batchKinds(courseId: string): Promise<Record<Side, Set<string>> & { noPrereq?: boolean }> {
+  const out: Record<Side, Set<string>> & { noPrereq?: boolean } = { coe: new Set(), voe: new Set() };
+  const pre = await supabase.rpc("course_prereq_units", { p_course: courseId });
+  out.noPrereq = !pre.error && ((pre.data as unknown[] | null) ?? []).length === 0;
   // The course's live intakes (cohort_groups, one per CoE / VoE calendar) and their live batches.
   const { data: groups } = await supabase.from("cohort_groups").select("id, calendar").eq("course_id", courseId).is("archived_at", null);
   const side = new Map(((groups ?? []) as { id: string; calendar: string | null }[]).map((g) => [g.id, (g.calendar ?? "").toLowerCase()]));
@@ -28,7 +32,7 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
   state: EnrolmentState | null | undefined; isAdmin: boolean; onChanged: (s: EnrolmentState) => void;
   /** ENROLMENT-NEEDS-SETUP: the course setup is finished (null while it is being worked out). */ setupDone?: boolean | null }) {
   const s = state ?? OPEN_STATE;
-  const [kinds, setKinds] = useState<Record<Side, Set<string>> | null>(null);
+  const [kinds, setKinds] = useState<(Record<Side, Set<string>> & { noPrereq?: boolean }) | null>(null);
   useEffect(() => {
     let live = true;
     setKinds(null);
@@ -38,7 +42,7 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
   // Why a side cannot open yet ("" = it may).
   const notReady = (k: Side): string => {
     if (setupDone === false) return "the course setup is not finished";
-    const missing = kinds ? NEEDED.filter((n) => !kinds[k].has(n.kind)).map((n) => n.label) : [];
+    const missing = kinds ? NEEDED.filter((n) => !(n.kind === "prerequisite" && kinds.noPrereq) && !kinds[k].has(n.kind)).map((n) => n.label) : [];
     return missing.length ? `it has no ${missing.join(", ")} batch` : "";
   };
   const blocked = { coe: notReady("coe"), voe: notReady("voe") };
@@ -88,7 +92,7 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
     </div> : null}
     {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): why a side cannot open yet, and the pause banners of the sides that can; wording only, no configurable value. */}
     {(["coe", "voe"] as Side[]).filter((k) => blocked[k]).map((k) => <p key={`ready-${k}`} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-950" data-testid={`enrolment-needs-setup-${k}`}>
-      <b>{SIDE_LABEL[k]}</b>{shownOpen(k) ? ` is open, but ${blocked[k]}: create it so every student has a place.` : ` stays paused: ${blocked[k]}. It can be opened once the setup is finished and it has a PreReq, Regular and Catch-up batch.`}</p>)}
+      <b>{SIDE_LABEL[k]}</b>{shownOpen(k) ? ` is open, but ${blocked[k]}: create it so every student has a place.` : ` stays paused: ${blocked[k]}. It can be opened once the setup is finished and it has ${kinds?.noPrereq ? "a Regular and a Catch-up" : "a PreReq, Regular and Catch-up"} batch.`}</p>)}
     {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): the pause banners of the sides that may open; no configurable value. */}
     {pausedSides(s).filter((k) => !openRefused(k)).map((k) => <div key={k} role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid={`pause-banner-${k}`}>
       <span><b>{SIDE_LABEL[k]}:</b> {pauseBanner(s[k])}</span>

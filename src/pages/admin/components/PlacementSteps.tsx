@@ -31,9 +31,13 @@ export function PrereqStep({ plan, busy, onStart, studentPre }: { plan: Plan; bu
   const [editing, setEditing] = useState(false);
   const [date, setDate] = useState(p.start ?? plan.today);
   useEffect(() => { setDate(p.start ?? plan.today); }, [p.start, plan.today]);
+  // PICKED-CLEAR (owner 2026-12-09: "allow admin to see what the student picked and change it; clear UI, no clutter"): the student's date on
+  // top (in use, or Use it), the run below with one source tag, Change dates to pick another.
+  const usingStudent = !!studentPre && p.start === studentPre;
   return <section className="space-y-2" data-testid="placement-prereq">
+    <StudentPick label="PreReq start" date={studentPre} inUse={usingStudent} usable={!!studentPre && studentPre >= plan.today} busy={busy} onUse={() => studentPre && onStart(studentPre)} />
     <Card tone="info">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">{p.current ? "Current PreReq run" : p.custom ? "PreReq run from the date you picked" : "Proposed PreReq run"}</p>
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">PreReq run · <span className="normal-case tracking-normal">{p.current ? "current" : usingStudent ? "the student's date" : p.custom ? "your date" : "proposed"}</span></p>
       <p className="mt-1 break-words text-sm font-semibold text-foreground-950" data-testid="placement-prereq-line">{prereqLine(p)}</p>
       {p.run.length > 1 ? <ul className="mt-1 space-y-0.5 text-xs text-foreground-700">{p.run.map((u) => <li key={u.unitId} className="break-words"><b>{u.code}</b> · {rangeLabel(u.start, u.end)}{u.hours ? ` · ${u.hours} h` : ""}{u.days ? ` · ${u.days} class days` : ""}</li>)}</ul> : null}
       <p className="mt-1.5 flex flex-wrap gap-1.5 text-xs">
@@ -54,11 +58,22 @@ export function PrereqStep({ plan, busy, onStart, studentPre }: { plan: Plan; bu
       <p className="basis-full text-[11px] text-foreground-500">Any start from today; the end comes from the units&rsquo; hours and the PreReq class days ({weekLabel(p.week)}). Public holidays and term breaks are skipped.</p>
     </div> : <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="outline" icon="ri-calendar-event-line" disabled={busy} onClick={() => setEditing(true)} data-testid="placement-change-dates">Change dates</Button>
-      {p.custom ? <Button size="sm" variant="outline" disabled={busy} onClick={() => onStart(null)}>{p.hasCurrent ? "Keep the current run" : "Use the proposed run"}</Button> : null}
-      {studentPre && studentPre >= plan.today && studentPre !== p.start ? <Button size="sm" variant="outline" disabled={busy} onClick={() => onStart(studentPre)}>Use the student&rsquo;s date ({dayLabel(studentPre)})</Button> : null}
+      {p.custom ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onStart(null)}>{p.hasCurrent ? "Keep the current run" : "Use the proposed run"}</Button> : null}
     </div>}
     {p.units.some((u) => u.done) ? <p className="text-xs text-foreground-600">Already finished: {p.units.filter((u) => u.done).map((u) => u.code).join(", ")} (not booked again).</p> : null}
   </section>;
+}
+
+/** The date the student picked on the application: shown first, marked when it is in use, else one Use it button. */
+function StudentPick({ label, date, inUse, usable, busy, onUse }: { label: string; date?: string; inUse: boolean; usable: boolean; busy: boolean; onUse: () => void }) {
+  if (!date) return <p className="text-xs text-foreground-500" data-testid="student-pick-none"><i className="ri-user-line mr-1" aria-hidden="true" />The student did not pick a {label.toLowerCase()} date.</p>;
+  return <div className="flex flex-wrap items-center gap-2 rounded-lg border border-background-200 bg-white px-3 py-2" data-testid="student-pick">
+    <i className="ri-user-line text-foreground-500" aria-hidden="true" />
+    <span className="text-sm text-foreground-700">Student picked <b className="text-foreground-950">{dayLabel(date)}</b> <span className="text-xs text-foreground-500">({label})</span></span>
+    {inUse ? <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-green-100 px-2 py-0.5 text-xs font-semibold text-green-800"><i className="ri-check-line" aria-hidden="true" />In use</span>
+      : usable ? <Button size="sm" variant="outline" className="ml-auto" disabled={busy} onClick={onUse}>Use it</Button>
+      : <span className="ml-auto text-xs text-amber-800">Not offered (in the past or not a unit start)</span>}
+  </div>;
 }
 
 const KIND: Record<string, { label: string; cls: string }> = {
@@ -77,16 +92,18 @@ export function Timeline({ plan }: { plan: Plan }) {
 }
 
 /** Step: Units. The first Regular unit start after the PreReq; a later start only. */
-export function UnitsStep({ plan, busy, onStart, batchPicker }: { plan: Plan; busy: boolean; onStart: (d: string) => void; batchPicker?: React.ReactNode }) {
+export function UnitsStep({ plan, busy, onStart, batchPicker, studentReg }: { plan: Plan; busy: boolean; onStart: (d: string) => void; batchPicker?: React.ReactNode; studentReg?: string }) {
   const r = plan.regular;
+  const offered = !!studentReg && r.starts.some((x) => x.date === studentReg);
   return <section className="space-y-2" data-testid="placement-units">
+    {!r.locked ? <StudentPick label="Regular start" date={studentReg} inUse={!!studentReg && r.chosen === studentReg} usable={offered} busy={busy} onUse={() => studentReg && onStart(studentReg)} /> : null}
     {batchPicker}
     {r.locked ? <Card tone="warn"><p className="text-xs">The Regular units have already started ({dayLabel(r.current)}): the start unit can&rsquo;t change here. Move single units from the student&rsquo;s timeline.</p></Card>
       : <div>
         <label className="text-xs font-semibold text-foreground-700" htmlFor="placement-reg-start">First Regular unit starts on</label>
         <select id="placement-reg-start" value={r.chosen ?? ""} disabled={busy || !r.starts.length} onChange={(e) => onStart(e.target.value)}
           className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm" data-testid="placement-reg-start">
-          {r.starts.map((s) => <option key={s.date} value={s.date}>{dayLabel(s.date)}{s.units ? ` · ${s.units}` : ""}</option>)}
+          {r.starts.map((s) => <option key={s.date} value={s.date}>{dayLabel(s.date)}{s.units ? ` · ${s.units}` : ""}{s.date === studentReg ? " · student's pick" : ""}</option>)}
         </select>
         <p className="mt-1 text-[11px] text-foreground-500">{plan.prereq.needed ? `${dayLabel(r.first)} is the first unit start after the PreReq ends; you may pick a later start, never an earlier one or mid-unit.` : `${dayLabel(r.first)} is the next unit start; you may pick a later start, never mid-unit.`}</p>
       </div>}

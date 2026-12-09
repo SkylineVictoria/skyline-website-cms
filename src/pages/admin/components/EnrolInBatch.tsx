@@ -342,6 +342,14 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     usedStudentReg.current = `${courseId}|${studentReg}`;
     if (pl.plan.regular.starts.some((x) => x.date === studentReg) && studentReg !== pl.plan.regular.chosen) plSet({ regularStart: studentReg });
   }, [pl.plan, studentReg, courseId, plSet]);
+  const usedStudentPre = useRef("");
+  useEffect(() => {
+    // PICKED-CLEAR (owner 2026-12-09): the student's PreReq start is used first when the student needs the PreReq and has no run yet.
+    if (!pl.plan || !studentPre || usedStudentPre.current === `${courseId}|${studentPre}`) return;
+    usedStudentPre.current = `${courseId}|${studentPre}`;
+    const p = pl.plan.prereq;
+    if (p.needed && !p.current && !p.hasCurrent && studentPre >= pl.plan.today && studentPre !== p.start) plSet({ prereqStart: studentPre });
+  }, [pl.plan, studentPre, courseId, plSet]);
   const [stepAt, setStepAt] = useState<StepKey>("course");
   useEffect(() => { if (open) setStepAt("course"); }, [open, courseId]);
   const steps = stepsFor(pl.plan, true);
@@ -498,7 +506,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {pl.error && !st.missing.length && side ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="placement-error">{pl.error}</p> : null}
           {pl.plan && pl.plan.mode === "other" ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">The student is already in another intake ({pl.plan.otherIntake ?? ""}): change it from their Qualification (Change placement).</p> : null}
           {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre} /> : null}
-          {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} batchPicker={<div className="space-y-2">
+          {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg} batchPicker={<div className="space-y-2">
               {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value. */}
               {batches && !done && !batches.regular.some((b) => ready(b, true, canWait)) ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-no-regular">
                 <p className="font-semibold"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />No Regular batch with a timetable was found for {course?.code ?? "this course"} ({cal === "coe" ? "CoE" : "VoE"}).</p>

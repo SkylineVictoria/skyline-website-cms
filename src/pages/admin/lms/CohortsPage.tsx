@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
+import { enrolmentTag } from "@/pages/admin/lib/enrolmentPause";
 import { Link, useLocation } from "react-router-dom";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { AdminError, Modal } from "@/pages/admin/components/ui";
@@ -285,14 +286,15 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const [coursesLoaded, setCoursesLoaded] = useState(false);
 
   const load = useCallback(async () => {
-    const [{ data, error: e }, g, w, eo] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting"),
-      supabase.rpc("intake_enrol_options")]);
+    // COHORTS-FAST-OPEN (owner 2026-12-09: "it takes a lot of time, the user can think nothing is running"): the enrol options (slow on
+    // hosted) load on their own; the batches show as soon as they are read.
+    void supabase.rpc("intake_enrol_options").then((eo) => setEnrolOpts(eo.error ? null : eo.data as EnrolOptions));
+    const [{ data, error: e }, g, w] = await Promise.all([supabase.rpc("cohorts_overview"), supabase.rpc("cohort_groups_overview"), supabase.rpc("imported_waiting")]);
     setImportWaiting(w.error ? {} : (w.data ?? {}) as Record<string, number>);
     // rule-policy: technical catch-up-deferred-only 2026-12-03 owner (CATCH-UP-DEFERRED-ONLY): finished catch-up batches closed and listed; no configurable value.
     await supabase.rpc("catch_up_close_finished");
     const fin = await supabase.rpc("catch_up_finished_ids");
     FINISHED_CATCH_UPS = new Set(((fin.data ?? []) as string[]));
-    setEnrolOpts(eo.error ? null : eo.data as EnrolOptions);
     if (e || g.error) { setError((e ?? g.error)?.message ?? "Cohorts did not load."); setLoadState((s) => s === "done" ? s : "failed"); return; }
     setRows((data ?? []) as Cohort[]);
     // RESOURCE-CALENDAR (owner 2026-12-03): "Open batch" from the Resource calendar opens /admin/lms/cohorts?batch=<id> on that batch.
@@ -999,9 +1001,11 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
       {(() => {
         // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
         if (loadState === "failed") return <AdminError message={error || undefined} onRetry={() => { setError(""); setLoadState("loading"); void load(); }} />;
-        if (loadState === "loading" || !coursesLoaded) return <div className="grid gap-4 lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)] lg:items-start">
+        if (loadState === "loading" || !coursesLoaded) return <div className="space-y-2"><p role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-foreground-600" data-testid="cohorts-loading">
+          <i className="ri-loader-4-line animate-spin text-base text-primary-600" aria-hidden="true" />Loading the courses and their batches…</p>
+          <div className="grid gap-4 lg:grid-cols-[minmax(180px,210px)_minmax(0,1fr)] lg:items-start">
           <div className="rounded-xl border border-background-200 bg-background-50 p-2 shadow-sm"><LoadingState variant="list" rows={5} label="Loading courses" /></div>
-          <div className="rounded-xl border border-background-200 bg-background-50 p-4 shadow-sm"><LoadingState variant="panel" rows={4} label="Loading cohorts" /></div></div>;
+          <div className="rounded-xl border border-background-200 bg-background-50 p-4 shadow-sm"><LoadingState variant="panel" rows={4} label="Loading cohorts" /></div></div></div>;
         const visible = groups.filter((g) => cohortGroups.some((x) => x.courseId === g.id) && !(ready && ready[g.id] === false));
         const q = courseQuery.trim().toLowerCase();
         const listed = q ? visible.filter((g) => `${g.code} ${g.name}`.toLowerCase().includes(q)) : visible;
@@ -1014,6 +1018,10 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
           const n = mine.reduce((sum, x) => sum + (x.homeStudents ?? 0), 0);
           return `${mine.length === 2 ? "CoE + VoE" : (mine[0]?.calendar ?? "").toUpperCase() || "1 calendar"} · ${n} student${n === 1 ? "" : "s"}`;
         };
+        // ENROL-STATE-TAG (owner 2026-12-09: "show as Paused or Open so it's easy to track"): each course's new-enrolment state.
+        const tagOf = (id: string) => { const c = courses.find((x) => x.id === id); return ready && ready[id] === false ? "Paused" : enrolmentTag(c?.enrolment); };
+        const tagEl = (id: string) => { const t = tagOf(id); return <span data-testid={`enrol-tag-${id}`} className={"inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold " + (t === "Open" ? "bg-green-100 text-green-800" : t === "Paused" ? "bg-amber-100 text-amber-900" : "bg-amber-50 text-amber-800")}>
+          <i className={(t === "Open" ? "ri-checkbox-circle-line" : "ri-pause-circle-line")} aria-hidden="true" />{t === "Open" ? "Enrolments open" : t === "Paused" ? "Enrolments paused" : t}</span>; };
         if (!visible.length) return <p className="rounded-xl border border-dashed border-background-300 p-6 text-sm text-foreground-500">No batches yet. A course's CoE and VoE batches are created when its setup is finished (Courses).</p>;
         const toAssign = toAssignOf(g.id);
         // rule-policy: technical course-columns 2026-12-02 owner (COURSE-COLUMNS): layout widths only; no configurable value.
@@ -1035,6 +1043,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                     <span className="block text-sm font-bold text-foreground-950">{c.code}</span>
                     <span className="block text-xs text-foreground-700">{c.name}</span>
                     <span className="mt-0.5 block text-[11px] text-foreground-500">{countsOf(c.id)}</span>
+                    <span className="mt-1 block">{tagEl(c.id)}</span>
                   </span>
                   {/* ASSIGN-FROM-COURSE (owner, 2026-12-02: "clicking 1 to assign opens the popup to pick the batch"). */}
                   {n ? <span role="button" tabIndex={0} title="Assign batch" onClick={(e) => { e.stopPropagation(); setPickCourse(c.id); openAssign(c.id); }}
@@ -1051,6 +1060,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
               <span className="font-semibold text-foreground-950">{g.name}</span>
               {toAssign ? <button type="button" title="Open the students to assign" onClick={() => openAssign(g.id)}
                 className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white hover:bg-amber-600">{toAssign} to assign <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+              {tagEl(g.id)}
               <span className="ml-auto text-xs text-foreground-600">{countsOf(g.id)}{importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}</span>
             </div>
             <div className="space-y-3">

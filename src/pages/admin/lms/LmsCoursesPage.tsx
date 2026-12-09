@@ -27,6 +27,8 @@ import LmsUnitsPage from "./LmsUnitsPage";
 import CourseExtrasStep from "./CourseExtrasStep";
 import CourseEnrolmentControl from "./CourseEnrolmentControl";
 import CourseDefaultStaffDialog from "./CourseDefaultStaffDialog";
+import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
+import { courseLocationsList } from "@/pages/admin/lib/courseLocations";
 import { enrolmentTag, pauseEnrolments } from "@/pages/admin/lib/enrolmentPause";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import UnitHoursEditor from "./UnitHoursEditor";
@@ -277,7 +279,7 @@ export default function LmsCoursesPage() {
     // rule-policy: technical stay-on-course 2026-12-08 owner (STAY-ON-COURSE): where the wizard ends; no configurable value.
     setTab("overview"); void load(courseId);
     setLiveReport({ courseId, active: !!report?.active, failed, missing: live.error ? [live.error.message] : report?.missing ?? [] });
-    if (!failed.length) setDefaultsFor(courseId);
+    // STAFF-BEFORE-FINISH (replaces DEFAULT-TRAINER-ROOM's dialog after Finish): the trainer and room were picked before Finish.
   };
   /** WEEKLY-IS-BATCH-WEEK (owner 2026-12-08: "it's already there so no need to ask the admin to enter it one more time; we have the weekly
    *  calendar, that's the same"): after the calendars step the Regular and PreReq batches take the course's weekly timetables as they are,
@@ -440,6 +442,19 @@ export default function LmsCoursesPage() {
       .finally(() => { if (current) setDetailLoading(false); });
     return () => { current = false; };
   }, [selectedId, reloadKey]);
+  // STAFF-BEFORE-FINISH (owner 2026-12-09: "till that time setup is not finished"): whether the course has its default trainer and room
+  // linked (null while unknown or unreadable: never counted as missing).
+  // rule-policy: technical course-room-trainer 2026-12-09 owner (STAFF-BEFORE-FINISH): the setup is finished only with the course's trainer and room; no configurable value.
+  const [staffLinked, setStaffLinked] = useState<boolean | null>(null);
+  useEffect(() => {
+    setStaffLinked(null);
+    if (!selectedId) return;
+    let current = true;
+    void Promise.all([courseTrainersList(selectedId), courseLocationsList(selectedId)])
+      .then(([t, l]) => { if (current) setStaffLinked(t.some(x => x.status === "confirmed") && [...l.theory, ...l.practical].some(x => x.status === "confirmed")); })
+      .catch(() => { if (current) setStaffLinked(null); });
+    return () => { current = false; };
+  }, [selectedId, reloadKey]);
   // your RTO hours per unit (accepted, or the nominal hours until accepted) give the course duration.
   useEffect(() => {
     setUnitHours({});
@@ -535,16 +550,22 @@ export default function LmsCoursesPage() {
   // course without its CoE batch week showed no Continue setup and stayed inactive.
   // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): setup done = course live; fixed, no configurable value.
   const classesDone = !!detail?.course.isActive && (detail?.batches ?? []).some(b => b.classDays.length > 0);
-  const setupStep: "units" | "hours" | "master" | "classes" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
-    : !units.length ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : "done";
+  // STAFF-BEFORE-FINISH: with its batches made, a course without its default trainer and room is still being set up (the last screen).
+  const setupStep: "units" | "hours" | "master" | "classes" | "staff" | "done" | null = !detail || detail.course.id !== selectedId || masterSaved === null ? null
+    : !units.length ? "units" : slit.some(h => !h?.confirmed) ? "hours" : !masterSaved ? "master" : !classesDone ? "classes" : staffLinked === false ? "staff" : "done";
   // rule-policy: technical units-before-hours 2026-12-08 owner (UNITS-BEFORE-HOURS): the units table and hours stay hidden while the setup is on the units step; no configurable value.
   const UNITS_PENDING_NOTE = "Choose the units first in Course setup · Units. The units and their hours show here once they are added.";
   const unitsPending = setupStep === "units" || (wizard?.courseId === selectedId && wizard?.step === "units");
   // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): the setup steps are numbered of 4 (course, units, hours, fees / trainers / locations); no configurable value.
-  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", master: "CoE master calendar", classes: "Weekly timetables" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 4 · Units", hours: "Step 3 of 4 · Hours", master: "CoE master calendar", classes: "Weekly timetables", staff: "Course trainer and room" } as const;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
+    // STAFF-BEFORE-FINISH: the batches exist; the setup's last screen asks the trainer and room, and its Finish completes the setup.
+    if (setupStep === "staff") {
+      if (canEdit) void acquireLock(courseId).then(ok => { if (ok) { setTab("overview"); setWizard({ courseId, step: "quick", review: true }); } }).catch(() => undefined);
+      return;
+    }
     // TGA-FIRST (owner 2026-12-01: "it didn't ask for the CoE PreReq and VoE PreReq batch screens"): a course from the aXcelerate import has no
     // training.gov.au data, so its prerequisite units are not known (no PreReq steps) and it cannot be published (no AVETMISS level,
     // field of education, ANZSCO). Fetch it once before the setup continues.
@@ -603,7 +624,7 @@ export default function LmsCoursesPage() {
     ...(setupBeforeHours ? [] : [["Your RTO hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"] as [string, string]]),
   ] : [];
   /** The wizard is unfinished until both master calendars are saved and the weekly classes are booked. */
-  const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone));
+  const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone || staffLinked === false));
   // The course page shows the course and its units (owner, 2026-11-28: "no need to show weekly and daily in courses"). The weekly and
   // daily calendars are on each intake (Intakes › an intake › Weekly and daily calendars); here only while the setup wizard needs them.
   // Owner 2026-11-28: the course view shows the course and its units only (no intakes, master or weekly calendars: those are their own
@@ -934,7 +955,7 @@ export default function LmsCoursesPage() {
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
                 <span className={"rounded-full px-2 py-0.5 " + (selected.isActive ? "bg-green-100 text-green-800" : "bg-background-200 text-foreground-600")}>{selected.isActive ? "Active" : "Inactive"}</span>
                 <span className="rounded-full bg-background-200 px-2 py-0.5 text-foreground-600">{selected.cricos ? "CRICOS Code " + selected.cricos : "No CRICOS Code"}</span>
-                {!selected.isActive && setupStep && setupStep !== "done" ? <button type="button" onClick={() => continueSetup()} disabled={!canEdit || !detail}
+                {(!selected.isActive || setupStep === "staff") && setupStep && setupStep !== "done" ? <button type="button" onClick={() => continueSetup()} disabled={!canEdit || !detail}
                   title={canEdit ? `Next: ${SETUP_TEXT[setupStep]}. Click to continue the setup.` : `Next: ${SETUP_TEXT[setupStep]}.`}
                   className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-amber-900 hover:bg-amber-200 disabled:cursor-default disabled:hover:bg-amber-100">Setup not finished{canEdit ? <i className="ri-arrow-right-line" aria-hidden="true" /> : null}</button> : null}
               </div>

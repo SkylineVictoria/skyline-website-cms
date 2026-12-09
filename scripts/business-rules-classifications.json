@@ -4930,5 +4930,21 @@
     "fingerprints": [
       "c0faf8bf8a9a82627f82a9919da61c228d9dc72a0ce808f7022e3401ee2ce40d"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "staff-before-finish",
+    "reason": "STAFF-BEFORE-FINISH (owner 2026-12-09): the course setup finishes only after the course default trainer and room are picked on its last screen; a course without them is still being set up; no configurable value.",
+    "fingerprints": [
+      "1c7af975012318a44dcf929836fe39600b2e66e86a347a1edf3201b40b73f080",
+      "29ee56dd8a6f714e133b6e8ab8f5c504e39fe08375d5bdd6fcc9deb892c576f9",
+      "3869008e927a747bf81867d22aad2b7b95fd06aa287d98feca149b34ae91ca05",
+      "5d483124fd1e3d40466a014dcd88f8888819b3063a3cab942abd40cb72764f60",
+      "68fe4244dde42a23a3f95aaa38ef1f90bc582024a4b34017e06558a1ae6c1e29",
+      "84788f9a30b54b4f0a02762ac1740bce9b8398169e274dc28ecd3c55d7135733",
+      "ac27792b77df296bab1da0f79ba239fdff18149547dfcf52f6e0cb55b4062e52",
+      "cc541b102518de87e1b52bdce58db28730b48299e01e2492677b31d153c6986f",
+      "f420bf8b3eeb8809e2495cfeefab8f21439d1adcae41858c106219babd6231e9"
+    ]
   }
 ]

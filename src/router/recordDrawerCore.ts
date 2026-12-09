@@ -39,6 +39,8 @@ const KINDS: Kind[] = [
   { areas: ["admin"], pattern: /^\/admin\/lms\/master-calendar$/, item: (q) => q.has("course"), title: () => "Master calendar", list: "/admin/lms/master-calendar" },
   { areas: ["admin"], pattern: /^\/admin\/lms\/setup-slots$/, item: (q) => q.has("course"), title: () => "Class calendar", list: "/admin/lms/setup-slots" },
   // rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
+  // BATCH-DRAWER (owner 2026-12-09): a batch opens in its drawer (Overview, Students, Classes, Units, Room and trainer, History)
+  { areas: ["admin"], pattern: /^\/admin\/lms\/batch\/[^/]+$/, title: () => "Batch", list: "/admin/lms/cohorts" },
   { areas: ["admin"], pattern: /^\/admin\/lms\/enrolments$/, item: (q) => q.has("enrolment"), title: () => "Student", list: "/admin/students" },
   { areas: ["admin"], pattern: /^\/admin\/lms\/intakes$/, item: (_q, hash) => hash.length > 1, title: () => "Unit batches", list: "/admin/lms/unit-batches" },
   { areas: ["admin"], pattern: /^\/admin\/courses\/[^/]+\/[^/]+$/, title: () => "Course setup", list: "/admin/lms/courses" },

@@ -30,6 +30,10 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
   const [roomId, setRoomId] = useState("");
   const [trainerId, setTrainerId] = useState("");
   const [swap, setSwap] = useState(false);
+  // BATCH-DRAWER (owner 2026-12-09: "give admin full right"): a busy room / trainer can be picked with Override and a reason; the server saves
+  // it, logs the clashes with the reason and lists them in the batch's Needs attention. Tell the students is kept with the change.
+  const [override, setOverride] = useState(false);
+  const [notify, setNotify] = useState(false);
   const [reason, setReason] = useState("");
   const [opts, setOpts] = useState<Options | null>(null);
   const [error, setError] = useState("");
@@ -37,9 +41,9 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
 
   useEffect(() => {
     let live = true;
-    supabase.from("class_sessions").select("id, session_date, start_time, end_time").eq("batch_id", batchId).eq("soft", false).neq("status", "cancelled")
-      .gte("session_date", today()).order("session_date").order("start_time").limit(400)
-      .then(({ data }) => { if (live) setClasses((data as Cls[] | null) ?? []); });
+    // BATCH-DRAWER (owner 2026-12-09): through batch_resources_classes (no table access for the browser; the direct read got 403).
+    supabase.rpc("batch_resources_classes", { p_batch: batchId })
+      .then(({ data }) => { if (live) setClasses((((data as { classes?: (Cls & { soft: boolean })[] } | null)?.classes) ?? []).filter((c) => !c.soft).slice(0, 400)); });
     return () => { live = false; };
   }, [batchId]);
 
@@ -52,10 +56,13 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
     return () => { live = false; };
   }, [batchId, scope, from, one]);
 
-  const usable = (o: Opt) => o.current || o.busy === 0 || (swap && swappable(o));
+  const usable = (o: Opt) => o.current || o.busy === 0 || (swap && swappable(o)) || override;
+  const overridden = (o: Opt | undefined) => !!o && !o.current && o.busy > 0 && !(swap && swappable(o));
   const roomPick = opts?.rooms.find((r) => r.id === roomId);
   const trainerPick = opts?.trainers.find((t) => t.id === trainerId);
-  const ready = !!opts && !opts.noStudents && (what === "trainer" || (!!roomPick && usable(roomPick))) && (what === "room" || (!!trainerPick && usable(trainerPick)));
+  const needsOverride = (what !== "trainer" && overridden(roomPick)) || (what !== "room" && overridden(trainerPick));
+  const ready = !!opts && !opts.noStudents && (what === "trainer" || (!!roomPick && usable(roomPick))) && (what === "room" || (!!trainerPick && usable(trainerPick)))
+    && (!needsOverride || !!reason.trim());
 
   const apply = async () => {
     if (!ready) return;
@@ -63,11 +70,12 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
     const { data, error: e } = await supabase.rpc("batch_resources_set", {
       p_batch: batchId, p_room: what === "trainer" ? null : roomId, p_trainer: what === "room" ? null : trainerId,
       p_scope: scope, p_from: scope === "from" ? from : null, p_session: scope === "class" ? one : null, p_swap: swap, p_reason: reason.trim() || null,
+      p_override: needsOverride, p_notify: notify,
     });
     setBusy(false);
     if (e) { setError(e.message); return; }
-    const r = data as { classes: number; swaps: unknown[] };
-    onDone(`Changed ${r.classes} class${r.classes === 1 ? "" : "es"}${r.swaps?.length ? `, swapped with ${r.swaps.length}` : ""}.`);
+    const r = data as { classes: number; swaps: unknown[]; override?: boolean };
+    onDone(`Changed ${r.classes} class${r.classes === 1 ? "" : "es"}${r.swaps?.length ? `, swapped with ${r.swaps.length}` : ""}${r.override ? " (override logged; listed in Needs attention)" : ""}.`);
   };
 
   const sel = "w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
@@ -87,9 +95,10 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
                 {o.current ? <span className="ml-1.5 rounded-full bg-background-100 px-1.5 text-[11px] text-foreground-600">now</span> : null}
                 {o.linked || o.courseTrainer ? <span className="ml-1.5 rounded-full bg-primary-50 px-1.5 text-[11px] text-primary-800">this course</span> : null}
                 {o.seats ? <span className="ml-1.5 text-xs text-foreground-500">{o.seats} seats</span> : null}
-                {o.busy > 0 && !o.current ? <span className={`block text-xs ${ok ? "text-amber-800" : ""}`}>
-                  {o.reason ?? "Busy"}{opts && opts.classes > 1 ? ` · busy for ${o.busy} of ${opts.classes} classes` : ""}{ok ? " · swap" : ""}</span>
-                  : !o.current ? <span className="block text-xs text-green-700">Free</span> : null}
+                {o.busy > 0 && !o.current ? <span className={`block break-words text-xs ${ok ? "text-amber-800" : ""}`}>
+                  {opts && opts.classes > 1 ? `Busy on ${o.busy} of ${opts.classes} classes (${o.reason ?? "busy"})` : o.reason ?? "Busy"}
+                  {swap && swappable(o) ? " · swap" : override ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" data-testid="resources-override-badge">Override</span> : null}</span>
+                  : !o.current ? <span className="block text-xs text-green-700">{opts && opts.classes > 1 ? `Free for all ${opts.classes} classes` : "Free"}</span> : null}
               </span>
             </label>
           </li>;
@@ -100,9 +109,9 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
 
   const classLabel = useMemo(() => classes.find((c) => c.id === one), [classes, one]);
   return <Modal open title={title ?? "Change room / trainer"} width="max-w-2xl" onClose={onClose}
-    footer={<div className="flex items-center gap-2">
-      <span className="text-xs text-foreground-600">{opts ? `${opts.classes} class${opts.classes === 1 ? "" : "es"} with students will change.` : ""}</span>
-      <button type="button" onClick={onClose} className="ml-auto rounded-md border border-background-300 px-3 py-1.5 text-sm">Cancel</button>
+    footer={<div className="flex flex-wrap items-center gap-2">
+      <span className="min-w-0 flex-1 text-xs text-foreground-600">{opts ? `${opts.classes} class${opts.classes === 1 ? "" : "es"} with students will change.` : ""}</span>
+      <button type="button" onClick={onClose} className="rounded-md border border-background-300 px-3 py-1.5 text-sm">Cancel</button>
       <button type="button" disabled={!ready || busy} onClick={() => void apply()} data-testid="resources-apply"
         className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Changing…" : "Change"}</button>
     </div>}>
@@ -131,8 +140,14 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
         </div>
         <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={swap} onChange={(e) => setSwap(e.target.checked)} />
           <span>Swap: a {what === "room" ? "room" : what === "trainer" ? "trainer" : "room or trainer"} booked by another class at that time can be picked; that class gets this batch&rsquo;s one.</span></label>
+        {/* // rule-policy: technical batch-drawer 2026-12-09 owner (BATCH-DRAWER): Override lets a busy one be picked; the server logs the clashes with the reason. */}
+        <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={override} onChange={(e) => setOverride(e.target.checked)} data-testid="resources-override" />
+          <span>Override: pick a busy {what === "room" ? "room" : what === "trainer" ? "trainer" : "room or trainer"} anyway. The clashes are saved with your reason and shown under Needs attention.</span></label>
+        <label className="flex items-start gap-2 text-xs text-foreground-700"><input type="checkbox" className="mt-0.5" checked={notify} onChange={(e) => setNotify(e.target.checked)} data-testid="resources-notify" />
+          <span>Tell the students (kept with the change)</span></label>
         {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the reason is passed to batch_resources_set and logged. */}
-        <label className="block text-xs font-semibold text-foreground-700">Reason (kept in the log)<input className={sel} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Optional" /></label>
+        <label className="block text-xs font-semibold text-foreground-700">Reason (kept in the log){needsOverride ? <span className="text-red-700"> · required for an override</span> : null}
+          <input className={sel} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder={needsOverride ? "Why the clash is accepted" : "Optional"} data-testid="resources-reason" /></label>
       </> : null}
     </div>
   </Modal>;

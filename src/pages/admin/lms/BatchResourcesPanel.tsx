@@ -24,15 +24,23 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged }: {
   const [notice, setNotice] = useState("");
   const [fixing, setFixing] = useState<string | null>(null);
 
+  // BATCH-DRAWER (owner 2026-12-09): class_sessions has no SELECT for the browser (by design); the direct read got 403 and the panel showed
+  // "No students yet" on every batch. An Admin reads batch_resources_classes; other staff the read-only batch_drawer.
   const load = useCallback(async () => {
-    const [{ data: b }, { data: cs }] = await Promise.all([
-      supabase.from("intake_batches").select("room_id, default_trainer_id, calendar").eq("id", batchId).maybeSingle(),
-      supabase.from("class_sessions").select("id, session_date, start_time, end_time, room_id, trainer_id, soft, status").eq("batch_id", batchId)
-        .gte("session_date", today()).eq("status", "scheduled").order("session_date").order("start_time"),
-    ]);
-    setBatch((b as typeof batch) ?? null);
-    setClasses((cs as Cls[] | null) ?? []);
-  }, [batchId]);
+    if (canManage) {
+      const { data } = await supabase.rpc("batch_resources_classes", { p_batch: batchId });
+      const r = data as { roomId: string | null; trainerId: string | null; calendar: string | null; classes: Cls[] } | null;
+      setBatch(r ? { room_id: r.roomId, default_trainer_id: r.trainerId, calendar: r.calendar } : { room_id: null, default_trainer_id: null, calendar: null });
+      setClasses(r?.classes ?? []);
+      return;
+    }
+    const { data } = await supabase.rpc("batch_drawer", { p_batch: batchId });
+    const d = data as { roomId: string | null; trainerId: string | null; calendar: string | null;
+      classes: { id: string; date: string; start: string; end: string; roomId: string | null; trainerId: string | null; soft: boolean; status: string; past: boolean }[] } | null;
+    setBatch({ room_id: d?.roomId ?? null, default_trainer_id: d?.trainerId ?? null, calendar: d?.calendar ?? null });
+    setClasses((d?.classes ?? []).filter((c) => !c.past && c.status === "scheduled" && c.date >= today())
+      .map((c) => ({ id: c.id, session_date: c.date, start_time: c.start, end_time: c.end, room_id: c.roomId, trainer_id: c.trainerId, soft: c.soft, status: c.status })));
+  }, [batchId, canManage]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}` }))))).catch(() => undefined);

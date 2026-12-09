@@ -57,8 +57,9 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
   // COURSE-TRAINERS (owner, 2026-12-08): the class's course trainers listed first; every other trainer can still be picked.
   const [classBatch, setClassBatch] = useState<string | null>(null);
   const [classType, setClassType] = useState<string | null>(null);
-  useEffect(() => { void supabase.from("class_sessions").select("batch_id, session_type").eq("id", sessionId).maybeSingle().then(({ data: b }) => {
-    const x = b as { batch_id: string | null; session_type: string | null } | null; setClassBatch(x?.batch_id ?? null); setClassType(x?.session_type ?? null); }); }, [sessionId]);
+  // BATCH-DRAWER (owner 2026-12-09): the class row through class_sessions_read (the browser has no SELECT on class_sessions).
+  useEffect(() => { void supabase.rpc("class_sessions_read", { p_session: sessionId }).then(({ data: b }) => {
+    const x = ((b ?? []) as { batch_id: string | null; session_type: string | null }[])[0] ?? null; setClassBatch(x?.batch_id ?? null); setClassType(x?.session_type ?? null); }); }, [sessionId]);
   const courseTrainers = useCourseTrainers(classBatch ? { batchId: classBatch } : undefined);
   // COURSE-LOCATIONS / AUTO-TRAINER (owner, 2026-12-08): rooms ordered by course_room_candidates and trainers split by
   // course_trainer_candidates for the picked date and time ("Free – this course" with hours, "Busy or over hours", "Other trainers").
@@ -145,13 +146,13 @@ export default function RescheduleClassDialog({ sessionId, onClose, onDone }: { 
     const d = new Date(`${day}T00:00:00`); const dow = d.getDay() === 0 ? 7 : d.getDay();
     const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
     const mon = new Date(d); mon.setDate(d.getDate() - dow + 1); const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
-    void supabase.from("class_sessions").select("batch_id").eq("id", sessionId).maybeSingle().then(async ({ data: b }) => {
-      const batch = (b as { batch_id: string | null } | null)?.batch_id;
+    void supabase.rpc("class_sessions_read", { p_session: sessionId }).then(async ({ data: b }) => {
+      const batch = ((b ?? []) as { batch_id: string | null }[])[0]?.batch_id;
       if (!batch) return;
       // rule-policy: technical reschedule-cascade 2026-12-03 owner (RESCHEDULE-CASCADE): the batch's week shown with the moved class; no configurable value.
-      const { data } = await supabase.from("class_sessions").select("id, session_date, start_time, end_time, room_id, trainer_id").eq("batch_id", batch).neq("status", "cancelled")
-        .gte("session_date", iso(mon)).lte("session_date", iso(sun)).order("session_date").order("start_time");
-      if (live) setWeekRows(((data ?? []) as { id: string; session_date: string; start_time: string; end_time: string; room_id: string | null; trainer_id: string | null }[])
+      const { data } = await supabase.rpc("class_sessions_read", { p_batch: batch, p_from: iso(mon), p_to: iso(sun) });
+      if (live) setWeekRows(((data ?? []) as { id: string; session_date: string; start_time: string; end_time: string; room_id: string | null; trainer_id: string | null; status: string }[])
+        .filter((x) => x.status !== "cancelled")
         .map((x) => ({ id: x.id, date: x.session_date, start: hhmm(x.start_time), end: hhmm(x.end_time), roomId: x.room_id, trainerId: x.trainer_id })));
     });
     return () => { live = false; };

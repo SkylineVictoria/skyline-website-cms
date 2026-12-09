@@ -4,6 +4,7 @@
 // clashes, classes without a trainer, trainers on time off, rooms over capacity and classes waiting for a new time, each with Fix.
 // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): a view of the classes and the existing class actions; no configurable value.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
@@ -404,6 +405,9 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
         {/* RESOURCES-FOLLOW-STUDENTS (owner 2026-12-09): the same room / trainer dialog as the batch page; a class with no students books nothing. */}
         <button type="button" disabled={!c.cohortId || c.tentative} title={c.tentative ? "No students: a room and trainer are given when a student joins" : ""} onClick={() => onAction("resources")} data-testid="rc-resources"
           className={`${btn} col-span-2 border border-primary-300 bg-primary-50 text-primary-800 hover:bg-primary-100 disabled:opacity-50`}><i className="ri-door-open-line" />Room / trainer…</button>
+        {/* BATCH-DRAWER (owner 2026-12-09): the class's actions in the batch drawer (date, time, room, trainer, cancel; Override with a reason). */}
+        {c.cohortId ? <Link to={`/admin/lms/batch/${c.cohortId}?tab=classes&class=${c.id}`} data-testid="rc-class-actions"
+          className={`${btn} col-span-2 border border-background-300 hover:bg-background-100`}><i className="ri-more-fill" />Class actions (batch)…</Link> : null}
       </> : <><p className="col-span-2 text-xs text-foreground-600">A late joiners&rsquo; prerequisite class: its trainer, room and weekly times are set on the course&rsquo;s prerequisite class.</p>
         <button type="button" disabled={!c.courseId} onClick={() => c.courseId && onPopup({ kind: "prereq", courseId: c.courseId, name: `${c.courseCode} ${c.courseName}` })} className={`${btn} col-span-2 bg-primary-600 text-white hover:bg-primary-700`}><i className="ri-settings-3-line" />Prerequisite class</button></>}
     </div>

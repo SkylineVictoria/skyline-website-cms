@@ -1,4 +1,5 @@
 import LmsPage, { OldBatchRedirect } from "@/pages/admin/lms/LmsPage";
+import BatchDrawerPage from "@/pages/admin/lms/BatchDrawer";
 import StaffWorkspacePage from "@/pages/staff/WorkspacePage";
 import CommunicationHubPage from "@/pages/admin/CommunicationHubPage";
 import EmailManagementPage from "@/pages/admin/EmailManagementPage";
@@ -277,6 +278,7 @@ const routes: RouteObject[] = [
           { path: "communication", element: <RequireAdmin><CommunicationHubPage /></RequireAdmin> },
           { path: "email-management", element: <RequireAdmin><EmailManagementPage /></RequireAdmin> },
           { path: "lms/:area", element: <RequireAdmin><LmsPage /></RequireAdmin> },
+          { path: "lms/batch/:id", element: <RequireAdmin><BatchDrawerPage /></RequireAdmin> },
           { path: "courses", element: <AdminCoursesPage /> },
           { path: "courses/:slug", element: <CourseEditorPage /> },
           { path: "pages", element: <AdminPagesPage /> },
@@ -420,6 +422,7 @@ registerDrawerRoutes("admin", [
   { path: "/admin/courses/:slug", element: <CourseEditorPage /> },
   { path: "/admin/courses/:id/:step", element: <OldCoursePage /> },
   // a tool screen opened for one item (a course's setup or calendars, an enrolment, an old intake, office use)
+  { path: "/admin/lms/batch/:id", element: <RequireAdmin><BatchDrawerPage /></RequireAdmin> },
   { path: "/admin/lms/:area", element: <RequireAdmin><DrawerScreen area="admin"><LmsPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/assessments", element: <RequireAdmin><DrawerScreen area="admin"><AssessmentsPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/users", element: <RequireAdmin><DrawerScreen area="admin"><UsersPage /></DrawerScreen></RequireAdmin> },

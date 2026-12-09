@@ -367,6 +367,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
     { label: "Move PreReq…", run: () => setMovingPrereq(true) },
     // PLACEMENT-DIALOG (owner, 2026-12-09): the Add to batch steps again, to change the PreReq dates, start unit, room or trainer.
     { label: "Change placement…", run: () => setPlacing(true) },
+    // BATCH-DRAWER (owner, 2026-12-09): the student's batch in its drawer (move, PreReq dates, start unit, timeline, remove there too).
+    ...(row?.homeCohortId ? [{ label: "Open batch", to: `/admin/lms/batch/${row.homeCohortId}?tab=students` }] : []),
     { label: "Record CT / RPL", to: "/admin/lms/results" },
     { label: "Transfer course", disabled: true, title: "Not built yet" },
   ] : [];

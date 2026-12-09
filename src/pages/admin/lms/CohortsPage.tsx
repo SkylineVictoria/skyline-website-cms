@@ -692,6 +692,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                 {/* CATCH-UP-DEFERRED-ONLY (owner, 2026-12-03): a catch-up batch is one student's; its units come from their missed units, not Add a unit. */}
                 {canManage && c.type === "prerequisite" && !c.units ? <button type="button" className={act} onClick={() => { setCreating({ type: "prerequisite", course: g.courseId, group: g }); setNotice(""); }}>
                   <i className="ri-add-line" aria-hidden="true" />Add units</button> : null}
+                {/* BATCH-DRAWER (owner 2026-12-09): the batch drawer (Overview, Students, Classes, Units, Room and trainer, History). */}
+                <Link to={`/admin/lms/batch/${c.id}`} className={act} data-testid="open-batch-drawer"><i className="ri-layout-right-line" aria-hidden="true" />Open batch</Link>
                 <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
               </span>
             </div>

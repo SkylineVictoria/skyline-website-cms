@@ -70,8 +70,9 @@ export default function CatchUpDaysPlanner({ enrolmentId, studentId, coe, units,
       const { data: al } = await supabase.from("batch_allocations").select("batch_id,unit_id").eq("enrolment_id", enrolmentId).eq("allocation_status", "active");
       const ids = [...new Set(((al ?? []) as { batch_id: string; unit_id: string }[]).filter((a) => !unitKey.split(",").includes(a.unit_id)).map((a) => a.batch_id))];
       // rule-policy: technical catch-up-days 2026-12-04 owner (CATCH-UP-DAYS): the student's classes read for two years ahead, shown only; no configurable value.
-      const { data: cs } = ids.length ? await supabase.from("class_sessions").select("session_date,start_time,end_time").in("unit_batch_id", ids)
-        .neq("status", "cancelled").gte("session_date", minStart).lte("session_date", addDays(minStart, 800)).range(0, 9999) : { data: [] };
+      // BATCH-DRAWER (owner 2026-12-09): class rows through class_sessions_read (the browser has no SELECT on class_sessions).
+      const { data: cs0 } = ids.length ? await supabase.rpc("class_sessions_read", { p_unit_batches: ids, p_from: minStart, p_to: addDays(minStart, 800) }) : { data: [] };
+      const cs = ((cs0 ?? []) as { session_date: string; start_time: string; end_time: string; status: string }[]).filter((x) => x.status !== "cancelled");
       const course = (enr as { course_id: string } | null)?.course_id;
       const { data: br } = await supabase.from("academic_breaks").select("start_date,end_date").or(course ? `course_id.is.null,course_id.eq.${course}` : "course_id.is.null");
       if (!live) return;

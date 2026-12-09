@@ -24,9 +24,10 @@ export const CONCESSION_TYPES: { value: ConcessionType; label: string }[] = [
 ];
 export const concessionLabel = (t: string | null | undefined) => CONCESSION_TYPES.find((c) => c.value === t)?.label ?? "Concession / waiver";
 
-export type PaymentMethod = "bank_transfer" | "cash" | "card_reception" | "stripe" | "other";
+// PAYMENT-CHARTS: staff record only bank transfer or EFTPOS (no cash); older methods stay for past payments.
+export type PaymentMethod = "bank_transfer" | "eftpos" | "cash" | "card_reception" | "stripe" | "other";
 export const PAYMENT_METHODS: Record<PaymentMethod, string> = {
-  bank_transfer: "Bank transfer", cash: "Cash", card_reception: "Card at reception", stripe: "Card online (Stripe)", other: "Other",
+  bank_transfer: "Bank transfer", eftpos: "EFTPOS", cash: "Cash", card_reception: "Card at reception", stripe: "Card online (Stripe)", other: "Other",
 };
 export const methodLabel = (m: string | null | undefined) => (m ? PAYMENT_METHODS[m as PaymentMethod] ?? m : "—");
 

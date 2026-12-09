@@ -6,7 +6,7 @@ import { formatDate } from "@/pages/agency/lib/portalData";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, StatusBadge } from "@/pages/agency/components/PortalUI";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import { AgentStudentPaymentsDrawer, PaymentSummaryCell } from "@/components/finance/AgentStudentPayments";
-import { agentPaymentSummary, type AgentPaymentSummary } from "@/lib/studentPayments";
+import { agentPaymentSummary, type AgentPaymentSummary } from "@/lib/portalPayments";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const PAGE = 25;

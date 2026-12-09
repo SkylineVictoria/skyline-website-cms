@@ -1,0 +1,159 @@
+// PAYMENT-CHARTS (owner 2026-12-09): the dialogs of Student › Fees & payments: staff note, exceptional payment (bank transfer or EFTPOS with
+// evidence; no cash), bank transfer by exception, a charge invoice, a conditional fee from the library, a fee waiver / reversal request,
+// a hold and a refund request. Each sends one call; the database checks the role and the values and its message is shown as it is.
+import { useState, type ReactNode } from "react";
+import { Button, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { financeRpc } from "@/lib/financeAdmin";
+import {
+  createPlanCharge, recordStaffPayment, setBankTransfer, uploadPaymentEvidence, writeNote, type FeeCharge, type FeeTypeOption, type StaffPlan, type StaffQualification,
+} from "@/lib/studentPayments";
+import { centsToInput, day, errorText, money, parseMoney, today } from "./format";
+
+/** A dialog with one submit: busy state and the database's error under the fields. */
+function ActionModal({ title, submit, ready, run, onClose, children, width }: {
+  title: string; submit: string; ready: boolean; run: () => Promise<string>; onClose: () => void; children: ReactNode; width?: string;
+}) {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  const go = async () => {
+    setBusy(true); setError("");
+    try { await run(); } catch (e) { setError(errorText(e, "That did not work.")); setBusy(false); }
+  };
+  return <Modal open title={title} onClose={onClose} width={width} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button>
+    <Button onClick={() => void go()} disabled={busy || !ready} data-testid="payments-dialog-submit">{busy ? "Saving…" : submit}</Button></>}>
+    <div className="space-y-3">{children}{error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}</div>
+  </Modal>;
+}
+type Done = (message: string) => void;
+
+/** Accountant / Admin note on an instalment or on the plan: staff only, never shown to the student. */
+export function NoteModal({ target, current, label, onClose, onDone }: {
+  target: { planId: string } | { instalmentId: string }; current: string | null; label: string; onClose: () => void; onDone: Done;
+}) {
+  const [note, setNote] = useState(current ?? "");
+  return <ActionModal title={`Staff note · ${label}`} submit={note.trim() ? "Save note" : "Remove note"} ready={note.trim() !== (current ?? "").trim()} onClose={onClose}
+    run={async () => { await writeNote(target, note); onDone(note.trim() ? "Note saved." : "Note removed."); return ""; }}>
+    <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950"><strong>Staff only.</strong> Accountant and Admin notes are never shown to the student or the agent.</p>
+    <Field label="Note"><TextArea rows={4} maxLength={"instalmentId" in target ? 2000 : 4000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+  </ActionModal>;
+}
+
+/** An exceptional payment (bank transfer or EFTPOS) with its evidence file; no cash. Allocation follows the ledger's priority unless an invoice is chosen. */
+export function RecordPaymentModal({ q, studentId, onClose, onDone }: { q: StaffQualification; studentId: string; onClose: () => void; onDone: Done }) {
+  const open = (q.plan?.instalments ?? []).filter((i) => i.invoiceId && i.balanceCents > 0);
+  const [amount, setAmount] = useState(""); const [paidOn, setPaidOn] = useState(today()); const [method, setMethod] = useState<"bank_transfer" | "eftpos">("bank_transfer");
+  const [reference, setReference] = useState(""); const [note, setNote] = useState(""); const [invoiceId, setInvoiceId] = useState(""); const [file, setFile] = useState<File | null>(null);
+  const cents = parseMoney(amount);
+  return <ActionModal title={`Record payment · ${q.courseCode ?? "Qualification"}`} submit="Record payment" onClose={onClose}
+    ready={cents !== null && cents >= 50 && Boolean(paidOn) && Boolean(reference.trim()) && Boolean(file)}
+    run={async () => {
+      const evidencePath = await uploadPaymentEvidence(studentId, file!);
+      const r = await recordStaffPayment({ enrolmentId: q.enrolmentId, amountCents: cents!, paidOn, method, reference: reference.trim(), evidencePath,
+        evidenceNote: note.trim() || undefined, invoiceId: invoiceId || null });
+      onDone(`Payment of ${money(cents)} recorded${r.receiptNumber ? `: receipt ${r.receiptNumber}` : ""}.`); return "";
+    }}>
+    <p className="rounded-md border border-background-200 bg-background-100 p-2 text-xs text-foreground-700">Only by exception: students pay by card in Fees & payments or through the pay link.
+      Staff record a bank transfer or an EFTPOS payment with its evidence. Cash is not accepted.</p>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Method" required><Select value={method} onChange={(e) => setMethod(e.target.value as "bank_transfer" | "eftpos")}>
+        <option value="bank_transfer">Bank transfer</option><option value="eftpos">EFTPOS</option></Select></Field>
+      <Field label="Date received" required><TextInput type="date" value={paidOn} max={today()} onChange={(e) => setPaidOn(e.target.value)} /></Field>
+      <Field label="Amount received" required hint="A part payment is fine; more than owed becomes Qualification credit."><TextInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="payments-record-amount" /></Field>
+      <Field label="Bank or EFTPOS reference" required><TextInput value={reference} maxLength={200} onChange={(e) => setReference(e.target.value)} /></Field>
+    </div>
+    <Field label="Apply first to" hint="Otherwise the ledger's order: overdue tuition oldest first, current tuition, other fees, late fees."><Select value={invoiceId} onChange={(e) => setInvoiceId(e.target.value)}>
+      <option value="">The ledger's order</option>
+      {open.map((i) => <option key={i.id} value={i.invoiceId!}>{i.invoiceNumber} · {i.kind === "charge" ? i.label : `Instalment ${i.n}`} · due {day(i.payBy)} · {money(i.balanceCents)} owing</option>)}</Select></Field>
+    <Field label="Evidence (bank statement line or EFTPOS receipt)" required>
+      <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block text-sm" data-testid="payments-evidence" />
+    </Field>
+    <Field label="Evidence note"><TextInput value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} /></Field>
+  </ActionModal>;
+}
+
+/** Offer bank transfer to the student by exception (bank details on the invoices), or take it away. */
+export function BankTransferModal({ plan, onClose, onDone }: { plan: StaffPlan; onClose: () => void; onDone: Done }) {
+  const [reason, setReason] = useState(""); const allow = !plan.bankTransferAllowed;
+  return <ActionModal title={allow ? "Allow bank transfer" : "Stop offering bank transfer"} submit={allow ? "Allow bank transfer" : "Stop offering it"} ready={!allow || Boolean(reason.trim())}
+    onClose={onClose} run={async () => { await setBankTransfer(plan.id, allow, reason.trim()); onDone(allow ? "Bank transfer is offered to the student." : "Bank transfer is no longer offered."); return ""; }}>
+    <p className="text-sm text-foreground-700">{allow ? "Exceptional: students normally pay by card. The bank details are then shown to the student for this plan." : `Offered since: ${plan.bankTransferReason ?? "—"}`}</p>
+    {allow ? <Field label="Reason" required><TextInput value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} /></Field> : null}
+  </ActionModal>;
+}
+
+/** A contractual non-tuition charge on an active plan (its own invoice). */
+export function ChargeModal({ plan, onClose, onDone }: { plan: StaffPlan; onClose: () => void; onDone: Done }) {
+  const [description, setDescription] = useState(""); const [amount, setAmount] = useState(""); const [due, setDue] = useState(today());
+  const [gst, setGst] = useState<"gst_free" | "inclusive">("gst_free"); const [feeType, setFeeType] = useState("other");
+  const cents = parseMoney(amount);
+  return <ActionModal title="Create invoice for a charge" submit="Create invoice" ready={Boolean(description.trim()) && cents !== null && cents >= 50 && Boolean(due)} onClose={onClose}
+    run={async () => { await createPlanCharge({ planId: plan.id, description: description.trim(), amountCents: cents!, dueDate: due, gst, feeType }); onDone("Invoice created."); return ""; }}>
+    <Field label="What it is for" required hint="For example: Replacement ID card"><TextInput value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} /></Field>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <Field label="Amount" required><TextInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+      <Field label="Due date" required><TextInput type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+      <Field label="GST (this line)"><Select value={gst} onChange={(e) => setGst(e.target.value as "gst_free" | "inclusive")}><option value="gst_free">GST-free</option><option value="inclusive">Taxable (GST included)</option></Select></Field>
+      <Field label="Fee type"><Select value={feeType} onChange={(e) => setFeeType(e.target.value)}><option value="other">Other</option><option value="materials">Materials</option><option value="enrolment">Enrolment</option><option value="oshc">OSHC</option></Select></Field>
+    </div>
+    {cents !== null && gst === "inclusive" ? <p className="text-xs text-foreground-600">GST included: {money(Math.round(cents / 11))}</p> : null}
+  </ActionModal>;
+}
+
+/** A conditional fee from the fee library (the amount is the library's, never typed); it waits for the RTO Manager or CEO. */
+export function RaiseFeeModal({ q, feeTypes, onClose, onDone }: { q: StaffQualification; feeTypes: FeeTypeOption[]; onClose: () => void; onDone: Done }) {
+  const [feeTypeId, setFeeTypeId] = useState(""); const [reason, setReason] = useState(""); const [due, setDue] = useState("");
+  const t = feeTypes.find((f) => f.id === feeTypeId);
+  return <ActionModal title={`Raise a fee · ${q.courseCode ?? "Qualification"}`} submit="Ask for approval" ready={Boolean(feeTypeId) && Boolean(reason.trim())} onClose={onClose}
+    run={async () => { await financeRpc("finance_fee_admin", "raise", { enrolmentId: q.enrolmentId, feeTypeId, reason: reason.trim(), dueDate: due || null }); onDone("Fee raised: it waits for the RTO Manager or CEO."); return ""; }}>
+    {feeTypes.length ? <Field label="Fee" required><Select value={feeTypeId} onChange={(e) => setFeeTypeId(e.target.value)}><option value="">Choose a fee from the library</option>
+      {feeTypes.map((f) => <option key={f.id} value={f.id}>{f.name} · {money(f.amountCents)}</option>)}</Select></Field>
+      : <p className="text-sm text-foreground-600">The fee library has no active fee (Finance › Payments › Fees).</p>}
+    {t ? <p className="text-xs text-foreground-600">Amount from the library: {money(t.amountCents)}. It is charged only once the RTO Manager or CEO approves it.</p> : null}
+    <Field label="Reason" required><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+    <Field label="Due date" hint="Empty: 14 days from today."><TextInput type="date" value={due} min={today()} onChange={(e) => setDue(e.target.value)} /></Field>
+  </ActionModal>;
+}
+
+/** Ask for a fee waiver (or a reversal of a fee charged in error); one approval by the RTO Manager or CEO. A pending fee is simply withdrawn. */
+export function FeeDecisionModal({ fee, mode, onClose, onDone }: { fee: FeeCharge; mode: "waive" | "reverse"; onClose: () => void; onDone: Done }) {
+  const [reason, setReason] = useState("");
+  const pending = fee.status === "pending";
+  return <ActionModal title={pending ? `Withdraw ${fee.name}` : mode === "waive" ? `Request a waiver · ${fee.name}` : `Reverse ${fee.name} (charged in error)`}
+    submit={pending ? "Withdraw the fee" : "Ask for approval"} ready={Boolean(reason.trim())} onClose={onClose}
+    run={async () => { await financeRpc("finance_fee_admin", mode, { id: fee.id, reason: reason.trim() }); onDone(pending ? "Fee withdrawn." : "Request sent to the RTO Manager or CEO."); return ""; }}>
+    <p className="text-sm text-foreground-700">{fee.name} · {money(fee.amountCents)}{fee.invoiceNumber ? ` · invoice ${fee.invoiceNumber}` : ""}.
+      {pending ? " It has not been charged yet: it is cancelled at once." : " Until it is approved the fee stays charged; a paid fee becomes credit when waived."}</p>
+    <Field label="Reason" required><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+  </ActionModal>;
+}
+
+/** A temporary hold: warnings and new late fees pause until it ends (the remaining working days resume then). */
+export function HoldModal({ q, onClose, onDone }: { q: StaffQualification; onClose: () => void; onDone: Done }) {
+  const [until, setUntil] = useState(""); const [reason, setReason] = useState("");
+  return <ActionModal title={`Place a hold · ${q.courseCode ?? "Qualification"}`} submit="Place hold" ready={Boolean(until) && Boolean(reason.trim())} onClose={onClose}
+    run={async () => { await financeRpc("finance_hold_admin", "place", { enrolmentId: q.enrolmentId, until, reason: reason.trim() }); onDone("Hold placed."); return ""; }}>
+    <p className="text-sm text-foreground-700">Overdue warnings and new late fees pause until the hold ends; what is owed stays owed. A new hold replaces the current one.</p>
+    <Field label="Hold until" required><TextInput type="date" value={until} min={today()} onChange={(e) => setUntil(e.target.value)} /></Field>
+    <Field label="Reason" required><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+  </ActionModal>;
+}
+
+/** A refund request: the RTO Manager assesses it, the CEO approves, the Accountant pays it (Finance › Payments › Refunds). */
+export function RefundModal({ q, onClose, onDone }: { q: StaffQualification; onClose: () => void; onDone: Done }) {
+  const [amount, setAmount] = useState(q.creditCents > 0 ? centsToInput(q.creditCents) : ""); const [reason, setReason] = useState("");
+  const cents = amount.trim() ? parseMoney(amount) : null;
+  return <ActionModal title={`Refund request · ${q.courseCode ?? "Qualification"}`} submit="Open refund request" ready={Boolean(reason.trim()) && (!amount.trim() || (cents !== null && cents > 0))} onClose={onClose}
+    run={async () => { await financeRpc("finance_refund_admin", "create", { enrolmentId: q.enrolmentId, amountCents: cents, reason: reason.trim() }); onDone("Refund request opened: the RTO Manager assesses it."); return ""; }}>
+    <p className="text-sm text-foreground-700">Qualification credit now: {money(q.creditCents)}{q.reservedCents > 0 ? ` (${money(q.reservedCents)} already reserved)` : ""}. The RTO Manager assesses the amount and the CEO approves it.</p>
+    <Field label="Amount asked for" hint="Leave empty when the student did not name an amount."><TextInput inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+    <Field label="Reason" required><TextArea rows={3} maxLength={4000} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+  </ActionModal>;
+}
+
+/** A reason for a bulk exclusion on a draft. */
+export function ReasonModal({ title, submit, intro, onClose, run }: { title: string; submit: string; intro: string; onClose: () => void; run: (reason: string) => Promise<void> }) {
+  const [reason, setReason] = useState("");
+  return <ActionModal title={title} submit={submit} ready={Boolean(reason.trim())} onClose={onClose} run={async () => { await run(reason.trim()); return ""; }}>
+    <p className="text-sm text-foreground-700">{intro}</p>
+    <Field label="Reason" required><TextInput value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)} /></Field>
+  </ActionModal>;
+}

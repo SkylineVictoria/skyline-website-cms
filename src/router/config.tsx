@@ -98,6 +98,7 @@ import FinancePaymentsPage from "@/pages/admin/finance/PaymentsPage";
 import FinanceInvoicesPage from "@/pages/admin/finance/InvoicesPage";
 import FinancePaymentPlansPage from "@/pages/admin/finance/PaymentPlansPage";
 import SigningPage from "@/pages/SigningPage";
+import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
 import { LegacyCandidateRedirect, LegacyEmployeeRedirect, LegacyStaffDetailRedirect } from "@/pages/admin/staffRoutes";
@@ -176,6 +177,8 @@ const routes: RouteObject[] = [
   { path: "/staff/onboard", element: <StaffOnboardingPage /> },
   { path: "/staff/offer", element: <StaffOfferPage /> },
   { path: "/sign", element: <SigningPage /> },
+  // PAYMENT-CHARTS (2026-12-09): a Qualification's permanent pay link (no account): what is overdue now, paid by card.
+  { path: "/pay/:token", element: <PayLinkPage /> },
   // APPLICATION-STUDENT-SIGNS: a parent / guardian signs a minor's application from the emailed link (no account; one-time code).
   { path: "/guardian-sign", element: <GuardianSignPage /> },
   // CONTACT-VERIFY: a CMS invitation opened from the text message (email confirmed with a code, then the password).

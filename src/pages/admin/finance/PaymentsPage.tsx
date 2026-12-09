@@ -12,6 +12,16 @@ import { isSlitAdmin } from "@/pages/admin/lib/businessData";
 import { formatMoney } from "@/lib/signingApi";
 import { sendDepositReminder } from "@/pages/agency/lib/portalApplications";
 import { depositReminderText } from "@/pages/agency/lib/admissionsRules";
+import type { FinanceRoles } from "@/lib/financeAdmin";
+import { useFinanceRoles, type RoleState } from "@/pages/admin/finance/payments/model";
+import ApprovalsView from "@/pages/admin/finance/payments/ApprovalsView";
+import LibraryView from "@/pages/admin/finance/payments/LibraryView";
+import CreditNotesView from "@/pages/admin/finance/payments/CreditNotesView";
+import FeesView from "@/pages/admin/finance/payments/FeesView";
+import AssessmentsView from "@/pages/admin/finance/payments/AssessmentsView";
+import RefundsView from "@/pages/admin/finance/payments/RefundsView";
+import DebtView from "@/pages/admin/finance/payments/DebtView";
+import ReportsView from "@/pages/admin/finance/payments/ReportsView";
 
 type Preset = "today" | "7d" | "month" | "custom" | "all";
 const PAGE_SIZE = 25;
@@ -30,17 +40,71 @@ function presetRange(preset: Preset, custom: { from: string; to: string }): { fr
 const when = (value: string | null) => (value ? new Date(value).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "");
 const TONE = { paid: "success", pending: "warn", failed: "primary", refunded: "muted" } as const;
 
-/** STUDENT-PAYMENTS (owner 2026-12-09): Finance › Payments has three views: payments received, the plan instalments (Overdue, Due this week) and balances per student. */
+/** Finance › Payments: the views (tabs), kept in the address (?view=...). STUDENT-PAYMENTS (owner 2026-12-09): payments received, plan
+ *  instalments and balances; PAYMENT-CHARTS (owner 2026-12-09): approvals, the plan library, credit notes, conditional fees, enrolment
+ *  changes, refunds, bad debt and the daily reports. A record opens in a drawer over its view (?open=<id>, the library ?plan=<id>). */
+// rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the Finance › Payments tabs; no configurable value.
+const VIEWS = [
+  { id: "received", label: "Payments received", icon: "ri-hand-coin-line", description: "" },
+  { id: "approvals", label: "Approvals", icon: "ri-checkbox-multiple-line", description: "What is waiting for your approval, and recent decisions." },
+  { id: "library", label: "Plan library", icon: "ri-book-2-line", description: "Each Qualification's approved payment plans, offered to its students." },
+  { id: "instalments", label: "Instalments", icon: "ri-calendar-todo-line", description: "Payment plan instalments: what is overdue, what is due this week, and every invoice of the plans." },
+  { id: "balances", label: "Balances", icon: "ri-scales-3-line", description: "What each student owes on their payment plans." },
+  { id: "credit_notes", label: "Credit notes", icon: "ri-file-reduce-line", description: "Credit notes on ledger invoices and their approvals." },
+  { id: "fees", label: "Conditional fees", icon: "ri-price-tag-3-line", description: "The fee library, the fees raised for students, and waivers." },
+  { id: "assessments", label: "Enrolment changes", icon: "ri-exchange-line", description: "Financial assessments of withdrawals, deferments, suspensions and other enrolment changes." },
+  { id: "refunds", label: "Refunds", icon: "ri-refund-2-line", description: "The refund register: assessed by the RTO Manager, approved by the CEO, paid by the Accountant." },
+  { id: "debt", label: "Bad debt", icon: "ri-alarm-warning-line", description: "Overdue Qualifications by age, write-offs and recovery." },
+  { id: "reports", label: "Reports", icon: "ri-file-excel-2-line", description: "The daily finance reports: recipients and downloads." },
+] as const;
+type ViewId = (typeof VIEWS)[number]["id"];
+
 export default function PaymentsPage() {
   const [params, setParams] = useSearchParams();
-  const view = (["received", "instalments", "balances"] as const).find((v) => v === params.get("view")) ?? "received";
-  const tabs = <SectionTabs active={view} onChange={(id) => setParams((p) => { const n = new URLSearchParams(p); if (id === "received") n.delete("view"); else n.set("view", id); return n; }, { replace: true })}
-    tabs={[{ id: "received", label: "Payments received", icon: "ri-hand-coin-line" }, { id: "instalments", label: "Instalments", icon: "ri-calendar-todo-line" }, { id: "balances", label: "Balances", icon: "ri-scales-3-line" }]} />;
+  const view: ViewId = VIEWS.find((v) => v.id === params.get("view"))?.id ?? "received";
+  const tabs = <SectionTabs active={view} onChange={(id) => setParams((p) => { const n = new URLSearchParams(p); n.delete("open"); n.delete("plan"); if (id === "received") n.delete("view"); else n.set("view", id); return n; }, { replace: true })}
+    tabs={VIEWS.map(({ id, label, icon }) => ({ id, label, icon }))} />;
   if (view === "received") return <div className="space-y-4">{tabs}<PaymentsReceived /></div>;
+  const meta = VIEWS.find((v) => v.id === view)!;
   return <div className="space-y-5">
-    <PageHeader title="Payments" description={view === "instalments" ? "Payment plan instalments: what is overdue, what is due this week, and every invoice of the plans." : "What each student owes on their payment plans."} />
-    {tabs}{view === "instalments" ? <InstalmentsView /> : <BalancesView />}
+    <PageHeader title={meta.label} description={meta.description} />
+    {tabs}
+    {view === "instalments" ? <InstalmentsView /> : view === "balances" ? <BalancesView /> : <FinanceView view={view} />}
   </div>;
+}
+
+/** The PAYMENT-CHARTS views share the signed-in person's finance roles (read once). */
+function FinanceView({ view }: { view: Exclude<ViewId, "received" | "instalments" | "balances"> }) {
+  const roles = useFinanceRoles();
+  return <div className="space-y-4">
+    <RolesPanel roles={roles} />
+    {view === "approvals" ? <ApprovalsView roles={roles} /> : view === "library" ? <LibraryView roles={roles} /> : view === "credit_notes" ? <CreditNotesView roles={roles} />
+      : view === "fees" ? <FeesView roles={roles} /> : view === "assessments" ? <AssessmentsView roles={roles} /> : view === "refunds" ? <RefundsView roles={roles} />
+      : view === "debt" ? <DebtView roles={roles} /> : <ReportsView roles={roles} />}
+  </div>;
+}
+
+// rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): what each finance role does (charts 01-05F); the database enforces it.
+const ROLE_CAN: [keyof FinanceRoles, string, string][] = [
+  ["admin", "Admin", "Drafts and submits library plans, credit notes and fee types; raises fees; records refund requests; opens enrolment-change assessments."],
+  ["rtoManager", "RTO Manager", "First approval of library plans and fee types; approves corrections, waivers and fees (with the CEO); assesses refunds, bad debt and enrolment changes."],
+  ["ceo", "CEO", "Final approval of library plans and fee types; approves reductions, refunds, write-offs and external referrals; deactivates library plans and fee types."],
+  ["accountant", "Accountant", "Pays approved refunds (to the card or by electronic transfer); downloads the daily reports."],
+];
+
+function RolesPanel({ roles }: { roles: RoleState }) {
+  if (roles.error) return <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{roles.error}</p>;
+  if (!roles.roles) return null;
+  const mine = ROLE_CAN.filter(([k]) => roles.roles?.[k]);
+  return <details className="rounded-lg border border-background-300 bg-background-50 p-3 text-sm" data-testid="finance-roles">
+    <summary className="cursor-pointer font-medium text-foreground-800">
+      {roles.roles.switchView ? "Switch view: read-only (nobody approves, pays or changes finance records in Switch view)"
+        : mine.length ? `Your finance roles: ${mine.map(([, l]) => l).join(", ")}` : "You hold no finance role: read-only"}
+      <span className="ml-2 text-xs font-normal text-foreground-500">What each role can do</span></summary>
+    <ul className="mt-2 space-y-1">{ROLE_CAN.map(([k, label, can]) => <li key={k} className={roles.roles?.[k] ? "text-foreground-900" : "text-foreground-500"}>
+      <b>{label}</b>{roles.roles?.[k] ? " (you)" : ""}: {can}</li>)}</ul>
+    <p className="mt-2 text-xs text-foreground-500">CEO and Accountant are given to Admin users on Administration › Users. Actions your roles cannot take are shown greyed out.</p>
+  </details>;
 }
 
 /** Finance › Payments: every payment (Stripe deposits from signed offer letters, and manual payments taken outside Stripe) with who paid it, for what, and where it stands. */

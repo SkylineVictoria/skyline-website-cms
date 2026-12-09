@@ -31,6 +31,10 @@ const FEE_ORDER = ["fees.application", "fees.enrolment", "fees.registration", "f
 const INPUT = "w-full rounded-lg border border-background-300 bg-background-50 px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-400/40";
 /** Variables that are not values of the application (page numbers, the initials line, offer conditions): not listed. */
 const NOT_LISTED = new Set(["page.number", "page.total", "student.initial_line"]);
+/** Cents of a money letter value ("1250.00"); null when it is not an amount. */
+const centsOf = (rec: Record<string, LetterValue> | undefined, key: string): number | null => {
+  const raw = rec?.[key]?.raw ?? ""; return /^-?[0-9]+(\.[0-9]+)?$/.test(raw) ? Math.round(Number(raw) * 100) : null;
+};
 /** The day before a yyyy-mm-dd date (the latest orientation date the picker offers); undefined without a date. */
 const dayBefore = (iso: string): string | undefined => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return undefined;
@@ -57,7 +61,8 @@ type FixAt = { kind: "course"; courseId: string } | { kind: "application" } | { 
  * read-only here and in the preview. A course / intake / fee value (or a required one) the source does not have is listed with a link that
  * opens the course (or the application) in a drawer to fix it; Send stays disabled until it is there. The orientation date is the one
  * input: not in the past and before the course start date (Melbourne), checked here and again by the database. The student pays the
- * course's initial deposit through Stripe after signing; the database sets the amount from the stored deposit. Or upload a ready-made PDF.
+ * initial fees (Application / Enrolment fee + Material fee of every course on the offer) through Stripe after signing; the database
+ * computes the amount from the course fees and refuses any other. Or upload a ready-made PDF.
  */
 export default function OfferLetterDrawer({ application, onClose, onSent, reviewIssues = 0, initialTemplateId }: { application: OfferApplication; onClose: () => void; onSent: () => void; reviewIssues?: number;
   /** Document signing › New signing request (2026-11-21): the offer letter template chosen there is preselected. Applications omit it. */
@@ -190,10 +195,20 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const feeKeys = FEE_ORDER.filter((k) => usedKeys.includes(k));
   const rawCents = (key: string): number | null => { const raw = flat[key]?.raw ?? ""; return /^-?[0-9]+(\.[0-9]+)?$/.test(raw) ? Math.round(Number(raw) * 100) : null; };
   const discountPct = Number(String(values?.courses?.[0]?.["fees.discount_percent"]?.raw ?? values?.values["fees.discount_percent"]?.raw ?? "0").replace("%", "")) || 0;
-  // The initial deposit the student pays through Stripe after signing: the course's stored deposit (the database sets the amount from it).
-  const depositCents = rawCents("fees.deposit");
+  // PAYMENT-CHARTS (client clarification 1, 2026-12-09): the initial fees paid through Stripe after signing = the Application / Enrolment fee
+  // plus the Material fee of each qualification (fees.deposit, computed by the database from Course setup › Fees; never typed). A packaged
+  // offer pays the sum over its courses; the database computes the same sum and refuses a different amount.
+  const feeCourses = useMemo(() => {
+    const list = values?.courses?.length ? values.courses : values ? [flat] : [];
+    return list.map((course, n) => ({
+      n, title: String(courseMeta(course)._title ?? course["course.name"]?.value ?? `Course ${n + 1}`),
+      enrolment: centsOf(course, "fees.enrolment") ?? centsOf(course, "fees.application"), material: centsOf(course, "fees.material"),
+      deposit: centsOf(course, "fees.deposit"), plan: course["fees.payment_plan"] && !course["fees.payment_plan"].missing ? course["fees.payment_plan"].value : "",
+    }));
+  }, [values, flat]);
+  const depositCents = feeCourses.some((c) => c.deposit != null) ? feeCourses.reduce((s, c) => s + (c.deposit ?? 0), 0) : rawCents("fees.deposit");
   const depositOk = depositCents != null && depositCents >= 50;
-  const depositInput = (): OfferDepositInput | null => (depositOk ? { amount: depositCents! / 100, currency: "AUD", description: "Initial deposit" } : null);
+  const depositInput = (): OfferDepositInput | null => (depositOk ? { amount: depositCents! / 100, currency: "AUD", description: "Initial fees (enrolment and material)" } : null);
 
   // Every value the letter prints, read-only (what the template uses, in its order).
   const filledRows = useMemo(() => usedKeys.filter((key) => !NOT_LISTED.has(key) && !isOrientationKey(key) && byKey.get(baseKey(key)) && byKey.get(baseKey(key))!.sourceKind !== "render")
@@ -442,12 +457,24 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
               ) : null}
 
               {template && values ? (
-                <section className="rounded-lg border border-background-200 bg-background-100/60 p-3" data-testid="offer-deposit" aria-label="Initial deposit">
-                  <p className="text-sm font-semibold text-foreground-950">Initial deposit via Stripe</p>
-                  {/* // rule-policy: technical offer-autofill 2026-12-07 owner (OFFER-AUTOFILL): values read-only from their sources, the Stripe amount is the stored deposit; fixed, no configurable value. */}
+                <section className="rounded-lg border border-background-200 bg-background-100/60 p-3" data-testid="offer-deposit" aria-label="Initial fees">
+                  <p className="text-sm font-semibold text-foreground-950">Initial fees via Stripe</p>
+                  {/* // rule-policy: technical payment-charts 2026-12-09 owner (PAYMENT-CHARTS): initial fees = Application / Enrolment fee + Material fee per qualification, computed by the database from the course fees; fixed, no configurable value. */}
+                  <p className="mt-0.5 text-xs text-foreground-600">Initial fees (enrolment and material): the Application / Enrolment fee and the Material fee from each course's fees. They are non-tuition fees, never taken off the tuition.</p>
+                  <dl className="mt-2 divide-y divide-background-200 rounded-md border border-background-200 bg-background-50 text-sm" data-testid="offer-initial-fees">
+                    {feeCourses.map((c) => (
+                      <div key={c.n} className="px-2.5 py-1.5">
+                        {feeCourses.length > 1 ? <p className="text-xs font-semibold text-foreground-800">{c.title}</p> : null}
+                        <div className="flex items-center justify-between gap-3"><dt className="text-foreground-700">Application / Enrolment fee</dt><dd className="font-medium">{c.enrolment != null ? formatMoney(c.enrolment, "AUD") : "not set"}</dd></div>
+                        <div className="flex items-center justify-between gap-3"><dt className="text-foreground-700">Material fee</dt><dd className="font-medium">{c.material != null ? formatMoney(c.material, "AUD") : "not set"}</dd></div>
+                        {c.plan ? <p className="mt-1 text-xs text-foreground-600" data-testid="offer-plan-summary">Payment plan: {c.plan}</p> : null}
+                      </div>
+                    ))}
+                    {depositOk ? <div className="flex items-center justify-between bg-background-100 px-2.5 py-1.5"><dt className="font-semibold text-foreground-950">Initial fees{feeCourses.length > 1 ? " (all courses)" : ""}</dt><dd className="font-semibold text-foreground-950">{formatMoney(depositCents!, "AUD")}</dd></div> : null}
+                  </dl>
                   {depositOk
-                    ? <p className="mt-0.5 text-xs text-foreground-800" data-testid="offer-deposit-line">Student pays exactly <strong>{formatMoney(depositCents!, "AUD")}</strong> (the course's initial deposit) by card on the signing page after signing; the offer is then marked accepted and paid.</p>
-                    : <p className="mt-0.5 text-xs text-amber-900" data-testid="offer-deposit-missing">The course has no initial deposit for this intake. Set it in the course's fees{inCms && values.context.courseId ? <> (<Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`}>Open course setup</Link>)</> : null}.</p>}
+                    ? <p className="mt-1 text-xs text-foreground-800" data-testid="offer-deposit-line">Student pays exactly <strong>{formatMoney(depositCents!, "AUD")}</strong> (initial fees{feeCourses.length > 1 ? " of every course on the offer" : ""}) by card on the signing page after signing; the offer is then marked accepted and paid, and a paid initial fees invoice is made for each qualification.</p>
+                    : <p className="mt-1 text-xs text-amber-900" data-testid="offer-deposit-missing">No initial fees for this intake. Set the Application / Enrolment fee and the Material fee in the course's fees{inCms && values.context.courseId ? <> (<Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`}>Open course setup</Link>)</> : null}.</p>}
                 </section>
               ) : null}
 

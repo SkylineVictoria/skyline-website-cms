@@ -9,6 +9,7 @@ import { Badge, Button, Card, ConfirmDialog, Field, Modal, PageHeader, Select, T
 import { useToast } from "@/pages/admin/components/toastContext";
 import type { AdminUser, Role } from "@/pages/admin/lib/types";
 import RtoManagerToggle from "@/pages/admin/components/rto/RtoManagerToggle";
+import FinanceRoleToggles from "@/components/finance/staff/FinanceRoleToggles";
 import DraftStatus from "@/pages/admin/components/DraftStatus";
 import DraftResume from "@/pages/admin/components/DraftResume";
 import { useSlotDraft } from "@/pages/admin/lib/useSlotDraft";
@@ -401,6 +402,8 @@ export default function UsersPage() {
               </Field>
             </div>
             {editing ? <RtoManagerToggle userId={editing.id} /> : null}
+            {/* PAYMENT-CHARTS (owner 2026-12-09): CEO / Accountant are permissions of an Admin login, next to the RTO Manager flag. */}
+            {editing ? <FinanceRoleToggles userId={editing.id} /> : null}
             {!editing ? (
               <p className="rounded-md border border-background-200 bg-background-100 px-3 py-2.5 text-xs leading-relaxed text-foreground-600">
                 <i className="ri-shield-keyhole-line mr-1 text-primary-600" aria-hidden="true" />

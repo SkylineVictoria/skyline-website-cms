@@ -15,7 +15,7 @@ import type { StaffDocument } from "@/lib/staffApi";
 import SignaturePad from "@/components/signing/SignaturePad";
 import EmailCodeGate from "./components/EmailCodeGate";
 import { FieldError as SaveError, LinkInvalidError, myOfferApi, onboarding, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
-import { STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
+import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
 import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
@@ -201,6 +201,9 @@ function SourceNote({ field, value, documents, onUse }: { field: PrefillField; v
   const note = prefillNote(field, value, documents);
   if (!note) return null;
   if (note.kind === "reading") return <p className="mt-1 flex items-center gap-1.5 text-xs text-foreground-500" data-source={note.kind}><i className="ri-loader-4-line animate-spin" aria-hidden="true" />{note.text}</p>;
+  // PASSPORT-FILL (owner 2026-12-09: "don't show these error messages"): blank fields are filled from the document; a value the
+  // person typed differently, or something not read, shows no warning (the admin checks the documents).
+  if (note.kind === "differs" || note.kind === "unread") return null;
   if (note.kind === "match") return <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-accent-800" data-source={note.kind} data-testid={`staff-source-${field}`}><i className="ri-file-shield-2-line" aria-hidden="true" />{note.text}</p>;
   return (
     <div className={`mt-1.5 rounded-md border px-2.5 py-1.5 text-xs ${note.kind === "expired" ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-900"}`} role="status" data-source={note.kind} data-testid={`staff-source-${field}`}>
@@ -399,6 +402,27 @@ function Wizard({ view, token, onChange, onError }: Props) {
     catch (e) { if (e instanceof LinkInvalidError) onError(e); else setSubmitError(e instanceof Error ? e.message : "Your details could not be sent."); }
     finally { setSubmitting(false); }
   };
+
+  // PASSPORT-FILL (owner 2026-12-09): every blank field a read document can give is filled with what it shows (names in normal case);
+  // document expiry dates too. Typed values are never replaced.
+  // rule-policy: technical passport-fill 2026-12-09 owner (PASSPORT-FILL): blank fields filled from the read documents; the checks are unchanged. No configurable value.
+  useEffect(() => {
+    const nameCase = (v: string) => v.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase());
+    for (const key of Object.keys(PREFILL_SOURCE) as PrefillField[]) {
+      if (key.startsWith("expiry:")) continue;
+      const field = key as StaffTextField;
+      if (String(latest.current[field] ?? "").trim()) continue;
+      const read = prefillValue(key, documents);
+      if (!read) continue;
+      edit(field, /_name$/.test(field) ? nameCase(read) : read);
+    }
+    for (const doc of documents) {
+      if (doc.expiryDate || isBeingRead(doc) || (doc.category !== "Passport" && doc.category !== "Visa")) continue;
+      const read = prefillValue(`expiry:${doc.category}` as PrefillField, documents);
+      if (read && read >= todayIso()) void setDocumentExpiry(doc, read);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documents]);
 
   const setDocumentExpiry = async (doc: StaffDocument, value: string) => {
     const key = doc.category;

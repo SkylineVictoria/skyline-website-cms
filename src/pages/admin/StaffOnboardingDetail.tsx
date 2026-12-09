@@ -288,7 +288,8 @@ function StaffOnboardingDetailScreen() {
   const stageHint = flow && !flow.closed ? ONBOARDING_STAGE_HINT[flow.stage] : null;
   const employment = detail.employment;
   const joining = employment?.joiningDate ?? null;
-  const canReview = profile.status === "documents_submitted";
+  // REVIEW-AFTER-OFFER (owner 2026-12-09): the offer now goes first, so documents are reviewed at any stage once submitted (the database checks the same).
+  const canReview = !["applied", "invited", "rejected", "inactive"].includes(profile.status);
   const address = [profile.address_street, profile.address_line2, profile.address_suburb, profile.address_state, profile.address_postcode, profile.address_country].filter(Boolean).join(", ");
   const checklist = staffChecklist(detail.documents, profile.is_australian_citizen);
   // A failure stops counting once an email of the same kind was sent later (same rule as hr.staff_email_failed and the list badge).
@@ -456,7 +457,7 @@ function StaffOnboardingDetailScreen() {
       {tab === "documents" ? (<>
         <Card className="p-5">
           <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Documents</h2>
-          {!canReview ? <p className="mb-3 text-xs text-foreground-600">{profile.status === "applied" || profile.status === "invited" ? "Documents can be reviewed once they are submitted." : "Reviews are made while the documents are submitted (before the offer)."}</p> : null}
+          {!canReview ? <p className="mb-3 text-xs text-foreground-600">{profile.status === "applied" || profile.status === "invited" ? "Documents can be reviewed once they are submitted." : "Documents are not reviewed at this stage."}</p> : null}
           <ul className="space-y-4" data-testid="staff-documents">
             {checklist.map((item) => (
               <li key={item.kind.category}>

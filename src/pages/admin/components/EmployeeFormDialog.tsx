@@ -30,6 +30,9 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
    *  the start (matched by key or label, case ignored), still changeable; and the optional offer mobile left out. */
   defaultRole?: string; noMobile?: boolean;
 }) {
+  // ADD-EMPLOYEE-LEAN (owner 2026-12-09: "no need for bank details", mobile crossed out): adding anyone asks neither; editing keeps the mobile.
+  // rule-policy: technical add-employee-lean 2026-12-09 owner (ADD-EMPLOYEE-LEAN): fewer fields when adding; the database accepts a blank mobile (20261209362000). No configurable value.
+  const lean = Boolean(noMobile) || !id;
   const [form, setForm] = useState<EmployeeForm>(initial ?? EMPTY_EMPLOYEE);
   const [mode, setMode] = useState<Mode>("onboard");
   const [bank, setBank] = useState<EmployeeBank>(EMPTY_BANK);
@@ -66,7 +69,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
   };
   const problemsFor = (value: EmployeeForm) => {
     const found = employeeProblems(value);
-    if (simple || noMobile) delete found.phone; // STAFF-MOBILE-OPTIONAL: a trainer from Resources › Trainers is added without one
+    if (simple || lean) delete found.phone; // STAFF-MOBILE-OPTIONAL: a trainer from Resources › Trainers is added without one
     return found;
   };
 
@@ -74,7 +77,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
     e.preventDefault();
     if (busy || emailBlocking) return;
     const found = problemsFor(form);
-    const foundBank = id || simple || noMobile ? {} : bankProblems(bank);
+    const foundBank = id || simple || lean ? {} : bankProblems(bank);
     const missingRole = simple && !role ? "Choose a role." : "";
     setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setError(""); setEmailError(null);
     if (Object.keys(found).length || Object.keys(foundBank).length || missingRole) return;
@@ -101,7 +104,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
         if (!id) message = "Employee added as Active. Upload their documents below.";
       }
       setSavedId(personId);
-      if (!id && !simple && !noMobile && !bankIsEmpty(bank)) {
+      if (!id && !simple && !lean && !bankIsEmpty(bank)) {
         try { await saveEmployeeBank(personId, bank); }
         catch (err) { setError(`${id ? "Details" : "The employee"} saved, but the bank details were not: ${err instanceof Error ? err.message : "please try again"}.`); return; }
       }
@@ -178,7 +181,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
             adds their mobile through the link. */}
         {simple ? null : <>
         {/* The same phone field as the student and agent forms: country code + number, formatted and checked as you type. */}
-        {noMobile ? null : <div data-testid="employee-phone" onInput={(e) => { const t = e.target as HTMLInputElement; if (t.name === "employee_phone") patch({ phone: t.value }); }}>
+        {lean ? null : <div data-testid="employee-phone" onInput={(e) => { const t = e.target as HTMLInputElement; if (t.name === "employee_phone") patch({ phone: t.value }); }}>
           <p className="mb-1.5 text-label font-medium text-foreground-800">Mobile <span className="text-primary-600">*</span></p>
           {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
           <PhoneInput kind="mobile" id="employee-phone-input" name="employee_phone" value={initial?.phone ?? ""} required locked={busy} placeholder="0412 345 678" />
@@ -186,7 +189,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
           {problems.phone === "Enter the mobile number." ? <p role="alert" className="mt-1 text-xs text-primary-700">{problems.phone}</p> : null}
         </div>}
         {/* ADD-TRAINER (owner 2026-12-09: "no need for the trainer"): no bank details when a trainer is added from Resources › Trainers. */}
-        {noMobile ? null :         <fieldset className="rounded-md border border-background-200 p-3" data-testid="employee-bank">
+        {lean ? null :         <fieldset className="rounded-md border border-background-200 p-3" data-testid="employee-bank">
           <legend className="px-1 text-label font-semibold text-foreground-900">Bank details (for pay) <span className="font-normal text-foreground-500">optional</span></legend>
           {id ? <p className="text-sm text-foreground-700" data-testid="employee-bank-elsewhere">Saved bank details are shown masked on the employee's page. Change them there with “Edit” on the Bank details card.</p> : (
             <BankDetailsFields value={bank} problems={bankIssues} disabled={busy}

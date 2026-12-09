@@ -16,9 +16,6 @@ import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
 import UnitSchedulePanel from "@/pages/admin/lms/UnitSchedulePanel";
 import BreaksStep from "@/pages/admin/lms/HolidaysStep";
-import CourseRoomTrainer, { type RoomTrainerPick } from "@/pages/admin/lms/CourseRoomTrainer";
-import { courseTrainersSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
-import { courseLocationsSet, forgetCourseLocations } from "@/pages/admin/lib/courseLocations";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
 type Break = { label: string; startDate: string; endDate: string };
@@ -178,6 +175,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     return () => { live = false; };
   }, [course.id]);
   const [error, setError] = useState("");
+  const [cyclesFitNote, setCyclesNote] = useState("");
   const [result, setResult] = useState<{ coeEnd: string; voeEnd: string } | null>(null);
   // KEEP-START-EDITABLE (owner 2026-12-09: "the edit window came and was lost; it has to stay, we want the user to edit"): the start date
   // and cycles the calendars were made with; changing either shows Update the calendars.
@@ -289,35 +287,12 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     setError("");
     try { await saveWeeks(); go(); } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
   };
-  // COURSE-ROOM-TRAINER (owner 2026-12-09): Finish needs one trainer and one room for every weekly class; they go into every session and are
-  // linked to the course (trainer confirmed; the room's location confirmed for theory) before the batches are made.
-  const [rt, setRt] = useState<RoomTrainerPick>({ roomId: "", trainerId: "" });
-  const allSessions = useMemo(() => WEEK_CALS.filter((c) => !c.pre || !!prereq?.length).flatMap((c) => (weeks[c.cal] ?? []).filter((w) => w.start && w.end && w.end > w.start)), [prereq, weeks]);
-  const overlap = sessionsOverlap(allSessions);
-  const everyAssigned = allSessions.length > 0 && allSessions.every((w) => w.roomId && w.trainerId);
-  const rtMissing = !allSessions.length ? "Set the weekly timetables first."
-    : overlap ? (everyAssigned ? "" : "Give every class a trainer and a room.")
-    : !rt.trainerId || !rt.roomId ? "Pick the trainer and the room." : "";
+  // DEFAULT-TRAINER-ROOM (owner 2026-12-09: "we don't check whether the trainer or room is free here, just create the batches; the next
+  // page asks this"): Finish saves the weekly timetables and creates the batches; the course's default trainer and room are asked after.
+  // rule-policy: technical course-room-trainer 2026-12-09 owner (DEFAULT-TRAINER-ROOM): Finish creates the batches without a trainer or room; no configurable value.
   const finish = async () => {
     setError("");
-    try {
-      let use = weeks;
-      if (!overlap && rt.roomId && rt.trainerId) {
-        use = Object.fromEntries(Object.entries(weeks).map(([k, w]) => [k, (w ?? []).map((x) => ({ ...x, roomId: rt.roomId, trainerId: rt.trainerId }))]));
-        const changedRt = shownCals.some((c) => (weeks[c.cal] ?? []).some((x) => x.roomId !== rt.roomId || x.trainerId !== rt.trainerId));
-        if (changedRt) { setWeeks(use); }
-        if (changedRt || weeksDirty) await saveWeeksOf(use);
-      } else if (weeksDirty) await saveWeeks();
-      setBusy("Linking the trainer and room to the course…");
-      const sess = shownCals.flatMap((c) => use[c.cal] ?? []);
-      const trainers = [...new Set(sess.map((x) => x.trainerId).filter(Boolean))];
-      const roomIds = new Set(sess.map((x) => x.roomId).filter(Boolean));
-      const places = (await rtoFlow<LocationRooms[]>("locations_rooms")).filter((l) => !!l.id && l.rooms.some((r) => roomIds.has(r.id)));
-      for (const t of trainers) await courseTrainersSet(course.id, t, "confirmed");
-      for (const l of places) await courseLocationsSet(course.id, l.id as string, l.kind === "practical" ? "practical" : "theory", "confirmed");
-      forgetCourseTrainers(course.id); forgetCourseLocations(course.id);
-      onDone();
-    } catch (e) { setError(e instanceof Error ? e.message : "The trainer and room were not saved."); } finally { setBusy(""); }
+    try { if (weeksDirty) await saveWeeks(); onDone(); } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
   };
 
   const create = async (n: number = cycles, orderIds?: string[]) => {
@@ -333,7 +308,17 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       const saved = await supabase.rpc("rto_master_timetable", { p_action: "save", p_data: { courseId: course.id, startDate: start, rows: order } });
       if (saved.error) throw new Error(saved.error.message);
       const master = saved.data as { rows: MasterRow[]; endDate: string | null };
-      try { await cyclesCall("set", { courseId: course.id, cycles: n }); } catch (e) { if (!(e instanceof CyclesUnavailable)) throw e; }
+      // CYCLES-THAT-FIT (owner 2026-12-09: "only allow the most cycles you can handle"): holidays push the plan later; when the cycles asked
+      // for no longer fit in the plan years, one fewer is tried until they fit (each refused try is undone by the database), and shown.
+      // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): the most cycles that fit in lms.master_plan_max_years; no configurable value.
+      for (;;) {
+        try { await cyclesCall("set", { courseId: course.id, cycles: n }); break; } catch (e) {
+          if (e instanceof CyclesUnavailable) break;
+          if (n > 1 && e instanceof Error && /too many cycles/i.test(e.message)) { n -= 1; setBusy(`Fitting the plan: trying ${n} cycles…`); continue; }
+          throw e;
+        }
+      }
+      if (n !== cycles) { setCycles(n); setCyclesNote(`With these holidays ${n} cycles fit in ${MAX_YEARS} years, so the plan has ${n}.`); }
 
       setBusy("Creating the Master VoE calendar…");
       const isBreak = (d: string) => breaks.some((b) => d >= b.startDate && d <= b.endDate);
@@ -386,8 +371,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {/* CHECK-AFTER-HOLIDAYS (owner, 2026-12-09: "remove this and move it after Holidays"): once the calendars exist, the master-calendar link shows on the holidays screen only. */}
       {!result ? <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button> : null}
       {weekNotes.length && !result ? <span className="text-xs text-amber-800">{weekNotes.join(" · ")}</span> : null}
-      {result && pane === "schedule" && rtMissing ? <span className="text-xs text-amber-800">{rtMissing}</span> : null}
-      {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || weekBlock || !!rtMissing} onClick={() => void finish()}>{finishLabel}</Button>
+      {/* // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): wording only, no configurable value. */}
+      {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || weekBlock} onClick={() => void finish()}>{finishLabel}</Button>
         : result && pane === OFF_PANE ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => void finishAfterBreaks(() => setPane("schedule"))}>Next: unit schedule</Button>
         : result ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock || (stale && (!start || !showFit || notMonday || badCycles))} onClick={() => void (async () => { if (stale && !(await create(cycles))) return; setPane(OFF_PANE); })()}>{OFF_LABELS.next}</Button>
         : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles || weekBlock} onClick={() => void create()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
@@ -401,15 +386,18 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
         <p>Master CoE calendar until {result.coeEnd ? shortDate(result.coeEnd) : "—"} · Master VoE calendar until {result.voeEnd ? shortDate(result.voeEnd) : "—"}{prereq?.length ? " · the PreReq calendars follow them" : ""}.</p>
         <p className="mt-1 text-xs">Check every unit&rsquo;s dates and change them here if you need to, then press Finish: the batches take the weekly timetables.</p>
       </div> : null}
+      {/* // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): wording only, no configurable value. */}
+      {cyclesFitNote ? <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{cyclesFitNote}</p> : null}
       {busy ? <p role="status" className="text-sm text-foreground-600">{busy}</p> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-      {result ? <CourseRoomTrainer courseId={course.id} sessions={allSessions} from={start} value={rt} onChange={setRt} disabled={!!busy} /> : null}
       {result ? <UnitSchedulePanel courseId={course.id} reloadKey={listKey} disabled={!!busy}
         onReorder={async (ids) => { let n = cycles; try { n = (await cyclesCall("get", { courseId: course.id })).cyclesPlanned || cycles; } catch { /* the cycles on screen */ } return create(n, ids); }}
         onChange={(cal) => { if (onChangeCalendar) onChangeCalendar(cal); else if (cal === "coe" || !onOpenCalendar) onDetailed(start, cycles); else onOpenCalendar(cal); }} /> : null}
     </div> : pane === OFF_PANE ? <div className="space-y-3">
-      <BreaksStep courseId={course.id} courseCode={course.code} from={start} onChanged={(rows) => { setBreaks(rows.map((r) => ({ label: r.label, startDate: r.startDate, endDate: r.endDate }))); setOffChanged(true); }} />
+      <BreaksStep courseId={course.id} courseCode={course.code} from={start} to={[result?.coeEnd ?? "", result?.voeEnd ?? ""].sort().pop() || undefined} onChanged={(rows) => { setBreaks(rows.map((r) => ({ label: r.label, startDate: r.startDate, endDate: r.endDate }))); setOffChanged(true); }} />
       {offChanged ? <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{OFF_LABELS.rebuilt}</p> : null}
+      {/* // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): wording only, no configurable value. */}
+      {cyclesFitNote ? <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{cyclesFitNote}</p> : null}
       {busy ? <p aria-live="polite" className="text-sm text-foreground-600">{busy}</p> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     </div> : <div className="space-y-4">

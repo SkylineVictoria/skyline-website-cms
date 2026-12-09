@@ -17,8 +17,10 @@ const inputCls = "w-full rounded-lg border border-background-300 bg-white px-3 p
 const days = (a: string, b: string) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000) + 1;
 const later = (iso: string, years: number) => `${Number(iso.slice(0, 4)) + years}${iso.slice(4)}`;
 
-export default function HolidaysStep({ courseId, courseCode, from, onChanged }: {
-  courseId: string; courseCode: string; from: string; onChanged: (rows: HolidayRow[]) => void;
+export default function HolidaysStep({ courseId, courseCode, from, to: planEnd, onChanged }: {
+  courseId: string; courseCode: string; from: string;
+  /** HOLIDAYS-WHOLE-PLAN: the last day of the course's calendars (every cycle); the Victorian school holidays are filled up to it. */ to?: string;
+  onChanged: (rows: HolidayRow[]) => void;
 }) {
   const [rows, setRows] = useState<HolidayRow[] | null>(null);
   const [publicDays, setPublicDays] = useState<{ id: string; date: string; name: string }[]>([]);
@@ -53,11 +55,15 @@ export default function HolidaysStep({ courseId, courseCode, from, onChanged }: 
   const [vicBusy, setVicBusy] = useState(false);
   const [vicNote, setVicNote] = useState("");
   const autoTried = useRef("");
+  // HOLIDAYS-WHOLE-PLAN (owner 2026-12-09: "it can't stop at 28, it needs to fill the whole cycles"): up to a year past the calendars' end
+  // (the breaks push the units later), else ten years; years Victoria has not published yet are predicted from the latest full year.
+  // rule-policy: technical holidays-from-victoria 2026-12-09 owner (HOLIDAYS-WHOLE-PLAN): the school holidays cover every cycle of the plan; no configurable value.
+  const fillTo = planEnd && planEnd > from ? later(planEnd, 1) : later(from || new Date().toISOString().slice(0, 10), 10);
   const fetchVic = async (current: HolidayRow[]) => {
     if (!from || vicBusy) return;
     setVicBusy(true); setError(""); setVicNote("");
     try {
-      const wanted = schoolBreaks(await fetchVicTerms(vicFetch), from, later(from, 2));
+      const wanted = schoolBreaks(await fetchVicTerms(vicFetch), from, fillTo);
       const adding = newBreaks(wanted, current.filter((r) => !r.courseId || r.courseId === courseId));
       if (!adding.length) { setVicNote(wanted.length ? "The Victorian school holidays are already in the list." : "The Victorian school calendar has no holidays for these dates."); return; }
       const values = adding.map((b) => ({ label: b.label.slice(0, 80), start_date: b.startDate, end_date: b.endDate, course_id: courseId, source: b.predicted ? "predicted" : "vic_school" }));
@@ -72,11 +78,15 @@ export default function HolidaysStep({ courseId, courseCode, from, onChanged }: 
     finally { setVicBusy(false); }
   };
   useEffect(() => {
-    if (rows === null || !from || autoTried.current === `${courseId}:${from}`) return;
-    autoTried.current = `${courseId}:${from}`;
-    if (!rows.some((r) => r.courseId === courseId)) void fetchVic(rows);
+    if (rows === null || !from || autoTried.current === `${courseId}:${from}:${fillTo}`) return;
+    autoTried.current = `${courseId}:${from}:${fillTo}`;
+    // None of its own yet, or its own stop more than six months before the plan does: fill the rest (a break already there is kept).
+    const own = rows.filter((r) => r.courseId === courseId).map((r) => r.endDate).sort();
+    const lastOwn = own[own.length - 1] ?? "";
+    const sixMonthsBefore = new Date(Date.parse(fillTo + "T00:00:00Z") - 548 * 86400000).toISOString().slice(0, 10);
+    if (!lastOwn || lastOwn < sixMonthsBefore) void fetchVic(rows);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, from, courseId]);
+  }, [rows, from, courseId, fillTo]);
 
   // Only the breaks that still matter (ending on or after the calendars' start).
   const shown = useMemo(() => (rows ?? []).filter((r) => !from || r.endDate >= from), [rows, from]);

@@ -26,6 +26,7 @@ import CourseFromDocuments from "@/pages/admin/components/rto/CourseFromDocument
 import LmsUnitsPage from "./LmsUnitsPage";
 import CourseExtrasStep from "./CourseExtrasStep";
 import CourseEnrolmentControl from "./CourseEnrolmentControl";
+import CourseDefaultStaffDialog from "./CourseDefaultStaffDialog";
 import { enrolmentTag, pauseEnrolments } from "@/pages/admin/lib/enrolmentPause";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import UnitHoursEditor from "./UnitHoursEditor";
@@ -214,6 +215,8 @@ export default function LmsCoursesPage() {
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "the wizard got finished without the course becoming active"): what the course still needs.
   const [pausing, setPausing] = useState(false);
   const [liveReport, setLiveReport] = useState<{ courseId: string; active: boolean; missing: string[]; failed: string[] } | null>(null);
+  // DEFAULT-TRAINER-ROOM (owner 2026-12-09): after Finish has created the batches, the course's default trainer and room are asked first.
+  const [defaultsFor, setDefaultsFor] = useState("");
   // FIX-CLASHES (owner 2026-12-08: "No buttons are doing anything here"): a refused Finish opens the weekly timetables with the clashes listed,
   // instead of trying again and failing silently.
   const [clashNote, setClashNote] = useState<{ courseId: string; lines: string[] } | null>(null);
@@ -274,6 +277,7 @@ export default function LmsCoursesPage() {
     // rule-policy: technical stay-on-course 2026-12-08 owner (STAY-ON-COURSE): where the wizard ends; no configurable value.
     setTab("overview"); void load(courseId);
     setLiveReport({ courseId, active: !!report?.active, failed, missing: live.error ? [live.error.message] : report?.missing ?? [] });
+    if (!failed.length) setDefaultsFor(courseId);
   };
   /** WEEKLY-IS-BATCH-WEEK (owner 2026-12-08: "it's already there so no need to ask the admin to enter it one more time; we have the weekly
    *  calendar, that's the same"): after the calendars step the Regular and PreReq batches take the course's weekly timetables as they are,
@@ -660,7 +664,10 @@ export default function LmsCoursesPage() {
       <p className="mt-2 text-sm text-foreground-600">Continue now, or save and finish later with Continue setup on the course.</p>
     </Modal>
     {/* // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box shows the public course page, a link and Pause enrolments; no configurable value. */}
-    <Modal open={!!liveReport} title={liveReport?.active ? "Your course is live on the website" : "The course is not live yet"} width={liveReport?.active ? "max-w-2xl" : "max-w-lg"} onClose={() => setLiveReport(null)}
+    {/* // rule-policy: technical course-room-trainer 2026-12-09 owner (DEFAULT-TRAINER-ROOM): the default trainer and room are asked before the go-live box; no configurable value. */}
+    {defaultsFor ? <CourseDefaultStaffDialog courseId={defaultsFor} courseCode={courses.find(c => c.id === defaultsFor)?.code ?? ""}
+      onClose={() => { const id = defaultsFor; setDefaultsFor(""); setReloadKey(k => k + 1); if (selected?.id === id) void load(id); }} /> : null}
+    <Modal open={!!liveReport && !defaultsFor} title={liveReport?.active ? "Your course is live on the website" : "The course is not live yet"} width={liveReport?.active ? "max-w-2xl" : "max-w-lg"} onClose={() => setLiveReport(null)}
       footer={<div className="flex flex-wrap justify-end gap-2">
         {liveReport && !liveReport.active ? <Button variant="outline" onClick={() => { const r = liveReport; setLiveReport(null); setReloadKey(k => k + 1); if (r.failed.length) fixClashes(r.courseId, r.failed); else setAutoSetup(true); }}>Continue setup</Button> : null}
         {/* PAUSE-AFTER-WIZARD (owner 2026-12-09: "after wizard if I say don't make live still it's not pausing"): the button pauses new
@@ -935,7 +942,8 @@ export default function LmsCoursesPage() {
               <CourseEnrolmentControl courseId={selected.id} status={selected.status} state={selected.enrolment} isAdmin={isAdmin} setupDone={setupStep === null ? null : setupStep === "done"}
                 onChanged={enrolment => setCourses(list => list.map(c => c.id === selected.id ? { ...c, enrolment } : c))}
                 // rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-STAFF-LINK): the link opens the setup on its last screen (trainer and room); no configurable value.
-                onOpenSetup={canEdit ? () => { const id = selected.id; void acquireLock(id).then(ok => { if (ok) { setTab("overview"); setWizard({ courseId: id, step: "quick", review: true }); } }).catch(() => undefined); } : undefined} />
+                onOpenSetup={canEdit ? () => { const id = selected.id; void acquireLock(id).then(ok => { if (ok) { setTab("overview"); setWizard({ courseId: id, step: "quick", review: true }); } }).catch(() => undefined); } : undefined}
+                onPickStaff={canEdit ? () => setDefaultsFor(selected.id) : undefined} />
             </div>
             {canEdit ? <div className="relative flex shrink-0 items-center gap-2">
               {editing ? <span className="text-xs text-foreground-500" role="status">{saving ? "Saving…" : savedAt ? "Saved " + savedAt : "Changes save automatically"}</span> : null}

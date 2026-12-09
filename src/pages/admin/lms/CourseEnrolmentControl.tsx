@@ -49,10 +49,11 @@ import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { courseLocationsList } from "@/pages/admin/lib/courseLocations";
 import { OPEN_STATE, SIDE_LABEL, enrolmentLabel, pauseBanner, pauseEnrolments, pausedSides, reopenEnrolments, type EnrolmentState, type Side } from "@/pages/admin/lib/enrolmentPause";
 
-export default function CourseEnrolmentControl({ courseId, status, state, isAdmin, onChanged, setupDone, onOpenSetup }: { courseId: string; status: string;
+export default function CourseEnrolmentControl({ courseId, status, state, isAdmin, onChanged, setupDone, onOpenSetup, onPickStaff }: { courseId: string; status: string;
   state: EnrolmentState | null | undefined; isAdmin: boolean; onChanged: (s: EnrolmentState) => void;
   /** ENROLMENT-NEEDS-SETUP: the course setup is finished (null while it is being worked out). */ setupDone?: boolean | null;
-  /** COURSE-STAFF-LINK: opens the course setup on its last screen (trainer and room). */ onOpenSetup?: () => void }) {
+  /** COURSE-STAFF-LINK: opens the course setup on its last screen (trainer and room). */ onOpenSetup?: () => void;
+  /** DEFAULT-TRAINER-ROOM: opens the default trainer and room dialog. */ onPickStaff?: () => void }) {
   const s = state ?? OPEN_STATE;
   const [kinds, setKinds] = useState<Kinds | null>(null);
   useEffect(() => {
@@ -66,14 +67,13 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
     if (setupDone === false) return "the course setup is not finished";
     const missing = kinds ? NEEDED.filter((n) => !(n.kind === "prerequisite" && kinds.noPrereq) && !kinds[k].has(n.kind)).map((n) => n.label) : [];
     if (missing.length) return `it has no ${missing.join(", ")} batch`;
-    if (kinds?.staffed && !kinds.staffed[k]) return "its weekly classes need a trainer and a room (course setup, last screen)";
-    if (kinds?.linked && (!kinds.linked.trainer || !kinds.linked.room)) return `the course has no ${!kinds.linked.trainer ? "trainer" : "room"} linked (course setup, last screen)`;
+    if (kinds?.linked && (!kinds.linked.trainer || !kinds.linked.room)) return `the course has no ${!kinds.linked.trainer ? "trainer" : "room"} linked (Choose the default trainer and room)`;
     return "";
   };
   const blocked = { coe: notReady("coe"), voe: notReady("voe") };
   // COURSE-STAFF-PANEL (owner 2026-12-09): a side held back only by its trainer / room gets a link to the course setup's last screen.
   // rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-ROOM-TRAINER): a link to the trainer and room on the setup's last screen; no configurable value.
-  const needsStaff = setupDone !== false && !!kinds && ((kinds.staffed && (!kinds.staffed.coe || !kinds.staffed.voe)) || (kinds.linked && (!kinds.linked.trainer || !kinds.linked.room)));
+  const needsStaff = setupDone !== false && !!kinds && !!kinds.linked && (!kinds.linked.trainer || !kinds.linked.room);
   // PAUSED-MEANS-PAUSED (owner 2026-12-09: "if it is paused then move it to paused, don't confuse the user"): a side that is not ready
   // (setup unfinished, a batch missing, no trainer / room) shows Paused, the same as the header says.
   // rule-policy: technical paused-means-paused 2026-12-09 owner (PAUSED-MEANS-PAUSED): a side not ready shows Paused; no configurable value.
@@ -125,7 +125,7 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
       <b>{SIDE_LABEL[k]}</b>{shownOpen(k) ? ` is open, but ${blocked[k]}: create it so every student has a place.` : ` stays paused: ${blocked[k]}. It can be opened once the setup is finished and it has ${kinds?.noPrereq ? "a Regular and a Catch-up" : "a PreReq, Regular and Catch-up"} batch.`}</p>)}
     {/* // rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-ROOM-TRAINER): a link to the trainer and room on the setup's last screen; no configurable value. */}
     {(needsStaff || blocked.coe || blocked.voe) && setupDone !== false && isAdmin && onOpenSetup ? <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700 hover:underline" data-testid="course-staff-open"
-      onClick={onOpenSetup}>{needsStaff ? "Choose the trainer and room" : "Create the missing batches"} (course setup, last screen)<i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
+      onClick={needsStaff && onPickStaff ? onPickStaff : onOpenSetup}>{needsStaff ? "Choose the default trainer and room" : "Create the missing batches (course setup, last screen)"}<i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
     {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): the pause banners of the sides that may open; no configurable value. */}
     {pausedSides(s).filter((k) => !openRefused(k)).map((k) => <div key={k} role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid={`pause-banner-${k}`}>
       <span><b>{SIDE_LABEL[k]}:</b> {pauseBanner(s[k])}</span>

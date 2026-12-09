@@ -43,7 +43,7 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged }: {
   }, [batchId, canManage]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${x.name}` }))))).catch(() => undefined);
+    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRooms(l.flatMap((x) => x.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name === x.name ? r.name : `${r.name} · ${x.name}` }))))).catch(() => undefined);
     rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined);
   }, []);
 
@@ -51,18 +51,17 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged }: {
   const trainerName = (id: string | null) => (id ? staff.find((t) => t.id === id)?.name ?? "A trainer" : null);
   const booked = useMemo(() => (classes ?? []).filter((c) => !c.soft), [classes]);
   const attention = booked.filter((c) => !c.room_id || !c.trainer_id);
-  const empty = (classes ?? []).length - booked.length;
   if (!classes || !batch) return null;
   const nowRoom = roomName(batch.room_id), nowTrainer = trainerName(batch.default_trainer_id);
   return <section className="space-y-2 rounded-lg border border-background-200 bg-white p-3" data-testid="batch-resources-panel">
-    <div className="flex flex-wrap items-center gap-2">
-      <p className="text-sm font-semibold text-foreground-900"><i className="ri-door-open-line mr-1 text-primary-600" aria-hidden="true" />Room and trainer</p>
-      {!booked.length ? <span className="rounded-full bg-background-100 px-2.5 py-0.5 text-xs font-semibold text-foreground-600" data-testid="batch-no-students">No students yet</span>
-        : <span className="text-sm text-foreground-700">{nowRoom ?? "No room"} · {nowTrainer ?? "No trainer"}</span>}
-      {canManage && booked.length ? <button type="button" onClick={() => { setOpen(true); setNotice(""); }} className="ml-auto rounded-md border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100" data-testid="batch-resources-change">
-        Change room / trainer</button> : null}
+    {/* BATCH-STAFF-SIMPLE (owner 2026-12-09: "make it simple to be changed easily"): trainer and room on one line, one Change button. */}
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
+      {!booked.length ? <span className="rounded-full bg-background-100 px-2.5 py-0.5 text-xs font-semibold text-foreground-600" data-testid="batch-no-students">No students yet: trainer and room are given when the first student joins</span> : <>
+        <span className="min-w-0"><i className="ri-user-star-line mr-1 text-primary-600" aria-hidden="true" /><span className="text-foreground-500">Trainer </span>{nowTrainer ? <b className="text-foreground-900">{nowTrainer}</b> : <b className="text-amber-800">not set</b>}</span>
+        <span className="min-w-0"><i className="ri-door-open-line mr-1 text-primary-600" aria-hidden="true" /><span className="text-foreground-500">Room </span>{nowRoom ? <b className="text-foreground-900">{nowRoom}</b> : <b className="text-amber-800">not set</b>}</span></>}
+      {canManage && booked.length ? <button type="button" onClick={() => { setOpen(true); setNotice(""); }} className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700" data-testid="batch-resources-change">
+        <i className="ri-edit-line" aria-hidden="true" />Change</button> : null}
     </div>
-    <p className="text-xs text-foreground-500">{booked.length ? `${booked.length} upcoming class${booked.length === 1 ? "" : "es"} with students` : "The room and trainer are given when students join the batch."}{empty ? ` · ${empty} empty class${empty === 1 ? "" : "es"} (no students, nothing booked)` : ""}</p>
     {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the result of batch_resources_set shown as a notice. */}
     {notice ? <p role="status" className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900">{notice}</p> : null}
     {attention.length ? <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950" data-testid="batch-needs-attention">

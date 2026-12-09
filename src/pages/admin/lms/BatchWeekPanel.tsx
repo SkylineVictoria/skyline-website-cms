@@ -22,7 +22,8 @@ const hoursOf = (s: { startTime: string; endTime: string }) => (toMin(s.endTime)
 const fmtD = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 const tomorrow = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
 
-export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { batchId: string; canManage: boolean; end: string | null; onSaved?: () => void | Promise<void> }) {
+// BATCH-STAFF-ONCE (owner 2026-12-09: "don't display room and trainer at 2 places in batch"): hideResources when the screen shows the panel itself.
+export default function BatchWeekPanel({ batchId, canManage, end, onSaved, hideResources = false }: { batchId: string; canManage: boolean; end: string | null; onSaved?: () => void | Promise<void>; hideResources?: boolean }) {
   const [data, setData] = useState<BatchWeek | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -91,7 +92,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
   // rule-policy: technical coe-week-cap 2026-12-04 owner (COE-WEEK-CAP): a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database.
   const over = data.calendar === "coe" && target != null && total > target + 0.001;
   return <div className="space-y-3">
-    {data.calendar === "coe" || data.calendar === "voe" ? <BatchResourcesPanel batchId={batchId} canManage={canManage} onChanged={() => { void load(); void onSaved?.(); }} /> : null}
+    {!hideResources && (data.calendar === "coe" || data.calendar === "voe") ? <BatchResourcesPanel batchId={batchId} canManage={canManage} onChanged={() => { void load(); void onSaved?.(); }} /> : null}
     <BatchResourcesNote batchId={batchId} onFixed={() => { void load(); void onSaved?.(); }} />
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2 text-sm">
       {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the week's hours, shown only; the server checks what the master needs. */}

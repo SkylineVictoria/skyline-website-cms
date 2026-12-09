@@ -731,7 +731,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
               </div>
               <BatchCalendarEditor key={`${c.id}:${ownCal[c.id] ? "own" : "master"}`} batchId={c.id} canEdit={canManage && !!ownCal[c.id]} onSaved={() => void load()} />
             </section>
-            : detailView === "week" || (detailView === "calendar" && c.type !== "regular") ? <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} />
+            : detailView === "week" || (detailView === "calendar" && c.type !== "regular") ? <BatchWeekPanel key={c.id} batchId={c.id} canManage={canManage} end={c.end} onSaved={load} hideResources />
             /* CLASS-DELIVERY (owner, 2026-12-02): the batch's classes delivered, day by day, with Punch in. */
             : <section className="rounded-lg border border-background-200 p-3" aria-label="Sessions delivered">
               <BatchDelivery key={`d-${c.id}`} batchId={c.id} /></section>}

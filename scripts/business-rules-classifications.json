@@ -4974,5 +4974,16 @@
       "dc0e8250c0a2ba92162080a7ce4025f6c777482fff20f3a193e17fab271b3b7c",
       "e8bedf165cb278cb0c3aae76019e0e15c0140a555bf571b189134e94ac3a6216"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-staff-simple",
+    "reason": "BATCH-STAFF-SIMPLE (owner 2026-12-09): the batch room and trainer shown once, on one line; the change dialog is two drop-downs with More options; batch_resources_options / batch_resources_set hold the rules; layout only, no configurable value.",
+    "fingerprints": [
+      "3ac6dd55ec9e9e2df02c8ce336c8e18848ea5d3eb816c55c1fc9f9be911a8ebd",
+      "3ea532f6a2d826ea257ba1bfd3a8f58394e14027d7ac30db4be8071d21d01b74",
+      "d1f9425c5a267fab928f45b23158c812055363e0bbee79f497958924e5cc3b1a",
+      "db530fdf0eb3e17da9a05d98de53bd4dabb81c34d6b195b04c5bf122d6596ee7"
+    ]
   }
 ]

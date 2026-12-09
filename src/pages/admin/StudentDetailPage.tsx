@@ -30,6 +30,7 @@ import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetm
 import { supabase } from "@/pages/admin/lib/supabase";
 import AxcelerateRefreshStudent from "@/components/axcelerate/AxcelerateRefreshStudent";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
+import StudentPaymentsTab from "@/components/finance/StudentPaymentsTab";
 import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDocuments";
 import PortalDocumentsPage from "@/pages/agency/documents/page";
 import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
@@ -42,7 +43,7 @@ import { formatPhone } from "../../../supabase/functions/_shared/validation/phon
 const STUDENT_TABS = [
   { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "profile", label: "Profile & applications", icon: "ri-user-line" },
   // rule-policy: technical profile-applications-one-tab 2026-12-03 owner (PROFILE-APPLICATIONS-ONE-TAB): Profile and Applications in one tab; fixed layout, no configurable value.
-  { id: "fees", label: "Fees", icon: "ri-bill-line" },
+  { id: "fees", label: "Payments", icon: "ri-bill-line" },
   // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
   { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "progress", label: "Progress & attendance", icon: "ri-line-chart-line" },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line" }, { id: "axcelerate", label: "aXcelerate", icon: "ri-database-2-line" },
@@ -193,7 +194,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         </Card>)
       : tab === "axcelerate" ? <StudentAxcelerateRecord key={reload} studentId={id} /> : tab === "documents" ? <div key={reload} className="space-y-6">
         {/* STUDENT-DOCUMENTS-TAB (owner, 2026-12-07): the documents the student submitted with their applications, then those from aXcelerate */}
-        <PortalDocumentsPage embedded studentId={id} /><StudentImportedDocuments studentId={id} /></div> : tab === "fees" ? <StudentFeesPanel key={reload} studentId={id} />
+        <PortalDocumentsPage embedded studentId={id} /><StudentImportedDocuments studentId={id} /></div> : tab === "fees" ? /* STUDENT-PAYMENTS (owner 2026-12-09): the plan, its invoices and payments; then every other invoice (aXcelerate, manual). */ <div className="space-y-6"><StudentPaymentsTab key={`p-${reload}`} studentId={id} /><StudentFeesPanel key={reload} studentId={id} /></div>
       : tab === "progress" ? <>
         <StudentProgressPanel studentId={id} />
         {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}

@@ -48,7 +48,7 @@ export default function PaymentPlansPage() {
   const tabs: [Tab, string][] = [["plans", "Student plans"], ["urgent", "Urgent review"], ["courses", "Course instalments"], ["library", "Plan library"], ["report", "Daily report"], ["wording", "Notice wording"]];
   return <div className="space-y-5" data-testid="payment-plans">
     <PageHeader title="Payment plans"
-      description="Plans assigned to students, each instalment's invoice, reminders and warnings (shown on the student's portal dashboard), holds, arrangements and waivers. Runs every morning; part payments are not accepted."
+      description="Plans assigned to students, each instalment's invoice, reminders and warnings (shown on the student's portal dashboard), holds, arrangements and waivers. Runs every morning; part payments are allocated to the oldest open invoice, an overpayment is credit for the next one."
       actions={<div className="flex flex-wrap gap-2">
         <Button variant="outline" icon="ri-refresh-line" onClick={() => void runNow()} data-testid="plans-run-now">Run today's check</Button>
         <Button icon="ri-add-line" onClick={() => setAssigning(true)} data-testid="plans-assign">Assign plan</Button>

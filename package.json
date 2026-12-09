@@ -24,7 +24,8 @@
     "test:document-extraction:integration": "node scripts/lab/hosted-guard.mjs -- npx supabase test db supabase/tests/document_extraction_integration.sql",
     "test:holiday-import": "jiti scripts/test-holiday-import.ts",
     "test:assessment-registry": "jiti scripts/test-assessment-registry.ts",
-    "test:induction-session": "jiti scripts/test-induction-session.ts"
+    "test:induction-session": "jiti scripts/test-induction-session.ts",
+    "test:student-payments": "jiti scripts/test-student-payments.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.57.4",

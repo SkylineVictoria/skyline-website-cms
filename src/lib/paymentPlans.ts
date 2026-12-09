@@ -7,9 +7,9 @@ import type { Invoice } from "@/pages/admin/lib/invoices";
 export type PlanSchedule = "upfront" | "weeks" | "months" | "custom";
 // COURSE-INSTALMENTS (owner, 2026-12-07): a custom plan's steps, due relative to the course start.
 export interface PlanStep { label: string; kind: "amount" | "percent" | "rest"; value?: string; offset: string; unit: "days" | "weeks" | "months" }
-export type PlanStatus = "awaiting_signature" | "active" | "completed" | "cancelled";
-export type InstalmentStage = "scheduled" | "issued" | "warning_1" | "warning_2" | "final" | "urgent_review" | "paid" | "closed";
-export type NoticeKind = "invoice" | "reminder_3d" | "reminder_1d" | "warning_1" | "warning_2" | "final" | "paid";
+export type PlanStatus = "awaiting_signature" | "active" | "on_hold" | "completed" | "cancelled";
+export type InstalmentStage = "scheduled" | "issued" | "warning_1" | "warning_2" | "final" | "urgent_review" | "paid" | "closed" | "waived" | "cancelled";
+export type NoticeKind = "invoice" | "reminder_3d" | "reminder_1d" | "due" | "reminder_manual" | "warning_1" | "warning_2" | "final" | "paid";
 
 export interface PlanTemplate { id: string; name: string; courseIds: string[]; instalments: number; schedule: PlanSchedule; intervalCount: number | null; steps?: PlanStep[] | null;
   agreementTemplateId: string | null; agreementTemplateName: string | null; notes: string | null; active: boolean; students: number }
@@ -38,9 +38,10 @@ export const STAGE: Record<InstalmentStage, { label: string; tone: "muted" | "pr
   warning_1: { label: "First warning", tone: "warn" }, warning_2: { label: "Second warning", tone: "warn" },
   final: { label: "Final warning · intention to cancel", tone: "danger" }, urgent_review: { label: "Urgent review · RTO Manager", tone: "danger" },
   paid: { label: "Paid", tone: "success" }, closed: { label: "Closed", tone: "muted" },
+  waived: { label: "Waived", tone: "muted" }, cancelled: { label: "Cancelled", tone: "muted" },
 };
-export const PLAN_STATUS: Record<PlanStatus, string> = { awaiting_signature: "Waiting for the signed agreement", active: "Active", completed: "Completed", cancelled: "Cancelled" };
-export const NOTICE_LABEL: Record<NoticeKind, string> = { invoice: "New invoice", reminder_3d: "Reminder before the due date", reminder_1d: "Reminder: due tomorrow",
+export const PLAN_STATUS: Record<PlanStatus, string> = { awaiting_signature: "Waiting for the signed agreement", active: "Active", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" };
+export const NOTICE_LABEL: Record<NoticeKind, string> = { invoice: "New invoice", reminder_3d: "Reminder before the due date", reminder_1d: "Reminder: due tomorrow", due: "Due today", reminder_manual: "Payment reminder",
   warning_1: "First warning", warning_2: "Second warning", final: "Notice of intention to cancel", paid: "Payment received" };
 export const SCHEDULE_LABEL: Record<PlanSchedule, string> = { upfront: "Upfront in full", weeks: "Every N weeks", months: "Every N months", custom: "Course instalments (custom steps)" };
 export const AUDIT_LABEL: Record<string, string> = { assigned: "Plan assigned", agreement_sent: "Agreement sent to sign", agreement_signed: "Agreement signed",

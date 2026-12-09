@@ -57,7 +57,7 @@ export function MyPaymentPlan() {
   };
   const read = async (id: string) => { try { await markNoticeRead(id); await load(); } catch { /* the notice stays unread */ } };
   if (!data && !error) return null;
-  if (data && !data.notices.length && !data.plans.length) return null;
+  if (data && !data.notices.length) return null;
   const n = data ? topNotice(data) : null;
   return <div className="space-y-4" data-testid="my-payment-plan">
     {info ? <p role="status" className="rounded-lg border border-primary-200 bg-primary-50 p-3 text-sm">{info}</p> : null}
@@ -71,17 +71,7 @@ export function MyPaymentPlan() {
           : <span className="self-center text-xs text-foreground-600">Read {when(n.readAt)}</span>}
       </div>
     </section> : null}
-    {data?.open.map((o) => <section key={o.invoiceId} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-background-200 bg-white p-4">
-      <div><div className="font-semibold">Invoice {o.number}</div><div className="text-sm text-foreground-600">{STAGE[o.stage]?.label} · pay by {day(o.dueDate)}. Part payments are not accepted.</div></div>
-      <div className="flex items-center gap-3"><span className="text-xl font-bold">{money(o.balanceCents)}</span>
-        <button type="button" disabled={busy === o.invoiceId} onClick={() => void pay(o.invoiceId)} data-testid="pay-invoice"
-          className="rounded-md bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-60">{busy === o.invoiceId ? "Opening…" : "Pay by card"}</button></div>
-    </section>)}
-    {data?.plans.map((p, k) => <section key={k} className="rounded-xl border border-background-200 bg-white p-4 text-sm">
-      <h2 className="font-semibold">My payment plan · {p.planName}{p.courseCode ? ` · ${p.courseCode}` : ""}</h2>
-      <p className="text-foreground-600">{p.status === "awaiting_signature" ? "Please sign your payment plan agreement (My documents). Invoices start once it is signed." : p.signedAt ? `Agreement signed ${when(p.signedAt)}.` : ""}</p>
-      <ul className="mt-2 space-y-0.5">{(p.instalments ?? []).map((i) => <li key={i.seq}>Instalment {i.seq}: {money(i.amountCents)} · due {day(i.dueDate)} · {STAGE[i.stage]?.label}</li>)}</ul>
-    </section>)}
+    {/* STUDENT-PAYMENTS (owner 2026-12-09): the schedule, Pay now and receipts are in MyPayments below. */}
     {data && data.notices.length > 1 ? <section className="rounded-xl border border-background-200 bg-white p-4 text-sm">
       <h2 className="mb-2 font-semibold">Payment notices</h2>
       <ul className="space-y-2">{data.notices.map((x) => <li key={x.id}>

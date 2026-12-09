@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
-import { Link } from "react-router-dom";
-import { Badge, Button, Field, PageHeader, Select, TextInput } from "@/pages/admin/components/ui";
+import { Link, useSearchParams } from "react-router-dom";
+import { Badge, Button, Field, PageHeader, SectionTabs, Select, TextInput } from "@/pages/admin/components/ui";
+import { BalancesView, InstalmentsView } from "@/components/finance/PlanInstalmentsViews";
 import { Drawer } from "@/pages/admin/components/rto/shared";
 import { downloadCsv } from "@/pages/admin/lib/assessments";
 import { FEE_TYPES, PAYMENT_SOURCES, feeTypeLabel, financeOptions, financePayments, financeStatus, sourceLabel, stripeDashboardUrl, type FeeType, type FinanceFilters, type FinanceOptions, type FinancePage, type FinancePaymentRow, type PaymentSource } from "@/pages/admin/lib/finance";
@@ -29,8 +30,21 @@ function presetRange(preset: Preset, custom: { from: string; to: string }): { fr
 const when = (value: string | null) => (value ? new Date(value).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "");
 const TONE = { paid: "success", pending: "warn", failed: "primary", refunded: "muted" } as const;
 
-/** Finance › Payments: every payment (Stripe deposits from signed offer letters, and manual payments taken outside Stripe) with who paid it, for what, and where it stands. */
+/** STUDENT-PAYMENTS (owner 2026-12-09): Finance › Payments has three views: payments received, the plan instalments (Overdue, Due this week) and balances per student. */
 export default function PaymentsPage() {
+  const [params, setParams] = useSearchParams();
+  const view = (["received", "instalments", "balances"] as const).find((v) => v === params.get("view")) ?? "received";
+  const tabs = <SectionTabs active={view} onChange={(id) => setParams((p) => { const n = new URLSearchParams(p); if (id === "received") n.delete("view"); else n.set("view", id); return n; }, { replace: true })}
+    tabs={[{ id: "received", label: "Payments received", icon: "ri-hand-coin-line" }, { id: "instalments", label: "Instalments", icon: "ri-calendar-todo-line" }, { id: "balances", label: "Balances", icon: "ri-scales-3-line" }]} />;
+  if (view === "received") return <div className="space-y-4">{tabs}<PaymentsReceived /></div>;
+  return <div className="space-y-5">
+    <PageHeader title="Payments" description={view === "instalments" ? "Payment plan instalments: what is overdue, what is due this week, and every invoice of the plans." : "What each student owes on their payment plans."} />
+    {tabs}{view === "instalments" ? <InstalmentsView /> : <BalancesView />}
+  </div>;
+}
+
+/** Finance › Payments: every payment (Stripe deposits from signed offer letters, and manual payments taken outside Stripe) with who paid it, for what, and where it stands. */
+function PaymentsReceived() {
   // AVETMISS-UI (2026-11-25): fee type / source filters and columns; admins edit a payment and add manual payments (finance_payment_save).
   const { user } = useAuth();
   const isAdmin = isSlitAdmin(user?.role);

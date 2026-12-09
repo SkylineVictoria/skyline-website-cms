@@ -537,8 +537,9 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
               {/* // rule-policy: technical enrol-activate-or-create 2026-12-07 owner (ENROL-ACTIVATE-OR-CREATE): Enrol in batch can activate a disabled batch or open the new-batch form for the course; the server checks both. No configurable value. */}
               {batches && !done && !batches.regular.some((b) => ready(b, true, canWait)) ? <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5 text-xs" data-testid="enrol-create-batch">
                 <span className="flex gap-1.5">
-                  <a href={`/admin/lms/cohorts?newBatch=${encodeURIComponent(side.courseId)}&cal=${side.calendar}`} target="_blank" rel="noreferrer"
-                    className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-0.5" aria-hidden="true" />Create a Regular batch</a>
+                  {/* ALL-DRAWERS (owner 2026-12-09): the batch is created here, in the Add batch drawer, not in a new tab */}
+                  <button type="button" onClick={() => setAddOpen(true)}
+                    className="rounded-md bg-primary-600 px-2.5 py-1 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-0.5" aria-hidden="true" />Create a Regular batch</button>
                   <button type="button" disabled={loadingBatches} onClick={() => { setNote(null); setBatchKey((k) => k + 1); }} className="rounded-md border border-primary-300 bg-white px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50">
                     <i className="ri-refresh-line mr-0.5" aria-hidden="true" />{loadingBatches ? "Refreshing…" : "Refresh batches"}</button></span>
               </div> : null}

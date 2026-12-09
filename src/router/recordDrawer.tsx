@@ -9,7 +9,7 @@
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createMemoryRouter, RouterProvider, UNSAFE_LocationContext, UNSAFE_RouteContext, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
-import { areaRoutes, CLOSED_EVENT, depthOf, DRAWER_PARAM, DrawerContext, drawerKind, LiveLocationContext, mounted, split, trim, type Ctx, type DrawerArea, type NavigateFn, withDrawer } from "./recordDrawerCore";
+import { areaRoutes, CLOSED_EVENT, depthOf, DRAWER_PARAM, DrawerContext, drawerKind, LiveLocationContext, mounted, OverlayRootContext, split, trim, type Ctx, type DrawerArea, type NavigateFn, withDrawer } from "./recordDrawerCore";
 
 /** An address the drawer does not show: the record's list (or the screen behind) closes the drawer, any other screen is opened. */
 export function DrawerEscape() {
@@ -108,19 +108,21 @@ function DrawerHost({ area, target }: { area: DrawerArea; target: string }) {
 
   const kind = drawerKind(area, target);
   const [liveLocation] = useState(() => () => router.state.location);
+  const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
   return (
-    <Drawer title={kind?.title(split(target).path) ?? "Record"} onClose={() => ctx.current.close()} layer="z-[60]" testId="record-drawer"
+    <Drawer title={kind?.title(split(target).path) ?? "Record"} onClose={() => ctx.current.close()} layer="z-[110]" testId="record-drawer"
+      overlay={<div ref={setOverlayRoot} data-testid="record-drawer-overlays" />}
       actions={<a href={`${__BASE_PATH__.replace(/\/$/, "")}${target}`} target="_blank" rel="noreferrer" title="Open on its own page in a new tab"
         className="grid h-9 w-9 place-items-center rounded-lg text-foreground-600 hover:bg-background-100" data-testid="record-drawer-page">
         <i className="ri-external-link-line" aria-hidden="true" /><span className="sr-only">Open on its own page</span></a>}>
-      <DrawerContext.Provider value={ctx.current}><LiveLocationContext.Provider value={liveLocation}>
+      <OverlayRootContext.Provider value={overlayRoot}><DrawerContext.Provider value={ctx.current}><LiveLocationContext.Provider value={liveLocation}>
         {/* a router of its own inside the screen's router: the outer location and route matches are cleared for it */}
         <UNSAFE_LocationContext.Provider value={null as never}>
           <UNSAFE_RouteContext.Provider value={{ outlet: null, matches: [], isDataRoute: false }}>
             <RouterProvider router={router} />
           </UNSAFE_RouteContext.Provider>
         </UNSAFE_LocationContext.Provider>
-      </LiveLocationContext.Provider></DrawerContext.Provider>
+      </LiveLocationContext.Provider></DrawerContext.Provider></OverlayRootContext.Provider>
     </Drawer>
   );
 }

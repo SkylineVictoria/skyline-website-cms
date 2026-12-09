@@ -49,6 +49,15 @@ const KINDS: Kind[] = [
   { areas: ["admin"], pattern: /^\/admin\/inductions\/document\/[^/]+$/, title: () => "Induction form", list: "/admin/inductions" },
   // EMAIL-IN-USE-WHERE (owner 2026-12-08): a CMS user (Administration › Users), e.g. from "email already in use"
   { areas: ["admin"], pattern: /^\/admin\/users$/, item: (q) => q.has("user"), title: () => "CMS user", list: "/admin/users" },
+  // ALL-DRAWERS (owner 2026-12-09: "inside whole app find all pages who r opening another page and move it to drawer"): adding a business, a
+  // batch or a unit opened from another screen, a payment, a new signing template, an old Qualification link, the agency's Add agent.
+  { areas: ["admin"], pattern: /^\/admin\/agencies\/new$/, title: () => "New business", list: "/admin/businesses" },
+  { areas: ["admin"], pattern: /^\/admin\/lms\/cohorts$/, item: (q) => q.has("batch") || q.has("newBatch") || q.has("addBatch"), title: () => "Batches", list: "/admin/lms/cohorts", ownList: "/admin/lms/cohorts" },
+  { areas: ["admin"], pattern: /^\/admin\/lms\/units$/, item: (q) => q.has("unit"), title: () => "Unit", list: "/admin/lms/units", ownList: "/admin/lms/units" },
+  { areas: ["admin"], pattern: /^\/admin\/finance\/payments$/, item: (q) => q.has("open"), title: () => "Payment", list: "/admin/finance/payments", ownList: "/admin/finance/payments" },
+  { areas: ["admin"], pattern: /^\/admin\/signing\/templates$/, item: (q) => q.has("new"), title: () => "New template", list: "/admin/signing/templates", ownList: "/admin/signing/templates" },
+  { areas: ["admin"], pattern: /^\/admin\/qualifications\/[^/]+$/, title: () => "Student", list: "/admin/students" },
+  { areas: ["agency"], pattern: /^\/agency\/users$/, item: (q) => q.has("add"), title: () => "Add agent", list: "/agency/users", ownList: "/agency/users" },
   { areas: ["agency"], pattern: /^\/agency\/applications\/[^/]+$/, title: (p) => (p.endsWith("/new") ? "New application" : "Application"), list: "/agency/applications" },
   { areas: ["agency"], pattern: /^\/agency\/tickets\/[^/]+$/, title: () => "Ticket", list: "/agency/tickets" },
   { areas: ["agency"], pattern: /^\/agency\/assessments\/[^/]+$/, title: () => "Assessment", list: "/agency/assessments", ownList: "/agency/assessments" },
@@ -117,6 +126,12 @@ export function installRecordDrawers(router: { navigate: unknown; state: { locat
       { preventScrollReset: true, state: { ...((current.state as object | null) ?? {}), drawerDepth: depth + 1, drawerEntryState: opts?.state ?? null } });
   }) as typeof router.navigate;
 }
+
+// RECORD-DRAWER-ON-TOP (owner 2026-12-09, ALL-DRAWERS): a record opened from a popup shows above it; popups, menus and pickers opened inside
+// the record drawer are placed in the drawer's own overlay layer, so they stay above the drawer.
+export const OverlayRootContext = createContext<HTMLElement | null>(null);
+/** Where a popup / menu portals to: the record drawer's overlay layer inside a record drawer, else the page body. */
+export function useOverlayRoot(): HTMLElement { return useContext(OverlayRootContext) ?? document.body; }
 
 /** Runs `refresh` whenever a record drawer closes, so a list behind it shows what was changed in it. */
 export function useRecordDrawerClosed(refresh: () => void) {

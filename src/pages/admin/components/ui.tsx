@@ -1,3 +1,4 @@
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 import LoadingState, { type LoadingVariant } from "@/components/ui/LoadingState";
 import { Toast, ToastAction, ToastContext, useToast } from "./toastContext";
 import { ModalSideContext } from "./sidePopups";
@@ -400,6 +401,7 @@ export function Modal({
   /** false: no X (a wizard step that must be finished before it can be left). */
   closable?: boolean;
 }) {
+  const overlayRoot = useOverlayRoot();
   const side = useContext(ModalSideContext);
   useEffect(() => {
     if (!open || !side || !closable) return;
@@ -425,7 +427,7 @@ export function Modal({
         {footer ? <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
   // Rendered on <body>: inside a table frame (CSS containment) or a transformed parent, a fixed dialog would be placed
   // relative to that box instead of the screen and could open out of sight on a long page.
@@ -451,7 +453,7 @@ export function Modal({
         ) : null}
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 

@@ -16,6 +16,7 @@ import { RoomOptions } from "@/pages/admin/lib/courseLocationsUi";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { toMin, WEEK_DAYS, type WeekAvailability, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 const ROOM_KEY = "roomId" as const;
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -43,6 +44,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
   /** One date's sessions (MASTER-DAY-CLASSES): every row is on that day, so the Day column is not shown. */ hideDay?: boolean;
   /** WEEK-NO-HOURS-NO-ADD: why no session can be added (e.g. the CoE week has no hours left); the + boxes are then off. */ noAdd?: string;
   /** RESOURCES-FOLLOW-STUDENTS: days, times and type only; rooms and trainers are given when students join the batch. */ timesOnly?: boolean }) {
+  const overlayRoot = useOverlayRoot();
   // COURSE-TRAINERS (owner, 2026-12-08): this course's trainers first (main, confirmed, suggested), then the others; none is blocked.
   // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): picker order only; no configurable value.
   const courseTrainers = useCourseTrainers(course);
@@ -335,7 +337,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
         session opens in a popup over the grid, one field at a time (ONE-FIELD-AT-A-TIME); Esc or a tap outside closes it. */}
     {open !== null && open < week.length ? createPortal(<div className="fixed inset-0 z-[85] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={() => setOpen(null)}>
       <div role="dialog" aria-modal="true" aria-label={`Session ${open + 1}`} className="max-h-[90vh] w-full overflow-auto rounded-t-2xl bg-background-50 shadow-xl sm:max-w-lg sm:rounded-2xl" onClick={(ev) => ev.stopPropagation()}>{editor()}</div>
-    </div>, document.body) : null}
+    </div>, overlayRoot) : null}
     {editable && !week.length ? <p className="text-xs text-foreground-500">Tap + in a day&rsquo;s morning, afternoon or evening to add a session.</p> : null}
   </div>;
 }

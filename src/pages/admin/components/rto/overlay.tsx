@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { STATUS_TONE, type IntakeStatus } from "@/pages/admin/lib/rto";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /** Another dialog is open above this one (a drawer or a confirm box): Esc belongs to it. */
 const MODALS = '[role="dialog"], .z-\\[80\\]';
@@ -10,6 +11,7 @@ const otherDialogOpen = (self: HTMLElement | null) => [...document.querySelector
 
 /** A panel from the right: about 70% wide, the whole screen on a phone. Esc or the backdrop closes it. */
 export function Sheet({ open, label, onClose, children }: { open: boolean; label: string; onClose: () => void; children: ReactNode }) {
+  const overlayRoot = useOverlayRoot();
   const ref = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -30,7 +32,7 @@ export function Sheet({ open, label, onClose, children }: { open: boolean; label
         {children}
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 

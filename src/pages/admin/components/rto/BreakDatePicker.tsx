@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { shortDate } from "@/pages/admin/lib/rto";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 type BreakDays = { label: string; startDate: string; endDate: string };
 const DAY = 86_400_000;
@@ -91,6 +92,7 @@ export default function BreakDatePicker({ value, onChange, breaks, taken, takenL
 const WIDTH = 300, HEIGHT = 350;
 /** A date shown on a button; clicking it opens the calendar above, where term-break days are greyed out. */
 export function BreakDateField({ label, disabled, className = "", ...picker }: PickerProps & { label: string; disabled?: boolean; className?: string }) {
+  const overlayRoot = useOverlayRoot();
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; left: number } | null>(null);
   const open = () => {
@@ -114,6 +116,6 @@ export function BreakDateField({ label, disabled, className = "", ...picker }: P
       <div role="dialog" aria-label={label} className="absolute rounded-lg shadow-xl" style={{ top: at.top, left: at.left, width: WIDTH }} onMouseDown={(e) => e.stopPropagation()}>
         <BreakDatePicker {...picker} onChange={(d) => { picker.onChange(d); setAt(null); }} />
       </div>
-    </div>, document.body) : null}
+    </div>, overlayRoot) : null}
   </>;
 }

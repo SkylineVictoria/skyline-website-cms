@@ -17,6 +17,7 @@ import { ruleNumber } from "@/lib/businessRules";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /** Business Rules admissions.registration_coe_voe_pdf_mib (3 MB today), never above the 3 MB the database stores. */
 const coeMaxMib = () => Math.min(3, ruleNumber("admissions.registration_coe_voe_pdf_mib", 3));
@@ -27,6 +28,7 @@ export interface StatusResult { status: string; label: string; from?: string; un
 
 /** A centred in-app dialog: fade and scale (150 ms); Esc or the backdrop cancel unless a request is running. */
 function Modal({ title, busy, onClose, children, footer, testId }: { title: string; busy: boolean; onClose: () => void; children: ReactNode; footer: ReactNode; testId?: string }) {
+  const overlayRoot = useOverlayRoot();
   const panel = useRef<HTMLDivElement>(null);
   const busyRef = useRef(busy); busyRef.current = busy;
   const closeRef = useRef(onClose); closeRef.current = onClose;
@@ -46,7 +48,7 @@ function Modal({ title, busy, onClose, children, footer, testId }: { title: stri
         <div className="flex items-center justify-end gap-2 border-t border-background-200 px-5 py-3">{footer}</div>
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 const Who = ({ application }: { application: DialogApplication }) => (

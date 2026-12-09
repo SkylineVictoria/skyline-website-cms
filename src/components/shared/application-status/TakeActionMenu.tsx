@@ -13,6 +13,7 @@ import { changeApplicationStatus, revertApplicationStatus } from "@/pages/agency
 import { CcAgent } from "./CcAgent";
 import { sendCc, useCcDefault } from "@/lib/ccAgent";
 import { prepareOfferResend } from "@/lib/offerSigningLayout";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 type Variant = "menu" | "row";
 
@@ -36,6 +37,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
   /** Review problems still open (validation errors): Issue offer letter then needs an override note. */
   reviewIssues?: number;
 }) {
+  const overlayRoot = useOverlayRoot();
   const workflow = useApplicationStatuses();
   const [open, setOpen] = useState(false);
   // MENU-PHONE (owner 2026-11-27): under 640px the menu is a bottom sheet; above, a dropdown kept inside the viewport.
@@ -234,7 +236,7 @@ export default function TakeActionMenu({ application, onStatus, onDone, onResult
           className="fade-in z-[86] min-w-[13rem] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg border border-background-200 bg-background-50 py-1 shadow-lg">
           {menuBody}
         </div>
-      ), document.body) : null}
+      ), overlayRoot) : null}
 
       {active?.kind === "offer_letter" ? (
         <OfferLetterDrawer application={application} reviewIssues={reviewIssues} onClose={close}

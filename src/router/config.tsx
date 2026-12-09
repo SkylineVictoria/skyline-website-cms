@@ -435,6 +435,11 @@ registerDrawerRoutes("admin", [
   { path: "/admin/assessments", element: <RequireAdmin><DrawerScreen area="admin"><AssessmentsPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/users", element: <RequireAdmin><DrawerScreen area="admin"><UsersPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/inductions/document/:id", element: <RequireAdmin><InductionDocumentView /></RequireAdmin> },
+  // ALL-DRAWERS (owner 2026-12-09)
+  { path: "/admin/agencies/new", element: <RequireAdmin><AgencyNewPage /></RequireAdmin> },
+  { path: "/admin/finance/payments", element: <RequireAdmin><DrawerScreen area="admin"><FinancePaymentsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/signing/:view", element: <RequireAdmin><DrawerScreen area="admin"><AdminSigningPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
   markingRoute,
 ]);
 registerDrawerRoutes("agency", [
@@ -442,6 +447,7 @@ registerDrawerRoutes("agency", [
   { path: "/agency/applications/:id", element: <ApplicationDetailPage /> },
   { path: "/agency/tickets/:id", element: <PortalTicketDetailPage /> },
   { path: "/agency/assessments/:id", element: <AgencyAssessmentInDrawer /> },
+  { path: "/agency/users", element: <DrawerScreen area="agency"><AdminUsersPage /></DrawerScreen> },
 ]);
 registerDrawerRoutes("staff", [markingRoute]);
 

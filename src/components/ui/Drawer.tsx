@@ -9,7 +9,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 const openDrawers: object[] = [];
 
 // rule-policy: technical stay-on-screen 2026-12-04 owner (STAY-ON-SCREEN): records open in a drawer over the screen; fixed layout, no configurable value.
-export default function Drawer({ title, onClose, children, actions, width = "wide", testId = "drawer", layer = "z-40" }: {
+export default function Drawer({ title, onClose, children, actions, width = "wide", testId = "drawer", layer = "z-40", overlay }: {
+  /** Rendered after the panel, inside the layer (the record drawer's overlay layer for popups opened in it). */
+  overlay?: ReactNode;
   title: ReactNode; onClose: () => void; children: ReactNode;
   /** Buttons on the right of the drawer's header. */
   actions?: ReactNode;
@@ -52,5 +54,6 @@ export default function Drawer({ title, onClose, children, actions, width = "wid
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6">{children}</div>
     </section>
+    {overlay}
   </div>;
 }

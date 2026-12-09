@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import { useEffect, useMemo, useState } from "react";
@@ -68,6 +68,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   /** Document signing › New signing request (2026-11-21): the offer letter template chosen there is preselected. Applications omit it. */
   initialTemplateId?: string }) {
   const [mode, setMode] = useState<"template" | "upload">("template");
+  const navigate = useNavigate();
   const [recipient, setRecipient] = useState<OfferRecipient | null>(null);
   const [registry, setRegistry] = useState<LetterVariable[] | null>(null);
   const [templates, setTemplates] = useState<LetterTemplate[] | null>(null);
@@ -329,7 +330,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                   <p className="mt-0.5 text-xs text-foreground-600">Student letters live in Sign &rsaquo; Templates (For: Students / Applications).</p>
                   <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                     <button type="button" data-testid="offer-create-template"
-                      onClick={() => window.open("/admin/signing/templates?new=student_offer_letter", "_blank", "noopener")}
+                      onClick={() => navigate("/admin/signing/templates?new=student_offer_letter")}
                       className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-primary-500 px-3 text-sm font-medium text-background-50 hover:bg-primary-600">
                       <i className="ri-add-line" aria-hidden="true" />Create template
                     </button>

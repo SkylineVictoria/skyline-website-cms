@@ -6,6 +6,7 @@ import { useQuestionContent } from "./questionContent";
 import { FOCUS, SOFT_CARD, useStickySlot } from "./ui";
 import { questionName, type PdfTemplate, type Rect, type TemplateQuestion } from "@/lib/assessment/pdfTemplate/model";
 import { questionTextRect, scannedCrop, type QuestionContent, type Run } from "@/lib/assessment/pdfTemplate/questionText";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /**
  * ASM-QUESTION-TEXT (owner 2026-11-27): one question as the student and the trainer see it: the printed label as the only heading,
@@ -67,6 +68,7 @@ export default function QuestionView({ pdf, template, question: q, eyebrow, stat
   /** under the heading: notes (the previous attempt's mark) */
   children?: ReactNode; level?: 1 | 2;
 }) {
+  const overlayRoot = useOverlayRoot();
   const content = useQuestionContent(pdf, template, q);
   const [seePage, setSeePage] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -142,6 +144,7 @@ export default function QuestionView({ pdf, template, question: q, eyebrow, stat
 
 /** The original page(s) of the question, the question's text highlighted and its answer areas lightly marked. */
 function SeeOnPage({ pdf, q, name, onClose }: { pdf: PdfHandle; q: TemplateQuestion; name: string; onClose: () => void }) {
+  const overlayRoot = useOverlayRoot();
   const pages = useMemo(() => [...new Set([q.header.page, ...q.areas.map((a) => a.page)])].sort((a, b) => a - b), [q]);
   const [i, setI] = useState(0);
   const marks: { rect: Rect; strong: boolean }[] = [{ rect: q.header, strong: true }, ...q.areas.map((a) => ({ rect: a, strong: false }))];
@@ -164,5 +167,5 @@ function SeeOnPage({ pdf, q, name, onClose }: { pdf: PdfHandle; q: TemplateQuest
     <div className="flex-1 overflow-auto px-2 pb-6 sm:px-6" onClick={(e) => e.stopPropagation()}>
       <PdfPageMarked key={page} pdf={pdf} page={page} marks={marks} />
     </div>
-  </div>, document.body);
+  </div>, overlayRoot);
 }

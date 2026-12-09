@@ -76,7 +76,7 @@ export default function CourseEditorPage() {
     setDraft((d) => (d ? { ...d, [key]: value } : d));
   };
 
-  const courseLink = (tab: string) => `/admin/course-fees/${encodeURIComponent(draft.id)}?tab=${tab}`;
+  const courseLink = (tab: string) => `/admin/lms/courses?course=${encodeURIComponent(draft.id)}&tab=${tab}`; // ALL-DRAWERS: opens Course setup in the drawer
 
   const save = (publish?: boolean) => {
     if (!draft) return;

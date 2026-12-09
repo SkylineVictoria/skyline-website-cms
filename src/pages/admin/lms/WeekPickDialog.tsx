@@ -9,6 +9,7 @@ import { toMin, WEEK_DAYS, type WeekAvailability, type WeekRow } from "@/pages/a
 import { type CourseRef } from "@/pages/admin/lib/courseTrainers";
 import { useCourseOnly } from "@/pages/admin/lib/courseLocations";
 import { TENTATIVE_TIP } from "@/pages/admin/lib/tentative";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 const BLOCKS = [
   { key: "am", label: "Morning", start: "09:00", end: "13:00", text: "9am–1pm" },
@@ -28,6 +29,7 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
   /** COURSE-ONLY-PICKS: the course whose chosen rooms and trainers are the only ones listed. */ course?: CourseRef;
   /** RESOURCES-FOLLOW-STUDENTS: days and times only (the course wizard); rooms and trainers are given when students join. */ timesOnly?: boolean;
 }) {
+  const overlayRoot = useOverlayRoot();
   // COURSE-ONLY-PICKS (owner 2026-12-08): only the course's chosen rooms and trainers (none in a times-only week).
   const own = useCourseOnly(av, course);
   const rooms = timesOnly ? av.rooms : own.rooms, staff = timesOnly ? av.staff : own.staff;
@@ -132,5 +134,5 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
         </div>
       </footer>
     </div>
-  </div>, document.body);
+  </div>, overlayRoot);
 }

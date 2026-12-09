@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 export type StepState = "done" | "current" | "pending" | "issue";
 
@@ -25,6 +26,7 @@ export default function StepDrawer({ stages, current, onSelectStage, onSelectSec
   onSelectSection: (index: number) => void;
   onClose: () => void;
 }) {
+  const overlayRoot = useOverlayRoot();
   const panelRef = useRef<HTMLDivElement>(null);
   const sections = stages.flatMap((stage) => stage.sections);
   const done = sections.filter((section) => section.state === "done").length;
@@ -94,7 +96,7 @@ export default function StepDrawer({ stages, current, onSelectStage, onSelectSec
         </ol>
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 

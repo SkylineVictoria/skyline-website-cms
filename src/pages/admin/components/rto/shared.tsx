@@ -1,3 +1,4 @@
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -13,6 +14,7 @@ export function Drawer({ open, title, onClose, children, footer, width = "max-w-
   open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: string;
   /** The stacking layer (a drawer opened over a portal dialog needs a higher one, e.g. "z-[100]"). */ zIndex?: string;
 }) {
+  const overlayRoot = useOverlayRoot();
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -40,7 +42,7 @@ export function Drawer({ open, title, onClose, children, footer, width = "max-w-
         {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-background-200 px-5 py-3">{footer}</div> : null}
       </div>
     </div>,
-    document.body,
+    overlayRoot,
   );
 }
 

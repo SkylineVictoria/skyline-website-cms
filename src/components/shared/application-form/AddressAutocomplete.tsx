@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { reportFunctionFailure, supabase } from "@/pages/admin/lib/supabase";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /** One Australian address as the address-search Edge Function (Geoscape) returns it. */
 export interface AddressPick { line: string; line2: string; suburb: string; state: string; postcode: string }
@@ -72,6 +73,7 @@ export default function AddressAutocomplete({ disabled, onPick, onUnavailable, o
   onManual?: () => void;
   search?: AddressSearchFn;
 }) {
+  const overlayRoot = useOverlayRoot();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<AddressPick[]>([]);
   const [open, setOpen] = useState(false);
@@ -248,7 +250,7 @@ export default function AddressAutocomplete({ disabled, onPick, onUnavailable, o
             ) : null}
           </ul>
         </div>,
-        document.body,
+        overlayRoot,
       ) : null}
       <p className="mt-1 min-h-4 text-xs text-foreground-500">
         {status === "unavailable" ? (

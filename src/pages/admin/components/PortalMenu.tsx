@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useOverlayRoot } from "@/router/recordDrawerCore";
 
 /**
  * A dropdown menu rendered into a portal at the document body.
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export default function PortalMenu({ anchor, onClose, children, width = 232, align = "end" }: Props) {
+  const overlayRoot = useOverlayRoot();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
 
@@ -92,6 +94,6 @@ export default function PortalMenu({ anchor, onClose, children, width = 232, ali
     >
       {children}
     </div>,
-    document.body,
+    overlayRoot,
   );
 }

@@ -4,10 +4,12 @@
 // course's own. Public holidays (Staff › Public holidays) close every course and are only summed up here. Rows go to academic_breaks,
 // the same table as the Holidays page; the calendars are rebuilt around them when the step is finished.
 // rule-policy: technical holidays-step 2026-12-08 owner (HOLIDAYS-STEP): term breaks of the course; no configurable value.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { listHolidays, saveHoliday, deleteHoliday } from "@/lib/hrmsApi";
+import { fetchVicTerms, newBreaks, schoolBreaks } from "@/pages/admin/lib/schoolTerms";
+import { vicFetch } from "@/pages/admin/lib/vicTermsFetch";
 
 export interface HolidayRow { id: string; label: string; startDate: string; endDate: string; courseId: string | null }
 const empty = { label: "", startDate: "", endDate: "" };
@@ -42,6 +44,39 @@ export default function HolidaysStep({ courseId, courseCode, from, onChanged }: 
     if (from) void listHolidays(from, later(from, 2)).then((l) => { if (live) setPublicDays(l.filter((h) => h.status === "confirmed" && !h.isOptional).map((h) => ({ id: h.id, date: h.date, name: h.name })).sort((a, b) => a.date.localeCompare(b.date))); }).catch(() => undefined);
     return () => { live = false; };
   }, [courseId, from]);
+
+  // HOLIDAYS-FROM-VICTORIA (owner 2026-12-09: "grab from Victoria, map with the course and save in the db for next time"): a course with no
+  // holidays of its own gets the Victorian school holidays (data.vic.gov.au, between the school terms) for two years from the start date,
+  // saved for this course (academic_breaks, source vic_school), so the next visit reads them from the database. "Get Victorian school
+  // holidays" adds the ones still missing; a break already covering those days is not added again.
+  // rule-policy: technical holidays-from-victoria 2026-12-09 owner (HOLIDAYS-FROM-VICTORIA): the Victorian school holidays saved per course; no configurable value.
+  const [vicBusy, setVicBusy] = useState(false);
+  const [vicNote, setVicNote] = useState("");
+  const autoTried = useRef("");
+  const fetchVic = async (current: HolidayRow[]) => {
+    if (!from || vicBusy) return;
+    setVicBusy(true); setError(""); setVicNote("");
+    try {
+      const wanted = schoolBreaks(await fetchVicTerms(vicFetch), from, later(from, 2));
+      const adding = newBreaks(wanted, current.filter((r) => !r.courseId || r.courseId === courseId));
+      if (!adding.length) { setVicNote(wanted.length ? "The Victorian school holidays are already in the list." : "The Victorian school calendar has no holidays for these dates."); return; }
+      const values = adding.map((b) => ({ label: b.label.slice(0, 80), start_date: b.startDate, end_date: b.endDate, course_id: courseId, source: b.predicted ? "predicted" : "vic_school" }));
+      let res = await supabase.from("academic_breaks").insert(values).select("id,label,start_date,end_date,course_id");
+      if (res.error?.code === "PGRST204") res = await supabase.from("academic_breaks").insert(values.map(({ source: _source, ...v }) => v)).select("id,label,start_date,end_date,course_id");
+      if (res.error) throw new Error(res.error.message);
+      const added = ((res.data ?? []) as { id: string; label: string; start_date: string; end_date: string; course_id: string | null }[])
+        .map((x) => ({ id: x.id, label: x.label, startDate: x.start_date, endDate: x.end_date, courseId: x.course_id }));
+      update([...current, ...added].sort((a, b) => a.startDate.localeCompare(b.startDate)));
+      setVicNote(`${added.length} Victorian school holiday${added.length === 1 ? "" : "s"} saved for ${courseCode}.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "The Victorian school calendar could not be read. Add the holidays by hand."); }
+    finally { setVicBusy(false); }
+  };
+  useEffect(() => {
+    if (rows === null || !from || autoTried.current === `${courseId}:${from}`) return;
+    autoTried.current = `${courseId}:${from}`;
+    if (!rows.some((r) => r.courseId === courseId)) void fetchVic(rows);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, from, courseId]);
 
   // Only the breaks that still matter (ending on or after the calendars' start).
   const shown = useMemo(() => (rows ?? []).filter((r) => !from || r.endDate >= from), [rows, from]);
@@ -104,10 +139,16 @@ export default function HolidaysStep({ courseId, courseCode, from, onChanged }: 
     <section className="rounded-xl border border-background-200 bg-white">
       <header className="flex items-center justify-between gap-2 border-b border-background-200 px-4 py-3">
         <h3 className="font-semibold text-foreground-950">Holidays and term breaks</h3>
+        <span className="flex flex-wrap gap-2">
+        {from ? <button type="button" onClick={() => void fetchVic(rows ?? [])} disabled={busy || vicBusy || rows === null}
+          className="inline-flex items-center gap-1 rounded-lg border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-700 hover:bg-background-100 disabled:opacity-50" data-testid="holiday-vic">
+          <i className="ri-download-cloud-2-line" aria-hidden="true" />{vicBusy ? "Reading Victoria…" : "Get Victorian school holidays"}</button> : null}
         {!adding ? <button type="button" onClick={() => { setAdding(true); setError(""); }} disabled={busy}
           className="inline-flex items-center gap-1 rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" data-testid="holiday-add-open">
           <i className="ri-add-line" aria-hidden="true" />Add a holiday</button> : null}
+        </span>
       </header>
+      {vicNote ? <p role="status" className="border-b border-background-200 bg-green-50 px-4 py-2 text-xs text-green-800">{vicNote}</p> : null}
 
       {adding ? <div className="grid gap-3 border-b border-background-200 bg-primary-50/40 px-4 py-3 sm:grid-cols-[1fr_10rem_10rem]" data-testid="holiday-form">
         <label className="text-xs font-semibold text-foreground-700">Name
@@ -125,7 +166,7 @@ export default function HolidaysStep({ courseId, courseCode, from, onChanged }: 
         </div>
       </div> : null}
 
-      {rows === null ? <p className="px-4 py-6 text-sm text-foreground-500">Reading the holidays…</p>
+      {rows === null || (vicBusy && !shown.length) ? <p className="px-4 py-6 text-sm text-foreground-500">{rows === null ? "Reading the holidays…" : "Reading the Victorian school holidays…"}</p>
         : !shown.length ? <p className="px-4 py-6 text-center text-sm text-foreground-500">No holidays yet. Classes run every week of the year.</p>
         : <ul className="divide-y divide-background-100">
           {shown.map((r) => editing?.id === r.id ? <li key={r.id} className="grid gap-3 bg-primary-50/40 px-4 py-3 sm:grid-cols-[1fr_10rem_10rem]" data-testid="holiday-edit">

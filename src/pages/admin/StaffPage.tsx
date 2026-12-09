@@ -9,7 +9,8 @@ import { HrLink } from "@/pages/admin/components/Recruitment";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
 import { EMPLOYEE_STATUS_LABEL, listEmployees, type Employee, type EmployeeStatus } from "@/lib/employeesApi";
-import { adminDeleteStaff, adminEditStaff, adminListStaff, staffAdminActions, type StaffListRow } from "@/lib/staffApi";
+import { adminDeactivateStaff, adminDeleteStaff, adminEditStaff, adminListStaff, adminReactivateStaff, staffAdminActions, type StaffListRow } from "@/lib/staffApi";
+import { staffCoursesGet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import { STAFF_STATUS_LABEL, STAFF_STATUS_TONE, type StaffStatus } from "@/lib/staffStatus";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
@@ -22,6 +23,46 @@ const FILTERS: { id: Filter; label: string }[] = [{ id: "", label: "All" }, { id
 const ONBOARDING: readonly StaffStatus[] = ["applied", "invited", "documents_submitted", "offer_sent", "offer_signed"];
 /** Applications that were rejected or withdrawn before the person became an employee (they can be reopened from their page). */
 const CLOSED: readonly StaffStatus[] = ["rejected"];
+
+// EMPLOYEES-TEACHES-STATUS (owner 2026-12-09: "remove the Job column and show the subjects he is teaching; allow changing the status from
+// Active with a drop-down"): a Teaches column (the courses linked to the person, confirmed or suggested) and an Active / Inactive drop-down
+// (the same hr_admin_staff_deactivate / _activate as the employee page).
+// rule-policy: technical employees-teaches-status 2026-12-09 owner (EMPLOYEES-TEACHES-STATUS): list columns and the status drop-down; the database decides. No configurable value.
+function useTeaches(ids: readonly string[]): Record<string, StaffCourse[]> {
+  const [map, setMap] = useState<Record<string, StaffCourse[]>>({});
+  const key = ids.join(",");
+  useEffect(() => {
+    let live = true;
+    const todo = key ? key.split(",") : [];
+    void Promise.all(todo.map((id) => staffCoursesGet(id).then((c) => [id, c.filter((x) => x.status !== "removed")] as const, () => [id, [] as StaffCourse[]] as const)))
+      .then((pairs) => { if (live) setMap(Object.fromEntries(pairs)); });
+    return () => { live = false; };
+  }, [key]);
+  return map;
+}
+function Teaches({ courses }: { courses?: StaffCourse[] }) {
+  if (!courses) return <span className="text-foreground-400">…</span>;
+  if (!courses.length) return <span className="text-foreground-500">—</span>;
+  const shown = courses.slice(0, 3);
+  return <span className="flex flex-wrap gap-1" title={courses.map((c) => `${c.code} ${c.title}`).join(", ")}>
+    {shown.map((c) => <span key={c.courseId} className="rounded bg-background-100 px-1.5 py-0.5 text-xs font-semibold text-foreground-800">{c.code}</span>)}
+    {courses.length > shown.length ? <span className="text-xs text-foreground-500">+{courses.length - shown.length}</span> : null}
+  </span>;
+}
+function StatusPick({ id, status, onDone, onError }: { id: string; status: string; onDone: (m: string) => void; onError: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const change = (next: string) => {
+    if (next === status) return;
+    setBusy(true);
+    (next === "inactive" ? adminDeactivateStaff(id, "") : adminReactivateStaff(id, ""))
+      .then(() => onDone(next === "inactive" ? "Marked inactive." : "Made active again."), (e: Error) => onError(e.message))
+      .finally(() => setBusy(false));
+  };
+  return <select aria-label="Status" value={status} disabled={busy} onChange={(e) => change(e.target.value)} data-testid={`staff-status-${id}`}
+    className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs font-semibold ${status === "active" ? "border-accent-300 bg-accent-50 text-accent-900" : "border-background-300 bg-background-100 text-foreground-700"}`}>
+    <option value="active">Active</option><option value="inactive">Inactive</option>
+  </select>;
+}
 
 /** Staff > Employees: everyone Active or Inactive. Add an employee, then open them to upload documents or change their status. */
 // DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
@@ -44,6 +85,8 @@ function StaffPageScreen() {
   const [deleting, setDeleting] = useState<Pick<StaffListRow, "id" | "name" | "email"> | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const teaches = useTeaches([...(onboarding ?? []).map((r) => r.id), ...(rows ?? []).map((r) => r.id)]);
+  const statusDone = (m: string) => { setError(""); setNotice(m); setReload((n) => n + 1); };
 
   useEffect(() => {
     let current = true;
@@ -85,16 +128,16 @@ function StaffPageScreen() {
           <table className="data-table w-full text-left text-sm" data-testid={status === "closed" ? "closed-table" : status === "" ? "all-staff-table" : "onboarding-table"}>
             <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
               {/* // rule-policy: technical table-headings Column headings per filter. */}
-              {["Name", "Email", "Job", "Documents approved", status === "onboarding" ? "Stage" : "Status", ...(status === "onboarding" ? ["Document link"] : []), "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
+              {["Name", "Email", "Teaches", "Documents approved", status === "onboarding" ? "Stage" : "Status", ...(status === "onboarding" ? ["Document link"] : []), "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
             </tr></thead>
             <tbody>{onboarding.map((r) => (
               <tr key={r.id} className="border-b border-background-100 last:border-0" data-testid={`onboarding-row-${r.id}`}>
                 <td data-label="Name" className="px-4 py-3"><HrLink to={staffEmployeePath(r.id)}>{r.name || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} /></td>
                 <td data-label="Email" className="px-4 py-3">{r.email}</td>
-                <td data-label="Job" className="px-4 py-3">{[r.jobTitle, r.department].filter(Boolean).join(" · ") || "—"}</td>
+                <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
                 <td data-label="Documents approved" className="px-4 py-3">{r.docs.approved}/{r.docs.required}{r.docs.rejected ? ` (${r.docs.rejected} rejected)` : ""}</td>
                 {/* // rule-policy: technical status-label Shows each record's stored status; the document link column only on Onboarding. */}
-                <td data-label={status === "onboarding" ? "Stage" : "Status"} className="px-4 py-3"><Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</td>
+                <td data-label={status === "onboarding" ? "Stage" : "Status"} className="px-4 py-3">{r.status === "active" || r.status === "inactive" ? <StatusPick id={r.id} status={r.status} onDone={statusDone} onError={setError} /> : <Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>}{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</td>
                 {status !== "onboarding" ? null : <td data-label="Document link" className="px-4 py-3"><ResendLinkButton row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} /></td>}
                 <td data-label="Actions" className="px-4 py-3"><div className="flex gap-1.5">
                   <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setEditing(r)} data-testid={`staff-edit-${r.id}`}>Edit</Button>
@@ -116,15 +159,15 @@ function StaffPageScreen() {
         <Card className="data-table-frame">
           <table className="data-table w-full text-left text-sm" data-testid="employees-table">
             <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
-              {["Name", "Email", "Mobile", "Documents", "Status", "Sign-in", "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
+              {["Name", "Email", "Teaches", "Documents", "Status", "Sign-in", "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
             </tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.id} className="border-b border-background-100 last:border-0" data-testid={`employee-row-${r.id}`}>
                 <td data-label="Name" className="px-4 py-3"><HrLink to={staffEmployeePath(r.id)}>{[r.firstName, r.lastName].filter(Boolean).join(" ") || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={[r.firstName, r.lastName].filter(Boolean).join(" ")} email={r.email} /></td>
                 <td data-label="Email" className="px-4 py-3">{r.email}</td>
-                <td data-label="Mobile" className="px-4 py-3">{formatPhone(r.phone)}</td>
+                <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
                 <td data-label="Documents" className="px-4 py-3">{r.documents}</td>
-                <td data-label="Status" className="px-4 py-3"><Badge tone={r.status === "active" ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[r.status]}</Badge></td>
+                <td data-label="Status" className="px-4 py-3"><StatusPick id={r.id} status={r.status} onDone={statusDone} onError={setError} /></td>
                 <td data-label="Sign-in" className="px-4 py-3"><EmployeeSignIn row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} onError={setError} /></td>
                 {/* Owner 2026-11-24: Active / Inactive employees can be deleted too (same confirmation and rules; never your own record). */}
                 <td data-label="Actions" className="px-4 py-3">

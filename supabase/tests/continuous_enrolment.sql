@@ -90,6 +90,9 @@ begin
   exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid)
   and not exists (select 1 from public.class_sessions where unit_batch_id = (r3->'units'->0->>'id')::uuid and (not soft or room_id is not null or trainer_id is not null)), r3::text);
 
+ -- NO-AUTO-ALLOCATION (owner 2026-12-09): the automatic picks below run only with lms.auto_allocation on (off by default)
+ create temp table if not exists na_def on commit drop as select pg_get_functiondef('public.auto_allocation_on()'::regprocedure) d;
+ create or replace function public.auto_allocation_on() returns boolean language sql stable as $aa$ select true $aa$;
  -- two students join: one run (for t1), shared; the join books one trainer and one room
  sa := pg_temp.mk_student(v_ag, 'ZZ OD Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ OD Student B');
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date, enrolled_on)
@@ -172,6 +175,8 @@ exception when others then
  get stacked diagnostics v_ctx = pg_exception_context;
  perform pg_temp.chk('prereq-on-demand', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 300));
 end $pod$;
+do $naback$ begin execute (select d from na_def); end $naback$; -- NO-AUTO-ALLOCATION: back to the rule
+
 
 -- PLACEMENT-DIALOG (owner 2026-12-09, 20261209200000): the student "Add to batch" placement. Its own fixtures (course zz-ce-pl).
 -- The proposed PreReq run ends before the next unit start; a second student joins the run with the same dates; changed dates are checked
@@ -1309,7 +1314,7 @@ begin
    update public.cms_course_units set slit_hours = 8 where id = bq;
    insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
     values (ia, 'ZZCD', 'ZZ CE delivery', cB, 'catch_up', 'voe', ga, 'running', v_today - 2) returning id into kd;
-   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date) values (kd, bq, 'catchup', cB, v_today - 2, v_today + 3) returning id into ud;
+   insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, trainer_id) values (kd, bq, 'catchup', cB, v_today - 2, v_today + 3, v_tr) returning id into ud;
    insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
     values (v_today - 2, '19:30', '23:30', 'theory', bq, 'scheduled', v_tr, ud, ia, kd) returning id into c1;
    insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, trainer_id, unit_batch_id, intake_id, batch_id)
@@ -2748,6 +2753,35 @@ do $ip$ declare c record; v_past uuid; v_course text; begin
  delete from public.class_sessions where id = v_past;
 exception when others then perform pg_temp.chk('inactive-pulled', 'scenario ran', false, sqlerrm);
 end $ip$;
+
+-- NO-AUTO-ALLOCATION (owner 2026-12-09, 20261209430000): rule lms.auto_allocation off by default; no student placed, no room or trainer
+-- picked by itself; a class with no students holds no room or trainer whatever changes; a booked class keeps its own.
+do $na$ declare c record; v_tr uuid; v_res jsonb; begin
+ perform pg_temp.chk('no-auto-allocation', 'lms.auto_allocation is registered and off by default',
+  exists (select 1 from public.business_rules where identifier = 'lms.auto_allocation') and not public.auto_allocation_on());
+ perform pg_temp.chk('no-auto-allocation', 'the placement sweep places nobody', public.rto_auto_place_sweep() = 0);
+ perform pg_temp.chk('no-auto-allocation', 'an extra batch is not made by itself', not public.parallel_batch_auto_on());
+ select s.id, s.batch_id into c from public.class_sessions s where s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.batch_id is not null limit 1;
+ if c.id is not null then
+  select staff_id into v_tr from public.course_trainers where status = 'confirmed' limit 1;
+  perform set_config('lms.admin_override', 'on', true);
+  update public.class_sessions set trainer_id = v_tr where id = c.id;
+  perform set_config('lms.admin_override', '', true);
+  perform pg_temp.chk('no-auto-allocation', 'a class with no students keeps no trainer even when one is set on it', (select trainer_id from public.class_sessions where id = c.id) is null);
+ end if;
+ select s.id, s.batch_id, s.trainer_id into c from public.class_sessions s
+  where not s.soft and s.session_date > current_date and s.status <> 'cancelled' and s.batch_id is not null and s.trainer_id is not null limit 1;
+ if c.id is not null then
+  perform set_config('lms.admin_override', 'on', true);
+  update public.class_sessions set room_id = null, resources_manual = false where id = c.id;
+  perform set_config('lms.admin_override', '', true);
+  v_res := public.batch_soft_sync(c.batch_id);
+  perform pg_temp.chk('no-auto-allocation', 'a booked class keeps its own trainer and gets no room picked from the course''s lists',
+   (select trainer_id from public.class_sessions where id = c.id) = c.trainer_id and coalesce((v_res->>'roomsSwapped')::int, 0) = 0
+   and coalesce((v_res->>'trainersSwapped')::int, 0) = 0, v_res::text);
+ end if;
+exception when others then perform pg_temp.chk('no-auto-allocation', 'scenario ran', false, sqlerrm);
+end $na$;
 
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),

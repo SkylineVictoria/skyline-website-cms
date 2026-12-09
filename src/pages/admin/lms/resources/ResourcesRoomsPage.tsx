@@ -7,6 +7,8 @@ import AvailabilityTimeline from "./AvailabilityTimeline";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
+import Drawer from "@/components/ui/Drawer";
+import { useNavigate } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AxcelerateRecordImport from "@/components/axcelerate/AxcelerateRecordImport";
@@ -62,6 +64,7 @@ export default function ResourcesRoomsPage() {
   const [board, setBoard] = useState(false);
   const [busy, setBusy] = useState(false);
   const { codes } = useAvetmissCodes();
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     const [l, r] = await Promise.all([
@@ -106,7 +109,9 @@ export default function ResourcesRoomsPage() {
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
   const count = (s: Exclude<Status, "all">) => rooms.filter((r) => statusOf(r) === s).length;
   const seats = rooms.filter((r) => r.isActive).reduce((s, r) => s + (r.capacity ?? 0), 0);
-  const groups = [...new Set(shown.map((r) => r.locationId ?? ""))].sort((a, b) => locName(a || null).localeCompare(locName(b || null)));
+  // ROOMS-UNDER-LOCATIONS: every location shows as a heading (also one without rooms yet) unless a search or status filter is on.
+  const groups = [...new Set([...shown.map((r) => r.locationId ?? ""), ...(q || status !== "all" ? [] : locations.filter((l) => !place || l.id === place).map((l) => l.id))])]
+    .sort((a, b) => locName(a || null).localeCompare(locName(b || null)));
   const current = rooms.find((r) => r.id === open?.id) ?? null;
 
   const run = async (work: () => PromiseLike<{ error: { message: string } | null }>, message: string, after?: () => void) => {
@@ -154,24 +159,45 @@ export default function ResourcesRoomsPage() {
   const editLoc = (l: Location) => setLoc({ id: l.id, name: l.name, address: l.address ?? "", kind: l.kind, isActive: l.isActive, avetmissId: l.avetmissId,
     suburb: l.suburb, postcode: l.postcode, stateCode: l.stateCode, countryCode: l.countryCode || "1101" });
 
-  // RESOURCES-TABLE-VIEW (owner 2026-12-09): one row per room, its location in a column; a click opens the same popup as the card.
+  // ROOMS-UNDER-LOCATIONS (owner 2026-12-09: "Make room and location properly show as sub since room is sub of location and make all columns as
+  // clickable drawers"): each location is a heading row (kind, rooms, seats, AVETMISS, edit, add room) with its rooms indented under it; every
+  // cell opens a drawer: the room (Details / week / open hours), the class's batch, or the location.
+  // rule-policy: technical rooms-under-locations 2026-12-09 owner (ROOMS-UNDER-LOCATIONS): layout and drawers only; no configurable value.
+  const locRow = (g: string) => {
+    const l = locations.find((x) => x.id === g) ?? null, list = rooms.filter((r) => (r.locationId ?? "") === g), missing = l ? avetmissMissing(l) : [];
+    const seatsHere = list.filter((r) => r.isActive).reduce((s2, r) => s2 + (r.capacity ?? 0), 0);
+    return <tr key={`loc-${g}`} className={`cursor-pointer bg-background-100/70 hover:bg-primary-50/50 ${l && !l.isActive ? "opacity-60" : ""}`} onClick={() => { if (l && canEdit) editLoc(l); }} data-testid="location-row">
+      <td colSpan={9} className="px-3 py-2"><span className="flex flex-wrap items-center gap-2 text-sm">
+        <i className="ri-map-pin-2-line text-primary-600" aria-hidden="true" /><b className="text-foreground-950" title={l?.address ?? undefined}>{l?.name ?? "No location"}</b>
+        {l ? <span className="text-xs capitalize text-foreground-600">{l.kind}{l.isActive ? "" : " · inactive"}</span> : null}
+        <span className="text-xs text-foreground-600">· {list.length} room{list.length === 1 ? "" : "s"} · {seatsHere} seats</span>
+        {missing.length ? <span title={`Missing: ${missing.join(", ")}`} className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200"><i className="ri-error-warning-line mr-0.5" aria-hidden="true" />AVETMISS</span> : null}
+        {l && canEdit ? <span className="ml-auto flex gap-1.5">
+          <button type="button" onClick={(e) => { e.stopPropagation(); editLoc(l); }} className="rounded-md px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-100"><i className="ri-pencil-line mr-0.5" aria-hidden="true" />Edit location</button>
+          <button type="button" onClick={(e) => { e.stopPropagation(); setNotice(""); setRoomDraft({ id: null, name: "", capacity: "", isActive: true, locationId: l.id }); }}
+            className="rounded-md px-2 py-0.5 text-xs font-semibold text-primary-700 hover:bg-primary-100" data-testid="location-add-room"><i className="ri-add-line mr-0.5" aria-hidden="true" />Add room</button></span> : null}
+      </span></td>
+    </tr>;
+  };
   const row = (r: Room) => {
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
     const st = statusOf(r), list = byRoom.get(r.id) ?? [], used = list.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c), 0), live = inUse(r.id), cap = hours[r.id] ?? 0;
     const pill = { now: ["bg-primary-50 text-primary-800 ring-primary-200", "In use now"], free: ["bg-emerald-50 text-emerald-800 ring-emerald-200", "Free now"],
       closed: ["bg-amber-50 text-amber-900 ring-amber-200", "No open hours"], inactive: ["bg-background-100 text-foreground-600 ring-background-200", "Inactive"] }[st];
+    const go = (tab: "slots" | "week" | "hours" | "details") => (e: React.MouseEvent) => { e.stopPropagation(); setOpen({ id: r.id, tab }); };
+    const openLive = (e: React.MouseEvent) => { e.stopPropagation(); if (live?.cohortId) navigate(`/admin/lms/batch/${live.cohortId}?tab=classes&class=${live.id}`); else setOpen({ id: r.id, tab: "week" }); };
     return <tr key={r.id} className={`${rowCls} ${r.isActive ? "" : "opacity-60"}`} onClick={() => setOpen({ id: r.id, tab: "slots" })} data-testid="room-row">
-      <td className="px-3 py-2"><button type="button" className="text-left font-semibold text-foreground-950" onClick={(e) => { e.stopPropagation(); setOpen({ id: r.id, tab: "slots" }); }}>{r.name}</button></td>
-      <td className="px-3 py-2 text-foreground-600">{locName(r.locationId)}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{r.capacity ?? (r.isActive ? <span className="text-xs font-semibold text-amber-800" data-testid="room-needs-seats">Add seats</span> : "—")}</td>
-      <td className="px-3 py-2"><span className="flex flex-wrap items-center gap-1.5">
+      <td className="py-2 pl-7 pr-3"><button type="button" className="flex items-center gap-1.5 text-left font-semibold text-foreground-950 hover:underline" onClick={go("details")} title="Open the room">
+        <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" />{r.name}</button></td>
+      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("details")} title="Seats">{r.capacity ?? (r.isActive ? <span className="text-xs font-semibold text-amber-800" data-testid="room-needs-seats">Add seats</span> : "—")}</td>
+      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><span className="flex flex-wrap items-center gap-1.5">
         {canEdit ? <RoomStatusPick name={r.name} isActive={r.isActive} capacity={r.capacity} disabled={busy} onSave={(p) => setRoomStatus(r, p)} /> : null}
         {st !== "inactive" || !canEdit ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span> : null}</span></td>
-      <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600">{live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.cohortName ?? live.batch} until {live.end.slice(0, 5)}</> : "—"}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{list.length}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{fmtH(used)}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{cap ? fmtH(cap) : "closed"}</td>
-      <td className="w-28 px-3 py-2"><Meter value={used} max={cap} /></td>
+      <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600 hover:underline" onClick={openLive} title={live ? "Open the class's batch" : "Open the week"}>{live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.cohortName ?? live.batch} until {live.end.slice(0, 5)}</> : "—"}</td>
+      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("week")} title="Open the week">{list.length}</td>
+      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("week")} title="Open the week">{fmtH(used)}</td>
+      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("hours")} title="Open hours">{cap ? fmtH(cap) : "closed"}</td>
+      <td className="w-28 px-3 py-2" onClick={go("hours")} title="Open hours"><Meter value={used} max={cap} /></td>
     </tr>;
   };
 
@@ -199,22 +225,12 @@ export default function ResourcesRoomsPage() {
     {error ? <Banner tone="error" onClose={() => setError("")}>{error}</Banner> : null}
     {notice ? <Banner tone="ok" onClose={() => setNotice("")}>{notice}</Banner> : null}
 
-    {/* Locations: kind, AVETMISS details and Edit location (were the card groups' headings). */}
-    {!loading && locations.length ? <div className="flex flex-wrap gap-2" data-testid="rooms-locations">{locations.filter((l) => !place || l.id === place).map((l) => {
-      const missing = avetmissMissing(l);
-      return <span key={l.id} className={`${surface} inline-flex items-center gap-2 px-3 py-1.5 text-xs ${l.isActive ? "" : "opacity-60"}`}>
-        <i className="ri-map-pin-line text-foreground-400" aria-hidden="true" /><b className="text-foreground-900" title={l.address ?? undefined}>{l.name}</b>
-        <span className="capitalize text-foreground-500">{l.kind}{l.isActive ? "" : " · inactive"} · {rooms.filter((r) => r.locationId === l.id).length} rooms</span>
-        {missing.length ? <span title={`Missing: ${missing.join(", ")}`} className="rounded-full bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-900 ring-1 ring-amber-200"><i className="ri-error-warning-line mr-0.5" aria-hidden="true" />AVETMISS</span> : null}
-        {canEdit ? <button type="button" onClick={() => editLoc(l)} aria-label={`Edit location ${l.name}`} className="rounded p-0.5 text-primary-700 hover:bg-primary-50"><i className="ri-pencil-line" aria-hidden="true" /></button> : null}
-      </span>;
-    })}</div> : null}
     {loading ? <LoadingState variant="list" rows={6} label="Loading rooms" />
       : !rooms.length ? <Empty icon="ri-door-open-line" title="No rooms yet" text="Add the rooms classes are held in. Batches, timetables and the Resource calendar pick rooms from here." />
       : !shown.length ? <Empty icon="ri-search-line" title="No rooms match" text="Try another search or filter." />
-      : <ResourceTable head={["Room", "Location", "Seats", "Status", "In use now", "Classes", "Booked h", "Open h", "Use"]} right={[2, 5, 6, 7]}>{groups.flatMap((g) => shown.filter((r) => (r.locationId ?? "") === g)).map(row)}</ResourceTable>}
+      : <ResourceTable head={["Location / room", "Seats", "Status", "In use now", "Classes", "Booked h", "Open h", "Use"]} right={[1, 4, 5, 6]}>{groups.flatMap((g) => [locRow(g), ...shown.filter((r) => (r.locationId ?? "") === g).map(row)])}</ResourceTable>}
 
-    {current && open ? <Modal open title={current.name} width="max-w-3xl" onClose={() => setOpen(null)}>
+    {current && open ? <Drawer title={`${current.name} · ${locName(current.locationId)}`} onClose={() => setOpen(null)} testId="room-drawer">
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <p className="mb-3 text-sm text-foreground-600">{locName(current.locationId)} · {current.capacity ? `${current.capacity} seats` : "seats not set"}{current.isActive ? "" : " · inactive"}</p>
       <PopupTabs value={open.tab} onChange={(tab) => setOpen({ ...open, tab })} tabs={[{ id: "slots", label: "Availability", icon: "ri-layout-row-line" }, { id: "week", label: week.thisWeek ? "This week" : "That week", icon: "ri-calendar-line" },
@@ -228,15 +244,15 @@ export default function ResourcesRoomsPage() {
           onSaved={(m) => { setNotice(m); void load(); }} onError={(e) => setError(e instanceof Error ? e.message : "Not saved.")} />
         : <RoomForm key={current.id} initial={{ id: current.id, name: current.name, capacity: current.capacity ? String(current.capacity) : "", isActive: current.isActive, locationId: current.locationId }}
           locations={locations} canEdit={canEdit} busy={busy} onSave={(d) => saveRoom(d)} onDelete={() => deleteRoom(current)} />}
-    </Modal> : null}
+    </Drawer> : null}
     {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
 
     {roomDraft ? <Modal open title="Add room" width="max-w-md" onClose={() => setRoomDraft(null)}>
       <RoomForm initial={roomDraft} locations={locations} canEdit busy={busy} onSave={(d) => saveRoom(d, () => setRoomDraft(null))} />
     </Modal> : null}
 
-    {loc ? <Modal open title={loc.id ? "Edit location" : "Add location"} width="max-w-lg" onClose={() => setLoc(null)}
-      footer={<>
+    {loc ? <Drawer width="narrow" title={loc.id ? `Location · ${loc.name}` : "Add location"} onClose={() => setLoc(null)} testId="location-drawer"
+      actions={<>
         {loc.id ? <button type="button" className={`${dangerBtn} mr-auto`} disabled={busy} onClick={() => { const l = locations.find((x) => x.id === loc.id); if (l) deleteLocation(l); }}>Delete</button> : null}
         <button type="button" className={ghostBtn} onClick={() => setLoc(null)}>Cancel</button>
         <button type="button" className={primaryBtn} disabled={busy || !loc.name.trim()} onClick={saveLocation}>{busy ? "Saving…" : "Save location"}</button></>}>
@@ -266,9 +282,17 @@ export default function ResourcesRoomsPage() {
               <span className="mt-0.5 block font-normal text-foreground-500">1101 = Australia</span></label>
           </div>
         </fieldset>
+        {loc.id ? <div className="rounded-xl border border-background-200 p-3" data-testid="location-rooms">
+          <p className="mb-1.5 text-xs font-semibold text-foreground-700">Rooms in this location</p>
+          {rooms.filter((r) => r.locationId === loc.id).map((r) => <button key={r.id} type="button" onClick={() => { setLoc(null); setOpen({ id: r.id, tab: "details" }); }}
+            className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-sm hover:bg-primary-50"><span><i className="ri-corner-down-right-line mr-1 text-foreground-400" aria-hidden="true" />{r.name}</span>
+            <span className="text-xs text-foreground-600">{r.capacity ? `${r.capacity} seats` : "no seats"}{r.isActive ? "" : " · inactive"}</span></button>)}
+          {canEdit ? <button type="button" className="mt-1 text-xs font-semibold text-primary-700 hover:underline" onClick={() => { const id = loc.id; setLoc(null); setRoomDraft({ id: null, name: "", capacity: "", isActive: true, locationId: id }); }}>
+            <i className="ri-add-line mr-0.5" aria-hidden="true" />Add room here</button> : null}
+        </div> : null}
         <div className="flex justify-end"><AxcelerateRecordImport kind="locations" onDone={() => void load()} /></div>
       </div>
-    </Modal> : null}
+    </Drawer> : null}
 
     {board ? <Modal open title="Room use by week" width="max-w-6xl" onClose={() => setBoard(false)}><RoomsBoard canEdit={canEdit} /></Modal> : null}
   </div></SidePopups>;

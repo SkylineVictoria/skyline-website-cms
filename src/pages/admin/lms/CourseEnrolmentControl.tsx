@@ -30,7 +30,9 @@ async function batchKinds(courseId: string): Promise<Kinds> {
   const out: Kinds = { coe: new Set(), voe: new Set() };
   Object.assign(out, await staffing(courseId));
   const pre = await supabase.rpc("course_prereq_units", { p_course: courseId });
-  out.noPrereq = !pre.error && ((pre.data as unknown[] | null) ?? []).length === 0;
+  // NO-PREREQ-NO-WARNING (owner 2026-12-09: "if the course has no prereq there is no need for a PreReq batch, remove the warning"): a
+  // PreReq batch is asked for only when the course is known to have prerequisite units; an unreadable answer never asks for one.
+  out.noPrereq = pre.error ? true : ((pre.data as unknown[] | null) ?? []).length === 0;
   // The course's live intakes (cohort_groups, one per CoE / VoE calendar) and their live batches.
   const { data: groups } = await supabase.from("cohort_groups").select("id, calendar").eq("course_id", courseId).is("archived_at", null);
   const side = new Map(((groups ?? []) as { id: string; calendar: string | null }[]).map((g) => [g.id, (g.calendar ?? "").toLowerCase()]));
@@ -68,8 +70,10 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
     return "";
   };
   const blocked = { coe: notReady("coe"), voe: notReady("voe") };
-  // Unfinished setup shows Paused; a live course missing a batch kind keeps its real state (Open is only refused while it is paused).
-  const shownOpen = (k: Side) => s[k].open && setupDone !== false;
+  // PAUSED-MEANS-PAUSED (owner 2026-12-09: "if it is paused then move it to paused, don't confuse the user"): a side that is not ready
+  // (setup unfinished, a batch missing, no trainer / room) shows Paused, the same as the header says.
+  // rule-policy: technical paused-means-paused 2026-12-09 owner (PAUSED-MEANS-PAUSED): a side not ready shows Paused; no configurable value.
+  const shownOpen = (k: Side) => s[k].open && setupDone !== false && !blocked[k];
   const openRefused = (k: Side) => !!blocked[k] && !shownOpen(k);
   const [form, setForm] = useState<{ side: Side; reason: string; reopenOn: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +87,7 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
     + (on ? (tone === "open" ? "border-green-600 bg-green-600 text-white" : "border-amber-500 bg-amber-500 text-white") : "border-background-300 bg-white text-foreground-700 hover:bg-background-100");
   return <div className="mt-2 space-y-2" data-testid="course-enrolments">
     {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): the header says paused while the setup is unfinished; no configurable value. */}
-    <p className="text-xs font-semibold text-foreground-700" data-testid="course-status-label">{status || "Draft"} · {blocked.coe && blocked.voe ? "Enrolments paused until the setup is finished" : enrolmentLabel(s)}</p>
+    <p className="text-xs font-semibold text-foreground-700" data-testid="course-status-label">{status || "Draft"} · {blocked.coe && blocked.voe ? "Enrolments paused until the setup is finished" : enrolmentLabel({ ...s, coe: { ...s.coe, open: shownOpen("coe") }, voe: { ...s.voe, open: shownOpen("voe") } })}</p>
     <div className="flex flex-wrap items-center gap-3">
       <span className="text-xs font-semibold text-foreground-600">Enrolments</span>
       {(["coe", "voe"] as Side[]).map((k) => <span key={k} className="inline-flex items-center gap-1.5">

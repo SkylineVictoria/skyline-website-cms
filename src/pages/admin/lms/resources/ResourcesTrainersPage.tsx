@@ -12,12 +12,18 @@ import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
 import ResourceAvailability, { type ResourceKind } from "@/pages/bookings/ResourceAvailability";
 import { bookingTrainers, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type BookingTrainer, type TimeOffRow } from "@/lib/bookingApi";
-import { shortDate, todayIso } from "@/pages/admin/lib/rto";
+import { rto, shortDate, todayIso, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
+import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
+import { Button } from "@/pages/admin/components/ui";
+import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dayName, fmtH, nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
+// TRAINERS-STATUS-HERE (owner 2026-12-09: "I don't see status drop down and still see active status without subjects"): each row has the
+// Active / Inactive drop-down (StaffStatusPick) and the courses the trainer teaches; a Trainer with none shows "No courses" with Pick courses.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-type Status = "all" | "teaching" | "free" | "off" | "nohours";
+type Status = "all" | "teaching" | "free" | "off" | "nohours" | "nocourses";
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
 const TINTS = ["bg-sky-100 text-sky-800", "bg-emerald-100 text-emerald-800", "bg-violet-100 text-violet-800", "bg-amber-100 text-amber-800", "bg-rose-100 text-rose-800", "bg-teal-100 text-teal-800"];
 const tint = (id: string) => TINTS[[...id].reduce((s, ch) => s + ch.charCodeAt(0), 0) % TINTS.length];
@@ -40,6 +46,12 @@ export default function ResourcesTrainersPage() {
   const [open, setOpen] = useState<{ id: string; tab: "slots" | "week" | "hours" } | null>(null);
   // SLOT-STATES: "Book anyway" on a shared slot opens the catch-up batches (where a class is booked); the database confirms the trainer.
   const [booking, setBooking] = useState(false);
+  const [isTrainer, setIsTrainer] = useState<Record<string, boolean>>({});
+  const [mine, setMine] = useState<Record<string, StaffCourse[]>>({});
+  const [courseList, setCourseList] = useState<RtoCourse[]>([]);
+  const [picking, setPicking] = useState<{ id: string; name: string; ids: string[]; suggested: string[] } | null>(null);
+  const [pickBusy, setPickBusy] = useState(false);
+  const [pickError, setPickError] = useState("");
 
   const load = useCallback(async () => {
     const list = await bookingTrainers();
@@ -47,7 +59,27 @@ export default function ResourcesTrainersPage() {
     const got = await Promise.all(list.trainers.map((t) => trainerAvailability(t.id)
       .then((a) => [t.id, { hours: a.availability, off: a.timeOff }] as const).catch(() => [t.id, { hours: [], off: [] }] as const)));
     setAvail(Object.fromEntries(got));
+    const [staff, courses] = await Promise.all([rto<StaffOption[]>("staff_list").catch(() => [] as StaffOption[]),
+      Promise.all(list.trainers.map((t) => staffCoursesGet(t.id).then((c) => [t.id, c] as const).catch(() => [t.id, [] as StaffCourse[]] as const)))]);
+    setIsTrainer(Object.fromEntries(staff.map((p) => [p.id, !!p.isTrainer])));
+    setMine(Object.fromEntries(courses));
   }, []);
+  const confirmed = (id: string) => (mine[id] ?? []).filter((c) => c.status === "confirmed");
+  const noCourses = (id: string) => !!isTrainer[id] && !!mine[id] && !confirmed(id).length;
+  const openPick = async (t: BookingTrainer) => {
+    const list = courseList.length ? courseList : await rto<RtoCourse[]>("course_list").catch(() => [] as RtoCourse[]);
+    setCourseList(list); setPickError("");
+    const m = mine[t.id] ?? [];
+    setPicking({ id: t.id, name: t.name, ids: m.filter((c) => c.status === "confirmed").map((c) => c.courseId), suggested: m.filter((c) => c.status === "suggested").map((c) => c.courseId) });
+  };
+  const savePick = async () => {
+    if (!picking) return;
+    if (!picking.ids.length) { setPickError("Tick at least one course this trainer teaches."); return; }
+    setPickBusy(true); setPickError("");
+    try { await staffCoursesSet(picking.id, picking.ids, "manual"); forgetCourseTrainers(); setNotice(`Courses saved for ${picking.name}.`); setPicking(null); await load(); }
+    catch (e) { setPickError(e instanceof Error ? e.message : "Not saved."); }
+    finally { setPickBusy(false); }
+  };
   useEffect(() => { load().catch((e) => setError(e instanceof Error ? e.message : "The trainers could not be loaded.")).finally(() => setLoading(false)); }, [load]);
 
   const today = todayIso(), now = nowTime();
@@ -67,8 +99,8 @@ export default function ResourcesTrainersPage() {
   const statusOf = (id: string): Exclude<Status, "all"> => offNow(id) ? "off" : !openH(id) ? "nohours" : (byTrainer.get(id) ?? []).length ? "teaching" : "free";
   const q = search.trim().toLowerCase();
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-  const shown = trainers.filter((t) => (status === "all" || statusOf(t.id) === status) && (!q || t.name.toLowerCase().includes(q) || (t.email ?? "").toLowerCase().includes(q)));
-  const count = (s: Exclude<Status, "all">) => trainers.filter((t) => statusOf(t.id) === s).length;
+  const shown = trainers.filter((t) => (status === "all" || (status === "nocourses" ? noCourses(t.id) : statusOf(t.id) === status)) && (!q || t.name.toLowerCase().includes(q) || (t.email ?? "").toLowerCase().includes(q)));
+  const count = (s: Exclude<Status, "all" | "nocourses">) => trainers.filter((t) => statusOf(t.id) === s).length;
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
   // SOFT-HOLD-UI: tentative classes hold no trainer time.
   const teachHours = classes.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c) * (c.trainers.length ? 1 : 0), 0);
@@ -95,6 +127,16 @@ export default function ResourcesTrainersPage() {
     return <tr key={t.id} className={rowCls} onClick={() => setOpen({ id: t.id, tab: "slots" })} data-testid="trainer-row">
       <td className="px-3 py-2"><button type="button" className="flex items-center gap-2 text-left" onClick={(e) => { e.stopPropagation(); setOpen({ id: t.id, tab: "slots" }); }}>
         <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-bold ${tint(t.id)}`}>{initials(t.name)}</span><b className="text-foreground-950">{t.name}</b></button></td>
+      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>{canEdit
+        ? <StaffStatusPick id={t.id} name={t.name} status="active" isTrainer={!!isTrainer[t.id]} onDone={(m) => { setNotice(m); void load(); }} onError={setError} />
+        : <span className="text-xs font-semibold text-accent-900">Active</span>}</td>
+      <td className="px-3 py-2" onClick={(e) => e.stopPropagation()} data-testid="trainer-courses">{noCourses(t.id)
+        ? <span className="flex items-center gap-1.5 whitespace-nowrap"><span className="rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800 ring-1 ring-red-200">No courses</span>
+          {canEdit ? <button type="button" className="text-xs font-semibold text-primary-700 underline" onClick={() => void openPick(t)}>Pick courses</button> : null}</span>
+        : <span className="flex items-center gap-2"><span className="max-w-[14rem] truncate text-xs text-foreground-700" title={confirmed(t.id).map((c) => c.code).join(", ")}>
+            {mine[t.id] ? confirmed(t.id).map((c) => c.code).join(", ") || "—" : "…"}</span>
+          {canEdit && mine[t.id] ? <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-full border border-background-300 px-2 py-0.5 text-[11px] font-semibold text-primary-700 hover:bg-primary-50"
+            onClick={() => void openPick(t)} data-testid="trainer-courses-change"><i className="ri-pencil-line" aria-hidden="true" />Change</button> : null}</span>}</td>
       <td className="px-3 py-2 text-foreground-600">{t.email ?? "—"}</td>
       <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
       <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600">{line}</td>
@@ -117,7 +159,8 @@ export default function ResourcesTrainersPage() {
       <SearchBox value={search} onChange={setSearch} placeholder="Search trainers" />
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
       <Chips label="Trainer status" value={status} onChange={setStatus} options={[{ id: "all", label: "All", count: trainers.length }, { id: "teaching", label: "Teaching", count: count("teaching") },
-        { id: "free", label: "No classes", count: count("free") }, { id: "off", label: "Off", count: count("off") }, { id: "nohours", label: "No hours", count: count("nohours") }]} />
+        { id: "free", label: "No classes", count: count("free") }, { id: "off", label: "Off", count: count("off") }, { id: "nohours", label: "No hours", count: count("nohours") },
+        { id: "nocourses", label: "No courses", count: trainers.filter((t) => noCourses(t.id)).length }]} />
       <WeekStepper week={week} />
     </Toolbar>
 
@@ -128,7 +171,7 @@ export default function ResourcesTrainersPage() {
       // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
       : !trainers.length ? <Empty icon="ri-user-star-line" title="No active staff yet" text="Trainers come from HR staff profiles. Add staff in HR, then set their teaching hours here." />
       : !shown.length ? <Empty icon="ri-search-line" title="No trainers match" text="Try another search or filter." />
-      : <ResourceTable head={["Trainer", "Email", "Status", "Now / next", "Classes", "Teaching h", "Available h", "Load"]} right={[4, 5, 6]}>{shown.map(row)}</ResourceTable>}
+      : <ResourceTable head={["Trainer", "Active", "Courses", "Email", "Status", "Now / next", "Classes", "Teaching h", "Available h", "Load"]} right={[6, 7, 8]}>{shown.map(row)}</ResourceTable>}
 
     {current && open ? <Modal open title={current.name} width="max-w-3xl" onClose={() => setOpen(null)}>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
@@ -141,6 +184,13 @@ export default function ResourcesTrainersPage() {
         : <ResourceAvailability key={current.id} single kind={TRAINER_KIND} canEdit={canEdit} initial={current.id}
           options={[{ id: current.id, name: current.name, group: "Trainers", detail: "" }]}
           onSaved={(m) => { setNotice(m); void load(); }} onError={(e) => setError(e instanceof Error ? e.message : "Not saved.")} />}
+    </Modal> : null}
+    {picking ? <Modal open title={`Courses ${picking.name} teaches`} width="max-w-lg" closable={!pickBusy} onClose={() => { if (!pickBusy) setPicking(null); }}
+      footer={<><Button variant="outline" disabled={pickBusy} onClick={() => setPicking(null)}>Cancel</Button>
+        <Button disabled={pickBusy || !picking.ids.length} onClick={() => void savePick()} data-testid="trainer-courses-save">{pickBusy ? "Saving…" : "Save courses"}</Button></>}>
+      <p className="mb-2 text-sm text-foreground-700">Tick the courses this trainer teaches: they can be put on those courses' classes and batches (CoE, VoE, catch-up), and on no other course.</p>
+      {pickError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{pickError}</p> : null}
+      <CoursesMultiSelect courses={courseList} value={picking.ids} onChange={(ids) => setPicking({ ...picking, ids })} suggested={picking.suggested} disabled={pickBusy} emptyNote="None ticked: pick at least one" />
     </Modal> : null}
     {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
   </div></SidePopups>;

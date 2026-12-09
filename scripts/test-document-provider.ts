@@ -681,3 +681,62 @@ test('aXcelerate students (AXCELERATE-STUDENTS): one student, all enrolled stude
  const {axcelerateAllowed}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
  assert.ok(['/contact/11','/course/enrolments','/courses','/contacts/search'].every(axcelerateAllowed));
 });
+
+test("INDUCTION-OSHC: a health insurance certificate maps to the induction's OSHC values; the member name never becomes an application value", async () => {
+  const { inductionOshcFields, INDUCTION_ONLY_FIELDS } = await import("../supabase/functions/_shared/document-extraction/contract.ts");
+  assert.ok((EXTRACTION_FIELD_NAMES as readonly string[]).includes("oshc_member_name"));
+  const provider = createMockProvider();
+  const outcome = await success(undefined, "Health Insurance");
+  const envelope = buildExtractionEnvelope(provider, outcome, "2026-12-09T00:00:00.000Z");
+  assert.deepEqual(inductionOshcFields(envelope), { provider: "Example Health", policyNumber: "OSHC-SYN-0001", memberName: "Asha Testperson", coverType: "Single", start: "2026-02-01", expiry: "2027-03-31" });
+  for (const key of INDUCTION_ONLY_FIELDS) assert.equal(key in envelope.extracted, false, `${key} is not an application candidate`);
+  assert.equal(envelope.source.rawFields.oshc_member_name, "Asha Testperson");
+  // Printed wording is mapped to the cover types the form offers; an unknown one is left for the student.
+  const printed = (cover: string, member = "ASHA TESTPERSON") => inductionOshcFields(buildExtractionEnvelope(provider, { ...outcome, fields: { ...outcome.fields, oshc_cover_type: cover, oshc_member_name: member, oshc_expiry: "31/03/2028" } }, "2026-12-09T00:00:00.000Z"));
+  assert.equal(printed("Family cover").coverType, "Family");
+  assert.equal(printed("SINGLE PARENT").coverType, "Single Parent Family");
+  assert.equal(printed("Dual").coverType, "");
+  assert.equal(printed("Single").expiry, "2028-03-31");
+  // A file that is not a certificate fills nothing.
+  const mismatch = buildExtractionEnvelope(provider, { ...outcome, categoryMismatch: true }, "2026-12-09T00:00:00.000Z");
+  assert.deepEqual(inductionOshcFields(mismatch), { provider: "", policyNumber: "", memberName: "", coverType: "", start: "", expiry: "" });
+  // The OpenAI request asks for the member name.
+  let body: { instructions: string; text: { format: { schema: { properties: { fields: { required: string[] } } } } } } | null = null;
+  await createOpenAiProvider({ apiKey: "k", model: "m", fetch: (async (_url: string, init: RequestInit) => { body = JSON.parse(String(init.body)); return Response.json({}); }) as unknown as typeof fetch }).extract(request("Health Insurance"));
+  assert.ok(body!.text.format.schema.properties.fields.required.includes("oshc_member_name"));
+  assert.match(body!.instructions, /oshc_member_name/);
+});
+
+test("INDUCTION-OSHC: the dialog's checks (required values, member = student, expired, covers the course end)", async () => {
+  const { oshcProblems, normaliseCoverType } = await import("../src/lib/inductionOshc.ts");
+  const { sameName } = await import("../src/lib/nameMatch.ts");
+  const base = { provider: "Example Health", policyNumber: "OSHC-1", memberName: "ASHA TESTPERSON", coverType: "Single", start: "2026-02-01", expiry: "2028-03-31" };
+  const ctx = { today: "2026-12-09", courseEnd: "2027-12-20", studentName: "Asha Rani Testperson" };
+  assert.deepEqual(oshcProblems(base, ctx), { errors: [], warnings: [] });
+  // Coverage: ends before the course ends -> the warning (not an error).
+  const short = oshcProblems({ ...base, expiry: "2027-06-30" }, ctx);
+  assert.deepEqual(short.errors, []);
+  assert.equal(short.warnings.length, 1);
+  assert.match(short.warnings[0], /^Your OSHC must cover your whole visa period: it ends 30\/06\/2027, before your course ends 20\/12\/2027\./);
+  assert.deepEqual(oshcProblems({ ...base, expiry: "2027-12-20" }, ctx).warnings, [], "ending on the course end date covers it");
+  assert.deepEqual(oshcProblems({ ...base, expiry: "2027-06-30" }, { ...ctx, courseEnd: null }).warnings, [], "no course end known: no warning");
+  // Expired, start after end, invalid dates, required values.
+  assert.deepEqual(oshcProblems({ ...base, expiry: "2026-12-08" }, ctx).errors, ["Your OSHC has expired: upload the policy that covers you now."]);
+  assert.deepEqual(oshcProblems({ ...base, expiry: "2026-12-09" }, { ...ctx, courseEnd: null }).errors, [], "expiring today is not expired");
+  assert.deepEqual(oshcProblems({ ...base, start: "2028-04-01" }, ctx).errors, ["Your OSHC start date is after its end date."]);
+  assert.deepEqual(oshcProblems({ ...base, expiry: "2027-02-30" }, ctx).errors, ["Enter the OSHC end date as a date."]);
+  assert.deepEqual(oshcProblems({ provider: " ", policyNumber: "", memberName: "", coverType: "", start: "", expiry: "" }, ctx).errors,
+    ["Enter your health insurance (OSHC) provider.", "Enter your OSHC policy or membership number.", "Enter the member name on your OSHC certificate.", "Enter your OSHC end / expiry date."]);
+  assert.deepEqual(oshcProblems({ ...base, coverType: "Dual" }, ctx).errors, ["Choose your OSHC cover type: Single, Couple, Family or Single Parent Family."]);
+  // Member name: the passport's matching (any order, capitals, accents; a card may leave out a middle name).
+  assert.deepEqual(oshcProblems({ ...base, memberName: "Testperson, Ásha" }, ctx).errors, []);
+  assert.match(oshcProblems({ ...base, memberName: "Someone Else" }, ctx).errors[0], /does not match your name \(Asha Rani Testperson\)\. Upload your own OSHC certificate\./);
+  const family = oshcProblems({ ...base, memberName: "Ravi Testperson", coverType: "Family" }, ctx);
+  assert.deepEqual(family.errors, []);
+  assert.match(family.warnings[0], /Check that you are covered under this family policy\./);
+  assert.equal(normaliseCoverType("Couple cover"), "Couple");
+  assert.equal(sameName("ASHA TESTPERSON", "Testperson Asha"), true);
+  assert.equal(sameName("ASHA TESTPERSON", "Asha Rani Testperson"), false, "the application wizard's rule: the same words");
+  assert.equal(sameName("ASHA TESTPERSON", "Asha Rani Testperson", { allowMissingMiddle: true }), true);
+  assert.equal(sameName("Asha", "Asha Rani Testperson", { allowMissingMiddle: true }), false);
+});

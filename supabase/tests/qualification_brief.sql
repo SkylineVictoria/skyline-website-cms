@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(129);
+select plan(136);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -337,11 +337,12 @@ select pg_temp.put('q6', (select id::text from public.intake_enrolments where ap
 select is((select status from public.intake_enrolments where id = pg_temp.v('q6')), 'tentative', 'ONLINE fixture: Awaiting induction, the Qualification is Tentative');
 -- the current form version, read here (the table has no grant to the signed-in roles; only the functions read it)
 select pg_temp.put('tv', (select max(version)::text from public.induction_templates));
-create function pg_temp.sign(p_media jsonb, p_oshc jsonb) returns text language sql as $$
+create function pg_temp.sign(p_media jsonb, p_oshc jsonb, p_card boolean default true) returns text language sql as $$
   select format($s$select public.induction_submit('b8000000-0000-0000-0000-000000000006', (select v::int from t where k = 'tv'), public.course_intake_today(), %L::jsonb,
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n', 'UTF8'), 'base64')))$s$,
-    jsonb_build_object('topicsConfirmed', true, 'cctvAcknowledged', true) || coalesce(p_media, '{}'::jsonb) || coalesce(p_oshc, '{}'::jsonb));
+    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%%%EOF\n', 'UTF8'), 'base64')), %s)$s$,
+    jsonb_build_object('topicsConfirmed', true, 'cctvAcknowledged', true) || coalesce(p_media, '{}'::jsonb) || coalesce(p_oshc, '{}'::jsonb),
+    case when p_card then $c$jsonb_build_object('name', 'oshc.pdf', 'content', encode(convert_to(E'%PDF-1.4\n%oshc\n%%EOF\n', 'UTF8'), 'base64'))$c$ else 'null' end);
 $$;
 -- non-students cannot sign
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
@@ -358,11 +359,21 @@ select ok(pg_temp.probe(pg_temp.sign(null, null)) like 'refused: Enter your heal
 select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2000-01-01"}}')) like 'refused: Your OSHC has expired%', 'ONLINE an expired OSHC is refused');
 select ok(pg_temp.probe(replace(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}'), '"cctvAcknowledged": true', '"cctvAcknowledged": false')) like 'refused: Acknowledge the CCTV notice%',
   'ONLINE the CCTV acknowledgement is required');
+-- INDUCTION-OSHC (20261209110000): the member named on the certificate, a cover type the form offers, start not after the end, the certificate itself
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}')) like 'refused: Enter the member name on your OSHC certificate%', 'OSHC the member name is required');
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01", "memberName": "Zz Anna Six", "coverType": "Dual"}}')) like 'refused: Choose your OSHC cover type%', 'OSHC only the cover types the form offers');
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01", "memberName": "Zz Anna Six", "start": "2099-02-01"}}')) like 'refused: Your OSHC start date is after its end date%', 'OSHC the cover starts on or before it ends');
+select ok(pg_temp.probe(pg_temp.sign(null, '{"oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01", "memberName": "Zz Anna Six"}}', false)) like 'refused: Upload your OSHC certificate or card%', 'OSHC an international student uploads the certificate');
+select is((select (f->'courseEnd' is not null)::text || '|' || (f->'oshc' ? 'memberName')::text from (select public.induction_form('b8000000-0000-0000-0000-000000000006') f) x), 'true|true', 'OSHC the form gives the course end (the coverage warning) and the member name');
 select is(public.induction_submit('b8000000-0000-0000-0000-000000000006', (select v::int from t where k = 'tv'), public.course_intake_today(),
-    '{"topicsConfirmed": true, "cctvAcknowledged": true, "oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01"}}'::jsonb,
+    '{"topicsConfirmed": true, "cctvAcknowledged": true, "oshc": {"provider": "Bupa", "policyNumber": "P1", "expiry": "2099-01-01", "memberName": "ZZ ANNA SIX", "coverType": "Single", "start": "2026-02-01"}}'::jsonb,
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'UTF8'), 'base64')))->>'status',
+    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'UTF8'), 'base64')), jsonb_build_object('name', 'oshc.pdf', 'content', encode(convert_to(E'%PDF-1.4\n%oshc\n%%EOF\n', 'UTF8'), 'base64')))->>'status',
   'active', 'ONLINE the student signs: the application is Active');
+select pg_temp.as_postgres();
+select is((select oshc_member_name || '|' || oshc_cover_type || '|' || oshc_cover_start::text from public.application_induction_submissions where application_id = 'b8000000-0000-0000-0000-000000000006'),
+  'ZZ ANNA SIX|Single|2026-02-01', 'OSHC member name, cover type and start date stored with the induction');
+select is((select count(*)::int from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q6') and kind = 'oshc' and content is not null and student_visible), 1, 'OSHC the certificate is stored on the Qualification');
 select pg_temp.as_postgres();
 select is((select e.status || '|' || (select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active')::text
            from public.intake_enrolments e where e.id = pg_temp.v('q6')), 'active|' || public.course_intake_today()::text,
@@ -466,9 +477,9 @@ create trigger zz_refuse_start before update of status on public.intake_enrolmen
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');
 select is((select (r->>'status') || '|' || (r->>'placementPending') || '|' || coalesce(r->>'placementProblem', '-') || '|' || (r ? 'submissionId')::text
            from (select public.induction_submit('b8000000-0000-0000-0000-000000000009', (select v::int from t where k = 'tv'), public.course_intake_today(),
-    '{"topicsConfirmed": true, "cctvAcknowledged": true, "oshc": {"provider": "Bupa", "policyNumber": "P9", "expiry": "2099-01-01"}}'::jsonb,
+    '{"topicsConfirmed": true, "cctvAcknowledged": true, "oshc": {"provider": "Bupa", "policyNumber": "P9", "expiry": "2099-01-01", "memberName": "Zz Nina Nine"}}'::jsonb,
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'UTF8'), 'base64'))) r) x),
+    jsonb_build_object('name', 'induction.pdf', 'content', encode(convert_to(E'%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'UTF8'), 'base64')), jsonb_build_object('name', 'oshc.pdf', 'content', encode(convert_to(E'%PDF-1.4\n%oshc\n%%EOF\n', 'UTF8'), 'base64'))) r) x),
   'awaiting_induction|true|-|true', 'PLACEMENT the student signs: no error, placement pending, the reason not shown to the student');
 select is((select (f->>'placementPending') || '|' || (f->>'canSign') || '|' || coalesce(f->>'placementProblem', '-') || '|' || (f->'inducted' is not null)::text
            from (select public.induction_form('b8000000-0000-0000-0000-000000000009') f) x), 'true|false|-|true',

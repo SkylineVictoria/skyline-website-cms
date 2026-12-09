@@ -93,6 +93,7 @@ const LAB_SECRETS = {
 /** What the mock reader "reads" from every passport. */
 const MOCK_PASSPORT = { first_name: "PASSPORT", middle_name: "Mock", last_name: "READER", dob: "1985-02-03", passport_number: "PA1234567", passport_expiry: "2033-01-01", nationality: "New Zealander" };
 /** ...and from every visa. */
+const MOCK_OSHC = { oshc_provider: "Example Health OSHC", oshc_policy_number: "OSHC-LAB-0001", oshc_member_name: "PASSPORT READER", oshc_cover_type: "Single cover", oshc_cover_start: "2026-12-01", oshc_expiry: "2029-03-31" };
 const MOCK_VISA = { visa_subclass: "485", visa_stay_until: "2031-03-04", visa_grant_number: "0012345678901" };
 const EXCLUDE = "studio,imgproxy,logflare,vector,supavisor,realtime,postgres-meta";
 
@@ -589,7 +590,11 @@ function startMockReader() {
         }
         const names = body.text?.format?.schema?.properties?.fields?.required ?? [];
         const category = (String(body.instructions ?? "").match(/in this (.+?) document\./) ?? [])[1] ?? "Other";
-        const fields = Object.fromEntries(names.map((n) => [n, category === "Passport" ? (MOCK_PASSPORT[n] ?? null) : category === "Visa" ? (MOCK_VISA[n] ?? null) : null]));
+        // INDUCTION-OSHC: a health insurance certificate reads as MOCK_OSHC, its member the file's %lab-holder (else the mock member).
+        const first = body.input?.[0]?.content?.[0] ?? {};
+        const text = Buffer.from(String(first.file_data ?? first.image_url ?? "").replace(/^[^,]*,/, ""), "base64").toString("latin1");
+        const oshc = { ...MOCK_OSHC, oshc_member_name: (text.match(/%lab-holder:([^\r\n%]+)/) ?? [])[1]?.trim() ?? MOCK_OSHC.oshc_member_name };
+        const fields = Object.fromEntries(names.map((n) => [n, category === "Passport" ? (MOCK_PASSPORT[n] ?? null) : category === "Visa" ? (MOCK_VISA[n] ?? null) : category === "Health Insurance" ? (oshc[n] ?? null) : null]));
         const result = { document_type: category, category_mismatch: false, fields, evidence: [] };
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ id: `resp_lab_${reader.calls}`, status: "completed", output_text: JSON.stringify(result), usage: {} }));

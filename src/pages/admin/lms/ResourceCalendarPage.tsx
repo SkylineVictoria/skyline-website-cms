@@ -29,7 +29,7 @@ interface Cls {
   id: string; date: string; start: string; end: string; type: string; status: string; kind: Kind;
   batch: string; cohortId: string | null; cohortName: string | null; courseId?: string; courseCode: string; courseName: string;
   unitCode: string | null; unitName: string | null; roomId: string | null; room: string | null; campus: string | null;
-  trainers: { id: string; name: string }[]; students: number; capacity: number | null; attendance: string | null; needsReschedule: boolean; prerequisite?: boolean; tentative?: boolean;
+  trainers: { id: string; name: string }[]; students: number; capacity: number | null; attendance: string | null; needsReschedule: boolean; prerequisite?: boolean; tentative?: boolean; batchActive?: boolean;
   studentList?: { id: string; name: string; email: string | null }[];
 }
 type View = "rooms" | "trainers" | "batches";
@@ -117,7 +117,10 @@ export default function ResourceCalendarPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per trainer
   }, [trainerIds, hoursKey]);
 
-  const all = useMemo(() => (classes ?? []).filter(live), [classes]);
+  // NO-AUTO-ALLOCATION (owner, 2026-12-09: "Resource calender reorganize plz doesn't seem all correct"): an inactive batch is not offered,
+  // so its classes are left out; a class with no students holds no room or trainer, so it is not a problem and sits in its own row.
+  // rule-policy: technical resource-calendar-reorganize 2026-12-09 owner (NO-AUTO-ALLOCATION): how the calendar groups classes; no configurable value.
+  const all = useMemo(() => (classes ?? []).filter((c) => live(c) && c.batchActive !== false), [classes]);
   const courses = useMemo(() => [...new Map(all.map((c) => [c.courseCode, c.courseName])).entries()].sort(), [all]);
   const roomCampus = useMemo(() => new Map(locations.flatMap((l) => l.rooms.map((r) => [r.id, l.name] as const))), [locations]);
   const shown = all.filter((c) => kinds[c.kind] && (showTentative || !c.tentative) && (!course || c.courseCode === course) && (!location || roomCampus.get(c.roomId ?? "") === location));
@@ -126,6 +129,7 @@ export default function ResourceCalendarPage() {
   const problems = useMemo(() => {
     const out: Problem[] = [];
     for (const c of shown) {
+      if (c.tentative) continue;
       const roomClash = c.roomId ? shown.find((o) => o.roomId === c.roomId && overlap(c, o)) : undefined;
       const trainerClash = c.trainers.length ? shown.find((o) => overlap(c, o) && o.trainers.some((t) => c.trainers.some((x) => x.id === t.id))) : undefined;
       if (roomClash && c.id < roomClash.id) out.push({ key: `rc${c.id}`, cls: c, tone: "red", fix: "reschedule", title: `Room clash: ${c.room} has ${roomClash.unitCode ?? roomClash.batch} at the same time` });
@@ -142,27 +146,34 @@ export default function ResourceCalendarPage() {
   const problemIds = useMemo(() => new Set(problems.map((p) => p.cls.id)), [problems]);
   const visible = onlyProblems ? shown.filter((c) => problemIds.has(c.id)) : shown;
 
-  // Rows
+  // Rows: rooms under their location; active trainers (teaching in this range first); batches under their course.
+  // Classes with no students yet hold no room or trainer: one row of their own at the end, apart from booked classes missing one.
+  const TENT = "tentative";
   const rows = useMemo(() => {
+    const tent = visible.some((c) => c.tentative) ? [{ group: "No students yet", items: [{ id: TENT, name: "Classes with no students", sub: "no room or trainer until a student joins" }] }] : [];
     if (view === "rooms") {
       const list = locations.filter((l) => !location || l.name === location).map((l) => ({ group: l.name, items: l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: r.name, sub: r.capacity ? `holds ${r.capacity}` : "" })) }));
-      const none = visible.some((c) => !c.roomId) ? [{ group: "Other", items: [{ id: "", name: "No room", sub: "" }] }] : [];
-      return [...list, ...none].filter((g) => g.items.length);
+      const none = visible.some((c) => !c.tentative && !c.roomId) ? [{ group: "Needs a room", items: [{ id: "", name: "No room", sub: "booked class" }] }] : [];
+      return [...none, ...list, ...tent].filter((g) => g.items.length);
     }
     if (view === "trainers") {
       const used = new Set(visible.flatMap((c) => c.trainers.map((t) => t.id)));
-      const items = staff.filter((s) => used.has(s.id) || !onlyProblems).map((s) => ({ id: s.id, name: s.name, sub: "" }));
-      return [{ group: "Trainers", items: [...items.filter((i) => used.has(i.id)), ...items.filter((i) => !used.has(i.id))] }, ...(visible.some((c) => !c.trainers.length) ? [{ group: "Other", items: [{ id: "", name: "No trainer", sub: "" }] }] : [])];
+      const teaching = staff.filter((s) => used.has(s.id)).map((s) => ({ id: s.id, name: s.name, sub: "" }));
+      const free = onlyProblems ? [] : staff.filter((s) => s.isTrainer && !used.has(s.id)).map((s) => ({ id: s.id, name: s.name, sub: "no classes" }));
+      const none = visible.some((c) => !c.tentative && !c.trainers.length) ? [{ group: "Needs a trainer", items: [{ id: "", name: "No trainer", sub: "booked class" }] }] : [];
+      return [...none, { group: "Teaching", items: teaching }, { group: "Free trainers", items: free }, ...tent].filter((g) => g.items.length);
     }
-    const groups = new Map<Kind, Map<string, { id: string; name: string; sub: string }>>();
+    const groups = new Map<string, Map<string, { id: string; name: string; sub: string }>>();
     for (const c of visible) {
       const key = c.cohortId ?? `${c.kind}:${c.batch}`;
-      if (!groups.has(c.kind)) groups.set(c.kind, new Map());
-      groups.get(c.kind)!.set(key, { id: key, name: `${c.courseCode} · ${c.cohortName ?? c.batch}`, sub: "" });
+      const g = `${c.courseCode} · ${c.courseName}`;
+      if (!groups.has(g)) groups.set(g, new Map());
+      groups.get(g)!.set(key, { id: key, name: c.cohortName ?? c.batch, sub: KIND[c.kind].label });
     }
-    return (["coe", "voe", "prereq", "catch_up"] as Kind[]).filter((k) => groups.has(k)).map((k) => ({ group: `${KIND[k].label} batches`, items: [...groups.get(k)!.values()].sort((a, b) => a.name.localeCompare(b.name)) }));
+    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([g, m]) => ({ group: g, items: [...m.values()].sort((a, b) => a.sub.localeCompare(b.sub) || a.name.localeCompare(b.name)) }));
   }, [view, locations, location, staff, visible, onlyProblems]);
-  const inRow = (rowId: string, c: Cls) => view === "rooms" ? (c.roomId ?? "") === rowId : view === "trainers" ? (rowId ? c.trainers.some((t) => t.id === rowId) : !c.trainers.length) : (c.cohortId ?? `${c.kind}:${c.batch}`) === rowId;
+  const inRow = (rowId: string, c: Cls) => view === "batches" ? (c.cohortId ?? `${c.kind}:${c.batch}`) === rowId
+    : c.tentative ? rowId === TENT : rowId === TENT ? false : view === "rooms" ? (c.roomId ?? "") === rowId : (rowId ? c.trainers.some((t) => t.id === rowId) : !c.trainers.length);
   const cellClasses = useMemo(() => {
     const m = new Map<string, Cls[]>();
     for (const c of visible) for (const g of rows) for (const r of g.items) if (inRow(r.id, c)) {
@@ -174,13 +185,13 @@ export default function ResourceCalendarPage() {
   }, [visible, rows, view]);
 
   // Summary
-  const sessions = shown.length;
+  const sessions = shown.filter((c) => !c.tentative).length;
   const roomHours = shown.filter((c) => c.roomId && !c.tentative).reduce((n, c) => n + hrs(c), 0);
   const roomCount = locations.reduce((n, l) => n + l.rooms.filter((r) => r.isActive && (!location || l.name === location)).length, 0);
   // rule-policy: technical resource-calendar 2026-12-03 owner (RESOURCE-CALENDAR): room use counted over a 7am-10pm teaching day (lms.class_suggestion_hours' default); display only.
   const roomUse = roomCount ? Math.round((roomHours / (roomCount * days.length * 15)) * 100) : 0;
   const trainerHours = shown.filter((c) => !c.tentative).reduce((n, c) => n + hrs(c) * Math.max(1, c.trainers.length), 0);
-  const tentativeCount = all.filter((c) => c.tentative).length;
+  const tentativeCount = all.filter((c) => c.tentative && kinds[c.kind] && (!course || c.courseCode === course)).length;
   const clashes = problems.filter((p) => p.tone === "red").length;
   const noTrainer = problems.filter((p) => p.title === "No trainer").length;
   const waiting = problems.filter((p) => p.fix === "cant_run").length;
@@ -217,7 +228,7 @@ export default function ResourceCalendarPage() {
   const cell = (rowId: string, date: string, p: number) => {
     const list = cellClasses.get(`${rowId}|${date}|${p}`) ?? [];
     if (list.length) return <div className="space-y-0.5">{list.map(box)}</div>;
-    if (!showFree || view === "batches" || !rowId) return <div className="h-8" />;
+    if (!showFree || view === "batches" || !rowId || rowId === TENT) return <div className="h-8" />;
     const on = freeSlot?.row === rowId && freeSlot.date === date && freeSlot.period === p;
     return <button type="button" onClick={() => { setSelected(null); setFreeSlot(on ? null : { row: rowId, date, period: p }); }}
       className={`flex h-8 w-full items-center justify-center rounded border border-dashed text-[10px] ${on ? "border-primary-500 bg-primary-50 text-primary-700" : "border-background-200 text-foreground-300 hover:border-primary-300 hover:text-primary-600"}`}>free</button>;
@@ -226,7 +237,7 @@ export default function ResourceCalendarPage() {
   // A row's name opens its room's or trainer's hours and time off, or its batch's week.
   const rowButton = (r: { id: string; name: string }) => {
     const batch = view === "batches" && /^[0-9a-f-]{36}$/.test(r.id);
-    if (!r.id || (view === "batches" && !batch)) return r.name;
+    if (!r.id || r.id === TENT || (view === "batches" && !batch)) return r.name;
     return <button type="button" className="text-left hover:text-primary-700 hover:underline" title={batch ? "Open the batch's week" : "Hours and time off"}
       onClick={() => setPopup(batch ? { kind: "batch", id: r.id, name: r.name } : { kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: r.id, name: r.name })}>{r.name}</button>;
   };
@@ -254,7 +265,7 @@ export default function ResourceCalendarPage() {
     </div>
 
     <div className="grid grid-cols-2 gap-2 text-foreground-950 sm:grid-cols-3 lg:grid-cols-6">
-      {tile(sessions, span === "day" ? "Classes that day" : `Classes this ${span}`)}
+      {tile(sessions, span === "day" ? "Classes with students that day" : `Classes with students this ${span}`)}
       {tile(`${roomUse}%`, "Room use (7am–10pm)")}
       {tile(`${Math.round(trainerHours)} h`, "Trainer hours")}
       {tile(clashes, "Clashes to fix", clashes ? "border-red-200 bg-red-50 text-red-800" : "")}
@@ -422,7 +433,7 @@ function FreePanel({ slot, view, all, staff, locations, hours, waiting, onClose,
   const open = (id: string) => { const h = hours[id]; if (!h || !h.avail.length) return null; return h.avail.some((r) => r.weekday === wd && toMin(r.start) < hi && toMin(r.end) > lo) && !h.off.some((o) => o.start.slice(0, 10) <= slot.date && slot.date <= o.end.slice(0, 10)); };
   const rooms = locations.flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => ({ id: r.id, name: `${r.name} · ${l.name}` })));
   const name = view === "rooms" ? rooms.find((r) => r.id === slot.row)?.name : staff.find((s) => s.id === slot.row)?.name;
-  const freeTrainers = staff.filter((s) => !busy.some((c) => c.trainers.some((t) => t.id === s.id)) && open(s.id) !== false);
+  const freeTrainers = staff.filter((s) => s.isTrainer && !busy.some((c) => c.trainers.some((t) => t.id === s.id)) && open(s.id) !== false);
   const freeRooms = rooms.filter((r) => !busy.some((c) => c.roomId === r.id));
   const list = view === "rooms" ? freeTrainers : freeRooms;
   return <div className="rounded-xl border-2 border-primary-200 bg-white" data-testid="rc-free">

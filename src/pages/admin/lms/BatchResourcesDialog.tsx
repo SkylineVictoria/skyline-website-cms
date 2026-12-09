@@ -26,7 +26,6 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, only, 
   const [from, setFrom] = useState(today());
   const [one, setOne] = useState(sessionId ?? "");
   const [classes, setClasses] = useState<Cls[]>([]);
-  const [more, setMore] = useState(!!sessionId);
   const [roomId, setRoomId] = useState("");
   const [trainerId, setTrainerId] = useState("");
   const [swap, setSwap] = useState(false);
@@ -57,7 +56,7 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, only, 
   }, [batchId, scope, from, one]);
 
   // BATCH-STAFF-SIMPLE (owner 2026-12-09: "make it simple to be changed easily"): two drop-downs set to the current trainer and room; what
-  // changes is what the Admin picked differently. Date / one class, swap, override and tell-the-students sit under More options.
+  // changes is what the Admin picked differently. Date / one class, swap, override and tell-the-students are always shown below.
   const curRoom = opts?.rooms.find((o) => o.current)?.id ?? "";
   const curTrainer = opts?.trainers.find((o) => o.current)?.id ?? "";
   useEffect(() => { if (!opts) return; setRoomId((v) => v || curRoom); setTrainerId((v) => v || curTrainer); }, [opts, curRoom, curTrainer]);
@@ -99,7 +98,7 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, only, 
         {!picked ? <option value="">Pick a {noun}</option> : null}
         {ours.length ? <optgroup label="This course">{ours.map((o) => <option key={o.id} value={o.id}>{label(o)}</option>)}</optgroup> : null}
         {others.length ? <optgroup label={`Other ${noun}s (free)`}>{others.map((o) => <option key={o.id} value={o.id}>{label(o)}</option>)}</optgroup> : null}
-        {busyOnes.length ? <optgroup label="Busy (tick Override under More options)">{busyOnes.map((o) => <option key={o.id} value={o.id} disabled>{label(o)}</option>)}</optgroup> : null}
+        {busyOnes.length ? <optgroup label="Busy (tick Override below)">{busyOnes.map((o) => <option key={o.id} value={o.id} disabled>{label(o)}</option>)}</optgroup> : null}
       </select>
       {why && !why.current && why.busy > 0 ? <span className="mt-0.5 block font-normal text-amber-800">{why.reason ?? "Busy"}</span> : null}
     </label>;
@@ -108,14 +107,14 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, only, 
   const classLabel = useMemo(() => classes.find((c) => c.id === one), [classes, one]);
   return <Modal open title={title ?? (only === "trainer" ? "Change trainer" : only === "room" ? "Change room" : "Change trainer / room")} width="max-w-lg" onClose={onClose}
     footer={<div className="flex flex-wrap items-center gap-2">
-      <span className="min-w-0 flex-1 text-xs text-foreground-600">{opts && (roomChanged || trainerChanged) ? `${opts.classes} class${opts.classes === 1 ? "" : "es"} will change.` : ""}</span>
+      <span className="min-w-0 flex-1 text-xs text-foreground-600">{opts && (roomChanged || trainerChanged) ? `${opts.classes} class${opts.classes === 1 ? "" : "es"} will change.` : opts && !opts.noStudents ? `Pick a different ${only ?? "trainer or room"} to save.` : ""}</span>
       <button type="button" onClick={onClose} className="rounded-md border border-background-300 px-3 py-1.5 text-sm">Cancel</button>
       <button type="button" disabled={!ready || busy} onClick={() => void apply()} data-testid="resources-apply"
         className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>
     </div>}>
     <div className="space-y-3" data-testid="batch-resources-dialog">
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
-      {!opts && !error ? <p className="text-sm text-foreground-500">{scope === "class" && !one ? "Pick a class under More options." : "Checking what is free…"}</p> : null}
+      {!opts && !error ? <p className="text-sm text-foreground-500">{scope === "class" && !one ? "Pick a class below." : "Checking what is free…"}</p> : null}
       {opts?.noStudents ? <p className="rounded-md border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-700" data-testid="resources-no-students">
         No students in {scope === "class" ? "this class" : "these classes"}: a trainer and room are given when a student joins.</p> : null}
       {opts && opts.noCourseTrainer ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="resources-no-course-trainer">
@@ -126,10 +125,9 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, only, 
       </div> : null}
       {needsOverride ? <label className="block text-xs font-semibold text-foreground-700">Reason for the override <span className="text-red-700">(required)</span>
         <input className={sel} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Why the clash is accepted" data-testid="resources-reason" /></label> : null}
-      <p className="text-xs text-foreground-500">{scope === "batch" ? "For the whole batch (its upcoming classes with students)." : scope === "from" ? `From ${fmt(from)}.` : classLabel ? `Only the class on ${fmt(classLabel.session_date)} ${hm(classLabel.start_time)}.` : "One class."}</p>
-      <details open={more} onToggle={(e) => setMore((e.target as HTMLDetailsElement).open)} className="rounded-md border border-background-200 px-3 py-2">
-        <summary className="cursor-pointer text-xs font-semibold text-primary-700">More options</summary>
-        <div className="mt-2 space-y-2">
+      {/* BATCH-STAFF-OPTIONS-OPEN (owner 2026-12-09: "always have this open so the user knows he has to pick"): the options are always shown. */}
+      <div className="rounded-md border border-background-200 px-3 py-2">
+        <div className="space-y-2">
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="text-xs font-semibold text-foreground-700">For<select className={sel} value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
               <option value="batch">The whole batch</option><option value="from">From a date</option><option value="class">One class</option></select></label>
@@ -150,7 +148,7 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, only, 
           {!needsOverride ? <label className="block text-xs font-semibold text-foreground-700">Reason (optional, kept in the log)
             <input className={sel} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="resources-reason" /></label> : null}
         </div>
-      </details>
+      </div>
     </div>
   </Modal>;
 }

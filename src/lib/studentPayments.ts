@@ -24,7 +24,7 @@ export interface PlanPayment {
   allocations: { invoiceId: string; invoiceNumber: string | null; amountCents: number }[]; unallocatedCents: number;
 }
 export interface PlanVersion { version: number; reason: string; changes: PlanChange[]; by: string | null; at: string }
-export interface PlanChange { field: string; instalmentId?: string; old?: unknown; new?: unknown; instalments?: number; cents?: number }
+export interface PlanChange { field: string; instalmentId?: string; old?: unknown; new?: unknown; instalments?: number; cents?: number; dueDate?: string; reason?: string }
 export interface StudentPlan {
   id: string; version: number; status: string; planName: string; source: string | null; studentId: string; studentName: string; studentNumber: string | null;
   enrolmentId: string; courseId: string | null; courseCode: string | null; courseTitle: string | null; enrolmentType: string | null; qualificationStatus: string | null;
@@ -77,7 +77,7 @@ export interface FeeCharge {
 export interface PlanCreditNote { id: string; number: string | null; kind: string; amountCents: number; invoiceNumber: string | null; reason: string; status: string; appliedAt: string | null }
 export interface VariationCheck {
   errors: string[]; free: boolean; roles: string[]; reasons: string[]; totalBeforeCents: number; totalAfterCents: number; reduction: boolean; increase: boolean; later: boolean;
-  changes: { instalmentId?: string; field: string; old?: unknown; new?: unknown; dueDate?: string }[];
+  changes: PlanChange[];
 }
 export interface PlanVariation {
   id: string; status: "pending" | "returned" | "rejected" | "applied" | "cancelled"; reason: string; baseVersion: number; appliedVersion: number | null;

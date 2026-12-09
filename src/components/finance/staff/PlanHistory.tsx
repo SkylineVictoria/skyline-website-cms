@@ -6,7 +6,7 @@ import { cancelVariation, type PlanChange, type PlanVariation, type StaffPlan } 
 import ApprovalSteps from "./ApprovalSteps";
 import { ROLE, day, errorText, money, statusWords, when, type Can } from "./format";
 
-const changeText = (c: PlanChange & { dueDate?: string }) => {
+const changeText = (c: PlanChange) => {
   const v = (x: unknown) => {
     const o = (x ?? {}) as { amountCents?: number; dueDate?: string; label?: string };
     return typeof x === "number" ? money(x) : typeof x === "string" ? day(x) : [o.label, o.amountCents !== undefined ? money(o.amountCents) : "", o.dueDate ? `due ${day(o.dueDate)}` : ""].filter(Boolean).join(" ") || "—";
@@ -15,7 +15,8 @@ const changeText = (c: PlanChange & { dueDate?: string }) => {
     case "amountCents": return `Amount ${v(c.old)} → ${v(c.new)}`;
     case "dueDate": return `Due date ${v(c.old)} → ${v(c.new)}`;
     case "added": return `Instalment added: ${v(c.new)}`;
-    case "excluded": return `Instalment ${c.dueDate ? `due ${day(c.dueDate)} ` : ""}(${v(c.old)}) taken out`;
+    // PAYMENT-WAIVE-REASON (owner 2026-12-09): a waived row's own reason shows next to the version's (variation) reason.
+    case "excluded": return `Instalment ${c.dueDate ? `due ${day(c.dueDate)} ` : ""}(${v(c.old)}) ${c.reason ? `waived: ${c.reason}` : "taken out"}`;
     case "charge": return `Charge added: ${v(c.new)}`;
     default: return `${c.field}: ${v(c.old)} → ${v(c.new)}`;
   }
@@ -34,6 +35,7 @@ export function PendingVariation({ variation, can, onChanged }: { variation: Pla
         <p className="font-semibold text-amber-950">{variation.status === "returned" ? "Variation returned" : "Variation waiting for approval"}: {money(variation.totalBeforeCents)} → {money(variation.totalAfterCents)}</p>
         <p className="text-amber-950">{variation.reason} · asked by {variation.requestedBy ?? "—"} · {when(variation.createdAt)}</p>
         {c?.reasons?.length ? <ul className="mt-1 list-disc pl-5 text-xs text-amber-900">{c.reasons.map((r) => <li key={r}>{r}</li>)}</ul> : null}
+        {c?.changes?.length ? <ul className="mt-1 list-disc pl-5 text-xs text-amber-900">{c.changes.map((ch, k) => <li key={k}>{changeText(ch)}</li>)}</ul> : null}
         {c?.roles?.length ? <p className="text-xs text-amber-900">Needs: {c.roles.map((r) => ROLE[r] ?? r).join(", ")}. The current schedule stays in force until then.</p> : null}
       </div>
       {can.propose ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void cancel()}>{busy ? "Cancelling…" : "Cancel variation"}</Button> : null}

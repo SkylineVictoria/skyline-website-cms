@@ -2723,6 +2723,32 @@ do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.cl
 exception when others then perform set_config('axcelerate.importing', '', true); perform pg_temp.chk('room-seats', 'scenario ran', false, sqlerrm);
 end $rs$;
 
+-- INACTIVE-PULLED (owner 2026-12-09): an inactive room leaves upcoming classes; an inactive trainer leaves upcoming classes and their courses.
+do $ip$ declare c record; v_past uuid; v_course text; begin
+ select s.id, s.room_id, s.trainer_id into c from public.class_sessions s join public.classrooms r on r.id = s.room_id
+  where s.session_date > current_date + 1 and s.status <> 'cancelled' and s.trainer_id is not null and r.is_active limit 1;
+ if c.id is null then perform pg_temp.chk('inactive-pulled', 'a future class with a room and a trainer exists', false, 'none in the fixtures'); return; end if;
+ -- a past class in the same room keeps it
+ insert into public.class_sessions select (jsonb_populate_record(null::public.class_sessions,
+   to_jsonb(s) || jsonb_build_object('id', gen_random_uuid(), 'session_date', current_date - 30, 'status', 'scheduled', 'joined_session_id', null))).*
+  from public.class_sessions s where s.id = c.id returning id into v_past;
+ update public.classrooms set capacity = coalesce(capacity, 20), is_active = false where id = c.room_id;
+ perform pg_temp.chk('inactive-pulled', 'an inactive room is taken out of upcoming classes', (select room_id from public.class_sessions where id = c.id) is null);
+ perform pg_temp.chk('inactive-pulled', 'no upcoming class keeps the inactive room', not exists (select 1 from public.class_sessions where room_id = c.room_id and session_date >= current_date and status <> 'cancelled'));
+ perform pg_temp.chk('inactive-pulled', 'past classes keep the room', (select room_id from public.class_sessions where id = v_past) = c.room_id);
+ perform pg_temp.chk('inactive-pulled', 'weekly timetables no longer use it', not exists (select 1 from public.intake_class_times where room_id = c.room_id) and not exists (select 1 from public.batch_week_times where room_id = c.room_id));
+ update public.classrooms set is_active = true where id = c.room_id;
+ select ct.course_id into v_course from public.course_trainers ct where ct.staff_id = c.trainer_id and ct.status = 'confirmed' limit 1;
+ update hr.staff_profiles set status = 'inactive' where id = c.trainer_id and status = 'active';
+ perform pg_temp.chk('inactive-pulled', 'an inactive trainer is taken out of upcoming classes', not exists (select 1 from public.class_sessions where trainer_id = c.trainer_id and session_date >= current_date and status <> 'cancelled'));
+ perform pg_temp.chk('inactive-pulled', 'an inactive trainer is pulled out of every course', not exists (select 1 from public.course_trainers where staff_id = c.trainer_id and status <> 'removed'), coalesce(v_course, 'no course'));
+ perform pg_temp.chk('inactive-pulled', 'batches and unit runs no longer name them', not exists (select 1 from public.intake_batches where default_trainer_id = c.trainer_id and (end_date is null or end_date >= current_date))
+   and not exists (select 1 from public.intake_class_times where trainer_id = c.trainer_id) and not exists (select 1 from public.batch_week_times where trainer_id = c.trainer_id));
+ update hr.staff_profiles set status = 'active' where id = c.trainer_id;
+ delete from public.class_sessions where id = v_past;
+exception when others then perform pg_temp.chk('inactive-pulled', 'scenario ran', false, sqlerrm);
+end $ip$;
+
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Modal, Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { dayLabel, pickOf, prereqLine, rangeLabel, stepsFor, usePlacement, weekLabel, type Plan, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
+import { dayLabel, pickOf, prereqLine, resourcesMissing, rangeLabel, stepsFor, usePlacement, weekLabel, type Plan, type ResBlock, type StepKey } from "@/pages/admin/lib/placement";
 
 export function StepPills({ steps, at, plan, onPick }: { steps: { key: StepKey; label: string }[]; at: StepKey; plan: Plan | null; onPick: (k: StepKey) => void }) {
   const idx = steps.findIndex((s) => s.key === at);
@@ -26,7 +26,9 @@ export const Warnings = ({ list }: { list: string[] }) => list.length ? <div cla
   <p key={i} className="break-words rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950"><i className="ri-error-warning-line mr-1 text-amber-600" aria-hidden="true" />{w}</p>)}</div> : null;
 
 /** Step: PreReq. One proposed run (or the run the student is in); Change dates picks any start, the end is worked out. */
-export function PrereqStep({ plan, busy, onStart, studentPre }: { plan: Plan; busy: boolean; onStart: (d: string | null) => void; studentPre?: string }) {
+export function PrereqStep({ plan, busy, onStart, studentPre, runs }: { plan: Plan; busy: boolean; onStart: (d: string | null) => void; studentPre?: string;
+  /** PREREQ-WEEK-BEFORE (owner 2026-12-09: "only allow the week before a unit start; show the upcoming 3 unit dates"): the planned PreReq runs, each ending before a unit start. */
+  runs?: { date: string; end?: string | null; units?: string | null; target?: string | null }[] }) {
   const p = plan.prereq;
   const [editing, setEditing] = useState(false);
   const [date, setDate] = useState(p.start ?? plan.today);
@@ -34,8 +36,10 @@ export function PrereqStep({ plan, busy, onStart, studentPre }: { plan: Plan; bu
   // PICKED-CLEAR (owner 2026-12-09: "allow admin to see what the student picked and change it; clear UI, no clutter"): the student's date on
   // top (in use, or Use it), the run below with one source tag, Change dates to pick another.
   const usingStudent = !!studentPre && p.start === studentPre;
+  // The next 3 planned runs (one per upcoming unit start) from today.
+  const choices = (runs ?? []).filter((x) => x.date >= plan.today).slice(0, 3);
   return <section className="space-y-2" data-testid="placement-prereq">
-    <StudentPick label="PreReq start" date={studentPre} inUse={usingStudent} usable={!!studentPre && studentPre >= plan.today} busy={busy} onUse={() => studentPre && onStart(studentPre)} />
+    <StudentPick label="PreReq start" date={studentPre} inUse={usingStudent} usable={!!studentPre && studentPre >= plan.today && (!runs || choices.some((x) => x.date === studentPre))} busy={busy} onUse={() => studentPre && onStart(studentPre)} />
     <Card tone="info">
       <p className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">PreReq run · <span className="normal-case tracking-normal">{p.current ? "current" : usingStudent ? "the student's date" : p.custom ? "your date" : "proposed"}</span></p>
       <p className="mt-1 break-words text-sm font-semibold text-foreground-950" data-testid="placement-prereq-line">{prereqLine(p)}</p>
@@ -50,12 +54,21 @@ export function PrereqStep({ plan, busy, onStart, studentPre }: { plan: Plan; bu
       </p>
     </Card>
     <Warnings list={plan.warnings} />
-    {editing ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-background-200 p-2.5">
+    {runs ? <fieldset className="space-y-1.5" data-testid="placement-prereq-choices">
+      <legend className="text-xs font-semibold text-foreground-700">Pick the PreReq run: each ends the week before a unit start</legend>
+      {choices.map((x) => { const on = p.start === x.date; return <label key={x.date} className={"flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border px-3 py-2 text-sm " + (on ? "border-primary-500 bg-primary-50" : "border-background-200 hover:bg-background-50")}>
+        <input type="radio" name="prereq-run" checked={on} disabled={busy} onChange={() => onStart(x.date)} className="accent-primary-600" />
+        <b className="text-foreground-950">{rangeLabel(x.date, x.end ?? x.date)}</b>
+        {x.target ? <span className="text-xs text-foreground-600">→ unit starts {dayLabel(x.target)}</span> : null}
+        {x.date === studentPre ? <span className="rounded-full bg-background-200 px-2 py-0.5 text-[11px] font-semibold text-foreground-700">student&rsquo;s pick</span> : null}
+      </label>; })}
+      {!choices.length ? <p className="text-xs text-amber-800">No PreReq run is planned before the next unit starts.</p> : null}
+      {p.custom && !choices.some((x) => x.date === p.start) ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onStart(null)}>{p.hasCurrent ? "Keep the current run" : "Use the proposed run"}</Button> : null}
+    </fieldset> : editing ? <div className="flex flex-wrap items-end gap-2 rounded-lg border border-background-200 p-2.5">
       <label className="text-xs font-semibold text-foreground-700">PreReq starts on
         <input type="date" min={plan.today} value={date} onChange={(e) => setDate(e.target.value)} disabled={busy} className="mt-1 block rounded-lg border border-background-300 px-2 py-1.5 text-sm" /></label>
       <Button size="sm" disabled={busy || !date || date < plan.today} onClick={() => { onStart(date); setEditing(false); }}>Work out the end</Button>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
-      <p className="basis-full text-[11px] text-foreground-500">Any start from today; the end comes from the units&rsquo; hours and the PreReq class days ({weekLabel(p.week)}). Public holidays and term breaks are skipped.</p>
     </div> : <div className="flex flex-wrap gap-2">
       <Button size="sm" variant="outline" icon="ri-calendar-event-line" disabled={busy} onClick={() => setEditing(true)} data-testid="placement-change-dates">Change dates</Button>
       {p.custom ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => onStart(null)}>{p.hasCurrent ? "Keep the current run" : "Use the proposed run"}</Button> : null}
@@ -121,7 +134,7 @@ function ResPick({ label, kind, block, value, onPick, busy, testid }: { label: s
     <label className="text-xs font-semibold text-foreground-700">{label}
       <select value={value ?? ""} disabled={busy || !block.classes} onChange={(e) => onPick(e.target.value || null)} data-testid={testid}
         className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-2.5 py-2 text-sm font-normal">
-        <option value="">{value ? "None (leave it to the automatic assigner)" : block.classes ? none : "Chosen when the first class is set"}</option>
+        {!value ? <option value="" disabled>{block.classes ? none : "Chosen when the first class is set"}</option> : null}
         {list.map((o) => <option key={o.id} value={o.id} disabled={o.busy > 0 && !o.current}>
           {o.name}{o.current ? " · current" : ""}{kind === "trainer" && o.courseTrainer ? "" : kind === "trainer" ? " · not a course trainer" : o.seats ? ` · ${o.seats} seats` : ""}{o.busy > 0 && !o.current ? ` — busy: ${o.reason ?? `${o.busy} classes`}` : ""}</option>)}
       </select></label>
@@ -134,7 +147,10 @@ function ResPick({ label, kind, block, value, onPick, busy, testid }: { label: s
 /** Step: Room and trainer, for the PreReq run and the Regular batch separately. Only free ones can be picked; busy ones show why. */
 export function ResourcesStep({ plan, busy, choices, set }: { plan: Plan; busy: boolean; choices: ReturnType<typeof usePlacement>["choices"]; set: ReturnType<typeof usePlacement>["set"] }) {
   const pre = plan.prereq.resources, reg = plan.regular.resources;
+  const missing = resourcesMissing(plan, choices);
   return <section className="space-y-3" data-testid="placement-resources">
+    <p className="text-xs text-foreground-600">A free room and trainer are picked from their availability; change them if you want.</p>
+    {missing ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800" data-testid="placement-res-missing">{missing}</p> : null}
     {plan.prereq.needed && pre ? <Card>
       <p className="mb-1.5 break-words text-sm font-semibold text-foreground-900">PreReq run · {rangeLabel(plan.prereq.start, plan.prereq.end)}</p>
       {plan.prereq.existing?.students ? <p className="mb-1.5 text-[11px] text-foreground-600">Shared with {plan.prereq.existing.students} other student{plan.prereq.existing.students === 1 ? "" : "s"}: a change applies to their classes too.</p> : null}

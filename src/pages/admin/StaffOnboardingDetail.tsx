@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
-import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import {
   StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingCheck, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl,
   type OnboardingCheck, type OnboardingExtras, type OnboardingSection, type StaffAdminResult, type StaffDetail, type StaffDocument, type StaffEmail, type StaffEmployment, type StaffOnboarding, type StaffSigning,
@@ -111,7 +111,11 @@ function ExtractedDetails({ doc }: { doc: StaffDocument }) {
 /** Offer details (position, job type, start date, pay, hours, pay cycle, location, manager, award) can be set from Add employee until the offer goes out. */
 const OFFER_DETAILS_STATUSES: readonly string[] = ["applied", "invited", "documents_submitted"];
 
+// DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
 export default function StaffOnboardingDetail() {
+  return <SidePopups><StaffOnboardingDetailScreen /></SidePopups>;
+}
+function StaffOnboardingDetailScreen() {
   const { id = "" } = useParams();
   const [params, setParams] = useSearchParams();
   const [detail, setDetail] = useState<StaffDetail | null>(null);
@@ -121,6 +125,7 @@ export default function StaffOnboardingDetail() {
   const [checkBusy, setCheckBusy] = useState("");
   const [payOpen, setPayOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState<"send" | "resend" | null>(null);
+  const [offerAuto, setOfferAuto] = useState(false); // SAVE-AND-SEND: the offer drawer sends at once when the letter is ready
   const [emailReject, setEmailReject] = useState(true);
   const [error, setError] = useState("");
   const location = useLocation();
@@ -320,12 +325,18 @@ export default function StaffOnboardingDetail() {
         description={`${activeRole ? `Role: ${ROLE_LABEL[activeRole]} · ` : ""}${employment?.jobTitle ? `${employment.jobTitle} · ` : ""}Documents approved ${summary.approved}/${summary.required}${joining ? ` · Joining ${new Date(`${joining}T00:00:00`).toLocaleDateString()}` : ""}`}
         actions={<>
           <span data-testid="staff-detail-status"><Badge tone={STAFF_STATUS_TONE[profile.status]}>{STAFF_STATUS_LABEL[profile.status]}</Badge></span>
-          <MessagePersonButton kind="staff" refId={profile.id} name={name} />
-          {actions.map((a, i) => (
+          {/* OFFER-FOCUS (owner 2026-12-09: "remove Withdraw / reject, Send document link, Add pay details, Message"): while the offer
+              details are open, the header keeps only the status; the form's own buttons do the work. */}
+          {payOpen ? null : <MessagePersonButton kind="staff" refId={profile.id} name={name} />}
+          {payOpen ? null : actions.map((a, i) => (
             <Button key={a} variant={EMPLOYEE_ACTION[a].danger ? "outline" : i === 0 ? "primary" : "outline"} onClick={() => openAction(a)} data-testid={`staff-action-${a}`}>{EMPLOYEE_ACTION[a].label}</Button>
           ))}
         </>} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
+      {payOpen && pay ? <PayDetailsDialog inline position={detail.application.requested_role ? ROLE_LABEL[detail.application.requested_role] : undefined} profileId={profile.id} current={pay} courses={flow?.courses} onClose={() => setPayOpen(false)}
+        onSaved={(next) => { setPayOpen(false); setFlow(next); setNotice("The pay details were saved. You can send the offer letter now."); void load(); }}
+        onSent={(next, result, message) => { setPayOpen(false); setFlow(next); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
+      {payOpen ? null : <>
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="staff-notice">{notice}</p> : null}
       {failedEmails.length ? (
         <p className={`mb-4 ${ALERT}`} data-testid="staff-email-failed">
@@ -596,6 +607,7 @@ export default function StaffOnboardingDetail() {
         )}
       </div></Card>
       </>) : null}
+      </>}
 
       <Modal open={preview !== null} title={preview?.title ?? ""} onClose={() => setPreview(null)}
         footer={<>{preview ? <a href={preview.url} target="_blank" rel="noopener noreferrer" className="mr-auto text-sm font-semibold text-primary-700">Open in a new tab</a> : null}<Button variant="outline" onClick={() => setPreview(null)}>Close</Button></>}>
@@ -667,10 +679,8 @@ export default function StaffOnboardingDetail() {
         ) : null}
       </Modal>
 
-      {payOpen && pay ? <PayDetailsDialog profileId={profile.id} current={pay} courses={flow?.courses} onClose={() => setPayOpen(false)}
-        onSaved={(next) => { setPayOpen(false); setFlow(next); setNotice("The pay details were saved. You can send the offer letter now."); void load(); }} /> : null}
-      {offerOpen ? <SendOfferDialog profileId={profile.id} name={name} email={profile.email} resend={offerOpen === "resend"} onClose={() => { setOfferOpen(null); void load(); }}
-        onDone={(result, message) => { setOfferOpen(null); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
+      {offerOpen ? <SendOfferDialog profileId={profile.id} name={name} email={profile.email} resend={offerOpen === "resend"} autoSend={offerAuto && offerOpen === "send"} onClose={() => { setOfferOpen(null); setOfferAuto(false); void load(); }}
+        onDone={(result, message) => { setOfferOpen(null); setOfferAuto(false); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
 
       {editingEmployment ? <EmploymentDialog profileId={profile.id} employment={employment} onClose={() => setEditingEmployment(false)}
         onSaved={(next) => { setEditingEmployment(false); setDetail(next); setNotice("The employment details were saved."); }} /> : null}

@@ -6,7 +6,7 @@ import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
-import { Badge, Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
+import { Badge, Button, Card, Modal, PageHeader, SidePopups } from "@/pages/admin/components/ui";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
@@ -33,7 +33,11 @@ const date = (value: string) => new Date(value).toLocaleDateString("en-AU", { da
  * gets the onboarding page: document link, document review, offer letter, activation. Active / Inactive employees get this page
  * (details, documents, bank, pay); "Onboarding and offer" opens their onboarding page too (?view=onboarding).
  */
+// DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
 export default function StaffDetailPage() {
+  return <SidePopups><StaffDetailPageScreen /></SidePopups>;
+}
+function StaffDetailPageScreen() {
   const [params] = useSearchParams();
   const [status, setStatus] = useState<string | null>(null);
   if (params.get("view") === "onboarding" || (status !== null && status !== "active" && status !== "inactive")) return <StaffOnboardingDetail />;

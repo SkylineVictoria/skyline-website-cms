@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
@@ -18,6 +18,42 @@ import { STAFF_DOC_LABEL, type StaffDocCategory } from "@/lib/staffStatus";
  */
 
 const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
+
+// STAFF-GUIDE (owner 2026-12-09: "after the trainer sets the password, open his workspace so it is easy to guide him"): a three-step guide
+// at the top of the pre-active page (sign the offer, add details and documents, wait for activation), the current step highlighted and
+// one button for what to do now.
+// rule-policy: technical staff-guide 2026-12-09 owner (STAFF-GUIDE): wording and layout of the pre-active guide; no configurable value.
+function Guide({ step, onAction }: { step: 1 | 2 | 3; onAction?: () => void }) {
+  const steps = [
+    { n: 1, title: "Read and accept your offer", text: "Your offer letter is below. Read it, then press Accept." },
+    { n: 2, title: "Add your details and documents, then sign", text: "Your personal details, passport and other documents (we read them for you); you sign the offer on the last screen." },
+    { n: 3, title: "We activate your account", text: "HR checks your documents, then your Trainer workspace opens here." },
+  ];
+  return (
+    <section className="mt-5 rounded-card border border-primary-200 bg-background-50 p-5 shadow-sm" data-testid="staff-guide" aria-label="Your next steps">
+      <p className="text-xs font-semibold uppercase tracking-wide text-primary-700">Your next steps</p>
+      <ol className="mt-3 grid gap-3 sm:grid-cols-3">
+        {steps.map((x) => {
+          const done = x.n < step, now = x.n === step;
+          return (
+            <li key={x.n} aria-current={now ? "step" : undefined}
+              className={`rounded-lg border p-3 ${now ? "border-primary-400 bg-primary-50" : done ? "border-green-200 bg-green-50" : "border-background-200 bg-white"}`}>
+              <div className="flex items-center gap-2">
+                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${now ? "bg-primary-600 text-white" : done ? "bg-green-600 text-white" : "bg-background-200 text-foreground-600"}`}>
+                  {done ? <i className="ri-check-line" aria-hidden="true" /> : x.n}</span>
+                <p className={`text-sm font-semibold ${now ? "text-primary-900" : "text-foreground-900"}`}>{x.title}</p>
+              </div>
+              <p className="mt-1 text-xs text-foreground-600">{x.text}</p>
+            </li>
+          );
+        })}
+      </ol>
+      {onAction ? <button type="button" onClick={onAction} data-testid="staff-guide-action"
+        className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-sm font-semibold text-background-50 hover:bg-primary-600">
+        {step === 1 ? <><i className="ri-file-text-line" aria-hidden="true" />Read my offer</> : <><i className="ri-file-upload-line" aria-hidden="true" />Add my details and documents</>}</button> : null}
+    </section>
+  );
+}
 
 function Section({ title, children, testId }: { title: string; children: ReactNode; testId?: string }) {
   return (
@@ -67,7 +103,6 @@ export default function StaffHomePage() {
       <div className="mx-auto max-w-4xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="font-heading text-2xl font-bold text-foreground-950">{`Welcome${onboarding?.firstName ? `, ${onboarding.firstName}` : ""}`}</h1>
-          <Link to="/bookings" className="inline-flex items-center gap-1.5 rounded-md border border-background-300 px-4 py-2 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-calendar-check-line" aria-hidden="true" /> Bookings</Link>
           <Button type="button" variant="outline" onClick={signOut}>Sign out</Button>
         </div>
         {error ? <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
@@ -80,10 +115,13 @@ export default function StaffHomePage() {
         ) : null}
         {me && preActive ? (
           <div data-testid="staff-preactive">
-            <p className="mt-2 text-sm text-foreground-700" data-testid="staff-home-status">
+            <Guide step={me.status === "offer_signed" ? ((onboarding?.documents?.length ?? 0) > 0 ? 3 : 2) : 1}
+              onAction={me.status === "offer_signed" ? ((onboarding?.documents?.length ?? 0) > 0 ? undefined : () => document.querySelector<HTMLButtonElement>('[data-testid="staff-documents-wizard-open"]')?.click())
+                : () => document.querySelector('[data-testid="staff-preactive-offer"]')?.scrollIntoView({ behavior: "smooth", block: "start" })} />
+            <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-status">
               {me.status === "offer_signed"
                 ? "Thank you for signing your offer. Next, add your details and documents below; we will let you know when your staff account is active."
-                : `Your offer${onboarding?.position ? ` for ${onboarding.position}` : ""} is ready. Read it, then accept and add your details and documents; you sign on the last screen.`}
+                : `Your offer${onboarding?.position ? ` for ${onboarding.position}` : ""} is ready. Read it and press Accept; then add your details and documents, and sign on the last screen.`}
             </p>
             <Section title="Your offer letter" testId="staff-preactive-offer">
               {noOffer ? <p className="text-sm text-foreground-700" data-testid="staff-no-offer">There is no offer letter for your account right now. Please contact us if you were expecting one.</p>

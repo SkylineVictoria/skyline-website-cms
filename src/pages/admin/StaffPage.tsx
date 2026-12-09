@@ -4,7 +4,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useNavigate } from "react-router-dom";
-import { Badge, Button, Card, DangerDialog, EmptyState, Field, Modal, PageHeader, TextInput } from "@/pages/admin/components/ui";
+import { Badge, Button, Card, DangerDialog, EmptyState, Field, Modal, PageHeader, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import { HrLink } from "@/pages/admin/components/Recruitment";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
@@ -24,7 +24,11 @@ const ONBOARDING: readonly StaffStatus[] = ["applied", "invited", "documents_sub
 const CLOSED: readonly StaffStatus[] = ["rejected"];
 
 /** Staff > Employees: everyone Active or Inactive. Add an employee, then open them to upload documents or change their status. */
+// DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
 export default function StaffPage() {
+  return <SidePopups><StaffPageScreen /></SidePopups>;
+}
+function StaffPageScreen() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<Filter>("");
   const [onboarding, setOnboarding] = useState<StaffListRow[] | null>(null);
@@ -134,8 +138,8 @@ export default function StaffPage() {
       ) : null}
       {editing ? <StaffEditDialog row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice("Details saved."); setReload((n) => n + 1); }} /> : null}
       <DangerDialog open={!!deleting} title={`Delete ${deleting?.name || deleting?.email || "this person"}?`} intro="Deletes the person and everything tied to them."
-        items={["Their staff record, onboarding, offers, documents and employment", "Their time, leave, timesheet and holiday records", "Their signing documents and Careers job applications",
-          "Their sign-in account, unless they also use the CMS or the portal", "Student results they signed stay (without their name as signer)", `The email ${deleting?.email ?? ""} becomes free to use again`]}
+        items={["Their staff record, onboarding, offers, documents and employment", "Their time, leave, timesheet and holiday records", "Every document they signed, their offer letters and Careers job applications (files included)",
+          "Their sign-in account and staff workspace, unless they also use the CMS or the portal", "Student results they signed stay (without their name as signer)", `The email ${deleting?.email ?? ""} becomes free to use again`]}
         confirmLabel="Yes, delete everything"
         busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)}
         onConfirm={() => {
@@ -147,7 +151,7 @@ export default function StaffPage() {
             setReload((n) => n + 1);
           }, (e: Error) => setDeleteError(e.message)).finally(() => setDeleteBusy(false));
         }} />
-      {adding ? <EmployeeFormDialog onClose={() => setAdding(false)} onSaved={(id, result) => navigate(staffEmployeePath(id), { state: { message: result?.message ?? "Employee added. Upload their documents below.", offerDetails: result?.mode === "onboard" } })} /> : null}
+      {adding ? <EmployeeFormDialog onClose={() => setAdding(false)} onSaved={(id, result) => { setAdding(false); navigate(staffEmployeePath(id), { state: { message: result?.message ?? "Employee added. Upload their documents below.", offerDetails: result?.mode === "onboard" } }); }} /> : null}
     </div>
   );
 }

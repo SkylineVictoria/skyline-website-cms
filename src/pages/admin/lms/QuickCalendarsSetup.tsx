@@ -7,15 +7,18 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { shortDate } from "@/pages/admin/lib/rto";
+import { rtoFlow, shortDate, type LocationRooms } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, MAX_YEARS, cyclesCall, maxCyclesFor as cyclesThatFit, planTill, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, type VoeUnit } from "@/pages/admin/lib/masterDates";
 import { OFF_LABELS, OFF_PANE, prereqFill, defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
-import { autoWeek, timesOnlyAvailability, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { autoWeek, sessionsOverlap, timesOnlyAvailability, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
 import UnitSchedulePanel from "@/pages/admin/lms/UnitSchedulePanel";
 import BreaksStep from "@/pages/admin/lms/HolidaysStep";
+import CourseRoomTrainer, { type RoomTrainerPick } from "@/pages/admin/lms/CourseRoomTrainer";
+import { courseTrainersSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
+import { courseLocationsSet, forgetCourseLocations } from "@/pages/admin/lib/courseLocations";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
 type Break = { label: string; startDate: string; endDate: string };
@@ -261,7 +264,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     .map((c) => { const k = weekCheck(c.cal, weeks[c.cal] ?? []); return `${c.name.replace("Weekly ", "").replace(" timetable", "")} ${!(weeks[c.cal] ?? []).length ? "not set" : !k.ok ? "hours off" : "needs rooms / trainers"}`; });
   const reservedFor = (cal: MasterCalendar): Reserved[] => shownCals.filter((c) => c.cal !== cal).flatMap((c) => (weeks[c.cal] ?? []).map((w) => ({ weekday: w.weekday, start: w.start, end: w.end, roomId: w.roomId, trainerId: w.trainerId })));
   /** Saves every weekly timetable that has sessions (each calendar's units' own timetables and changed days kept). */
-  const saveWeeks = async () => {
+  const saveWeeks = async () => saveWeeksOf(weeks);
+  const saveWeeksOf = async (weeks: Partial<Record<MasterCalendar, WeekRow[]>>) => {
     for (const c of shownCals) {
       const rows = (weeks[c.cal] ?? []).filter((w) => w.start && w.end && w.end > w.start);
       if (!rows.length) continue;
@@ -284,6 +288,36 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
     if (!weeksDirty) { go(); return; }
     setError("");
     try { await saveWeeks(); go(); } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
+  };
+  // COURSE-ROOM-TRAINER (owner 2026-12-09): Finish needs one trainer and one room for every weekly class; they go into every session and are
+  // linked to the course (trainer confirmed; the room's location confirmed for theory) before the batches are made.
+  const [rt, setRt] = useState<RoomTrainerPick>({ roomId: "", trainerId: "" });
+  const allSessions = useMemo(() => WEEK_CALS.filter((c) => !c.pre || !!prereq?.length).flatMap((c) => (weeks[c.cal] ?? []).filter((w) => w.start && w.end && w.end > w.start)), [prereq, weeks]);
+  const overlap = sessionsOverlap(allSessions);
+  const everyAssigned = allSessions.length > 0 && allSessions.every((w) => w.roomId && w.trainerId);
+  const rtMissing = !allSessions.length ? "Set the weekly timetables first."
+    : overlap ? (everyAssigned ? "" : "Give every class a trainer and a room.")
+    : !rt.trainerId || !rt.roomId ? "Pick the trainer and the room." : "";
+  const finish = async () => {
+    setError("");
+    try {
+      let use = weeks;
+      if (!overlap && rt.roomId && rt.trainerId) {
+        use = Object.fromEntries(Object.entries(weeks).map(([k, w]) => [k, (w ?? []).map((x) => ({ ...x, roomId: rt.roomId, trainerId: rt.trainerId }))]));
+        const changedRt = shownCals.some((c) => (weeks[c.cal] ?? []).some((x) => x.roomId !== rt.roomId || x.trainerId !== rt.trainerId));
+        if (changedRt) { setWeeks(use); }
+        if (changedRt || weeksDirty) await saveWeeksOf(use);
+      } else if (weeksDirty) await saveWeeks();
+      setBusy("Linking the trainer and room to the course…");
+      const sess = shownCals.flatMap((c) => use[c.cal] ?? []);
+      const trainers = [...new Set(sess.map((x) => x.trainerId).filter(Boolean))];
+      const roomIds = new Set(sess.map((x) => x.roomId).filter(Boolean));
+      const places = (await rtoFlow<LocationRooms[]>("locations_rooms")).filter((l) => !!l.id && l.rooms.some((r) => roomIds.has(r.id)));
+      for (const t of trainers) await courseTrainersSet(course.id, t, "confirmed");
+      for (const l of places) await courseLocationsSet(course.id, l.id as string, l.kind === "practical" ? "practical" : "theory", "confirmed");
+      forgetCourseTrainers(course.id); forgetCourseLocations(course.id);
+      onDone();
+    } catch (e) { setError(e instanceof Error ? e.message : "The trainer and room were not saved."); } finally { setBusy(""); }
   };
 
   const create = async (n: number = cycles, orderIds?: string[]) => {
@@ -352,7 +386,8 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       {/* CHECK-AFTER-HOLIDAYS (owner, 2026-12-09: "remove this and move it after Holidays"): once the calendars exist, the master-calendar link shows on the holidays screen only. */}
       {!result ? <button type="button" className="text-sm font-semibold text-primary-700 hover:underline disabled:opacity-50" disabled={!!busy} onClick={() => onDetailed(start, cycles)}>{result ? "Check or change them: CoE master calendar ›" : "Set the calendars unit by unit instead"}</button> : null}
       {weekNotes.length && !result ? <span className="text-xs text-amber-800">{weekNotes.join(" · ")}</span> : null}
-      {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || weekBlock} onClick={() => void next()}>{finishLabel}</Button>
+      {result && pane === "schedule" && rtMissing ? <span className="text-xs text-amber-800">{rtMissing}</span> : null}
+      {result && pane === "schedule" ? <Button icon="ri-check-line" disabled={!!busy || weekBlock || !!rtMissing} onClick={() => void finish()}>{finishLabel}</Button>
         : result && pane === OFF_PANE ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock} onClick={() => void finishAfterBreaks(() => setPane("schedule"))}>Next: unit schedule</Button>
         : result ? <Button icon="ri-arrow-right-line" disabled={!!busy || weekBlock || (stale && (!start || !showFit || notMonday || badCycles))} onClick={() => void (async () => { if (stale && !(await create(cycles))) return; setPane(OFF_PANE); })()}>{OFF_LABELS.next}</Button>
         : <Button icon="ri-magic-line" disabled={!!busy || !start || !showFit || notMonday || badCycles || weekBlock} onClick={() => void create()}>{busy ? "Creating…" : "Create the calendars"}</Button>}
@@ -368,6 +403,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       </div> : null}
       {busy ? <p role="status" className="text-sm text-foreground-600">{busy}</p> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      {result ? <CourseRoomTrainer courseId={course.id} sessions={allSessions} from={start} value={rt} onChange={setRt} disabled={!!busy} /> : null}
       {result ? <UnitSchedulePanel courseId={course.id} reloadKey={listKey} disabled={!!busy}
         onReorder={async (ids) => { let n = cycles; try { n = (await cyclesCall("get", { courseId: course.id })).cyclesPlanned || cycles; } catch { /* the cycles on screen */ } return create(n, ids); }}
         onChange={(cal) => { if (onChangeCalendar) onChangeCalendar(cal); else if (cal === "coe" || !onOpenCalendar) onDetailed(start, cycles); else onOpenCalendar(cal); }} /> : null}

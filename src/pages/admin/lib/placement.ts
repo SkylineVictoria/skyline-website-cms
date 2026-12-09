@@ -61,9 +61,26 @@ const NONE: Choices = { prereqStart: null, regularStart: null, regularBatch: nul
 export const pickOf = (picked: string | null | undefined, block: ResBlock | null | undefined, kind: "room" | "trainer") => {
   if (!block) return null;
   const list = kind === "room" ? block.rooms : block.trainers;
-  if (picked !== undefined && (picked === null || list.some((o) => o.id === picked && (o.busy === 0 || o.current)))) return picked;
-  return kind === "room" ? block.proposedRoom : block.proposedTrainer;
+  if (picked && list.some((o) => o.id === picked && (o.busy === 0 || o.current))) return picked;
+  // RES-DEFAULT-FREE (owner 2026-12-09: "let the system select the default from availability and the admin can change it, but don't throw
+  // this error"): the proposal, else the first free option (a course trainer first); never "none" while something is free.
+  const proposed = kind === "room" ? block.proposedRoom : block.proposedTrainer;
+  if (proposed) return proposed;
+  const free = list.filter((o) => o.busy === 0 || o.current);
+  return (free.find((o) => o.current) ?? free.find((o) => kind === "trainer" ? !!o.courseTrainer : !!(o.main || o.linked)) ?? free[0])?.id ?? null;
 };
+/** What still stops Next on Room and trainer: a block with classes and no free room or trainer. */
+export function resourcesMissing(plan: Plan, choices: Choices): string {
+  const out: string[] = [];
+  const check = (label: string, block: ResBlock | null | undefined, room: string | null | undefined, trainer: string | null | undefined) => {
+    if (!block || !block.classes) return;
+    const miss = [!pickOf(room, block, "room") ? "room" : "", !pickOf(trainer, block, "trainer") ? "trainer" : ""].filter(Boolean);
+    if (miss.length) out.push(`${label}: no ${miss.join(" or ")} is free at these class times`);
+  };
+  if (plan.prereq.needed) check("PreReq run", plan.prereq.resources, choices.preRoom, choices.preTrainer);
+  check("Regular batch", plan.regular.resources, choices.regRoom, choices.regTrainer);
+  return out.length ? `${out.join("; ")}. Pick another start date, or free a room / trainer (Bookings, Availability), then come back.` : "";
+}
 
 export function usePlacement(groupId: string | null, studentId: string) {
   const [plan, setPlan] = useState<Plan | null>(null);

@@ -17,7 +17,7 @@ import { suggestionFromError } from "@/pages/admin/lib/weekSuggest";
 import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
-import { usePlacement, prereqLine, stepsFor, type StepKey } from "@/pages/admin/lib/placement";
+import { usePlacement, prereqLine, resourcesMissing, stepsFor, type StepKey } from "@/pages/admin/lib/placement";
 import { ConfirmStep, PrereqStep, ResourcesStep, StepPills, UnitsStep } from "@/pages/admin/components/PlacementSteps";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
@@ -170,7 +170,10 @@ function BatchView({ batch, onClose, onDisable, busy }: { batch: PickBatch | nul
   </Drawer>;
 }
 
-export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose }: { studentId: string; onDone?: () => void; onProfile?: () => void;
+export default function EnrolInBatch({ studentId, onDone, onProfile, open: opened, onClose, start }: { studentId: string; onDone?: () => void; onProfile?: () => void;
+  /** ASSIGN-OPENS-STEPS (owner 2026-12-09: "Assign batch should move the student to the next steps"): opened from Cohorts › Assign batch with the
+   *  course and the picked starts already chosen; the dialog opens on the step after Course. */
+  start?: { courseId: string; regular?: string | null; prereq?: string | null };
   /** IMPORTED-ADD-TO-BATCH: kept for callers; since ENROL-SETS-ACTIVE every student is added with a warning and the application set to Active. */
   imported?: boolean;
   /** Opened from outside (the Students list's Assign batch): no button of its own; onClose when it closes. */
@@ -234,10 +237,10 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
       setOptions(o);
       const st = o.students.find((s) => s.studentId === studentId);
       const known = (st?.courses ?? []).find((c) => o.sides.some((s) => s.courseId === c && s.calendar === (st?.chosen?.[c]?.calendar ?? st?.calendar)));
-      setCourseId(known ?? "");
+      setCourseId(start?.courseId && o.sides.some((x) => x.courseId === start.courseId) ? start.courseId : known ?? "");
     });
     return () => { live = false; };
-  }, [open, studentId]);
+  }, [open, studentId, start?.courseId]);
 
   // MISSING-FILL-IN: after a detail is saved, the missing list is read again (the course and picks stay).
   const [checking, setChecking] = useState(false);
@@ -348,9 +351,17 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     if (!pl.plan || !studentPre || usedStudentPre.current === `${courseId}|${studentPre}`) return;
     usedStudentPre.current = `${courseId}|${studentPre}`;
     const p = pl.plan.prereq;
-    if (p.needed && !p.current && !p.hasCurrent && studentPre >= pl.plan.today && studentPre !== p.start) plSet({ prereqStart: studentPre });
-  }, [pl.plan, studentPre, courseId, plSet]);
+    const offered = !side || side.prereqStarts.some((x) => x.date === studentPre);
+    if (p.needed && !p.current && !p.hasCurrent && offered && studentPre >= pl.plan.today && studentPre !== p.start) plSet({ prereqStart: studentPre });
+  }, [pl.plan, studentPre, courseId, plSet, side]);
   const [stepAt, setStepAt] = useState<StepKey>("course");
+  const usedStart = useRef("");
+  useEffect(() => {
+    if (!start || !pl.plan || courseId !== start.courseId || usedStart.current === `${studentId}|${courseId}`) return;
+    usedStart.current = `${studentId}|${courseId}`;
+    plSet({ ...(start.prereq ? { prereqStart: start.prereq } : {}), ...(start.regular && pl.plan.regular.starts.some((x) => x.date === start.regular) ? { regularStart: start.regular } : {}) });
+    setStepAt(pl.plan.prereq.needed ? "prereq" : "units");
+  }, [start, pl.plan, courseId, studentId, plSet]);
   useEffect(() => { if (open) setStepAt("course"); }, [open, courseId]);
   const steps = stepsFor(pl.plan, true);
   const stepIdx = Math.max(0, steps.findIndex((x) => x.key === stepAt));
@@ -390,7 +401,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
   // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): what each step needs before Next; no configurable value.
   const nextOk = stepAt === "course" ? !!st && !st.missing.length && !usiBlock && !!side && !noApp && !!pl.plan && !pl.error && pl.plan.mode !== "other"
     : stepAt === "prereq" ? !!pl.plan && !pl.plan.prereq.clash && !pl.loading
-    : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch) && !!pl.plan.regular.chosen && !pl.loading : !!pl.plan && !pl.loading;
+    : stepAt === "units" ? !!pl.plan && (!batches || !!regBatch) && !!pl.plan.regular.chosen && !pl.loading
+    : stepAt === "resources" ? !!pl.plan && !pl.loading && !resourcesMissing(pl.plan, pl.choices) : !!pl.plan && !pl.loading;
 
   const submit = async (overrideReason?: string) => {
     if (!st || !side || why || st.missing.length || !pl.plan) return;
@@ -439,7 +451,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {/* // rule-policy: technical placement-dialog 2026-12-09 owner (PLACEMENT-DIALOG): Back / Next between the steps, Save on Confirm; wording only, no configurable value. */}
           <Button variant="outline" disabled={busy} onClick={() => (stepIdx > 0 && !done ? setStepAt(steps[stepIdx - 1].key) : setOpen(false))}>{done ? "Close" : stepIdx > 0 ? "Back" : "Cancel"}</Button>
           {done || !st || st.missing.length ? null : stepAt === "confirm"
-            ? <Button disabled={busy || !!why || pl.loading} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : "Save placement"}</Button>
+            ? <Button disabled={busy || !!why || pl.loading || (!!pl.plan && !!resourcesMissing(pl.plan, pl.choices))} title={pl.plan ? resourcesMissing(pl.plan, pl.choices) || undefined : undefined} onClick={() => void submit()} data-testid="placement-save">{busy ? "Saving…" : "Save placement"}</Button>
             : <Button disabled={busy || !nextOk} onClick={() => setStepAt(steps[stepIdx + 1].key)} data-testid="placement-next">Next</Button>}
         </div>
       </div>}>
@@ -505,7 +517,8 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
           {stepAt !== "course" && pl.loading && !pl.plan ? <LoadingState variant="spinner" label="Working out the placement" /> : null}
           {pl.error && !st.missing.length && side ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700" data-testid="placement-error">{pl.error}</p> : null}
           {pl.plan && pl.plan.mode === "other" ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">The student is already in another intake ({pl.plan.otherIntake ?? ""}): change it from their Qualification (Change placement).</p> : null}
-          {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre} /> : null}
+          {pl.plan && stepAt === "prereq" ? <PrereqStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ prereqStart: d })} studentPre={studentPre}
+            runs={side?.prereqStarts.map((x) => ({ date: x.date, end: x.end ?? null, units: x.units ?? null, target: side.regularStarts.find((u) => !x.end || u.date > x.end)?.date ?? null }))} /> : null}
           {pl.plan && stepAt === "units" ? <UnitsStep plan={pl.plan} busy={busy || pl.loading} onStart={(d) => pl.set({ regularStart: d })} studentReg={studentReg} batchPicker={<div className="space-y-2">
               {/* // rule-policy: technical enrol-default-batch 2026-12-07 owner (ENROL-DEFAULT-BATCH): ready = active, a free seat and (Regular) a weekly timetable; layout and wording only, no configurable value. */}
               {batches && !done && !batches.regular.some((b) => ready(b, true, canWait)) ? <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" data-testid="enrol-no-regular">

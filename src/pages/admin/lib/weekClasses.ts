@@ -266,3 +266,16 @@ export function autoWeek(av: WeekAvailability, hours: number): WeekRow[] {
   }
   return out.sort((a, b) => a.weekday - b.weekday || toMin(a.start) - toMin(b.start));
 }
+
+// rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-ROOM-TRAINER): labels and an overlap test for the wizard's one trainer and room; no configurable value.
+/** COURSE-ROOM-TRAINER: "Mon 09:00" for a session. */
+export const sessionAt = (s: WeekRow) => `${WEEK_DAYS[s.weekday - 1] ?? ""} ${s.start}`;
+
+/** Two sessions of different timetables at the same time: one room and one trainer cannot take both. */
+export function sessionsOverlap(sessions: WeekRow[]): string {
+  for (let i = 0; i < sessions.length; i++) for (let k = i + 1; k < sessions.length; k++) {
+    const a = sessions[i], b = sessions[k];
+    if (a.weekday === b.weekday && toMin(a.start) < toMin(b.end) && toMin(b.start) < toMin(a.end)) return sessionAt(a);
+  }
+  return "";
+}

@@ -73,13 +73,19 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
     catch (e) { handle(e); } finally { setBusy(false); }
   };
 
-  // Accept and continue: open the document wizard (its last screen signs the offer). When the documents are already in, sign here.
+
+  // Accept: the signature form here when the details and documents are already in; otherwise the document wizard, whose last screen
+  // signs the offer (the database signs an offer only after the documents: 20261125001517, owner 2026-11-24 "offer signed last").
   const accept = async () => {
     if (busy) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setDeclining(false);
     try {
       const link = await myDocumentsLink();
-      if (link.purpose === "sign" || !link.token) { setShowSign(true); setBusy(false); return; }
+      if (link.purpose === "sign" || !link.token) {
+        setShowSign(true); setBusy(false);
+        window.setTimeout(() => document.querySelector('[data-testid="offer-sign-form"]')?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+        return;
+      }
       window.location.assign(`/staff/onboard#t=${link.token}`);
     } catch (e) { handle(e); setBusy(false); }
   };
@@ -119,7 +125,7 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
         </p>
       </> : (
         <p className="text-sm text-foreground-700" data-testid="offer-status-line">
-          {signed ? `You signed this offer on ${formatSignedAt(view.offer.signedAt)}. A copy was emailed to you.` : "Please read the letter, then sign it below."}
+          {signed ? `You signed this offer on ${formatSignedAt(view.offer.signedAt)}. A copy was emailed to you.` : acceptViaWizard ? "Read the letter, then press Accept (you add your details and documents and sign on the last screen), or Decline." : "Please read the letter, then sign it below."}
         </p>
       )}
       {error ? <p role="alert" className={`mt-4 ${ALERT}`}>{error}</p> : null}
@@ -127,8 +133,16 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
       <section className={`${heading ? "mt-6" : "mt-3"} rounded-card border border-background-200 bg-background-50 p-4`} data-testid="offer-document">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="min-w-0 break-words text-sm font-semibold text-foreground-900">{signed ? "Signed offer letter" : view.offer.filename}</p>
-          {/* Mobile Safari often shows nothing for a PDF inside a frame: this always opens it in a new tab. */}
-          {pdfUrl ? (
+          {/* OFFER-ACCEPT-TOP (owner 2026-12-09: "move Accept or Reject in place of Open the offer PDF; after accepting put him to sign"):
+              before signing, Accept / Decline sit here; Accept opens the signature form straight away. */}
+          {!signed && !view.readOnly && acceptViaWizard ? (
+            <div className="flex flex-wrap items-center gap-2" data-testid="offer-accept-block">
+              <Button type="button" icon="ri-check-line" disabled={busy || showSign} data-testid="offer-accept-continue"
+                onClick={() => void accept()}>
+                {busy ? "Opening…" : showSign ? "Accepted: sign below" : "Accept"}</Button>
+              {!declining ? <Button type="button" variant="outline" disabled={busy} onClick={() => { setShowSign(false); setDeclining(true); }} data-testid="offer-decline-open">Decline</Button> : null}
+            </div>
+          ) : pdfUrl ? (
             <a href={pdfUrl} target="_blank" rel="noopener noreferrer" data-testid="offer-open-pdf"
               className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-4 py-2 text-sm font-semibold text-background-50 transition-colors hover:bg-primary-600">
               <i className="ri-file-pdf-2-line" aria-hidden="true" />
@@ -141,20 +155,15 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
         ) : (
           error ? null : <LoadingState variant="spinner" label="Loading the letter" className="mt-3" />
         )}
-        <button type="button" onClick={() => loadPdf(view)} className="mt-2 cursor-pointer text-xs text-foreground-600 hover:text-foreground-900">Letter not showing? Load it again</button>
+        {!signed && acceptViaWizard && declining ? declineForm : null}
+        <p className="mt-2 flex flex-wrap gap-3 text-xs text-foreground-600">
+          <button type="button" onClick={() => loadPdf(view)} className="cursor-pointer hover:text-foreground-900">Letter not showing? Load it again</button>
+          {/* Mobile Safari often shows nothing for a PDF inside a frame: a plain link opens it in a new tab. */}
+          {pdfUrl && !signed && acceptViaWizard ? <a href={pdfUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground-900" data-testid="offer-open-pdf">Open in a new tab</a> : null}
+        </p>
       </section>
 
-      {signed || view.readOnly ? null : acceptViaWizard && !showSign ? (
-        <section className="mt-6 rounded-card border border-background-200 bg-background-50 p-6" data-testid="offer-accept-block">
-          <h2 className="font-heading text-lg font-bold text-foreground-950">Accept or decline</h2>
-          <p className="mt-1 text-sm text-foreground-700">To accept, continue to add your details and documents (passport and the others we need). You sign the offer on the last screen, together with your documents.</p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button type="button" disabled={busy} onClick={() => void accept()} data-testid="offer-accept-continue">{busy ? "Opening…" : "Accept and continue"}</Button>
-            {!declining ? <Button type="button" variant="outline" disabled={busy} onClick={() => setDeclining(true)} data-testid="offer-decline-open">Decline the offer</Button> : null}
-          </div>
-          {declining ? declineForm : null}
-        </section>
-      ) : (
+      {signed || view.readOnly || (acceptViaWizard && !showSign) ? null : (
         <form onSubmit={(e) => void sign(e)} className="mt-6 rounded-card border border-background-200 bg-background-50 p-6" data-testid="offer-sign-form" noValidate>
           <h2 className="font-heading text-lg font-bold text-foreground-950">Sign the offer</h2>
           <div className="mt-4 max-w-md">
@@ -175,9 +184,9 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
           {fieldError.consent ? <p className="mt-1 text-xs text-primary-700" role="alert">{fieldError.consent}</p> : null}
           <div className="mt-6 flex flex-wrap items-center gap-3">
             <Button type="submit" disabled={busy} data-testid="offer-accept">{busy ? "Signing…" : "Accept and sign the offer"}</Button>
-            {!declining ? <Button type="button" variant="outline" disabled={busy} onClick={() => setDeclining(true)} data-testid="offer-decline-open">Decline the offer</Button> : null}
+            {acceptViaWizard ? null : !declining ? <Button type="button" variant="outline" disabled={busy} onClick={() => setDeclining(true)} data-testid="offer-decline-open">Decline the offer</Button> : null}
           </div>
-          {declining ? declineForm : null}
+          {declining && !acceptViaWizard ? declineForm : null}
         </form>
       )}
     </>

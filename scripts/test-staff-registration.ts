@@ -4211,10 +4211,11 @@ function accountDeps(options: Parameters<typeof linkDeps>[0] & { setError?: stri
 
 test("set-password link: the person chooses the password, weak ones are refused, and the link works once", async () => {
   const rule = onboard.passwordProblem;
-  assert.equal(rule("Short1", ""), "Choose a password of at least 12 characters.");
-  assert.equal(rule("onlylettersonly", ""), "Use at least one letter and one number.");
-  assert.equal(rule("123456789012345", ""), "Use at least one letter and one number.");
-  assert.equal(rule("asha.patel2026x", "asha.patel@example.test"), "Do not use your email address as the password.");
+  // PASSWORD-SIX (owner 2026-12-09): the one rule of every account: 6 to 72 characters, not the organisation's name.
+  assert.equal(rule("abc12", ""), "Choose a password of at least 6 characters.");
+  assert.equal(rule("abcdef", ""), null);
+  assert.equal(rule("123456", ""), null);
+  assert.equal(rule("myslit1", ""), "Please avoid using the organisation name in your password.");
   assert.equal(rule("x".repeat(72) + "1", ""), "Choose a password of at most 72 characters.");
   assert.equal(rule("correct horse 42 battery", "asha@example.test"), null);
 
@@ -4224,7 +4225,7 @@ test("set-password link: the person chooses the password, weak ones are refused,
   assert.deepEqual(view.body.view, { name: "Asha Patel", firstName: "Asha", email: "asha@example.test", expiresAt: "2026-11-17T00:00:00Z" }, "the page never learns the login id");
 
   const weak = accountDeps();
-  const w = await onboard.handleOnboarding(linkRequest("account_setup", { password: "tooshort1" }) as never, weak.deps as never);
+  const w = await onboard.handleOnboarding(linkRequest("account_setup", { password: "abc12" }) as never, weak.deps as never);
   assert.deepEqual([w.status, w.body.field], [400, "password"]);
   assert.equal(weak.passwords.length, 0, "a weak password never reaches Auth");
   assert.ok(!weak.names().includes("hr_svc_account_done"), "...and the link is not used up");

@@ -79,6 +79,17 @@ export function Toolbar({ children }: { children: ReactNode }) {
   return <div className={`${surface} flex flex-wrap items-center gap-2 p-2`}>{children}</div>;
 }
 
+// RESOURCES-TABLE-VIEW (owner 2026-12-09: "trainers should be a list view, not cards; the same for rooms"): one table per page.
+// rule-policy: technical resources-table-view 2026-12-09 owner (RESOURCES-TABLE-VIEW): display only; no configurable value.
+/** A plain table for the resources pages: header row, clickable rows. */
+export function ResourceTable({ head, right = [], children }: { head: string[]; right?: number[]; children: ReactNode }) {
+  return <div className={`${surface} overflow-x-auto`}><table className="w-full min-w-[48rem] text-left text-sm">
+    <thead className="border-b border-background-200 bg-background-50 text-[11px] uppercase tracking-wide text-foreground-500">
+      <tr>{head.map((h, i) => <th key={h} scope="col" className={`px-3 py-2 font-semibold ${right.includes(i) ? "text-right" : ""}`}>{h}</th>)}</tr></thead>
+    <tbody className="divide-y divide-background-100">{children}</tbody></table></div>;
+}
+export const rowCls = "cursor-pointer hover:bg-primary-50/40 focus-within:bg-primary-50/40";
+
 export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return <label className="relative min-w-[12rem] flex-1">
     <span className="sr-only">{placeholder}</span>

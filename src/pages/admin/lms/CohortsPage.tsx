@@ -967,16 +967,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
         // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): the course's students to assign, in a popup; no configurable value.
         const list = assignFor ? (enrolOpts?.students ?? []).filter((x) => x.courses.includes(assignFor)) : [];
         return <Modal open={!!assignFor && !!enrolOpts && list.length > 0} width="max-w-3xl" onClose={() => setAssignFor(null)} title={`Assign batch · ${code}`}>
-          {canManage && assignFor ? (() => {
-            const sides = (["coe", "voe"] as const).filter((cal) => cohortGroups.some((x) => x.courseId === assignFor && x.calendar === cal));
-            // rule-policy: technical assign-new-batch 2026-12-06 owner (ASSIGN-NEW-BATCH): a new batch made from the Assign batch popup; the server checks it. No configurable value.
-            return sides.length ? <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-xs" data-testid="assign-new-batch">
-              <span className="text-primary-900">Need another batch (for example, the first one is full)? Make it here, then assign the students.</span>
-              <span className="flex gap-1.5">{sides.map((cal) => <button key={cal} type="button" onClick={() => { const x = newBatchFor(assignFor, code, cal); if (x) openNewBatch(x); }}
-                className="rounded-md border border-primary-300 bg-white px-2.5 py-1 font-semibold text-primary-800 hover:bg-primary-100" data-testid={`assign-new-batch-${cal}`}>
-                <i className="ri-add-line mr-0.5" aria-hidden="true" />New {cal === "coe" ? "CoE" : "VoE"} batch</button>)}</span>
-            </div> : null;
-          })() : null}
+          {/* ASSIGN-NO-NEW-BATCH (owner 2026-12-09: "remove creating batch from here"): new batches are made from the batch list (+ Batch), not here. */}
           {assignError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{assignError}</p> : null}
           {/* // rule-policy: technical student-counts 2026-12-01 owner (ASSIGN-POPUP): Assign batch from the popup; no configurable value. */}
           {assignFor && enrolOpts ? <NotAssigned courseId={assignFor} code={code} students={list} options={enrolOpts}
@@ -1176,19 +1167,10 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
   // PreReq / Regular starts and Assign batch come only once nothing is missing.
   // rule-policy: technical details-before-assign 2026-12-03 owner (DETAILS-BEFORE-ASSIGN): missing details completed before any start is shown; no configurable value.
   const [fill, setFill] = useState<EnrolStudent | null>(null);
+  // ASSIGN-OPENS-STEPS (owner 2026-12-09): Assign batch opens the Add to batch steps (PreReq / Units, Room and trainer, Confirm) with the starts picked here.
+  const [steps, setSteps] = useState<{ st: EnrolStudent; pre?: string; reg?: string } | null>(null);
   const sideOf = (cal: "coe" | "voe") => options.sides.find((x) => x.courseId === courseId && x.calendar === cal);
   const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  const enrol = async (st: EnrolStudent, side: EnrolSide, pre: EnrolStart | undefined, reg: EnrolStart | undefined) => {
-    setBusy(st.studentId);
-    // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): one call enrols and places from the chosen starts; no configurable value.
-    const { data, error } = await supabase.rpc("intake_enrol_student", { p_group: side.groupId, p_student: st.studentId, p_regular_from: reg?.date ?? null, p_prereq_from: pre?.date ?? null});
-    setBusy("");
-    if (error) { onError(`${st.name}: ${error.message}`); return; }
-    const r = data as { prerequisite?: number; regular?: number; nextCycle?: number; waiting?: number };
-    const n = (r.regular ?? 0) + (r.nextCycle ?? 0);
-    // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): result wording only; no configurable value.
-    await onEnrolled(`${st.name} is in the ${code} ${side.calendar === "coe" ? "CoE" : "VoE"} batches: ${r.prerequisite ?? 0} PreReq and ${n} Regular unit${n === 1 ? "" : "s"}${r.waiting ? `, ${r.waiting} waiting for a later cycle` : ""}.`);
-  };
   const sel = "mt-0.5 w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
   return <section className="border-b border-amber-200 bg-amber-50/50 px-3 py-3" data-testid="not-assigned">
     <p className="text-sm font-bold text-amber-900">Students to assign · {students.length}</p>
@@ -1210,17 +1192,15 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       const allPres = side?.hasPrereq ? side.prereqStarts : [];
       const formPre = fromForm && ch?.prereq ? allPres.find((x) => x.date === ch.prereq) : undefined;
       // ASSIGN-3-MONTHS (owner, 2026-12-02: "give me the upcoming 3 months' options"): every start in the next 3 months (the next one when none).
-      const in3 = (from: string) => { const d = new Date(`${from}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 3); return d.toISOString().slice(0, 10); };
       const today = new Date().toISOString().slice(0, 10);
-      const presIn = allPres.filter((x) => x.date <= in3(today));
-      const pres0 = presIn.length ? presIn : allPres.slice(0, 1);
+      // ASSIGN-THREE-STARTS (owner 2026-12-09: "allow 3 units to show here as start date so the admin can change it"): the next 3 starts.
+      const pres0 = allPres.filter((x) => x.date >= today).slice(0, 3);
       const pres = formPre && !pres0.includes(formPre) ? [formPre, ...pres0].sort((a, b) => a.date.localeCompare(b.date)) : pres0;
       const pre = pres.find((x) => x.date === p.pre) ?? formPre ?? pres[0];
       // the Regular units start once the prerequisite units have ended
       const regsAll = (side?.regularStarts ?? []).filter((x) => !pre?.end || x.date > pre.end);
       const formReg = ch?.start ? regsAll.find((x) => x.date === ch.start) : undefined;
-      const regsIn = regsAll.filter((x) => x.date <= in3(pre?.end && pre.end > today ? pre.end : today));
-      const regs0 = regsIn.length ? regsIn : regsAll.slice(0, 1);
+      const regs0 = regsAll.filter((x) => x.date >= today).slice(0, 3);
       const regs = formReg && !regs0.includes(formReg) ? [...regs0, formReg].sort((a, b) => a.date.localeCompare(b.date)) : regs0;
       const reg = regs.find((x) => x.date === p.reg) ?? (fromForm && ch?.start ? regs.find((x) => x.date === ch.start) : undefined) ?? regs[0];
       const formNote = ch && (ch.start || ch.prereq || ch.calendar) ? [
@@ -1234,7 +1214,7 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): what blocks Assign batch, as the database checks it; no configurable value.
       const why = noApp ? "Needs an application for this course." : !side ? `This course has no ${cal === "coe" ? "CoE" : "VoE"} batch.` : !regs.length ? "No Regular start ahead: use Keep running." : "";
       // rule-policy: technical intake-enrol 2026-12-01 owner (INTAKE-ENROL): missing details first (Complete details), then Assign batch; no configurable value.
-      const action = <button type="button" disabled={!!busy || !!why} onClick={() => side && void enrol(st, side, pre, reg)} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
+      const action = <button type="button" disabled={!!busy || !!why} onClick={() => { if (side) setSteps({ st, pre: pre?.date, reg: reg?.date }); }} className={btnPrimary}>{busy === st.studentId ? "Assigning…" : "Assign batch"}</button>;
       return <li key={st.studentId} className="rounded-lg border border-background-200 bg-white p-3 shadow-sm">
         <div className="flex items-start gap-2">
           <Link to={`/admin/students/${st.studentId}`} className="min-w-0 flex-1 font-semibold leading-tight text-foreground-950 hover:text-primary-700">{st.name}
@@ -1267,6 +1247,8 @@ function NotAssigned({ courseId, code, students, options, onEnrolled, onError }:
       </li>;
     })}</ul>
     {fill ? <EnrolInBatch studentId={fill.studentId} open onClose={() => { setFill(null); void onEnrolled(""); }} onDone={() => undefined} /> : null}
+    {steps ? <EnrolInBatch studentId={steps.st.studentId} open start={{ courseId, regular: steps.reg ?? null, prereq: steps.pre ?? null }}
+      onClose={() => setSteps(null)} onDone={() => { const n = steps.st.name; setSteps(null); void onEnrolled(`${n} assigned (${code}).`); }} /> : null}
   </section>;
 }
 

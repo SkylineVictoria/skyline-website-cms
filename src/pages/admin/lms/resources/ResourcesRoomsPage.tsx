@@ -16,7 +16,7 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, todayIso } from "@/pages/admin/lib/rto";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, dangerBtn, field, fmtH, ghostBtn, label,
-  nowTime, primaryBtn, surface, toMin, useWeekClasses } from "./kit";
+  nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
 interface Room { id: string; name: string; capacity: number | null; isActive: boolean; locationId: string | null }
 interface Avetmiss { avetmissId: string; suburb: string; postcode: string; stateCode: string; countryCode: string }
@@ -145,28 +145,23 @@ export default function ResourcesRoomsPage() {
   const editLoc = (l: Location) => setLoc({ id: l.id, name: l.name, address: l.address ?? "", kind: l.kind, isActive: l.isActive, avetmissId: l.avetmissId,
     suburb: l.suburb, postcode: l.postcode, stateCode: l.stateCode, countryCode: l.countryCode || "1101" });
 
-  const card = (r: Room) => {
+  // RESOURCES-TABLE-VIEW (owner 2026-12-09): one row per room, its location in a column; a click opens the same popup as the card.
+  const row = (r: Room) => {
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-    const st = statusOf(r), list = byRoom.get(r.id) ?? [], used = list.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c), 0), live = inUse(r.id);
+    const st = statusOf(r), list = byRoom.get(r.id) ?? [], used = list.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c), 0), live = inUse(r.id), cap = hours[r.id] ?? 0;
     const pill = { now: ["bg-primary-50 text-primary-800 ring-primary-200", "In use now"], free: ["bg-emerald-50 text-emerald-800 ring-emerald-200", "Free now"],
-      // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
       closed: ["bg-amber-50 text-amber-900 ring-amber-200", "No open hours"], inactive: ["bg-background-100 text-foreground-600 ring-background-200", "Inactive"] }[st];
-    return <button key={r.id} type="button" onClick={() => setOpen({ id: r.id, tab: "slots" })} data-testid="room-card"
-      /* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */
-      className={`${surface} group flex flex-col gap-3 p-4 text-left transition hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md ${r.isActive ? "" : "opacity-60"}`}>
-      <div className="flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-background-100 text-lg text-foreground-600 group-hover:bg-primary-50 group-hover:text-primary-700"><i className="ri-door-open-line" aria-hidden="true" /></span>
-        <span className="min-w-0 flex-1"><b className="block truncate text-foreground-950">{r.name}</b>
-          {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
-          <span className="text-xs text-foreground-500">{r.capacity ? `${r.capacity} seats` : "Seats not set"}</span></span>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span>
-      </div>
-      <p className="truncate text-xs text-foreground-600">{live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.cohortName ?? live.batch} until {live.end.slice(0, 5)}</>
-        : `${list.length} class${list.length === 1 ? "" : "es"} ${week.thisWeek ? "this week" : "that week"}`}</p>
-      {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
-      <span className="space-y-1"><Meter value={used} max={hours[r.id] ?? 0} />
-        <span className="flex justify-between text-[11px] text-foreground-500"><span>{fmtH(used)} booked</span><span>{hours[r.id] ? `${fmtH(hours[r.id])} open` : "closed"}</span></span></span>
-    </button>;
+    return <tr key={r.id} className={`${rowCls} ${r.isActive ? "" : "opacity-60"}`} onClick={() => setOpen({ id: r.id, tab: "slots" })} data-testid="room-row">
+      <td className="px-3 py-2"><button type="button" className="text-left font-semibold text-foreground-950" onClick={(e) => { e.stopPropagation(); setOpen({ id: r.id, tab: "slots" }); }}>{r.name}</button></td>
+      <td className="px-3 py-2 text-foreground-600">{locName(r.locationId)}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{r.capacity ?? "—"}</td>
+      <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
+      <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600">{live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.cohortName ?? live.batch} until {live.end.slice(0, 5)}</> : "—"}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{list.length}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{fmtH(used)}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{cap ? fmtH(cap) : "closed"}</td>
+      <td className="w-28 px-3 py-2"><Meter value={used} max={cap} /></td>
+    </tr>;
   };
 
   return <SidePopups><div className="mx-auto max-w-7xl space-y-5 pb-12" data-testid="resources-rooms">
@@ -193,24 +188,20 @@ export default function ResourcesRoomsPage() {
     {error ? <Banner tone="error" onClose={() => setError("")}>{error}</Banner> : null}
     {notice ? <Banner tone="ok" onClose={() => setNotice("")}>{notice}</Banner> : null}
 
+    {/* Locations: kind, AVETMISS details and Edit location (were the card groups' headings). */}
+    {!loading && locations.length ? <div className="flex flex-wrap gap-2" data-testid="rooms-locations">{locations.filter((l) => !place || l.id === place).map((l) => {
+      const missing = avetmissMissing(l);
+      return <span key={l.id} className={`${surface} inline-flex items-center gap-2 px-3 py-1.5 text-xs ${l.isActive ? "" : "opacity-60"}`}>
+        <i className="ri-map-pin-line text-foreground-400" aria-hidden="true" /><b className="text-foreground-900" title={l.address ?? undefined}>{l.name}</b>
+        <span className="capitalize text-foreground-500">{l.kind}{l.isActive ? "" : " · inactive"} · {rooms.filter((r) => r.locationId === l.id).length} rooms</span>
+        {missing.length ? <span title={`Missing: ${missing.join(", ")}`} className="rounded-full bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-900 ring-1 ring-amber-200"><i className="ri-error-warning-line mr-0.5" aria-hidden="true" />AVETMISS</span> : null}
+        {canEdit ? <button type="button" onClick={() => editLoc(l)} aria-label={`Edit location ${l.name}`} className="rounded p-0.5 text-primary-700 hover:bg-primary-50"><i className="ri-pencil-line" aria-hidden="true" /></button> : null}
+      </span>;
+    })}</div> : null}
     {loading ? <LoadingState variant="list" rows={6} label="Loading rooms" />
       : !rooms.length ? <Empty icon="ri-door-open-line" title="No rooms yet" text="Add the rooms classes are held in. Batches, timetables and the Resource calendar pick rooms from here." />
       : !shown.length ? <Empty icon="ri-search-line" title="No rooms match" text="Try another search or filter." />
-      : groups.map((g) => {
-        const l = locations.find((x) => x.id === g);
-        const missing = l ? avetmissMissing(l) : [];
-        return <section key={g || "none"} className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-2 px-1">
-            <h2 className="font-heading text-base font-bold text-foreground-950">{l?.name ?? "Rooms without a location"}</h2>
-            {l ? <span className="rounded-full bg-background-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-foreground-600">{l.kind}</span> : null}
-            {l && !l.isActive ? <span className="rounded-full bg-background-100 px-2 py-0.5 text-[11px] font-semibold text-foreground-600">Inactive</span> : null}
-            {missing.length ? <span title={`Missing: ${missing.join(", ")}`} className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 ring-1 ring-amber-200"><i className="ri-error-warning-line mr-1" aria-hidden="true" />AVETMISS details missing</span> : null}
-            {l?.address ? <span className="text-xs text-foreground-500"><i className="ri-map-pin-line mr-0.5" aria-hidden="true" />{l.address}</span> : null}
-            {l && canEdit ? <button type="button" onClick={() => editLoc(l)} className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-pencil-line" aria-hidden="true" />Edit location</button> : null}
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{shown.filter((r) => (r.locationId ?? "") === g).map(card)}</div>
-        </section>;
-      })}
+      : <ResourceTable head={["Room", "Location", "Seats", "Status", "In use now", "Classes", "Booked h", "Open h", "Use"]} right={[2, 5, 6, 7]}>{groups.flatMap((g) => shown.filter((r) => (r.locationId ?? "") === g)).map(row)}</ResourceTable>}
 
     {current && open ? <Modal open title={current.name} width="max-w-3xl" onClose={() => setOpen(null)}>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}

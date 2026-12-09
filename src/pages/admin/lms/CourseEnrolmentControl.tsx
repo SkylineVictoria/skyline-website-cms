@@ -11,8 +11,24 @@ import { supabase } from "@/pages/admin/lib/supabase";
 const NEEDED: { kind: string; label: string }[] = [{ kind: "prerequisite", label: "PreReq" }, { kind: "regular", label: "Regular" }, { kind: "catch_up", label: "Catch-up" }];
 // OPEN-WITHOUT-PREREQ (owner 2026-12-09: "Open should be activated after the wizard, why still greyed out"): a course with no prerequisite
 // units has no PreReq batch, so it needs only a Regular and a Catch-up batch to open.
-async function batchKinds(courseId: string): Promise<Record<Side, Set<string>> & { noPrereq?: boolean }> {
-  const out: Record<Side, Set<string>> & { noPrereq?: boolean } = { coe: new Set(), voe: new Set() };
+// COURSE-ROOM-TRAINER (owner 2026-12-09: "before the course is active it must have one trainer and one room, so there is no orphan batch"):
+// a side opens only when every class of its weekly timetable has a trainer and a room, and the course has a linked trainer and location.
+// rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-ROOM-TRAINER): Open needs a trainer and a room on every weekly class and a linked trainer and location; no configurable value.
+type Kinds = Record<Side, Set<string>> & { noPrereq?: boolean; staffed?: Record<Side, boolean>; linked?: { trainer: boolean; room: boolean } };
+async function staffing(courseId: string): Promise<Pick<Kinds, "staffed" | "linked">> {
+  const [coe, voe, t, l] = await Promise.all([
+    masterWeekCall("get", { courseId, calendar: "coe" }).catch(() => null),
+    masterWeekCall("get", { courseId, calendar: "voe" }).catch(() => null),
+    courseTrainersList(courseId).catch(() => null),
+    courseLocationsList(courseId).catch(() => null),
+  ]);
+  const ok = (w: MasterWeekSet | null) => { const ss = w?.week ? sessionsOf(w.week) : []; return ss.length > 0 && ss.every((x) => !!x.roomId && !!x.trainerId); };
+  return { staffed: { coe: ok(coe), voe: ok(voe) },
+    linked: { trainer: t === null || t.some((x) => x.status === "confirmed"), room: l === null || [...l.theory, ...l.practical].some((x) => x.status === "confirmed") } };
+}
+async function batchKinds(courseId: string): Promise<Kinds> {
+  const out: Kinds = { coe: new Set(), voe: new Set() };
+  Object.assign(out, await staffing(courseId));
   const pre = await supabase.rpc("course_prereq_units", { p_course: courseId });
   out.noPrereq = !pre.error && ((pre.data as unknown[] | null) ?? []).length === 0;
   // The course's live intakes (cohort_groups, one per CoE / VoE calendar) and their live batches.
@@ -26,13 +42,16 @@ async function batchKinds(courseId: string): Promise<Record<Side, Set<string>> &
   }
   return out;
 }
+import { masterWeekCall, sessionsOf, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
+import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
+import { courseLocationsList } from "@/pages/admin/lib/courseLocations";
 import { OPEN_STATE, SIDE_LABEL, enrolmentLabel, pauseBanner, pauseEnrolments, pausedSides, reopenEnrolments, type EnrolmentState, type Side } from "@/pages/admin/lib/enrolmentPause";
 
 export default function CourseEnrolmentControl({ courseId, status, state, isAdmin, onChanged, setupDone }: { courseId: string; status: string;
   state: EnrolmentState | null | undefined; isAdmin: boolean; onChanged: (s: EnrolmentState) => void;
   /** ENROLMENT-NEEDS-SETUP: the course setup is finished (null while it is being worked out). */ setupDone?: boolean | null }) {
   const s = state ?? OPEN_STATE;
-  const [kinds, setKinds] = useState<(Record<Side, Set<string>> & { noPrereq?: boolean }) | null>(null);
+  const [kinds, setKinds] = useState<Kinds | null>(null);
   useEffect(() => {
     let live = true;
     setKinds(null);
@@ -43,7 +62,10 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
   const notReady = (k: Side): string => {
     if (setupDone === false) return "the course setup is not finished";
     const missing = kinds ? NEEDED.filter((n) => !(n.kind === "prerequisite" && kinds.noPrereq) && !kinds[k].has(n.kind)).map((n) => n.label) : [];
-    return missing.length ? `it has no ${missing.join(", ")} batch` : "";
+    if (missing.length) return `it has no ${missing.join(", ")} batch`;
+    if (kinds?.staffed && !kinds.staffed[k]) return "its weekly classes need a trainer and a room (course setup, last screen)";
+    if (kinds?.linked && (!kinds.linked.trainer || !kinds.linked.room)) return `the course has no ${!kinds.linked.trainer ? "trainer" : "room"} linked (course setup, last screen)`;
+    return "";
   };
   const blocked = { coe: notReady("coe"), voe: notReady("voe") };
   // Unfinished setup shows Paused; a live course missing a batch kind keeps its real state (Open is only refused while it is paused).

@@ -7,10 +7,13 @@ import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
+import { useNavigate } from "react-router-dom";
+import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
+import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
 import ResourceAvailability, { type ResourceKind } from "@/pages/bookings/ResourceAvailability";
 import { bookingTrainers, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type BookingTrainer, type TimeOffRow } from "@/lib/bookingApi";
 import { shortDate, todayIso } from "@/pages/admin/lib/rto";
-import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dayName, fmtH, nowTime, surface, toMin, useWeekClasses } from "./kit";
+import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dayName, fmtH, nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
@@ -24,6 +27,10 @@ export default function ResourcesTrainersPage() {
   const [trainers, setTrainers] = useState<BookingTrainer[]>([]);
   const [avail, setAvail] = useState<Record<string, { hours: AvailabilityRow[]; off: TimeOffRow[] }>>({});
   const [canEdit, setCanEdit] = useState(false);
+  // ADD-TRAINER (owner 2026-12-09: "allow to add trainers, add new"): Add trainer opens HR's Add staff member; the new profile opens next,
+  // where its courses are picked (a trainer teaches only the courses linked to them).
+  const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -68,7 +75,7 @@ export default function ResourcesTrainersPage() {
   const noTrainer = classes.filter((c) => !c.trainers.length).length;
   const current = trainers.find((t) => t.id === open?.id) ?? null;
 
-  const card = (t: BookingTrainer) => {
+  const info = (t: BookingTrainer) => {
     // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
     const list = byTrainer.get(t.id) ?? [], used = list.filter((c) => !c.tentative).reduce((s, c) => s + classHours(c), 0), cap = openH(t.id);
     const off = offNow(t.id), live = teachingNow(t.id), next = nextClass(t.id), later = nextOff(t.id);
@@ -76,31 +83,35 @@ export default function ResourcesTrainersPage() {
     const pill = off ? ["bg-rose-50 text-rose-800 ring-rose-200", "Off today"] : live ? ["bg-primary-50 text-primary-800 ring-primary-200", "Teaching now"]
       // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
       : st === "nohours" ? ["bg-amber-50 text-amber-900 ring-amber-200", "No hours set"] : ["bg-emerald-50 text-emerald-800 ring-emerald-200", "Available"];
-    return <button key={t.id} type="button" onClick={() => setOpen({ id: t.id, tab: "slots" })} data-testid="trainer-card"
-      /* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */
-      className={`${surface} group flex flex-col gap-3 p-4 text-left transition hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-md`}>
-      <div className="flex items-start gap-3">
-        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold ${tint(t.id)}`}>{initials(t.name)}</span>
-        <span className="min-w-0 flex-1"><b className="block truncate text-foreground-950">{t.name}</b>
-          <span className="block truncate text-xs text-foreground-500">{t.email ?? "No email"}</span></span>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span>
-      </div>
-      <p className="truncate text-xs text-foreground-600">
-        {off ? <>Off until {shortDate(off.end)}{off.note ? ` · ${off.note}` : ""}</>
-          : live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.room ?? "No room"} until {clock(live.end)}</>
-          : next ? <>Next: <b className="text-foreground-900">{dayName(next.date)} {clock(next.start)}</b> · {next.unitCode ?? next.courseCode}</>
-          // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
-          : later ? <>Time off from {shortDate(later.start)}</> : "No classes coming up this week"}</p>
-      <span className="space-y-1"><Meter value={used} max={cap} tone="auto" />
-        {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
-        <span className="flex justify-between text-[11px] text-foreground-500"><span>{fmtH(used)} teaching</span><span className={cap && used > cap ? "font-semibold text-red-700" : ""}>{cap ? `${fmtH(cap)} available` : "no hours"}</span></span></span>
-    </button>;
+    const line = off ? <>Off until {shortDate(off.end)}{off.note ? ` · ${off.note}` : ""}</>
+      : live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.room ?? "No room"} until {clock(live.end)}</>
+      : next ? <>Next: <b className="text-foreground-900">{dayName(next.date)} {clock(next.start)}</b> · {next.unitCode ?? next.courseCode}</>
+      // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+      : later ? <>Time off from {shortDate(later.start)}</> : "No classes coming up this week";
+    return { list, used, cap, pill, line };
+  };
+  const row = (t: BookingTrainer) => {
+    const { list, used, cap, pill, line } = info(t);
+    return <tr key={t.id} className={rowCls} onClick={() => setOpen({ id: t.id, tab: "slots" })} data-testid="trainer-row">
+      <td className="px-3 py-2"><button type="button" className="flex items-center gap-2 text-left" onClick={(e) => { e.stopPropagation(); setOpen({ id: t.id, tab: "slots" }); }}>
+        <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-bold ${tint(t.id)}`}>{initials(t.name)}</span><b className="text-foreground-950">{t.name}</b></button></td>
+      <td className="px-3 py-2 text-foreground-600">{t.email ?? "—"}</td>
+      <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
+      <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600">{line}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{list.length}</td>
+      <td className={`px-3 py-2 text-right tabular-nums ${cap && used > cap ? "font-semibold text-red-700" : ""}`}>{fmtH(used)}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{cap ? fmtH(cap) : "no hours"}</td>
+      <td className="w-28 px-3 py-2"><Meter value={used} max={cap} tone="auto" /></td>
+    </tr>;
   };
 
   return <SidePopups><div className="mx-auto max-w-7xl space-y-5 pb-12" data-testid="resources-trainers">
     <ResourceHeader icon="ri-user-star-line" title="Trainers"
       /* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */
-      subtitle={loading ? "Loading…" : `${trainers.length} active staff · ${fmtH(teachHours)} of classes ${week.thisWeek ? "this week" : "that week"}${noTrainer ? ` · ${noTrainer} class${noTrainer === 1 ? "" : "es"} without a trainer` : ""}`} />
+      subtitle={loading ? "Loading…" : `${trainers.length} active staff · ${fmtH(teachHours)} of classes ${week.thisWeek ? "this week" : "that week"}${noTrainer ? ` · ${noTrainer} class${noTrainer === 1 ? "" : "es"} without a trainer` : ""}`}
+      actions={canEdit ? <button type="button" onClick={() => setAdding(true)} className={primaryBtn}>
+        <i className="ri-user-add-line" aria-hidden="true" />Add trainer</button> : undefined} />
+    {adding ? <EmployeeFormDialog defaultRole="Trainer" noMobile onClose={() => setAdding(false)} onSaved={(id, result) => { setAdding(false); navigate(staffEmployeePath(id), { state: { message: `${result?.message ?? "Trainer added."} Pick the courses they teach under Courses.`, offerDetails: result?.mode === "onboard" } }); }} /> : null}
 
     <Toolbar>
       <SearchBox value={search} onChange={setSearch} placeholder="Search trainers" />
@@ -117,7 +128,7 @@ export default function ResourcesTrainersPage() {
       // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
       : !trainers.length ? <Empty icon="ri-user-star-line" title="No active staff yet" text="Trainers come from HR staff profiles. Add staff in HR, then set their teaching hours here." />
       : !shown.length ? <Empty icon="ri-search-line" title="No trainers match" text="Try another search or filter." />
-      : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{shown.map(card)}</div>}
+      : <ResourceTable head={["Trainer", "Email", "Status", "Now / next", "Classes", "Teaching h", "Available h", "Load"]} right={[4, 5, 6]}>{shown.map(row)}</ResourceTable>}
 
     {current && open ? <Modal open title={current.name} width="max-w-3xl" onClose={() => setOpen(null)}>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}

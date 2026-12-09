@@ -24,6 +24,7 @@ import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
 import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
 import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
+import { CourseStaffLine } from "@/pages/admin/lms/CourseDefaultStaffDialog";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -1053,6 +1054,8 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                 className="rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white hover:bg-amber-600">{toAssign} to assign <i className="ri-arrow-right-line" aria-hidden="true" /></button> : null}
               {tagEl(g.id)}
               <span className="ml-auto text-xs text-foreground-600">{countsOf(g.id)}{importWaiting[g.id] ? ` · ${importWaiting[g.id]} waiting to be placed` : ""}</span>
+              {/* // rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-DEFAULT-ROOM): the course's trainer and room with Change; no configurable value. */}
+              <CourseStaffLine courseId={g.id} courseCode={g.code} canChange={canManage} />
             </div>
             <div className="space-y-3">
               {(() => {

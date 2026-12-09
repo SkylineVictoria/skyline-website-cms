@@ -13,20 +13,42 @@ import { useCourseStaffChoice } from "@/pages/admin/lib/courseStaffChoice";
 
 const SEL = "mt-1 block w-full rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm font-normal disabled:bg-background-100";
 
-/** The two pickers (trainer, room); they wrap to one column on a phone. */
+/** The two pickers (trainer, room); they wrap to one column on a phone. COURSE-DEFAULT-ROOM (owner 2026-12-09: "in the drop-down show the
+ *  trainer and room who are assigned"): the ones assigned to the course come first, marked "assigned". */
 export function CourseStaffFields({ choice, disabled }: { choice: CourseStaffChoice; disabled?: boolean }) {
-  const { staff, rooms, trainerId, roomId, setTrainerId, setRoomId } = choice;
+  const { staff, rooms, trainerId, roomId, setTrainerId, setRoomId, assignedTrainers, assignedRooms } = choice;
+  const tIn = (staff ?? []).filter((t) => assignedTrainers.has(t.id)), tOut = (staff ?? []).filter((t) => !assignedTrainers.has(t.id));
+  const rIn = (rooms ?? []).filter((r) => assignedRooms.has(r.id)), rOut = (rooms ?? []).filter((r) => !assignedRooms.has(r.id));
   return <div className="grid gap-4 sm:grid-cols-2">
     <label className="min-w-0 text-sm font-semibold text-foreground-800">Trainer
       <select className={SEL} disabled={disabled || staff === null} value={trainerId} onChange={(e) => setTrainerId(e.target.value)} aria-label="Default trainer for the course">
         <option value="" disabled>{staff === null ? "Loading…" : "Pick a trainer"}</option>
-        {(staff ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        {tIn.length ? <optgroup label="Assigned to this course">{tIn.map((t) => <option key={t.id} value={t.id}>{t.name} (assigned)</option>)}</optgroup> : null}
+        {tIn.length ? <optgroup label="Other trainers">{tOut.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>
+          : tOut.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
       </select></label>
     <label className="min-w-0 text-sm font-semibold text-foreground-800">Room
       <select className={SEL} disabled={disabled || rooms === null} value={roomId} onChange={(e) => setRoomId(e.target.value)} aria-label="Default room for the course">
         <option value="" disabled>{rooms === null ? "Loading…" : "Pick a room"}</option>
-        {(rooms ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        {rIn.length ? <optgroup label="Assigned to this course">{rIn.map((r) => <option key={r.id} value={r.id}>{r.name} (assigned)</option>)}</optgroup> : null}
+        {rIn.length ? <optgroup label="Other rooms">{rOut.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>
+          : rOut.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
       </select></label>
+  </div>;
+}
+
+/** COURSE-DEFAULT-ROOM (owner 2026-12-09: "allow me to see and change trainer and room"): the course's trainer and room on one line, with
+ *  Change for an Admin / RTO Manager (opens the default trainer and room dialog). Wraps on a phone. */
+export function CourseStaffLine({ courseId, courseCode, canChange }: { courseId: string; courseCode: string; canChange: boolean }) {
+  const choice = useCourseStaffChoice(courseId);
+  const [open, setOpen] = useState(false);
+  const none = <span className="font-semibold text-amber-800">not set</span>;
+  return <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-700" data-testid="course-staff-line">
+    <span className="min-w-0"><i className="ri-user-star-line mr-1" aria-hidden="true" />Trainer: {choice.currentTrainer ? <b className="text-foreground-900">{choice.currentTrainer}</b> : none}</span>
+    <span className="min-w-0"><i className="ri-door-open-line mr-1" aria-hidden="true" />Room: {choice.currentRoom ? <b className="text-foreground-900">{choice.currentRoom}</b> : none}</span>
+    {canChange ? <button type="button" onClick={() => setOpen(true)} data-testid="change-course-staff"
+      className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-white px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-edit-line" aria-hidden="true" />Change trainer and room</button> : null}
+    {open ? <CourseDefaultStaffDialog courseId={courseId} courseCode={courseCode} onClose={() => setOpen(false)} /> : null}
   </div>;
 }
 

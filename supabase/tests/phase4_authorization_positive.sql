@@ -288,7 +288,9 @@ set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select throws_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-000000000030','upload','LOO.pdf',encode('not a pdf','base64'))$$,'22023',null,'the letter must be a PDF');
 select is(public.portal_offer_letter_recipient('43000000-0000-0000-0000-000000000030')->>'kind','agent','started by an agent: the letter goes to the agent');
 select is(public.portal_offer_letter_recipient('43000000-0000-0000-0000-000000000036')->>'kind','student','created by staff for the student: the letter goes to the student');
-select lives_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-000000000030','upload','LOO.pdf',pg_temp.loo(),null,'Welcome aboard')$$,'Send offer letter (upload)');
+-- COURSE-ENROLMENT-PAUSE (20261208120000) added overloads with p_override_reason first (text, uuid, ...): a positional call with 5+ untyped
+-- arguments (or portal_coe_voe_issue with 2) matches both, so the application id is typed here (the app and functions pass named arguments).
+select lives_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-000000000030'::uuid,'upload','LOO.pdf',pg_temp.loo(),null,'Welcome aboard')$$,'Send offer letter (upload)');
 select is((select status from public.enrollment_applications where id='43000000-0000-0000-0000-000000000030'),'offer_issued','the application is now Offer letter issued');
 select is(pg_temp.letter('43000000-0000-0000-0000-000000000030',$q$recipient_kind||'|'||recipient_email$q$),'agent|status-agent@example.test','the letter is stored with the routed recipient');
 select is(pg_temp.q($q$select count(*) from public.admission_event_outbox where application_id='43000000-0000-0000-0000-000000000030' and event='offer_letter_issued'$q$)::int,1,'the offer letter email is queued');
@@ -321,7 +323,7 @@ select throws_ok($$select public.portal_set_application_status('43000000-0000-00
 select is((select status from public.enrollment_applications where id='43000000-0000-0000-0000-000000000036'),'offer_issued','the offer stays issued until the recipient accepts');
 select ok(not exists(select 1 from public.application_status_transitions where action_key='mark_accepted'),'there is no manual Mark offer accepted');
 select throws_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-000000000037','upload','LOO.pdf',pg_temp.loo())$$,'22023',null,'a declaration mismatch stops the letter without a note');
-select lives_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-000000000037','upload','LOO.pdf',pg_temp.loo(),null,'','Checked with the student by phone')$$,'staff can issue it with a note');
+select lives_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-000000000037'::uuid,'upload','LOO.pdf',pg_temp.loo(),null,'','Checked with the student by phone')$$,'staff can issue it with a note');
 select ok(exists(select 1 from public.enrollment_application_status_history where application_id='43000000-0000-0000-0000-000000000037' and new_status='offer_issued' and note like '%Declaration mismatch accepted: Checked with the student by phone%'),'the override note is in the history');
 -- Legacy rows move forward only; a reminder keeps the status.
 select lives_ok($$select public.portal_set_application_status('43000000-0000-0000-0000-000000000031','action_required','Need the visa')$$,'a legacy under_review row moves forward');
@@ -549,7 +551,7 @@ select case when exists (select 1 from hr.sign_templates where category='student
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
 select is((public.application_cc_default('43000000-0000-0000-0000-0000000000c0'))->>'email','status-agent@example.test','the agent is copied by default');
-select lives_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-0000000000c0','upload','LOO.pdf',pg_temp.loo(),null,'','Packaged fixture')$$,'an offer letter for the packaged application');
+select lives_ok($$select public.portal_offer_letter_issue('43000000-0000-0000-0000-0000000000c0'::uuid,'upload','LOO.pdf',pg_temp.loo(),null,'','Packaged fixture')$$,'an offer letter for the packaged application');
 select throws_ok($$select public.portal_notification_cc('43000000-0000-0000-0000-0000000000c0','offer_letter_issued',array['someone@else.test'])$$,'42501',null,'only the agent or agency can be copied');
 reset role;
 -- The recipient of this fixture is the agent itself (it was routed to the agent); the copy goes to the agency's email instead.
@@ -738,7 +740,7 @@ update public.notification_deliveries set state='suppressed', state_reason='test
 select is((select count(*)::int from public.enrollment_coe_documents where application_id='43000000-0000-0000-0000-000000000060' and superseded_at is not null),1,'the earlier upload is kept as superseded, never deleted');
 set local role authenticated;
 set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000002';
-select lives_ok($$select public.portal_coe_voe_issue('43000000-0000-0000-0000-000000000060','Approved by the registrar')$$,'Approve and issue');
+select lives_ok($$select public.portal_coe_voe_issue('43000000-0000-0000-0000-000000000060'::uuid,'Approved by the registrar')$$,'Approve and issue');
 reset role;
 select is((select status from public.enrollment_applications where id='43000000-0000-0000-0000-000000000060'),'awaiting_induction','the application moved to coe_issued and on to awaiting_induction');
 select is((select string_agg(new_status, '>' order by created_at) from public.enrollment_application_status_history where application_id='43000000-0000-0000-0000-000000000060' and new_status in ('coe_issued','awaiting_induction')),'coe_issued>awaiting_induction','the issue records CoE / VoE issued, then Awaiting induction');

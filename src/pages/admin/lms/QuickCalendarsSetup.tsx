@@ -292,6 +292,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   // rule-policy: technical course-room-trainer 2026-12-09 owner (DEFAULT-TRAINER-ROOM): Finish creates the batches without a trainer or room; no configurable value.
   const finish = async () => {
     setError("");
+    // rule-policy: technical course-room-trainer 2026-12-09 owner (DEFAULT-TRAINER-ROOM): Finish saves the timetables only; no configurable value.
     try { if (weeksDirty) await saveWeeks(); onDone(); } catch (e) { setError(e instanceof Error ? e.message : "The weekly timetables were not saved."); } finally { setBusy(""); }
   };
 
@@ -318,6 +319,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
           throw e;
         }
       }
+      // rule-policy: technical master-plan-years 2026-12-09 owner (CYCLES-THAT-FIT): the cycles that fit, shown; no configurable value.
       if (n !== cycles) { setCycles(n); setCyclesNote(`With these holidays ${n} cycles fit in ${MAX_YEARS} years, so the plan has ${n}.`); }
 
       setBusy("Creating the Master VoE calendar…");

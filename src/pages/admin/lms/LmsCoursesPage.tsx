@@ -933,7 +933,9 @@ export default function LmsCoursesPage() {
               </div>
               {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): the switch is told whether the setup is finished; no configurable value. */}
               <CourseEnrolmentControl courseId={selected.id} status={selected.status} state={selected.enrolment} isAdmin={isAdmin} setupDone={setupStep === null ? null : setupStep === "done"}
-                onChanged={enrolment => setCourses(list => list.map(c => c.id === selected.id ? { ...c, enrolment } : c))} />
+                onChanged={enrolment => setCourses(list => list.map(c => c.id === selected.id ? { ...c, enrolment } : c))}
+                // rule-policy: technical course-room-trainer 2026-12-09 owner (COURSE-STAFF-LINK): the link opens the setup on its last screen (trainer and room); no configurable value.
+                onOpenSetup={canEdit ? () => { const id = selected.id; void acquireLock(id).then(ok => { if (ok) { setTab("overview"); setWizard({ courseId: id, step: "quick", review: true }); } }).catch(() => undefined); } : undefined} />
             </div>
             {canEdit ? <div className="relative flex shrink-0 items-center gap-2">
               {editing ? <span className="text-xs text-foreground-500" role="status">{saving ? "Saving…" : savedAt ? "Saved " + savedAt : "Changes save automatically"}</span> : null}

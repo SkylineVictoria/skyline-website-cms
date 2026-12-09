@@ -14,6 +14,7 @@ import { STAFF_WIZARD_STEPS, type WizardExtractionState } from "@/pages/agency/l
 import type { StaffDocument } from "@/lib/staffApi";
 import SignaturePad from "@/components/signing/SignaturePad";
 import EmailCodeGate from "./components/EmailCodeGate";
+import UploadAllDocuments from "./components/UploadAllDocuments";
 import { FieldError as SaveError, LinkInvalidError, myOfferApi, onboarding, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
 import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
 import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
@@ -226,6 +227,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [step, setStep] = useState(readStep);
   // UPLOAD-ALL (owner 2026-12-09): every document type on one screen; true while a file is still uploading.
   const [uploadingDocs, setUploadingDocs] = useState(false);
+  const [uploadingAll, setUploadingAll] = useState(false);
   // A reading that takes over two minutes (the page stops checking then) no longer holds Continue: the details can be typed.
   const [readingStalled, setReadingStalled] = useState(false);
   const anyReading = view.documents.some((d) => isBeingRead(d));
@@ -447,7 +449,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // every document on one screen; Continue waits while a file uploads or is being read, then needs the citizen answer and the required files.
   // rule-policy: technical upload-all 2026-12-09 owner (UPLOAD-ALL): Continue waits for uploads and readings; the required list mirrors hr.staff_required_categories. No configurable value.
   const readingNow = documents.some((d) => isBeingRead(d));
-  const docsBusy = onDocs && (uploadingDocs || (readingNow && !readingStalled));
+  const docsBusy = onDocs && (uploadingDocs || uploadingAll || (readingNow && !readingStalled));
   const next = () => {
     if (onDocs) {
       if (docsBusy) return;
@@ -527,6 +529,8 @@ function Wizard({ view, token, onChange, onError }: Props) {
             {uploadedRequired} of {requiredKinds.length} required uploaded{docsBusy ? ` · reading ${documents.filter((d) => isBeingRead(d)).length || 1} document${documents.filter((d) => isBeingRead(d)).length > 1 ? "s" : ""}, please wait` : ""}
           </p>
           {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">Reading is taking longer than usual. You can continue and type your details yourself.</p> : null}
+          <UploadAllDocuments kinds={kinds} documents={documents} adapter={linkAdapter(token, onChange)} onUploading={setUploadingAll} />
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Or one by one</p>
           <DocumentWizard steps={docSteps} documents={documents.map(toWizardDocument)} adapter={linkAdapter(token, onChange)} testIdPrefix="staff" askExpiry={false} dropzone camera onUploading={setUploadingDocs} />
         </div>
       );

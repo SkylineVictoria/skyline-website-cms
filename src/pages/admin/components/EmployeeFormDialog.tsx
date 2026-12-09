@@ -78,7 +78,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
     if (busy || emailBlocking) return;
     const found = problemsFor(form);
     const foundBank = id || simple || lean ? {} : bankProblems(bank);
-    const missingRole = simple && !role ? "Choose a role." : "";
+    const missingRole = !id && !role ? "Choose a role." : "";
     setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setError(""); setEmailError(null);
     if (Object.keys(found).length || Object.keys(foundBank).length || missingRole) return;
     setBusy(true);
@@ -100,7 +100,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
         }
         if (!personId) throw new Error("The staff member could not be added.");
       } else {
-        personId = await saveEmployee(personId, form);
+        personId = await saveEmployee(personId, form, personId ? null : role?.key ?? null);
         if (!id) message = "Employee added as Active. Upload their documents below.";
       }
       setSavedId(personId);
@@ -171,9 +171,11 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
           </Field>
           {problems.email ? <p role="alert" className="mt-1 text-xs text-primary-700">{problems.email}</p> : null}
         </div>
-        {simple ? (
+        {/* ADD-ACTIVE-ROLE (owner 2026-12-09: "Add as Active now and Send an offer should be the same"): the role in both ways of adding,
+            labelled once (the search box carries its own "Role" label; the chosen role shows under this one). */}
+        {!id ? (
           <div>
-            <p className="mb-1.5 text-label font-medium text-foreground-800">Role <span className="text-primary-600">*</span></p>
+            {role ? <p className="mb-1.5 text-label font-medium text-foreground-800">Role <span className="text-primary-600">*</span></p> : null}
             <StaffRolePicker value={role} onChange={(next) => { setRole(next); if (next) setRoleProblem(""); }} disabled={busy || Boolean(savedId)} problem={roleProblem} />
           </div>
         ) : null}

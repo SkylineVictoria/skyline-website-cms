@@ -61,10 +61,12 @@ Deno.serve(async (request) => {
   if (!uuid.test(applicationId) || !(file instanceof File)) return fail("Choose a file.", 400);
   // INDUCTION-OSHC (owner 2026-12-09): purpose "induction-oshc" reads the student's health insurance certificate during their online
   // induction (the application is no longer editable then): only the student who can sign it now, international students only.
+  // INDUCTION-SESSIONS (owner 2026-12-09): or a staff member with the student's dialog open on their screen ("Start induction on this
+  // device": induction_form canDevice).
   const inductionOshc = String(form?.get("purpose") ?? "") === "induction-oshc";
   if (inductionOshc) {
     const { data: induction, error: inductionError } = await caller.rpc("induction_form", { p_application: applicationId });
-    if (inductionError || induction?.canSign !== true) return fail("Your induction is not open.", 403);
+    if (inductionError || (induction?.canSign !== true && induction?.canDevice !== true)) return fail("Your induction is not open.", 403);
     if (induction?.domestic === true) return fail("Health insurance (OSHC) is for international students only.", 422);
   } else {
     const { data: canEdit, error: accessError } = await caller.rpc("portal_can_edit_application", { app_id: applicationId });

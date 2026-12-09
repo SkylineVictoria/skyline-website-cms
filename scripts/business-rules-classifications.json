@@ -4962,5 +4962,17 @@
       "87918a6dde4d1376ece60db86f58fbfd42938fb5738c2203f59aca05d643b3ca",
       "9cfc286d3c8ef5a4cbaba119ec510a48256711c0facb1c9f55108b0e26020910"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "batch-own-staff",
+    "reason": "BATCH-OWN-STAFF (owner 2026-12-09): each Cohorts batch shows its own room and trainer and changes them through batch_resources_set; the course line is the default for new students; layout only, no configurable value.",
+    "fingerprints": [
+      "160dce01142b707507502419f348b2a279c4fd35758ab7d2ac89bc32472a7400",
+      "6023f5826a8eae8180211bb2d96bdcffb7c1e1a2bfe08d7d1c0e593ba08a27ee",
+      "c4972dfd323193d7a660ed37f54c13bc25f64bb1dbc6d0e1a8a236a9fc68e2d0",
+      "dc0e8250c0a2ba92162080a7ce4025f6c777482fff20f3a193e17fab271b3b7c",
+      "e8bedf165cb278cb0c3aae76019e0e15c0140a555bf571b189134e94ac3a6216"
+    ]
   }
 ]

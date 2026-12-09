@@ -80,7 +80,9 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
 
   const sel = "w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm";
   const list = (items: Opt[], picked: string, setPicked: (id: string) => void, noun: string) => {
-    const shown = [...items].sort((a, b) => Number(!usable(a)) - Number(!usable(b)));
+    // BATCH-OWN-STAFF (owner 2026-12-09: "in the drop-down show the trainer and room who are assigned"): free first, the course's own first.
+    const mine = (o: Opt) => !!(o.current || o.linked || o.courseTrainer);
+    const shown = [...items].sort((a, b) => Number(!usable(a)) - Number(!usable(b)) || Number(!mine(a)) - Number(!mine(b)));
     return <fieldset className="space-y-1" data-testid={`resources-${noun}-list`}>
       <legend className="text-xs font-semibold text-foreground-700">New {noun}</legend>
       <ul className="max-h-56 space-y-1 overflow-y-auto pr-1">

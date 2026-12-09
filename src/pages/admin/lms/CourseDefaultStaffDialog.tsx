@@ -44,10 +44,10 @@ export function CourseStaffLine({ courseId, courseCode, canChange }: { courseId:
   const [open, setOpen] = useState(false);
   const none = <span className="font-semibold text-amber-800">not set</span>;
   return <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-700" data-testid="course-staff-line">
-    <span className="min-w-0"><i className="ri-user-star-line mr-1" aria-hidden="true" />Trainer: {choice.currentTrainer ? <b className="text-foreground-900">{choice.currentTrainer}</b> : none}</span>
-    <span className="min-w-0"><i className="ri-door-open-line mr-1" aria-hidden="true" />Room: {choice.currentRoom ? <b className="text-foreground-900">{choice.currentRoom}</b> : none}</span>
-    {canChange ? <button type="button" onClick={() => setOpen(true)} data-testid="change-course-staff"
-      className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-white px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-edit-line" aria-hidden="true" />Change trainer and room</button> : null}
+    <span className="min-w-0"><i className="ri-user-star-line mr-1" aria-hidden="true" />Default trainer: {choice.currentTrainer ? <b className="text-foreground-900">{choice.currentTrainer}</b> : none}</span>
+    <span className="min-w-0"><i className="ri-door-open-line mr-1" aria-hidden="true" />Default room: {choice.currentRoom ? <b className="text-foreground-900">{choice.currentRoom}</b> : none}</span>
+    {canChange ? <button type="button" onClick={() => setOpen(true)} data-testid="change-course-staff" title="The course default is given to new students. Each batch has its own trainer and room: pick the batch to change them."
+      className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-white px-2 py-0.5 font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-edit-line" aria-hidden="true" />Change default</button> : null}
     {open ? <CourseDefaultStaffDialog courseId={courseId} courseCode={courseCode} onClose={() => setOpen(false)} /> : null}
   </div>;
 }

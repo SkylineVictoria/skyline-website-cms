@@ -25,6 +25,7 @@ import ChangeBatch from "@/pages/admin/lms/ChangeBatch";
 import BatchUnitCycles from "@/pages/admin/lms/BatchUnitCycles";
 import { rto, rtoFlow, type LocationRooms, type RtoCourse, type StaffOption } from "@/pages/admin/lib/rto";
 import { CourseStaffLine } from "@/pages/admin/lms/CourseDefaultStaffDialog";
+import BatchResourcesPanel from "@/pages/admin/lms/BatchResourcesPanel";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -627,6 +628,10 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                   {/* // rule-policy: technical batch-deactivate 2026-12-06 owner (BATCH-DEACTIVATE): room for the status drop-down; layout only. */}
                   {canManage && !endedCatchUp(c) ? <span className="w-[104px] shrink-0" aria-hidden="true" /> : <span className="mr-7"><StatusChip students={studentsOf(c)} held={!!inactive[c.id]} ended={endedCatchUp(c)} /></span>}</span>
                 <span className="flex items-center gap-1.5 text-xs text-foreground-500">{c.start ? fmt(c.start) : "—"} – {c.end ? fmt(c.end) : "—"}{c.id in hold ? <HoldBadge tentative={hold[c.id]} /> : null}</span>
+                {/* // rule-policy: technical batch-own-staff 2026-12-09 owner (BATCH-OWN-STAFF): the batch's own room and trainer shown; layout only, no configurable value. */}
+                <span className="block truncate text-[11px] text-foreground-600" data-testid="batch-staff">
+                  <i className="ri-user-star-line mr-0.5" aria-hidden="true" />{batchStaff[c.id]?.trainer ? trainerNames[batchStaff[c.id]!.trainer!] ?? "A trainer" : <span className="text-amber-800">No trainer</span>}
+                  <span className="mx-1 text-foreground-300">·</span><i className="ri-door-open-line mr-0.5" aria-hidden="true" />{batchStaff[c.id]?.room ? roomNames[batchStaff[c.id]!.room!] ?? "A room" : <span className="text-amber-800">No room</span>}</span>
                 {/* // rule-policy: technical parallel-batches 2026-12-02 owner (PARALLEL-BATCHES): seats shown and edited; the server checks them when placing. No configurable value. */}
                 <span className={`block text-xs font-semibold ${seats[c.id]?.allowed && (seats[c.id]?.filled ?? 0) >= (seats[c.id]?.allowed ?? 0) ? "text-red-700" : "text-foreground-700"}`}>
                   {/* // rule-policy: technical batch-students-popup 2026-12-03 owner (BATCH-STUDENTS-POPUP): the student count opens the batch's students; layout only, no configurable value. */}
@@ -700,6 +705,9 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
                 <button type="button" className={act} onClick={() => { setOpenTab("units"); setSelected(c.id); }} title="Units plan, students and exceptions"><i className="ri-team-line" aria-hidden="true" />Units &amp; students</button>
               </span>
             </div>
+            {/* BATCH-OWN-STAFF (owner 2026-12-09): this batch's own room and trainer, changed here (whole batch, from a date or one class). */}
+            {/* // rule-policy: technical batch-own-staff 2026-12-09 owner (BATCH-OWN-STAFF): batch_resources_set holds the rules; no configurable value. */}
+            <div className="mb-3"><BatchResourcesPanel key={c.id} batchId={c.id} canManage={canManage} onChanged={() => setStaffTick((n) => n + 1)} /></div>
             {/* // rule-policy: technical batch-detail-tabs 2026-12-03 owner (BATCH-DETAIL-TABS): two views of the batch behind tabs; layout only, no configurable value. */}
             <div className="mb-3 inline-flex rounded-lg border border-background-300 bg-background-100 p-0.5" role="tablist" aria-label="Batch view">
               {([["week", "ri-calendar-schedule-line", "Session weekly timetable"], ["delivered", "ri-checkbox-circle-line", "Sessions delivered"],
@@ -771,6 +779,16 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   const [inactive, setInactive] = useState<Record<string, boolean>>({});
   // BATCH-CALENDAR-CHOICE: Regular batches that keep their own calendar
   const [ownCal, setOwnCal] = useState<Record<string, boolean>>({});
+  // BATCH-OWN-STAFF (owner 2026-12-09: "CoE, VoE and all its Regular, PreReq and catch-up batches can have their own trainer and room"):
+  // each batch card shows the room and trainer it uses now (intake_batches.room_id / default_trainer_id); the detail pane changes them.
+  const [batchStaff, setBatchStaff] = useState<Record<string, { room: string | null; trainer: string | null }>>({});
+  const [roomNames, setRoomNames] = useState<Record<string, string>>({});
+  const [trainerNames, setTrainerNames] = useState<Record<string, string>>({});
+  const [staffTick, setStaffTick] = useState(0);
+  useEffect(() => {
+    rtoFlow<LocationRooms[]>("locations_rooms").then((l) => setRoomNames(Object.fromEntries(l.flatMap((x) => x.rooms.map((r) => [r.id, r.name]))))).catch(() => undefined);
+    rto<StaffOption[]>("staff_list").then((l) => setTrainerNames(Object.fromEntries(l.map((t) => [t.id, t.name])))).catch(() => undefined);
+  }, []);
   // BATCH-ACTIVE-BY-STUDENTS (owner 2026-12-02: "a batch is active only when some student comes in; till then inactive"): read, never set by hand.
   const [activity, setActivity] = useState<Record<string, { students: number; runs: number; activeRuns: number }>>({});
   const [toggling, setToggling] = useState("");
@@ -842,15 +860,16 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
   useEffect(() => {
     if (!rowIds) { setInactive({}); return; }
     let live = true;
-    void supabase.from("intake_batches").select("id,is_active,own_calendar").in("id", rowIds.split(",")).then(({ data }) => {
-      const list = (data ?? []) as { id: string; is_active: boolean | null; own_calendar: boolean | null }[];
+    void supabase.from("intake_batches").select("id,is_active,own_calendar,room_id,default_trainer_id").in("id", rowIds.split(",")).then(({ data }) => {
+      const list = (data ?? []) as { id: string; is_active: boolean | null; own_calendar: boolean | null; room_id: string | null; default_trainer_id: string | null }[];
+      if (live) setBatchStaff(Object.fromEntries(list.map((x) => [x.id, { room: x.room_id, trainer: x.default_trainer_id }])));
       if (live) setInactive(Object.fromEntries(list.filter((x) => x.is_active === false).map((x) => [x.id, true])));
       if (live) setOwnCal(Object.fromEntries(list.filter((x) => x.own_calendar).map((x) => [x.id, true])));
     });
     void supabase.rpc("batch_activity", { p_batches: rowIds.split(",") }).then(({ data }) => { if (live && data) setActivity(data as typeof activity); });
     void loadSeats(rowIds.split(","));
     return () => { live = false; };
-  }, [rowIds, loadSeats]);
+  }, [rowIds, loadSeats, staffTick]);
   const setActive = async (c: Cohort, active: boolean) => {
     setToggling(c.id); setError(""); setNotice("");
     const { data, error: e } = await supabase.rpc("batch_set_active", { p_batch: c.id, p_active: active });

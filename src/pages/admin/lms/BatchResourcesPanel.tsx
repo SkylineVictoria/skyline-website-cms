@@ -20,7 +20,7 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged }: {
   const [classes, setClasses] = useState<Cls[] | null>(null);
   const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<"trainer" | "room" | null>(null);
   const [notice, setNotice] = useState("");
   const [fixing, setFixing] = useState<string | null>(null);
 
@@ -54,14 +54,16 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged }: {
   if (!classes || !batch) return null;
   const nowRoom = roomName(batch.room_id), nowTrainer = trainerName(batch.default_trainer_id);
   return <section className="space-y-2 rounded-lg border border-background-200 bg-white p-3" data-testid="batch-resources-panel">
-    {/* BATCH-STAFF-SIMPLE (owner 2026-12-09: "make it simple to be changed easily"): trainer and room on one line, one Change button. */}
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
-      {!booked.length ? <span className="rounded-full bg-background-100 px-2.5 py-0.5 text-xs font-semibold text-foreground-600" data-testid="batch-no-students">No students yet: trainer and room are given when the first student joins</span> : <>
-        <span className="min-w-0"><i className="ri-user-star-line mr-1 text-primary-600" aria-hidden="true" /><span className="text-foreground-500">Trainer </span>{nowTrainer ? <b className="text-foreground-900">{nowTrainer}</b> : <b className="text-amber-800">not set</b>}</span>
-        <span className="min-w-0"><i className="ri-door-open-line mr-1 text-primary-600" aria-hidden="true" /><span className="text-foreground-500">Room </span>{nowRoom ? <b className="text-foreground-900">{nowRoom}</b> : <b className="text-amber-800">not set</b>}</span></>}
-      {canManage && booked.length ? <button type="button" onClick={() => { setOpen(true); setNotice(""); }} className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1 text-xs font-semibold text-white hover:bg-primary-700" data-testid="batch-resources-change">
-        <i className="ri-edit-line" aria-hidden="true" />Change</button> : null}
-    </div>
+    {/* BATCH-STAFF-SIMPLE (owner 2026-12-09: "put Change next to trainer and also room so it's easy to change"): each line has its own Change. */}
+    {!booked.length ? <span className="inline-block rounded-full bg-background-100 px-2.5 py-0.5 text-xs font-semibold text-foreground-600" data-testid="batch-no-students">No students yet: trainer and room are given when the first student joins</span>
+      : <div className="space-y-1.5 text-sm">
+        {([["trainer", "ri-user-star-line", "Trainer", nowTrainer], ["room", "ri-door-open-line", "Room", nowRoom]] as const).map(([k, icon, lbl, val]) =>
+          <div key={k} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0"><i className={`${icon} mr-1 text-primary-600`} aria-hidden="true" /><span className="text-foreground-500">{lbl} </span>{val ? <b className="text-foreground-900">{val}</b> : <b className="text-amber-800">not set</b>}</span>
+            {canManage ? <button type="button" onClick={() => { setOpen(k); setNotice(""); }} data-testid={`batch-change-${k}`}
+              className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2 py-0.5 text-xs font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-edit-line" aria-hidden="true" />Change</button> : null}
+          </div>)}
+      </div>}
     {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the result of batch_resources_set shown as a notice. */}
     {notice ? <p role="status" className="rounded-md bg-green-50 px-2.5 py-1.5 text-xs text-green-900">{notice}</p> : null}
     {attention.length ? <div className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-950" data-testid="batch-needs-attention">
@@ -73,7 +75,7 @@ export default function BatchResourcesPanel({ batchId, canManage, onChanged }: {
       </li>)}</ul>
       {attention.length > 30 ? <p className="mt-1">…and {attention.length - 30} more. Use Change room / trainer above for many at once.</p> : null}
     </div> : null}
-    {open || fixing ? <BatchResourcesDialog batchId={batchId} sessionId={fixing} onClose={() => { setOpen(false); setFixing(null); }}
-      onDone={(msg) => { setOpen(false); setFixing(null); setNotice(msg); void load(); onChanged?.(); }} /> : null}
+    {open || fixing ? <BatchResourcesDialog batchId={batchId} sessionId={fixing} only={fixing ? undefined : open ?? undefined} onClose={() => { setOpen(null); setFixing(null); }}
+      onDone={(msg) => { setOpen(null); setFixing(null); setNotice(msg); void load(); onChanged?.(); }} /> : null}
   </section>;
 }

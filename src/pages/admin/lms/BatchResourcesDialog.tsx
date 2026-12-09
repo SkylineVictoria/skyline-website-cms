@@ -19,8 +19,8 @@ const hm = (t: string) => t.slice(0, 5);
 /** A busy option that Swap can still take: it is booked by another class (not closed, on leave or too small). */
 const swappable = (o: Opt) => !!o.reason && /^(Booked|Teaching):/.test(o.reason);
 
-export default function BatchResourcesDialog({ batchId, sessionId, title, onClose, onDone }: {
-  batchId: string; sessionId?: string | null; title?: string; onClose: () => void; onDone: (message: string) => void;
+export default function BatchResourcesDialog({ batchId, sessionId, title, only, onClose, onDone }: {
+  batchId: string; sessionId?: string | null; title?: string; only?: "trainer" | "room"; onClose: () => void; onDone: (message: string) => void;
 }) {
   const [scope, setScope] = useState<Scope>(sessionId ? "class" : "batch");
   const [from, setFrom] = useState(today());
@@ -106,7 +106,7 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
   };
 
   const classLabel = useMemo(() => classes.find((c) => c.id === one), [classes, one]);
-  return <Modal open title={title ?? "Change trainer / room"} width="max-w-lg" onClose={onClose}
+  return <Modal open title={title ?? (only === "trainer" ? "Change trainer" : only === "room" ? "Change room" : "Change trainer / room")} width="max-w-lg" onClose={onClose}
     footer={<div className="flex flex-wrap items-center gap-2">
       <span className="min-w-0 flex-1 text-xs text-foreground-600">{opts && (roomChanged || trainerChanged) ? `${opts.classes} class${opts.classes === 1 ? "" : "es"} will change.` : ""}</span>
       <button type="button" onClick={onClose} className="rounded-md border border-background-300 px-3 py-1.5 text-sm">Cancel</button>
@@ -120,9 +120,9 @@ export default function BatchResourcesDialog({ batchId, sessionId, title, onClos
         No students in {scope === "class" ? "this class" : "these classes"}: a trainer and room are given when a student joins.</p> : null}
       {opts && opts.noCourseTrainer ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="resources-no-course-trainer">
         <i className="ri-alert-line mr-1" aria-hidden="true" />No trainer is linked to this course: link trainers in Staff onboarding or on the course page.</p> : null}
-      {opts && !opts.noStudents ? <div className="grid gap-3 sm:grid-cols-2">
-        {pick(opts.trainers, trainerId, setTrainerId, "trainer")}
-        {pick(opts.rooms, roomId, setRoomId, "room")}
+      {opts && !opts.noStudents ? <div className={`grid gap-3 ${only ? "" : "sm:grid-cols-2"}`}>
+        {only !== "room" ? pick(opts.trainers, trainerId, setTrainerId, "trainer") : null}
+        {only !== "trainer" ? pick(opts.rooms, roomId, setRoomId, "room") : null}
       </div> : null}
       {needsOverride ? <label className="block text-xs font-semibold text-foreground-700">Reason for the override <span className="text-red-700">(required)</span>
         <input className={sel} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} placeholder="Why the clash is accepted" data-testid="resources-reason" /></label> : null}

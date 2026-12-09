@@ -18,6 +18,11 @@ export interface InductionDetails {
   emergencyName: string; emergencyAddress: string; emergencyPhone: string; emergencyRelationship: string;
 }
 /** INDUCTION-SESSIONS: who witnessed the induction in person, where and when (printed in the office-use area). */
+/** INDUCTION-WITNESS-ROLES (owner 2026-12-09): who may witness an induction: name, role ("Admin, RTO Manager" / "Staff") and "<name> (<role>)". */
+export interface InductionWitness { name: string; role: string; label: string }
+/** "<name> (<role>)", or the name alone for inductions witnessed before roles were kept. */
+export const witnessLabel = (name: string | null | undefined, role?: string | null) => name ? (role ? `${name} (${role})` : name) : "";
+
 export interface InductionInPerson { campus: string; room?: string | null; witness: string; date: string }
 export interface InductionOffice { smsBy: string | null; smsOn: string | null; prismsBy: string | null; prismsOn: string | null; updatedBy?: string | null; updatedAt?: string | null; inPerson?: InductionInPerson | null }
 /** "Completed in person at <campus>, <room>, witnessed by <staff>, <date>". */
@@ -48,6 +53,8 @@ export interface InductionForm {
   canSign: boolean; qualificationReady: boolean; domestic: boolean; today: string;
   /** INDUCTION-SESSIONS: staff may open the dialog on their screen for the student; signed but not confirmed yet; the signing session. */
   canDevice?: boolean; pending?: boolean; session?: InductionSession | null;
+  /** INDUCTION-WITNESS-ROLES: the signed-in staff member as a witness (Admin / RTO Manager / Staff), null when they may not witness. */
+  me?: InductionWitness | null;
   /** INDUCTION-OSHC: the latest course end of the Qualification (the OSHC should cover it). */
   courseEnd?: string | null;
   /** INDUCTION-PLACEMENT: inducted, but the Qualification has not started yet (staff task open); the reason only for staff. */
@@ -55,7 +62,7 @@ export interface InductionForm {
   template: { version: number; content: InductionContent; headerHtml: string | null; footerHtml: string | null };
   letterValues: Record<string, LetterValue>;
   details: InductionDetails; initials: string; oshc: InductionOshc;
-  inducted: { on: string; by: string | null; at: string; online: boolean; method?: string | null; witness?: string | null; witnessedAt?: string | null; campus?: string | null; room?: string | null } | null;
+  inducted: { on: string; by: string | null; at: string; online: boolean; method?: string | null; witness?: string | null; witnessRole?: string | null; witnessedAt?: string | null; campus?: string | null; room?: string | null } | null;
   link: string | null; linkSent: { at: string | null; count: number } | null;
   changeRequests: { id: string; detail: string | null; status: "open" | "done"; at: string; closedNote: string | null; closedAt: string | null }[];
   submission: InductionSubmission | null;

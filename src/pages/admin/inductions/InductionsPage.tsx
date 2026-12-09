@@ -2,17 +2,16 @@
 // until start, OSHC for international students; each opens the student drawer), signed students waiting for staff confirmation (Confirm,
 // with the same witness tick), "Start induction session" (campus, room, end time: two hours by default; the session screen opens full
 // screen over this page, ?session=<id>), and past sessions with the students confirmed in each (their induction form opens in a drawer).
-// Any CMS staff member sees the page; starting, ending and confirming need an active staff profile (the database checks every action).
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+// Any CMS staff member sees the page; starting, ending and confirming: a CMS Admin or RTO Manager, or an active staff profile, never in Switch view (the database checks every action; INDUCTION-WITNESS-ROLES).
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   auDate, buildConfirmedInductionPdf, confirmInductionPresent, inductionForm, inductionOverview, startInductionSession,
-  type AwaitingRow, type PastSession,
+  type AwaitingRow, type InductionOverviewData, type PastSession,
 } from "@/lib/induction";
 import { daysToStartLabel, defaultSessionEnd, endTimeToDate } from "@/lib/inductionSession";
 import CampusRoomPicker, { type CampusRoom } from "@/components/shared/induction/CampusRoomPicker";
 import SessionScreen from "@/pages/admin/inductions/SessionScreen";
-import { AuthContext } from "@/pages/admin/lib/authContext";
 
 const BTN = "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50";
 const PRIMARY = `${BTN} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`;
@@ -29,8 +28,9 @@ function OshcCell({ row }: { row: AwaitingRow }) {
 export default function InductionsPage() {
   const [params, setParams] = useSearchParams();
   const sessionId = params.get("session");
-  const staffName = useContext(AuthContext)?.user?.name || "Staff";
-  const [data, setData] = useState<{ canRun: boolean; awaiting: AwaitingRow[]; sessions: PastSession[] } | null>(null);
+  const [data, setData] = useState<InductionOverviewData | null>(null);
+  // INDUCTION-WITNESS-ROLES: the witness is the signed-in Admin / RTO Manager / staff member, with their role (from the server)
+  const staffName = data?.me?.label || "Staff";
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [starting, setStarting] = useState<{ place: CampusRoom | null; end: string } | null>(null);
@@ -93,7 +93,7 @@ export default function InductionsPage() {
         </div>
         {data?.canRun ? <button type="button" className={PRIMARY} onClick={() => setStarting({ place: null, end: defaultSessionEnd() })} data-testid="inductions-start">
           <i className="ri-qr-code-line" aria-hidden="true" />Start induction session</button>
-          : data ? <p className="max-w-xs text-xs text-foreground-600">You need an active staff profile to run induction sessions. Ask HR to add one.</p> : null}
+          : data ? <p className="max-w-xs text-xs text-foreground-600">{data.switchView ? "Switch view: induction sessions are run from your own login. Go Back to admin first." : "You need an Admin or RTO Manager login, or an active staff profile, to run induction sessions."}</p> : null}
       </header>
       {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}

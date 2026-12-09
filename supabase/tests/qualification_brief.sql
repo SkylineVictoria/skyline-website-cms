@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(179);
+select plan(184);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -378,10 +378,34 @@ create function pg_temp.sign_with(p_app uuid, p_member text, p_session jsonb) re
 create function pg_temp.office_pdf() returns jsonb language sql as $$
   select jsonb_build_object('name', 'in-person.pdf', 'content', encode(convert_to(E'%PDF-1.4\n%completed in person\n%%EOF\n', 'UTF8'), 'base64')) $$;
 
--- staff without an active staff profile cannot run a session
+-- INDUCTION-WITNESS-ROLES (20261209340000): a CMS Admin or RTO Manager runs sessions without an HR staff profile (recorded with name and
+-- role); a CMS Editor without a staff profile cannot; nobody in Switch view
+select pg_temp.as_postgres();
+update public.cms_users set role = 'Editor', rto_manager = false where id = 'qb-admin';
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select ok(pg_temp.probe($$select public.induction_session_start('78000000-0000-0000-0000-000000000001', null, now() + interval '2 hours')$$) like 'refused: You need an active staff profile to run induction sessions%',
-  'SESSIONS starting a session needs an active staff profile');
+select ok(pg_temp.probe($$select public.induction_session_start('78000000-0000-0000-0000-000000000001', null, now() + interval '2 hours')$$) like 'refused: Reviewer access required%',
+  'WITNESS ROLES a CMS Editor without a staff profile cannot run a session');
+select pg_temp.as_postgres();
+update public.cms_users set rto_manager = true where id = 'qb-admin';
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select pg_temp.put('s0', public.induction_session_start('78000000-0000-0000-0000-000000000001', null, now() + interval '2 hours')->>'id');
+select pg_temp.as_postgres();
+select is((select started_by_name from public.induction_sessions where id = pg_temp.v('s0')), 'QB Admin (RTO Manager)', 'WITNESS ROLES an RTO Manager without a staff profile starts a session, recorded with the role');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(public.induction_session_end(pg_temp.v('s0'))->'session'->>'open', 'false', 'WITNESS ROLES ...and ends it');
+select pg_temp.as_postgres();
+update public.cms_users set role = 'Admin' where id = 'qb-admin';
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (o->>'canRun') || '|' || (o->'me'->>'label') from (select public.induction_overview() o) x), 'true|QB Admin (Admin, RTO Manager)', 'WITNESS ROLES an Admin can run sessions; the page knows the witness name and role');
+-- Switch view (the session cache admin_view_current reads, as for a switched session)
+select set_config('request.jwt.claims', '{"sub": "a8000000-0000-0000-0000-000000000001", "role": "authenticated", "session_id": "qb-switch"}', true);
+select set_config('skyline.view_switch', 'qb-switch|{"targetName": "Zz Someone", "adminName": "QB Admin"}', true);
+select ok(pg_temp.probe($$select public.induction_session_start('78000000-0000-0000-0000-000000000001', null, now() + interval '2 hours')$$) like 'refused: Switch view: induction sessions are run from your own login%',
+  'WITNESS ROLES nobody runs a session in Switch view');
+select is((public.induction_overview()->>'canRun'), 'false', 'WITNESS ROLES ...and the page offers no Start in Switch view');
+select set_config('request.jwt.claims', '', true);
+select set_config('skyline.view_switch', '', true);
+-- an active HR staff profile (the QB Admin's) also runs sessions; as an Admin the role recorded stays "Admin, RTO Manager"
 select pg_temp.as_postgres();
 insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) values ('78000000-0000-0000-0000-000000000009', 'a8000000-0000-0000-0000-000000000001', 'QB', 'Admin', 'qb.admin.staff@example.test', 'active');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
@@ -494,10 +518,10 @@ select ok(pg_temp.probe(format($$select public.induction_session_confirm('%s', '
 select is(public.induction_session_confirm(pg_temp.v('s1'), 'b8000000-0000-0000-0000-000000000006', true, pg_temp.office_pdf())->>'status', 'active', 'SESSIONS Confirm all present: a ticked student is inducted, the application Active');
 select is(public.induction_session_absent(pg_temp.v('s1'), 'b8000000-0000-0000-0000-000000000010', null)->>'status', 'not_present', 'SESSIONS an unticked student is noted as not present');
 select pg_temp.as_postgres();
-select is((select i.method || '|' || (i.session_id = pg_temp.v('s1'))::text || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_name || '|' || i.campus || '|' || i.room
-                  || '|' || (i.inducted_on = public.course_intake_today())::text || '|' || (i.note like 'Completed in person at ZZ QB Campus, ZZ QB Room 1, witnessed by QB Admin, %')::text
+select is((select i.method || '|' || (i.session_id = pg_temp.v('s1'))::text || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_name || '|' || i.witness_role || '|' || i.campus || '|' || i.room
+                  || '|' || (i.inducted_on = public.course_intake_today())::text || '|' || (i.note like 'Completed in person at ZZ QB Campus, ZZ QB Room 1, witnessed by QB Admin (Admin, RTO Manager), %')::text
            from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000006'),
-  'session|true|true|QB Admin|ZZ QB Campus|ZZ QB Room 1|true|true', 'SESSIONS the induction is recorded: method session, the session, witness, campus / room, date');
+  'session|true|true|QB Admin|Admin, RTO Manager|ZZ QB Campus|ZZ QB Room 1|true|true', 'SESSIONS the induction is recorded: method session, the session, witness with their role, campus / room, date');
 select is((select count(*)::int from public.application_inductions where application_id = 'b8000000-0000-0000-0000-000000000010'), 0, 'SESSIONS Confirm all present records only the ticked students');
 select is((select e.status || '|' || (select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active')::text
            from public.intake_enrolments e where e.id = pg_temp.v('q6')), 'active|' || public.course_intake_today()::text,
@@ -705,9 +729,9 @@ create function pg_temp.sign_device(p_witness boolean) returns jsonb language sq
 select ok(pg_temp.probe('select pg_temp.sign_device(false)') like 'refused: Only the student can sign%', 'DEVICE without the in-person witness tick staff cannot sign it');
 select is(pg_temp.sign_device(true)->>'status', 'active', 'DEVICE witnessed in person on the staff device: recorded at once, the application Active');
 select pg_temp.as_postgres();
-select is((select i.method || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.campus || '|' || s.method || '|' || (s.device_staff = 'a8000000-0000-0000-0000-000000000001')::text
+select is((select i.method || '|' || (i.witness_user = 'a8000000-0000-0000-0000-000000000001')::text || '|' || i.witness_role || '|' || i.campus || '|' || s.method || '|' || (s.device_staff = 'a8000000-0000-0000-0000-000000000001')::text
            from public.application_inductions i join public.application_induction_submissions s on s.application_id = i.application_id
-           where i.application_id = 'b8000000-0000-0000-0000-000000000011'), 'device|true|ZZ QB Campus|device|true', 'DEVICE stored as signed on the staff device, witnessed by that staff member');
+           where i.application_id = 'b8000000-0000-0000-0000-000000000011'), 'device|true|Admin, RTO Manager|ZZ QB Campus|device|true', 'DEVICE stored as signed on the staff device, witnessed by that staff member');
 -- STUDENT START LOGS (20261209310000): the batch steps of a student's start log through lms_audit inside the system chain;
 -- a student calling lms_audit directly is still refused
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');

@@ -7,15 +7,15 @@
 // device" opens the student's dialog on this screen (a student without a phone), witnessed in person; a student who signed in a session
 // that closed before staff confirmed is confirmed here (the same witness tick).
 // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): staff induction panel layout and its checks; the database checks again; no configurable value.
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { openQualificationDocument } from "@/lib/qualification";
 import {
   auDate, buildConfirmedInductionPdf, buildInductionPdf, closeInductionTask, confirmInductionPresent, inductionForm, inPersonLine, oshcSummary, saveInductionOfficeUse, withdrawMediaConsent,
   type InductionForm, type InductionOffice,
 } from "@/lib/induction";
+import { witnessLabel } from "@/lib/inductionPdf";
 import InductionDialog, { type InductionDevice } from "@/pages/agency/components/InductionDialog";
 import CampusRoomPicker, { type CampusRoom } from "@/components/shared/induction/CampusRoomPicker";
-import { AuthContext } from "@/pages/admin/lib/authContext";
 import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm";
@@ -35,7 +35,8 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
   const [devicePick, setDevicePick] = useState<CampusRoom | null | undefined>(undefined);
   const [device, setDevice] = useState<InductionDevice | null>(null);
   const [confirming, setConfirming] = useState<{ witnessed: boolean } | null>(null);
-  const staffName = useContext(AuthContext)?.user?.name || "Staff";
+  // INDUCTION-WITNESS-ROLES: the witness is the signed-in Admin / RTO Manager / staff member, with their role (from the server)
+  const staffName = form?.me?.label || "Staff";
 
   const load = useCallback(async () => {
     try {
@@ -66,7 +67,7 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
 
   const saveOffice = () => run("office", async () => {
     if (!sub) throw new Error("The student has not signed online yet.");
-    const inPerson = form.inducted?.witness && form.inducted.campus ? { campus: form.inducted.campus, room: form.inducted.room, witness: form.inducted.witness, date: form.inducted.on } : null;
+    const inPerson = form.inducted?.witness && form.inducted.campus ? { campus: form.inducted.campus, room: form.inducted.room, witness: witnessLabel(form.inducted.witness, form.inducted.witnessRole), date: form.inducted.on } : null;
     const pdf = await buildInductionPdf({ form, signedOn: sub.signedOn, signature: sub.signature, oshc: form.oshc, media: signedMedia!, office: { ...office, inPerson } });
     const r = await saveInductionOfficeUse(form.applicationId, office, pdf);
     return `Office use saved: revision ${r.revision} of the form is stored.`;
@@ -79,8 +80,8 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
           <div className="min-w-0 flex-1">
             <h3 className="font-heading text-base font-semibold text-foreground-900">Induction</h3>
             <p className="text-sm text-foreground-700" data-testid="induction-status">
-              {form.inducted ? <><b>Inducted {auDate(form.inducted.on)} by {form.inducted.witness || form.inducted.by || "staff"}{form.inducted.campus ? ` (${form.inducted.campus})` : ""}</b>.
-                  {form.inducted.witness && form.inducted.campus ? ` ${inPersonLine({ campus: form.inducted.campus, room: form.inducted.room, witness: form.inducted.witness, date: form.inducted.on })}.` : ""}
+              {form.inducted ? <><b>Inducted {auDate(form.inducted.on)} by {witnessLabel(form.inducted.witness, form.inducted.witnessRole) || form.inducted.by || "staff"}{form.inducted.campus ? ` (${form.inducted.campus})` : ""}</b>.
+                  {form.inducted.witness && form.inducted.campus ? ` ${inPersonLine({ campus: form.inducted.campus, room: form.inducted.room, witness: witnessLabel(form.inducted.witness, form.inducted.witnessRole), date: form.inducted.on })}.` : ""}
                   {sub ? <> Signed by <b>{sub.signerName}</b> on {auDate(sub.signedOn)}, form version {sub.templateVersion}{sub.method === "device" ? " (on a staff device)" : ""}.</> : " Not signed online."}</>
                 : sub ? <><b>Signed, awaiting staff confirmation.</b> Signed by {sub.signerName} on {auDate(sub.signedOn)} ({new Date(sub.signedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })})
                   {form.session ? `, induction session at ${[form.session.campus, form.session.room].filter(Boolean).join(", ")}${form.session.open ? " (still open: confirm at the end of that session)" : ""}` : ""}.</>

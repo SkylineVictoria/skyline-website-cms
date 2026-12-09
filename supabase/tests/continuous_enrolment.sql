@@ -2626,6 +2626,31 @@ begin
  end if;
 end $ep$;
 
+-- COURSE-DEFAULT-ROOM (owner 2026-12-09): the course's default room is the exact room the Admin picked; only an Admin / RTO Manager sets it, logged.
+do $cdr$
+declare v_c text; v_r1 uuid; v_r2 uuid; v_off uuid; t text; v_n integer;
+begin
+ select id into v_c from public.cms_courses order by id limit 1;
+ select id into v_r1 from public.classrooms where is_active order by name limit 1;
+ select id into v_r2 from public.classrooms where is_active and id <> v_r1 order by name limit 1;
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.course_default_room_set(v_c, v_r1); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-default-room', 'anyone who is not an Admin / RTO Manager is refused', t like 'refused: Admins and RTO Managers only%', t);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform public.course_default_room_set(v_c, v_r1);
+ perform public.course_default_room_set(v_c, coalesce(v_r2, v_r1));
+ select count(*) into v_n from public.lms_audit_log where action = 'course_default_room_set' and entity_id = v_c;
+ perform pg_temp.chk('course-default-room', 'the Admin''s room is kept (one row per course, the latest wins) and each change is logged',
+  (select room_id from public.course_default_rooms where course_id = v_c) = coalesce(v_r2, v_r1) and (select count(*) from public.course_default_rooms where course_id = v_c) = 1
+  and v_n = case when v_r2 is null then 1 else 2 end, 'audit rows ' || v_n);
+ insert into public.classrooms(name, is_active, location_id) select 'ZZ CDR closed room', false, location_id from public.classrooms where id = v_r1 returning id into v_off;
+ begin perform public.course_default_room_set(v_c, v_off); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-default-room', 'an inactive room is refused', t like 'refused: Room not found or not active%', t);
+ perform pg_temp.chk('course-default-room', 'staff read the table; the browser cannot write it',
+  has_table_privilege('authenticated', 'public.course_default_rooms', 'select') and not has_table_privilege('authenticated', 'public.course_default_rooms', 'insert')
+  and not has_function_privilege('anon', 'public.course_default_room_set(text, uuid)', 'execute'));
+end $cdr$;
+
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),
    (select coalesce(string_agg(scenario || ':' || name || coalesce(' [' || detail || ']', ''), ' | ' order by n) filter (where not ok), 'none') from ce_results);

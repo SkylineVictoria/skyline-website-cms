@@ -4946,5 +4946,21 @@
       "cc541b102518de87e1b52bdce58db28730b48299e01e2492677b31d153c6986f",
       "f420bf8b3eeb8809e2495cfeefab8f21439d1adcae41858c106219babd6231e9"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "course-default-room",
+    "reason": "COURSE-DEFAULT-ROOM (owner 2026-12-09): the course default trainer and room shown with Change on Cohorts and in the setup; the exact room kept per course, set by an Admin or RTO Manager and logged; no configurable value.",
+    "fingerprints": [
+      "051d22d95d089d0760a18f57a3c083ab8bbdd2ff0ece3b3d6e41d15a8bba8c3a",
+      "0d5d84f0c3c20608a03231a790db8fb310a9ac71aa201c2bd5b619265708b163",
+      "2abc8a5ecd0009d806684f8fcaf1d1a0cee896f95e9208b0d6686f8c15781869",
+      "3bf3f81d3c7ab3b4268c18ecddaf8853d0eea531d5f6b9fd9bed33d278c3316b",
+      "3c9e6c526c70bbeb2e888c1c70909d4487fa17817b840770a04e196cacbbbb1a",
+      "434ab4fe1a5034063b28288f6507d202a5c5a46a693f0a7f807fb5b7ea8b2f34",
+      "6e4d0ede6335e3e7a9f4f6ac172edca6abdc69577eb7b9f6069bdaec27a2ee71",
+      "87918a6dde4d1376ece60db86f58fbfd42938fb5738c2203f59aca05d643b3ca",
+      "9cfc286d3c8ef5a4cbaba119ec510a48256711c0facb1c9f55108b0e26020910"
+    ]
   }
 ]

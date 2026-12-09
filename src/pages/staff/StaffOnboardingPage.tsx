@@ -561,7 +561,13 @@ function Wizard({ view, token, onChange, onError }: Props) {
           {/* // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): a note when reading takes long; no configurable value. */}
           {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">Reading is taking longer than usual. You can continue and type your details yourself.</p> : null}
           <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
-            classify={async (file) => { const id = staffGuess(file.name); if (id && bulkSteps.some((s) => s.step.id === id)) return { step: id, type: id }; throw new Error("Not sure"); }}
+            classify={async (file) => {
+              // STAFF-BULK-SCAN (owner 2026-12-09: "let it get scanned like the student's"): the same scanner as the student's bulk upload;
+              // a void cheque (not a type the scanner knows) by its file name.
+              const found = await onboarding.classify(token, file);
+              if (!found.step && staffGuess(file.name) === "cheque") return { step: "cheque", type: "Void cheque" };
+              return found;
+            }}
             onOneByOne={() => undefined}
             residency={askCitizen || errors.is_australian_citizen ? (
           <div data-testid="staff-citizen-ask">

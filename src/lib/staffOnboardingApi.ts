@@ -156,6 +156,16 @@ export const onboarding = {
   },
   /** The person's own bank details. They go in the request body only, and come back masked. */
   saveBank: async (t: string, bank: { accountName: string; bsb: string; accountNumber: string; bankName: string }) => viewOf(await invoke({ action: "bank_save", t, bank })),
+  /** STAFF-BULK-SCAN (owner 2026-12-09): which document a file is, read by the student bulk upload's scanner; nothing is stored. */
+  classify: async (t: string, file: File): Promise<{ step: string; type: string }> => {
+    const body = new FormData();
+    body.set("action", "classify");
+    body.set("t", t);
+    body.set("file", file, file.name);
+    const result = await invoke(body);
+    if (typeof result.type !== "string") throw new Error("Scanning is unavailable.");
+    return { step: typeof result.step === "string" ? result.step : "", type: result.type };
+  },
   upload: async (t: string, category: StaffDocCategory, file: File, expiryDate: string | null, replaces?: string, onProgress?: (fraction: number) => void) => {
     // The shared document rule (size, declared type, content), before anything leaves the device; the function checks again.
     const maxBytes = hrNumber("hrms.employee_document_max_bytes", DOCUMENT_MAX_BYTES);

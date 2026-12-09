@@ -49,8 +49,10 @@ interface Staged {
 }
 type Person = { firstName: string; lastName: string };
 
-export default function BulkDocumentUpload({ steps, onUpload, onRemove, residency, onOneByOne, locked, classify, person, slow }: {
+export default function BulkDocumentUpload({ steps, onUpload, onRemove, residency, onOneByOne, locked, classify, person, slow, needed }: {
   steps: BulkStep[];
+  /** STAFF-BULK-SAME (owner 2026-12-09: "pick the same UI as the student"): the documents listed on the intro, when not the student's. */
+  needed?: { id: string; title: string; what: string; icon: string; optional?: boolean }[];
   /** BULK-SCAN-HOLD: documents the reader is taking long over (the screen stops waiting for them). */
   slow?: ReadonlySet<string>;
   onUpload: (stepId: string, files: File[], passportComing?: boolean) => void;
@@ -169,7 +171,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
           <h2 className="text-lg font-semibold text-foreground-950">Upload your documents</h2>
           <p className="mt-1 text-sm text-foreground-600">Select all your documents together. We read each file and attach it to the right document for you.</p>
           <ul className="mt-3 space-y-2 text-sm text-foreground-800" data-testid="bulk-needed">
-            {UPLOAD_LIST.filter((item) => item.id !== "visa" || known.has("visa")).map((item) => (
+            {(needed ?? UPLOAD_LIST.filter((item) => item.id !== "visa" || known.has("visa"))).map((item) => (
               <li key={item.id} className="flex gap-2">
                 <i className={`${item.icon} mt-0.5 text-primary-600`} aria-hidden="true" />
                 <span><strong className="font-semibold text-foreground-950">{item.title}</strong>{item.optional ? <span className="text-foreground-500"> (optional)</span> : null}: {item.what}</span>

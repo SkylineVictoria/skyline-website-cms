@@ -14,7 +14,9 @@ import { STAFF_WIZARD_STEPS, type WizardExtractionState } from "@/pages/agency/l
 import type { StaffDocument } from "@/lib/staffApi";
 import SignaturePad from "@/components/signing/SignaturePad";
 import EmailCodeGate from "./components/EmailCodeGate";
-import UploadAllDocuments from "./components/UploadAllDocuments";
+import BulkDocumentUpload from "@/pages/agency/components/BulkDocumentUpload";
+import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
+import type { PendingUpload } from "@/pages/agency/lib/wizardConfig";
 import { FieldError as SaveError, LinkInvalidError, myOfferApi, onboarding, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
 import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
 import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
@@ -216,6 +218,9 @@ function SourceNote({ field, value, documents, onUse }: { field: PrefillField; v
   );
 }
 
+/** STAFF-BULK-SAME: which staff document a file name suggests (the student's guess, plus the void cheque). */
+const staffGuess = (name: string): string => /cheque|check|bank ?letter/i.test(name) ? "cheque" : guessDocumentType(name);
+
 const readStep = (): number => { try { const n = Number(window.sessionStorage.getItem(STEP_KEY)); return Number.isInteger(n) && n >= 0 && n < STAFF_WIZARD.length ? n : 0; } catch { return 0; } };
 const row = (label: string, value: ReactNode) => (
   <div key={label} className="flex justify-between gap-3 text-sm"><dt className="shrink-0 text-foreground-500">{label}</dt><dd className="min-w-0 break-words text-right font-medium text-foreground-900">{value || "—"}</dd></div>
@@ -227,7 +232,13 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [step, setStep] = useState(readStep);
   // UPLOAD-ALL (owner 2026-12-09): every document type on one screen; true while a file is still uploading.
   const [uploadingDocs, setUploadingDocs] = useState(false);
-  const [uploadingAll, setUploadingAll] = useState(false);
+  // STAFF-BULK-SAME (owner 2026-12-09: "pick the same UI as the student"): the student's bulk upload screen (BulkDocumentUpload) with
+  // the staff documents; each file is sorted by its name (document-classify serves students only) or the person says what it is, as on
+  // the student's screen when scanning is unavailable; the upload checks the file is that document and reads it.
+  // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): the student's bulk upload screen on the staff link; the checks are unchanged. No configurable value.
+  const [pending, setPending] = useState<PendingUpload[]>([]);
+  const [bulkProblem, setBulkProblem] = useState<Record<string, string>>({});
+  const uploadingAll = pending.some((p) => !p.error);
   // A reading that takes over two minutes (the page stops checking then) no longer holds Continue: the details can be typed.
   const [readingStalled, setReadingStalled] = useState(false);
   const anyReading = view.documents.some((d) => isBeingRead(d));
@@ -442,6 +453,30 @@ function Wizard({ view, token, onChange, onError }: Props) {
     return found ? [{ kind, step: { ...found, subtitle: kind.required ? `Required. ${found.subtitle}` : found.subtitle } }] : [];
   });
   const requiredKinds = kinds.filter((k) => k.required);
+  // STAFF-BULK-SAME: the student's bulk screen fed with the staff documents.
+  const bulkSteps = docSteps.map(({ kind, step: s }) => ({
+    step: s, required: kind.required,
+    docs: documents.filter((d) => d.category === kind.category).map(toWizardDocument),
+    pending: pending.filter((p) => p.category === kind.category),
+    problem: bulkProblem[s.id],
+  }));
+  const BULK_WHAT: Record<string, string> = { passport: "the photo page", visa: "your visa grant notice or VEVO record", licence: "front and back; an Australian licence fills in your address",
+    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas", english: "IELTS, PTE, TOEFL or another English test" };
+  const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
+  const bulkUpload = (stepId: string, files: File[]) => {
+    const found = docSteps.find((d) => d.step.id === stepId);
+    if (!found) return;
+    const adapter = linkAdapter(token, onChange);
+    setBulkProblem((prev) => ({ ...prev, [stepId]: "" }));
+    for (const file of found.kind.multiple ? files : files.slice(0, 1)) {
+      const key = crypto.randomUUID();
+      setPending((prev) => [...prev, { key, category: found.kind.category, file }]);
+      const replaces = found.kind.multiple ? undefined : documents.find((d) => d.category === found.kind.category)?.id;
+      void adapter.upload(found.kind, file, null, replaces, (fraction) => setPending((prev) => prev.map((p) => (p.key === key ? { ...p, progress: fraction } : p))))
+        .then(() => setPending((prev) => prev.filter((p) => p.key !== key)),
+          (e: unknown) => { setPending((prev) => prev.filter((p) => p.key !== key)); setBulkProblem((prev) => ({ ...prev, [stepId]: e instanceof Error ? e.message : "The upload failed." })); });
+    }
+  };
   const uploadedRequired = requiredKinds.filter((k) => documents.some((d) => d.category === k.category)).length;
   const onDocs = current.id === "documents";
   const hasDoc = (category: string) => documents.some((d) => d.category === category);
@@ -450,12 +485,26 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // rule-policy: technical upload-all 2026-12-09 owner (UPLOAD-ALL): Continue waits for uploads and readings; the required list mirrors hr.staff_required_categories. No configurable value.
   const readingNow = documents.some((d) => isBeingRead(d));
   const docsBusy = onDocs && (uploadingDocs || uploadingAll || (readingNow && !readingStalled));
+  // UPLOAD-ALL-ONLY (owner 2026-12-09: "no need [for the citizen question or the one-by-one slots], only Upload all"): whether they are
+  // an Australian citizen comes from the passport (nationality, citizenship or issuing country), or "no" once a visa is uploaded; the
+  // question shows only when the passport was read and says neither.
+  // rule-policy: technical upload-all-only 2026-12-09 owner (UPLOAD-ALL-ONLY): citizenship from the read passport; the document rules are unchanged. No configurable value.
+  const passportDoc = documents.find((d) => d.category === "Passport");
+  const citizenRead: boolean | null = (() => {
+    if (documents.some((d) => d.category === "Visa")) return false;
+    if (!passportDoc || isBeingRead(passportDoc)) return null;
+    const said = ["nationality", "citizenship", "issuing_country"].map((k) => String(passportDoc.extracted?.[k] ?? "").trim()).filter(Boolean).join(" ");
+    return said ? /austral|\bAUS\b/i.test(said) : null;
+  })();
+  useEffect(() => { if (citizen === null && citizenRead !== null) edit("is_australian_citizen", citizenRead, true); }, [citizen, citizenRead, edit]);
+  const askCitizen = citizen === null && Boolean(passportDoc) && !isBeingRead(passportDoc!) && citizenRead === null;
+
   const next = () => {
     if (onDocs) {
       if (docsBusy) return;
-      if (citizen === null) { setErrors((prev) => ({ ...prev, is_australian_citizen: "Tell us whether you are an Australian citizen." })); return; }
       const missing = requiredKinds.filter((k) => !hasDoc(k.category)).map((k) => k.label.toLowerCase());
       if (missing.length) { setNotice(`Upload your ${missing.join(", ")} to continue.`); return; }
+      if (citizen === null) { setErrors((prev) => ({ ...prev, is_australian_citizen: "Tell us whether you are an Australian citizen." })); return; }
       setNotice("");
     }
     void goTo(step + 1);
@@ -509,13 +558,13 @@ function Wizard({ view, token, onChange, onError }: Props) {
     if (current.id === "documents") {
       return (
         <div className="space-y-6">
-          <StepHeading title={current.title} subtitle={current.subtitle} />
-          {/* UPLOAD-ALL (owner 2026-12-09): one clear message, every document on this screen, the AI reads each as it arrives. */}
-          <div className="rounded-lg border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-primary-900" role="note" data-testid="staff-upload-all-note">
-            <p className="font-semibold">Upload all your documents on this page.</p>
-            <p className="mt-0.5">You can add them in any order, several at once. We read each document as it arrives and fill in your details for you. Continue unlocks when every document has been read.</p>
-          </div>
-          <div>
+          {/* // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): a note when reading takes long; no configurable value. */}
+          {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">Reading is taking longer than usual. You can continue and type your details yourself.</p> : null}
+          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
+            classify={async (file) => { const id = staffGuess(file.name); if (id && bulkSteps.some((s) => s.step.id === id)) return { step: id, type: id }; throw new Error("Not sure"); }}
+            onOneByOne={() => undefined}
+            residency={askCitizen || errors.is_australian_citizen ? (
+          <div data-testid="staff-citizen-ask">
             <p className="mb-2 text-label font-medium text-foreground-800">Are you an Australian citizen? <span className="text-primary-600">*</span></p>
             <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Australian citizen">
               <Choice selected={citizen === true} onClick={() => edit("is_australian_citizen", true, true)} title="Yes" text="No visa needed." testId="staff-citizen-yes" />
@@ -523,15 +572,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
             </div>
             <FieldError text={errors.is_australian_citizen} />
           </div>
-          {/* // rule-policy: technical progress-text Shows how many required documents are uploaded and how many are still being read. */}
-          <p className={`flex items-center gap-1.5 text-xs ${docsBusy ? "text-primary-800" : "text-foreground-600"}`} role="status" aria-live="polite" data-testid="staff-required-summary">
-            {docsBusy ? <i className="ri-loader-4-line animate-spin" aria-hidden="true" /> : null}
-            {uploadedRequired} of {requiredKinds.length} required uploaded{docsBusy ? ` · reading ${documents.filter((d) => isBeingRead(d)).length || 1} document${documents.filter((d) => isBeingRead(d)).length > 1 ? "s" : ""}, please wait` : ""}
-          </p>
-          {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">Reading is taking longer than usual. You can continue and type your details yourself.</p> : null}
-          <UploadAllDocuments kinds={kinds} documents={documents} adapter={linkAdapter(token, onChange)} onUploading={setUploadingAll} />
-          <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Or one by one</p>
-          <DocumentWizard steps={docSteps} documents={documents.map(toWizardDocument)} adapter={linkAdapter(token, onChange)} testIdPrefix="staff" askExpiry={false} dropzone camera onUploading={setUploadingDocs} />
+            ) : null} />
         </div>
       );
     }

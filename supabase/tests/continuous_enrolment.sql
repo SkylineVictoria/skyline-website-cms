@@ -295,6 +295,105 @@ exception when others then
  perform pg_temp.chk('placement-dialog', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400));
 end $pl$;
 
+-- BATCH-DRAWER (owner 2026-12-09, 20261209300000): the Admin's batch drawer, on the PLACEMENT-DIALOG fixtures (batches ZZPLR / ZZPLP).
+-- The batch's classes are read through batch_resources_classes (Admin / RTO Manager only); a busy room is refused, then saved with Override and
+-- its reason (logged, listed in Needs attention); Book now holds a room and trainer on a class with no students (kept by batch_soft_sync until
+-- Release); a unit block move shifts the later blocks; removing a student archives the membership and deletes nothing.
+do $bd$
+declare
+ v_today date := public.course_intake_today(); rp uuid; pp uuid; v_r1 uuid; tr1 uuid; ea uuid; eb uuid; c record; v_o uuid; r jsonb; t text; v_ctx text;
+ u2 uuid; u3 uuid; s2 date; s3 date; s1 date; v_soft uuid; v_alloc integer; v_hold record; v_ub uuid;
+begin
+ select id into rp from public.intake_batches where code = 'ZZPLR'; select id into pp from public.intake_batches where code = 'ZZPLP';
+ select id into v_r1 from public.classrooms where name = 'ZZ PL room 1'; select id into tr1 from hr.staff_profiles where email = 'zz.pl.tr1@example.test';
+ select m.enrolment_id into ea from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id join public.enrollment_students s on s.id = e.student_id
+  where m.batch_id = rp and s.full_name = 'ZZ PL Student A' and m.archived_at is null and m.unit_id is null;
+ select m.enrolment_id into eb from public.batch_students m join public.intake_enrolments e on e.id = m.enrolment_id join public.enrollment_students s on s.id = e.student_id
+  where m.batch_id = rp and s.full_name = 'ZZ PL Student B' and m.archived_at is null and m.unit_id is null;
+
+ -- 1. batch_resources_classes: Admin / RTO Manager only (the panel's read; no table access for the browser)
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.batch_resources_classes(pp); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'batch_resources_classes is refused to anyone who is not an Admin / RTO Manager', t like 'refused: Only an Admin or RTO Manager%', t);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ r := public.batch_resources_classes(pp);
+ perform pg_temp.chk('batch-drawer', 'an Admin gets the batch''s future classes with room, trainer and unit; authenticated still has no SELECT on class_sessions',
+  jsonb_array_length(r->'classes') > 0 and (r->'classes'->0) ? 'room_id' and (r->'classes'->0) ? 'unit' and r ? 'calendar'
+  and not has_table_privilege('authenticated', 'public.class_sessions', 'select') and not has_function_privilege('anon', 'public.batch_resources_classes(uuid)', 'execute'), left(r::text, 300));
+
+ -- 2. a busy room: refused, then saved with Override and the reason (logged; listed in Needs attention)
+ select s.* into c from public.class_sessions s where s.batch_id = pp and s.status = 'scheduled' and not s.soft and s.session_date >= v_today order by s.session_date, s.start_time limit 1;
+ insert into public.booking_time_off(room_id, start_date, end_date, note) values (v_r1, c.session_date, c.session_date, 'ZZ BD room closed');
+ begin perform public.batch_resources_set(pp, v_r1, null, 'class', null, c.id, false, null, false); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'a busy room is refused without Override, with the reason and the Override hint', t like 'refused: The room is not free on%Override%', t);
+ begin perform public.batch_resources_set(pp, v_r1, null, 'class', null, c.id, false, '  ', true); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'an Override needs a reason', t like 'refused: Give the reason for the override.%', t);
+ r := public.batch_resources_set(pp, v_r1, null, 'class', null, c.id, false, 'ZZ BD exam week, room 2 closed', true);
+ perform pg_temp.chk('batch-drawer', 'with Override and a reason the room is saved, logged with the reason and listed in Needs attention',
+  (r->>'override')::boolean and (select room_id = v_r1 from public.class_sessions where id = c.id)
+  and exists (select 1 from public.lms_audit_log l where l.action = 'batch_resources_set' and l.entity_id = pp::text and l.reason = 'ZZ BD exam week, room 2 closed' and (l.after->>'override')::boolean)
+  and exists (select 1 from public.batch_overrides o where o.batch_id = pp and o.reason = 'ZZ BD exam week, room 2 closed' and c.id = any (o.session_ids) and o.resolved_at is null and cardinality(o.clashes) > 0)
+  and jsonb_array_length(public.batch_drawer(pp)->'attention'->'overrides') >= 1
+  and exists (select 1 from jsonb_array_elements(public.batch_history(pp)) h where (h->>'override')::boolean and h->>'reason' = 'ZZ BD exam week, room 2 closed'), r::text);
+
+ -- 3. Book now: a class with no students holds a room and trainer; batch_soft_sync keeps it until Release
+ select x.id, x.start_date into u3, s3 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled'
+   and not exists (select 1 from public.batch_allocations a where a.batch_id = x.id and a.allocation_status in ('active', 'suspended')) order by x.start_date desc limit 1;
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, batch_id, unit_batch_id, is_manual, soft)
+  values (s3 + 1, '09:00', '13:00', 'theory', 'zz-ce-pl-q', 'scheduled', rp, u3, true, true) returning id into v_soft;
+ perform set_config('lms.master_sync', '', true);
+ r := public.batch_resources_hold(rp, s3, s3 + 6, v_r1, tr1, 'ZZ BD book ahead', true, false);
+ perform public.batch_soft_sync(rp);
+ select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
+ perform pg_temp.chk('batch-drawer', 'Book now holds the room and trainer on a class with no students, and batch_soft_sync keeps it',
+  (r->>'saved')::boolean and not v_hold.soft and v_hold.resource_hold and v_hold.room_id = v_r1 and v_hold.trainer_id = tr1, r::text || ' / ' || row_to_json(v_hold)::text);
+ r := public.batch_resources_release(rp, null, null, 'ZZ BD release');
+ select soft, resource_hold, room_id, trainer_id into v_hold from public.class_sessions where id = v_soft;
+ perform pg_temp.chk('batch-drawer', 'Release gives the room and trainer back (the class has no students again)',
+  (r->>'released')::int >= 1 and v_hold.soft and not v_hold.resource_hold and v_hold.room_id is null and v_hold.trainer_id is null
+  and exists (select 1 from public.lms_audit_log l where l.action = 'batch_resources_hold_released' and l.entity_id = rp::text), r::text || ' / ' || row_to_json(v_hold)::text);
+
+ -- 4. a unit block moves a week: the later blocks shift by the same days, the earlier one stays
+ select x.start_date into s1 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date limit 1;
+ select x.id, x.start_date into u2, s2 from public.intake_batch_units x where x.batch_id = rp and x.status <> 'cancelled' order by x.start_date offset 1 limit 1;
+ r := public.batch_unit_move(u2, s2 + 7, 'ZZ BD move', false, true);
+ perform pg_temp.chk('batch-drawer', 'the move is previewed first: the moved and later blocks with their new dates, nothing saved',
+  not (r->>'saved')::boolean and (r->>'delta')::int = 7 and jsonb_array_length(r->'blocks') = 2 and (select start_date = s2 from public.intake_batch_units where id = u2), r::text);
+ r := public.batch_unit_move(u2, s2 + 7, 'ZZ BD move', true, false);
+ perform pg_temp.chk('batch-drawer', 'saved: the block and the later block move 7 days, the earlier block stays, the move is logged',
+  (r->>'saved')::boolean and (select start_date = s2 + 7 from public.intake_batch_units where id = u2) and (select start_date = s3 + 7 from public.intake_batch_units where id = u3)
+  and exists (select 1 from public.intake_batch_units where batch_id = rp and start_date = s1)
+  and (select session_date = s3 + 8 from public.class_sessions where id = v_soft)
+  and exists (select 1 from public.lms_audit_log l where l.action = 'unit_block_moved' and l.entity_id = u2::text and l.reason = 'ZZ BD move'), r::text);
+
+ -- 5. removing a student archives the membership; records, allocations and the enrolment stay
+ select count(*) into v_alloc from public.batch_allocations where enrolment_id = eb;
+ perform public.cohort_remove_member(rp, eb, 'ZZ BD removed');
+ perform pg_temp.chk('batch-drawer', 'Remove from batch archives the membership (kept with its reason) and deletes no allocation or enrolment',
+  exists (select 1 from public.batch_students m where m.enrolment_id = eb and m.batch_id = rp and m.archived_at is not null)
+  and (select count(*) from public.batch_allocations where enrolment_id = eb) = v_alloc and exists (select 1 from public.intake_enrolments where id = eb)
+  and not exists (select 1 from jsonb_array_elements(public.batch_drawer(rp)->'students') x where (x->>'enrolmentId')::uuid = eb), v_alloc::text);
+
+ -- 6. hard stops and read-only
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.batch_class_cancel(c.id, 'x'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'a non-admin cannot change a class (the drawer is read-only for them)', t like 'refused: Only an Admin or RTO Manager%', t);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ insert into public.avetmiss_report_locks(period_from, period_to, status, note) values (c.session_date, c.session_date, 'locked', 'ZZ BD lock');
+ begin perform public.batch_class_edit(c.id, c.session_date, c.start_time, c.end_time, null, null, 'x', true, false, false); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('batch-drawer', 'a class inside a reported (locked) AVETMISS period is a hard stop, even with Override', t like 'refused: This date is inside a reported AVETMISS period%', t);
+ delete from public.avetmiss_report_locks where note = 'ZZ BD lock';
+ r := public.batch_class_cancel(c.id, 'ZZ BD cancelled');
+ perform pg_temp.chk('batch-drawer', 'an Admin cancels a class with a reason (logged)', (r->>'cancelled')::boolean
+  and (select status = 'cancelled' from public.class_sessions where id = c.id) and exists (select 1 from public.lms_audit_log l where l.action = 'class_cancelled' and l.entity_id = c.id::text), r::text);
+ perform set_config('request.jwt.claims', '', true);
+exception when others then
+ get stacked diagnostics v_ctx = pg_exception_context;
+ perform set_config('request.jwt.claims', '', true);
+ perform pg_temp.chk('batch-drawer', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400));
+end $bd$;
+
 do $suite$
 declare
  v_today date := public.course_intake_today(); base date;

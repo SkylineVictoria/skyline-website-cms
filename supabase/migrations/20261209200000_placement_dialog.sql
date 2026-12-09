@@ -541,3 +541,6 @@ begin
 end $$;
 revoke all on function public.placement_save(uuid, uuid, date, date, uuid, uuid, uuid, uuid, uuid, uuid, text, text) from public, anon;
 grant execute on function public.placement_save(uuid, uuid, date, date, uuid, uuid, uuid, uuid, uuid, uuid, text, text) to authenticated;
+
+-- Switch view write log (AVETMISS gate: every new table)
+select public.admin_view_attach('public.batch_resource_prefs');

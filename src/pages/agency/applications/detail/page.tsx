@@ -49,6 +49,7 @@ import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
 import ApplicationMessages from "@/pages/agency/components/ApplicationMessages";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
+import InductionStatusLine from "@/components/shared/induction/InductionStatusLine";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
@@ -373,6 +374,8 @@ export default function ApplicationDetailPage() {
           {application.isTest ? (
             <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>
           ) : null}
+          {/* INDUCTION-SESSIONS (owner 2026-12-09): Awaiting induction / Signed, awaiting staff confirmation / Inducted <date> by <staff> (<campus>) */}
+          {paths.area === "cms" && ["awaiting_induction", "active", "enrolled"].includes(application.status) ? <InductionStatusLine applicationId={application.id} /> : null}
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {role === "student" && !(application.status === "draft" && !application.submittedAt)
               ? <StudentWithdraw applicationId={application.id} status={application.status} onDone={(m) => { toast.show(m); void load(); }} /> : null}

@@ -17,10 +17,19 @@ export interface InductionDetails {
   passportNumber: string; visaNumber: string; visaExpiry: string; address: string; usi: string;
   emergencyName: string; emergencyAddress: string; emergencyPhone: string; emergencyRelationship: string;
 }
-export interface InductionOffice { smsBy: string | null; smsOn: string | null; prismsBy: string | null; prismsOn: string | null; updatedBy?: string | null; updatedAt?: string | null }
+/** INDUCTION-SESSIONS: who witnessed the induction in person, where and when (printed in the office-use area). */
+export interface InductionInPerson { campus: string; room?: string | null; witness: string; date: string }
+export interface InductionOffice { smsBy: string | null; smsOn: string | null; prismsBy: string | null; prismsOn: string | null; updatedBy?: string | null; updatedAt?: string | null; inPerson?: InductionInPerson | null }
+/** "Completed in person at <campus>, <room>, witnessed by <staff>, <date>". */
+export function inPersonLine(p: InductionInPerson): string {
+  return `Completed in person at ${[p.campus, p.room].filter(Boolean).join(", ")}, witnessed by ${p.witness}, ${auDate(p.date)}`;
+}
+export interface InductionSession { id: string; campus: string; room: string | null; startsAt: string; endsAt: string; startedBy: string; endedAt: string | null; endedBy: string | null; open: boolean; closedAutomatically: boolean; day: string }
 export interface InductionMedia { publications: boolean; events: boolean }
 export interface InductionSubmission {
   id: string; signedAt: string; signedOn: string; signerName: string; templateVersion: number;
+  /** INDUCTION-SESSIONS: signed in a session (on the student's phone) or on a staff device (witnessed). */
+  method?: "online" | "session" | "device" | null; sessionId?: string | null; deviceStaff?: string | null;
   topics: { key: string; label: string; answer: string; initials: string }[];
   media: InductionMedia & { publicationsSigned: boolean; eventsSigned: boolean };
   mediaLog: { choice: string; consented: boolean; noticeOn: string; note: string | null; by: string | null; at: string }[];
@@ -37,6 +46,8 @@ export function oshcSummary(o: InductionOshc): string {
 export interface InductionForm {
   applicationId: string; reference: string | null; status: string; statusLabel: string; viewer: "student" | "staff";
   canSign: boolean; qualificationReady: boolean; domestic: boolean; today: string;
+  /** INDUCTION-SESSIONS: staff may open the dialog on their screen for the student; signed but not confirmed yet; the signing session. */
+  canDevice?: boolean; pending?: boolean; session?: InductionSession | null;
   /** INDUCTION-OSHC: the latest course end of the Qualification (the OSHC should cover it). */
   courseEnd?: string | null;
   /** INDUCTION-PLACEMENT: inducted, but the Qualification has not started yet (staff task open); the reason only for staff. */
@@ -44,7 +55,7 @@ export interface InductionForm {
   template: { version: number; content: InductionContent; headerHtml: string | null; footerHtml: string | null };
   letterValues: Record<string, LetterValue>;
   details: InductionDetails; initials: string; oshc: InductionOshc;
-  inducted: { on: string; by: string | null; at: string; online: boolean } | null;
+  inducted: { on: string; by: string | null; at: string; online: boolean; method?: string | null; witness?: string | null; witnessedAt?: string | null; campus?: string | null; room?: string | null } | null;
   link: string | null; linkSent: { at: string | null; count: number } | null;
   changeRequests: { id: string; detail: string | null; status: "open" | "done"; at: string; closedNote: string | null; closedAt: string | null }[];
   submission: InductionSubmission | null;
@@ -122,6 +133,7 @@ export function inductionPages(input: InductionPdfInput): string[] {
     band("OFFICE USE ONLY"),
     row("Updated in SMS by", `${esc(office?.smsBy ?? "")}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Date:</strong> ${esc(auDate(office?.smsOn))}`),
     row("Updated in PRISMS by", `${esc(office?.prismsBy ?? "")}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Date:</strong> ${esc(auDate(office?.prismsOn))}`),
+    ...(office?.inPerson ? [row("Completed in person", esc(inPersonLine(office.inPerson)))] : []),
     `</table>`,
   ].join("");
   const consented = input.media.publications || input.media.events;

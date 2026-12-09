@@ -7,6 +7,7 @@ import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, PageHeader, SectionTabs } from "@/pages/admin/components/ui";
 import { EnrolmentDetail, type Row as EnrolmentRow } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
+import InductionStatusLine from "@/components/shared/induction/InductionStatusLine";
 import { formatQualificationDate, listQualifications, qualificationLabel, qualificationTone, type QualificationRow } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentLoginCell from "@/pages/admin/components/StudentLoginCell";
@@ -226,6 +227,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
       <div className="mt-4" data-testid="student-qualification-card"><Card className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">
           <h2 className="font-heading text-base font-semibold text-foreground-900">Qualifications <span className="font-normal text-foreground-500">{quals?.length ?? 0}</span></h2>
+          {/* INDUCTION-SESSIONS (owner 2026-12-09): the induction status line */}
+          <InductionStatusLine studentId={id} />
           {/* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */}
           {quals && !quals.some((q) => ["tentative", "active", "deferred", "suspended"].includes(q.status))
             ? /* // rule-policy: technical qualification-card 2026-12-07 owner (QUALIFICATION-CARD): the student's Qualifications as a card on Profile & applications, like the Applications card; layout only, no configurable value. */ <EnrolInBatch studentId={id} onProfile={() => setTab("profile")} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /> : null}

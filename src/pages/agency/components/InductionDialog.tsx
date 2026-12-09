@@ -6,6 +6,9 @@
 // wizard's frame (WizardShell, WizardStepper, its buttons and notices) and the OSHC certificate and the photo use its upload card
 // (WizardDocumentStep: drop / pick / camera, the reading animation, the values read for review). The certificate is read by the document
 // reader (readOshcCertificate); the values are checked by oshcProblems (name = the student, not expired, covers the course end).
+// INDUCTION-SESSIONS (owner 2026-12-09): the student signs only with the pass of an open induction session (scanned on campus), and then
+// waits for staff to confirm attendance; or the student signs on a staff screen ("Start induction on this device") with that staff
+// member ticking that they witnessed it in person (recorded at once).
 // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the induction dialog's steps and checks; the database checks again; no configurable value.
 import { useEffect, useMemo, useRef, useState } from "react";
 import DrawSignature from "@/pages/agency/components/DrawSignature";
@@ -18,6 +21,7 @@ import {
   auDate, buildInductionPdf, fileToInductionFile, inductionForm, readOshcCertificate, requestInductionChange, submitInduction,
   type InductionFile, type InductionForm, type InductionMedia,
 } from "@/lib/induction";
+import { CAMPUS_MESSAGE, DONE_MESSAGE, WAITING_MESSAGE, type SessionPass } from "@/lib/inductionSession";
 import { OSHC_COVER_TYPES, OSHC_FIELD_LABELS, OSHC_READ_KEYS, normaliseCoverType, oshcProblems, type OshcValues } from "@/lib/inductionOshc";
 
 const INPUT = "mt-0.5 w-full rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm text-foreground-900 outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-100";
@@ -50,7 +54,12 @@ interface LocalFile { file: File; extraction: WizardExtractionState; error?: str
 
 const okType = (file: File, types: string[]) => types.includes(file.type) && /\.(pdf|png|jpe?g)$/i.test(file.name);
 
-export default function InductionDialog({ applicationId, onClose, onDone }: { applicationId: string; onClose: () => void; onDone: () => void }) {
+/** INDUCTION-SESSIONS: the student signs on a staff screen; the staff member witnesses it in person (campus / room chosen first). */
+export interface InductionDevice { locationId: string; roomId: string | null; campus: string; room: string | null; witnessName: string }
+
+export default function InductionDialog({ applicationId, onClose, onDone, session = null, device = null }: {
+  applicationId: string; onClose: () => void; onDone: () => void; session?: SessionPass | null; device?: InductionDevice | null;
+}) {
   const [form, setForm] = useState<InductionForm | null>(null);
   const [error, setError] = useState("");
   const [step, setStep] = useState<Step | "done">("details");
@@ -67,6 +76,7 @@ export default function InductionDialog({ applicationId, onClose, onDone }: { ap
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ open: boolean; note: string; sent: boolean }>({ open: false, note: "", sent: false });
   const [fieldError, setFieldError] = useState("");
+  const [witnessed, setWitnessed] = useState(false);
   const urls = useRef<string[]>([]);
   const readSeq = useRef(0);
 
@@ -81,6 +91,13 @@ export default function InductionDialog({ applicationId, onClose, onDone }: { ap
     return () => { live = false; };
   }, [applicationId]);
   useEffect(() => () => urls.current.forEach((url) => URL.revokeObjectURL(url)), []);
+  // signed in a session: wait for staff to confirm attendance (the form is read again every 5 seconds)
+  const waitingForStaff = !!form && form.viewer === "student" && !!form.pending && !form.inducted;
+  useEffect(() => {
+    if (!waitingForStaff) return;
+    const timer = window.setInterval(() => { inductionForm(applicationId).then((f) => { setForm(f); if (f.inducted) onDone(); }, () => undefined); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [waitingForStaff, applicationId, onDone]);
 
   const steps = useMemo<Step[]>(() => (form?.domestic ? ["details", "photo", "checklist", "consent", "sign"] : ["details", "oshc", "photo", "checklist", "consent", "sign"]), [form?.domestic]);
   const index = step === "done" ? steps.length : steps.indexOf(step);
@@ -88,6 +105,8 @@ export default function InductionDialog({ applicationId, onClose, onDone }: { ap
   const studentName = form?.details.fullName ?? "";
   const checks = form ? oshcProblems(oshc, { today: form.today, courseEnd: form.courseEnd, studentName }) : { errors: [], warnings: [] };
   const reading = card?.extraction === "processing" || cardPending.length > 0 || photoPending.length > 0;
+  // rule-policy: technical induction-sessions 2026-12-09 owner (INDUCTION-SESSIONS): the dialog goes on only with a session pass (student) or as a witnessing staff member (device); no configurable value.
+  const canGo = !!form && (device ? !!form.canDevice : form.canSign && !!session);
   // The OSHC details are shown once the certificate has been read (or its reading failed and the student chose to type them).
   const cardSettled = !!card && (card.extraction === "done" || card.extraction === "empty" || (card.extraction === "failed" && dismissed.has("oshc")));
 
@@ -159,13 +178,17 @@ export default function InductionDialog({ applicationId, onClose, onDone }: { ap
 
   const submit = async () => {
     if (!form || !signature) { setFieldError("Draw your signature."); return; }
+    if (device && !witnessed) { setFieldError("Tick that you witnessed the student complete this induction in person."); return; }
     setBusy(true); setFieldError("");
     try {
       const values = { provider: oshc.provider.trim(), policyNumber: oshc.policyNumber.trim(), expiry: oshc.expiry || null, memberName: oshc.memberName.trim(), coverType: normaliseCoverType(oshc.coverType) || null, start: oshc.start || null };
       const answers = { oshc: form.domestic ? { provider: null, policyNumber: null, expiry: null } : values, topicsConfirmed: confirmed, cctvAcknowledged: true, media };
-      const pdf = await buildInductionPdf({ form, signedOn: form.today, signature, oshc: answers.oshc, media });
+      const office = device ? { smsBy: null, smsOn: null, prismsBy: null, prismsOn: null, inPerson: { campus: device.campus, room: device.room, witness: device.witnessName, date: form.today } } : null;
+      const pdf = await buildInductionPdf({ form, signedOn: form.today, signature, oshc: answers.oshc, media, office });
       const files: [InductionFile | null, InductionFile | null] = [card && !form.domestic ? await fileToInductionFile(card.file) : null, photo ? await fileToInductionFile(photo.file) : null];
-      await submitInduction({ form, answers, signature, pdf, oshcCard: files[0], photo: files[1] });
+      await submitInduction({ form, answers, signature, pdf, oshcCard: files[0], photo: files[1],
+        session: session ? { sessionId: session.sessionId, pass: session.pass } : null,
+        device: device ? { witness: true, locationId: device.locationId, roomId: device.roomId } : null });
       setForm(await inductionForm(applicationId));
       setStep("done");
       onDone();
@@ -185,14 +208,14 @@ export default function InductionDialog({ applicationId, onClose, onDone }: { ap
   const footerEnd = !form || done
     ? <button type="button" className={WIZARD_PRIMARY_CLASS} onClick={onClose} data-testid="induction-close">Close</button>
     : step === "sign"
-      ? <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={busy || !signature || !form.canSign} onClick={() => void submit()} data-testid="induction-submit">
+      ? <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={busy || !signature || !canGo || (!!device && !witnessed)} onClick={() => void submit()} data-testid="induction-submit">
           {busy ? <i className="ri-loader-4-line animate-spin" aria-hidden="true" /> : <i className="ri-quill-pen-line" aria-hidden="true" />}Sign and submit</button>
-      : <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={busy || reading || !form.canSign} onClick={next} data-testid="induction-next">
+      : <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={busy || reading || !canGo} onClick={next} data-testid="induction-next">
           Next <i className="ri-arrow-right-line" aria-hidden="true" /></button>;
 
   return (
     <WizardShell
-      title={done ? "Induction complete" : "Complete your induction"}
+      title={done ? (waitingForStaff ? "Induction signed" : "Induction complete") : device ? "Induction on this device" : "Complete your induction"}
       subtitle={form && !done ? `Step ${index + 1} of ${steps.length}: ${STEP_META[step as Step].title}` : "Your online induction with Skyline Institute of Technology."}
       icon="ri-graduation-cap-line"
       onClose={busy ? undefined : onClose}
@@ -209,8 +232,8 @@ export default function InductionDialog({ applicationId, onClose, onDone }: { ap
       <div data-testid="induction-dialog" className="space-y-4 text-sm text-foreground-800">
         {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
         {!form && !error ? <p className="text-foreground-600"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading your induction…</p> : null}
-        {form && !done && !form.canSign ? <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-amber-900">
-          {form.qualificationReady ? `Your induction is not open (your application is ${form.statusLabel}).` : "Your enrolment is still being set up, so the induction cannot be signed yet. Please contact student support."}</p> : null}
+        {form && !done && !canGo ? <p role="status" className="rounded-md bg-amber-50 px-3 py-2 text-amber-900" data-testid="induction-not-open">
+          {form.canSign && !session && !device ? CAMPUS_MESSAGE : form.qualificationReady ? `Your induction is not open (your application is ${form.statusLabel}).` : "Your enrolment is still being set up, so the induction cannot be signed yet. Please contact student support."}</p> : null}
 
         {form && step === "details" && d ? <>
           <p>Check your details. They come from your application and student record.</p>
@@ -308,10 +331,15 @@ export default function InductionDialog({ applicationId, onClose, onDone }: { ap
             <li>{media.publications || media.events ? "the photo / media consent (you are consenting to " + [media.publications && "publications", media.events && "future events"].filter(Boolean).join(" and ") + ")" : "not the photo / media consent: you left both boxes unticked"}</li>
           </ul>
           <DrawSignature onChange={setSignature} />
+          {device ? <label className="flex items-start gap-2 rounded-md border border-primary-200 bg-primary-50 p-3">
+            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={witnessed} onChange={(e) => setWitnessed(e.target.checked)} data-testid="induction-witness" />
+            <span><b>Staff:</b> I witnessed {studentName || "the student"} complete this induction in person at {[device.campus, device.room].filter(Boolean).join(", ")} today.</span>
+          </label> : null}
         </> : null}
 
         {form && done ? <>
-          <p className="rounded-md bg-green-50 px-3 py-2 text-green-900" role="status"><i className="ri-checkbox-circle-line" aria-hidden="true" /> {form.placementPending ? "Thanks, your induction is complete. We'll confirm your class timetable shortly." : <>Your induction is complete{form.submission ? ` (signed ${auDate(form.submission.signedOn)})` : form.inducted ? ` (recorded ${auDate(form.inducted.on)})` : ""}. Your enrolment is now active.</>}</p>
+          {waitingForStaff ? <p className="rounded-md bg-sky-50 px-3 py-2 text-sky-900" role="status" data-testid="induction-waiting"><i className="ri-time-line" aria-hidden="true" /> {WAITING_MESSAGE}</p>
+          : <p className="rounded-md bg-green-50 px-3 py-2 text-green-900" role="status" data-testid="induction-complete"><i className="ri-checkbox-circle-line" aria-hidden="true" /> {DONE_MESSAGE} {form.inducted ? `(${form.inducted.witness ? "witnessed" : "recorded"} ${auDate(form.inducted.on)}${form.inducted.campus ? `, ${form.inducted.campus}` : ""}) ` : ""}{form.placementPending ? "We'll confirm your class timetable shortly." : "Your enrolment is now active."}</p>}
           {form.viewer === "staff" && form.placementProblem ? <p className="rounded-md bg-amber-50 px-3 py-2 text-amber-900" role="alert"><b>Induction done: placement needs attention.</b> {form.placementProblem}</p> : null}
           {form.submission?.documents.filter((x) => x.kind === "induction").slice(0, 1).map((x) => <button key={x.id} type="button" className="text-sm font-semibold text-primary-700 underline" onClick={() => void openQualificationDocument(x.id)}>Download your signed induction form</button>)}
           {c?.afterSteps.length ? <div><h3 className="font-heading font-semibold text-foreground-950">Next steps</h3>

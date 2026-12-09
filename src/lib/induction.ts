@@ -3,11 +3,13 @@
 // migration 20261208160000_online_induction). The signed 4-page PDF is built here from the values the database returns, with the
 // letterhead of the offer letters (the shared document engine), one engine section per page, merged and numbered "PAGE n OF N".
 import { supabase } from "@/pages/admin/lib/supabase";
-import { toBase64, type InductionContent, type InductionDetails, type InductionForm, type InductionMedia, type InductionOffice, type InductionOshc, type InductionStep } from "@/lib/inductionPdf";
+import { buildInductionPdf, toBase64, type InductionContent, type InductionDetails, type InductionForm, type InductionInPerson, type InductionMedia, type InductionOffice, type InductionOshc, type InductionSession, type InductionStep } from "@/lib/inductionPdf";
 
 export * from "@/lib/inductionPdf";
 
-export interface InductionMine { applicationId: string; reference: string | null; status: string; course: string | null; todo: boolean; done: boolean; signedAt: string | null; afterSteps: InductionStep[] | null }
+export interface InductionMine { applicationId: string; reference: string | null; status: string; course: string | null; todo: boolean; done: boolean; signedAt: string | null; afterSteps: InductionStep[] | null;
+  /** INDUCTION-SESSIONS: signed, waiting for staff to confirm attendance; the note when staff marked the student not present. */
+  waiting?: boolean; notPresent?: string | null; inductedOn?: string | null }
 export interface InductionTemplate { version: number; content: InductionContent; headerHtml: string | null; footerHtml: string | null; defaultHeaderHtml: string; savedBy: string | null; savedAt: string; canEdit: boolean; used: number }
 export interface InductionFile { name: string; content: string }
 
@@ -29,12 +31,56 @@ export const withdrawMediaConsent = (applicationId: string, choice: "publication
 export const closeInductionTask = (taskId: string, note: string) => rpc<void>("qualification_task_close", { p_task: taskId, p_reference: null, p_note: note || null });
 
 export interface InductionAnswers { oshc: InductionOshc; topicsConfirmed: boolean; cctvAcknowledged: boolean; media: InductionMedia }
-export function submitInduction(input: { form: InductionForm; answers: InductionAnswers; signature: string; pdf: Uint8Array; oshcCard: InductionFile | null; photo: InductionFile | null }) {
-  return rpc<{ status: string; label: string; submissionId: string }>("induction_submit", {
+/** INDUCTION-SESSIONS: the student signs with the pass of an open session; staff sign on their device only as the in-person witness. */
+export interface DeviceWitness { witness: true; locationId: string; roomId: string | null }
+export function submitInduction(input: { form: InductionForm; answers: InductionAnswers; signature: string; pdf: Uint8Array; oshcCard: InductionFile | null; photo: InductionFile | null;
+  session?: { sessionId: string; pass: string } | null; device?: DeviceWitness | null }) {
+  return rpc<{ status: string; label: string; submissionId: string; method: "session" | "device"; awaitingConfirmation?: boolean; placementPending?: boolean }>("induction_submit", {
     p_application: input.form.applicationId, p_template_version: input.form.template.version, p_signed_on: input.form.today,
     p_answers: input.answers, p_signature: input.signature,
     p_pdf: { name: "induction.pdf", content: toBase64(input.pdf) }, p_oshc_card: input.oshcCard, p_photo: input.photo,
+    p_session: input.session ?? null, p_device: input.device ?? null,
   });
+}
+
+/* ------------------------------------------------------------------ INDUCTION-SESSIONS (migration 20261209320000) */
+export interface SessionJoin { ok: boolean; error?: string; rateLimited?: boolean; applicationId?: string; sessionId?: string; pass?: string; campus?: string; room?: string | null; endsAt?: string; alreadySigned?: boolean }
+export const joinInductionSession = (args: { sessionId?: string | null; token?: string | null; code?: string | null }) =>
+  rpc<SessionJoin>("induction_session_join", { p_session: args.sessionId ?? null, p_token: args.token ?? null, p_code: args.code ?? null });
+export const startInductionSession = (locationId: string, roomId: string | null, endsAt: Date) =>
+  rpc<InductionSession>("induction_session_start", { p_location: locationId, p_room: roomId, p_ends_at: endsAt.toISOString() });
+export interface SessionToken { open: boolean; session: InductionSession; token?: string; code?: string; secondsLeft?: number }
+export const inductionSessionToken = (sessionId: string) => rpc<SessionToken>("induction_session_token", { p_session: sessionId });
+export interface SessionStudent { applicationId: string; reference: string | null; name: string | null; studentId: string | null; status: "scanned" | "signed" | "confirmed" | "not_present"; scannedAt: string; lastScanAt: string; signedAt: string | null; signed: boolean; note: string | null; inducted: boolean }
+export const inductionSessionLive = (sessionId: string) => rpc<{ session: InductionSession; students: SessionStudent[] }>("induction_session_live", { p_session: sessionId });
+export interface ReviewStudent { applicationId: string; reference: string | null; name: string | null; studentId: string | null; signedAt: string; origin: "this" | "earlier"; campus: string; room: string | null; sessionDay: string; confirmSessionId: string; signedSessionId: string | null }
+export const endInductionSession = (sessionId: string) => rpc<{ session: InductionSession; review: ReviewStudent[] }>("induction_session_end", { p_session: sessionId });
+export const inductionSessionReview = (sessionId: string | null) => rpc<ReviewStudent[]>("induction_session_review", { p_session: sessionId });
+export const confirmInductionPresent = (sessionId: string, applicationId: string, pdf: Uint8Array) =>
+  rpc<{ status: string; placementPending: boolean; placementProblem: string | null }>("induction_session_confirm", {
+    p_session: sessionId, p_application: applicationId, p_witness: true, p_pdf: { name: "induction.pdf", content: toBase64(pdf) },
+  });
+export const markInductionAbsent = (sessionId: string, applicationId: string, note: string | null) =>
+  rpc<{ status: string; note: string }>("induction_session_absent", { p_session: sessionId, p_application: applicationId, p_note: note });
+export interface AwaitingRow { applicationId: string; reference: string | null; name: string | null; studentId: string | null; course: string | null; intakeId: string | null; startDate: string | null; daysToStart: number | null; coeVoe: string | null; domestic: boolean; oshc: { state: "uploaded" | "on application" | "missing"; expiry?: string | null; provider?: string | null } | null; state: "awaiting" | "signed" | "not_present"; signedAt: string | null; note: string | null; canConfirm: boolean }
+export interface PastSession extends InductionSession { students: number; notPresent: number; confirmed: { applicationId: string; name: string | null; reference: string | null; studentId: string | null; confirmedAt: string; confirmedBy: string | null; documentId: string | null }[] }
+export const inductionOverview = () => rpc<{ canRun: boolean; awaiting: AwaitingRow[]; sessions: PastSession[] }>("induction_overview");
+export const inductionDocument = (documentId: string) => rpc<{ id: string; title: string; fileName: string | null; mimeType: string; applicationId: string; content: string }>("induction_document", { p_document: documentId });
+export interface InductionStatusEntry { applicationId: string; reference: string | null; status: string; state: "awaiting" | "signed" | "inducted" | null; inductedOn: string | null; by: string | null; campus: string | null; room: string | null; method: string | null; signedAt: string | null; canDevice: boolean; canConfirm: boolean; note: string | null }
+export const inductionStatus = (args: { applicationId?: string; studentId?: string }) =>
+  rpc<InductionStatusEntry[]>("induction_status", { p_application: args.applicationId ?? null, p_student: args.studentId ?? null });
+
+/**
+ * The office-use copy staff store when they confirm a student present: the student's signed form rebuilt from what they signed,
+ * with "Completed in person at <campus>, <room>, witnessed by <staff>, <date>" in the office-use area.
+ */
+export async function buildConfirmedInductionPdf(applicationId: string, inPerson: InductionInPerson): Promise<Uint8Array> {
+  const form = await inductionForm(applicationId);
+  const sub = form.submission;
+  if (!sub) throw new Error("The student has not signed the induction yet.");
+  return buildInductionPdf({ form, signedOn: sub.signedOn, signature: sub.signature, oshc: form.oshc,
+    media: { publications: sub.media.publicationsSigned, events: sub.media.eventsSigned },
+    office: { smsBy: sub.office.smsBy, smsOn: sub.office.smsOn, prismsBy: sub.office.prismsBy, prismsOn: sub.office.prismsOn, inPerson } });
 }
 export const saveInductionOfficeUse = (applicationId: string, office: InductionOffice, pdf: Uint8Array) =>
   rpc<{ revision: number }>("induction_office_use_save", {

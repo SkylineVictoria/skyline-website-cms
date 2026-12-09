@@ -111,6 +111,9 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     const at = lmsGroups.findIndex((entry) => entry.id === "lms-courses");
     // rule-policy: technical menu-editor 2026-12-04 owner (MENU-EDITOR): Students after Courses, with the pending enrolments badge; no configurable value.
     lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, counts?.pendingEnrolments ? { ...students, badge: counts.pendingEnrolments } : students);
+    // INDUCTION-SESSIONS (owner 2026-12-09): Students › Inductions, right after Students
+    const inductions = take("/admin/inductions");
+    if (inductions) lmsGroups.splice(lmsGroups.indexOf(students) >= 0 ? lmsGroups.indexOf(students) + 1 : lmsGroups.findIndex((e) => e.route === "/admin/students") + 1, 0, inductions);
   }
   const websiteNode = configured.find((item) => item.id === "website");
   const groups = OFFICE_LAYOUT.flatMap(({ id, label, icon, items, divider }): Entry[] => {

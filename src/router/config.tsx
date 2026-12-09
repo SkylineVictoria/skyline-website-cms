@@ -85,6 +85,8 @@ import BusinessDetailPage from "@/pages/admin/BusinessDetailPage";
 import AdminAgentsPage from "@/pages/admin/AgentsPage";
 import AgentDetailPage from "@/pages/admin/AgentDetailPage";
 import StudentsPage from "@/pages/admin/StudentsPage";
+import InductionsPage from "@/pages/admin/inductions/InductionsPage";
+import InductionDocumentView from "@/pages/admin/inductions/InductionDocumentView";
 import QualificationsRedirect from "@/pages/admin/QualificationsPage";
 import TicketsPage, { TicketDetailPage } from "@/pages/admin/TicketsPage";
 import PortalTicketsPage, { PortalTicketDetailPage } from "@/pages/agency/tickets/page";
@@ -318,6 +320,9 @@ const routes: RouteObject[] = [
           { path: "agents/:id", element: <RequireAdmin><AgentDetailPage /></RequireAdmin> },
           { path: "students", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
           { path: "students/:id", element: <RequireAdmin><StudentsPage /></RequireAdmin> },
+          // INDUCTION-SESSIONS (owner 2026-12-09): Students › Inductions; a stored form opens in the record drawer
+          { path: "inductions", element: <RequireAdmin><InductionsPage /></RequireAdmin> },
+          { path: "inductions/document/:id", element: <RequireAdmin><InductionsPage /></RequireAdmin> },
           { path: "qualifications", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
           { path: "qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
           { path: "bookings", element: <BookingsHub /> },
@@ -426,6 +431,7 @@ registerDrawerRoutes("admin", [
   { path: "/admin/lms/:area", element: <RequireAdmin><DrawerScreen area="admin"><LmsPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/assessments", element: <RequireAdmin><DrawerScreen area="admin"><AssessmentsPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/users", element: <RequireAdmin><DrawerScreen area="admin"><UsersPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/inductions/document/:id", element: <RequireAdmin><InductionDocumentView /></RequireAdmin> },
   markingRoute,
 ]);
 registerDrawerRoutes("agency", [

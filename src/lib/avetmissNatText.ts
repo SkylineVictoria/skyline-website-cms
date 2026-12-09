@@ -5,6 +5,10 @@
  * ASCII only, no header record, every record ends with CR LF. A value longer than its field is cut to the field (reported back).
  * Decisions where the PDF is silent: a blank N field is written as spaces; NAT00010 positions 111-268 and NAT00030 115-130 (fields
  * release 8.0 no longer reads) carry the stored values in their former layout; files are named NAT000xx.txt.
+ * AVETMISS-81-READINESS (owner 2026-12-09): NAT00060 starts with the Subject flag, NAT00100 ends with the Prior educational
+ * achievement recognition identifier, NAT00120 runs to the Predominant delivery mode (fields an RTO reporting directly to NCVER
+ * leaves blank are written as spaces). Written from the release 8.0 / 8.1 layouts as known when NCVER's site could not be reached:
+ * check the record lengths against the PDF (NAT00060 124, NAT00100 14, NAT00120 158) and with the AVETMISS Validation Software.
  */
 type Kind = "A" | "N" | "D";
 type Field = [name: string, length: number, kind: Kind];
@@ -18,7 +22,8 @@ export const NAT_LAYOUTS: Record<string, Field[]> = {
   NAT00020: [["toid", 10, "A"], ["location_id", 10, "A"], ["name", 100, "A"], ["postcode", 4, "A"], ["state", 2, "A"], ["suburb", 50, "A"], ["country", 4, "A"]],
   NAT00030: [["program_id", 10, "A"], ["name", 100, "A"], ["nominal_hours", 4, "N"], ["recognition", 2, "A"], ["level", 3, "A"], ["foe", 4, "A"],
     ["anzsco", 6, "A"], ["vet_flag", 1, "A"]],
-  NAT00060: [["subject_id", 12, "A"], ["name", 100, "A"], ["foe", 6, "A"], ["vet_flag", 1, "A"], ["nominal_hours", 4, "N"]],
+  // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value.
+  NAT00060: [["subject_flag", 1, "A"], ["subject_id", 12, "A"], ["name", 100, "A"], ["foe", 6, "A"], ["vet_flag", 1, "A"], ["nominal_hours", 4, "N"]],
   NAT00080: [["client_id", 10, "A"], ["name_for_encryption", 60, "A"], ["school_level", 2, "A"], ["sex", 1, "A"], ["dob", 8, "D"], ["postcode", 4, "A"],
     ["indigenous", 1, "A"], ["home_language", 4, "A"], ["labour_force", 2, "A"], ["birth_country", 4, "A"], ["disability_flag", 1, "A"],
     ["prior_education_flag", 1, "A"], ["at_school_flag", 1, "A"], ["suburb", 50, "A"], ["usi", 10, "A"], ["state", 2, "A"], ["building", 50, "A"],
@@ -27,10 +32,13 @@ export const NAT_LAYOUTS: Record<string, Field[]> = {
     ["street_no", 15, "A"], ["street_name", 70, "A"], ["postal_box", 22, "A"], ["suburb", 50, "A"], ["postcode", 4, "A"], ["state", 2, "A"],
     ["phone_home", 20, "A"], ["phone_work", 20, "A"], ["mobile", 20, "A"], ["email", 80, "A"], ["alt_email", 80, "A"]],
   NAT00090: [["client_id", 10, "A"], ["disability_type", 2, "A"]],
-  NAT00100: [["client_id", 10, "A"], ["prior_education", 3, "A"]],
+  NAT00100: [["client_id", 10, "A"], ["prior_education", 3, "A"], ["recognition", 1, "A"]],
   NAT00120: [["toid", 10, "A"], ["location_id", 10, "A"], ["client_id", 10, "A"], ["subject_id", 12, "A"], ["program_id", 10, "A"], ["start", 8, "D"],
     ["end", 8, "D"], ["delivery_mode", 3, "A"], ["outcome", 2, "A"], ["funding", 2, "A"], ["commencing", 1, "A"], ["training_contract", 10, "A"],
-    ["client_id_apprenticeships", 10, "A"], ["study_reason", 2, "A"], ["vet_in_schools", 1, "A"], ["specific_funding", 10, "A"], ["school_type", 2, "A"]],
+    ["client_id_apprenticeships", 10, "A"], ["study_reason", 2, "A"], ["vet_in_schools", 1, "A"], ["specific_funding", 10, "A"], ["school_type", 2, "A"],
+    ["outcome_training_org", 3, "A"], ["funding_sta", 3, "A"], ["tuition_fee", 5, "N"], ["fee_exemption", 2, "A"], ["purchasing_contract", 12, "A"],
+    ["purchasing_schedule", 3, "A"], ["hours_attended", 4, "N"], ["associated_course", 10, "A"], ["scheduled_hours", 4, "N"],
+    ["predominant_delivery_mode", 1, "A"]],
   NAT00130: [["toid", 10, "A"], ["program_id", 10, "A"], ["client_id", 10, "A"], ["completed", 8, "D"], ["issued", 1, "A"]],
 };
 export const natRecordLength = (nat: string) => NAT_LAYOUTS[nat].reduce((n, [, len]) => n + len, 0);
@@ -54,7 +62,7 @@ function prepared(nat: string, row: Row, extra: NatExtra): Row {
     case "NAT00085": return { ...row, ...c, email: c.email ?? row.email, mobile: c.mobile ?? row.phone };
     // rule-policy: technical avetmiss-nat-text 2026-12-07 owner (AVETMISS-NAT-TEXT): not a school-based or apprenticeship enrolment; VET in schools N; no configurable value.
     case "NAT00120": return { ...row, vet_in_schools: "N" };
-    case "NAT00130": return { ...row, completed: extra.completed[`${row.client_id}|${row.program_id}`] ?? null };
+    case "NAT00130": return { ...row, completed: row.completed ?? extra.completed[`${row.client_id}|${row.program_id}`] ?? null };
     default: return row;
   }
 }

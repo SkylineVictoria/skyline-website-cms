@@ -1,7 +1,7 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { avetmissReport, type AvetmissReport, type AvetmissNatRow } from "@/pages/admin/lib/officeUse";
+import { avetmissReport, avetmissReportSubmit, type AvetmissReport, type AvetmissNatRow } from "@/pages/admin/lib/officeUse";
 import { natText } from "@/lib/avetmissNatText";
 
 /**
@@ -10,6 +10,9 @@ import { natText } from "@/lib/avetmissNatText";
  * Shows whether each file is ready, every problem with the record to open, a preview of each file and CSV downloads. Read-only.
  * AVETMISS-NAT-TEXT (owner 2026-12-07): "Download NAT files" gives the fixed-width NAT00010-00130 text files (release 8.0 layout) for
  * NCVER's AVETMISS Validation Software, zipped; values longer than their field are listed after the download.
+ * AVETMISS-81-READINESS (owner 2026-12-09): "Record as submitted to NCVER" locks the period once NCVER accepted it: its completions
+ * are not sent again and the reported unit start dates cannot change. Lists the periods submitted and the reported students with no
+ * NCVER privacy notice acknowledged.
  */
 // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): the NAT file names and descriptions of AVETMISS release 8.0; no value of its own.
 const FILES: [string, string][] = [
@@ -57,6 +60,7 @@ export default function AvetmissReportsPage() {
   const [tab, setTab] = useState("NAT00120");
   const [problemFilter, setProblemFilter] = useState("");
   const [cut, setCut] = useState<string[] | null>(null);
+  const [submitted, setSubmitted] = useState("");
 
   const build = useCallback((f: string, t: string) => {
     setBusy(true); setError("");
@@ -103,6 +107,16 @@ export default function AvetmissReportsPage() {
     setCut(all);
   };
 
+  const submit = async () => {
+    if (!data) return;
+    const note = window.prompt(`Record ${data.from} to ${data.to} as submitted to NCVER? Do this only after NCVER accepted the files. Completions reported now are not sent again and the reported unit start dates are locked.\n\nNote (optional, e.g. the AVS submission number):`, "");
+    if (note === null) return;
+    setBusy(true); setError(""); setSubmitted("");
+    try { await avetmissReportSubmit(data.from, data.to, note); setSubmitted(`${data.from} to ${data.to} recorded as submitted to NCVER.`); build(data.from, data.to); }
+    catch (e) { setError(e instanceof Error ? e.message : "The period could not be recorded as submitted."); setBusy(false); }
+  };
+  const alreadySubmitted = !!data?.submissions?.some((x) => x.from === data.from && x.to === data.to);
+
   // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): the years offered (this year and the three before); no configurable value.
   const years = [0, 1, 2, 3].map((n) => String(thisYear - n));
   const ready = data && data.problems.length === 0;
@@ -134,7 +148,13 @@ export default function AvetmissReportsPage() {
         title={ready ? "Fixed-width NAT files for NCVER's AVETMISS Validation Software" : "Fix the problems first: the files download, but NCVER's validation will reject them"} onClick={() => void downloadText()}>
         <i className="ri-file-text-line mr-1" />Download NAT files (.txt)
       </button>
+      <button type="button" data-testid="avetmiss-submit" className="rounded-lg border border-background-300 bg-white px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50" disabled={!ready || busy || alreadySubmitted}
+        title={alreadySubmitted ? "This period is already recorded as submitted" : ready ? "After NCVER accepted the files: lock this period" : "Fix the problems first"} onClick={() => void submit()}>
+        <i className="ri-lock-line mr-1" />{alreadySubmitted ? "Submitted to NCVER" : "Record as submitted to NCVER"}
+      </button>
     </div>
+    {/* // rule-policy: technical avetmiss-81-readiness 2026-12-09 owner (AVETMISS-81-READINESS): NCVER AVETMISS layout / standard question; no configurable value. */}
+    {submitted ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{submitted}</p> : null}
 
     {cut ? <p role="status" className={`rounded-lg border px-3 py-2 text-sm ${cut.length ? "border-amber-200 bg-amber-50 text-amber-900" : "border-green-200 bg-green-50 text-green-800"}`}>
       {cut.length ? <>NAT files downloaded. {cut.length} value{cut.length === 1 ? " was" : "s were"} longer than the field and cut to fit: {cut.slice(0, 8).join("; ")}{cut.length > 8 ? "; …" : ""}</> : "NAT files downloaded (fixed-width, AVETMISS release 8.0). Load them into NCVER's AVETMISS Validation Software to validate and submit."}
@@ -184,6 +204,17 @@ export default function AvetmissReportsPage() {
             </li>;
           })}</ul>}
       </section>
+
+      {data.privacyMissing?.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="avetmiss-privacy-missing">
+        <p className="font-semibold">{data.privacyMissing.length} reported student{data.privacyMissing.length === 1 ? " has" : "s have"} not acknowledged the NCVER privacy notice</p>
+        <p className="text-xs">They see it the next time they sign in to the student portal (imported students did not see it on an application).</p>
+        <p className="mt-1 text-xs">{data.privacyMissing.slice(0, 30).map((s, i) => <span key={s.studentId}>{i ? ", " : ""}<Link to={`/admin/students/${s.studentId}`} className="font-semibold hover:underline">{s.name ?? s.client_id}</Link></span>)}{data.privacyMissing.length > 30 ? `, and ${data.privacyMissing.length - 30} more` : ""}</p>
+      </section> : null}
+
+      {data.submissions?.length ? <section className="rounded-xl border border-background-200 bg-white px-4 py-3 text-sm">
+        <p className="font-semibold text-foreground-950">Periods submitted to NCVER</p>
+        <ul className="mt-1 space-y-0.5 text-xs text-foreground-700">{data.submissions.map((x) => <li key={x.id}>{x.from} to {x.to} · recorded {new Date(x.at).toLocaleString("en-AU")}{x.note ? ` · ${x.note}` : ""}</li>)}</ul>
+      </section> : null}
 
       <section className="rounded-xl border border-background-200 bg-white">
         <div className="flex flex-wrap gap-1 border-b border-background-100 px-3 py-2" role="tablist">

@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(34);
+select plan(41);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -126,5 +126,28 @@ select is(coalesce(pg_temp.nat_name(), (public.avetmiss_nat_extra('2026-01-01', 
   'Testsinglename only', 'NAT00080 name: verified with a single name -> family name only');
 update public.application_usi set usi = 'BNGH7C75FN' where application_id = '7c000000-0000-0000-0000-00000000000b';
 select is(pg_temp.nat_name(), 'Adult Kim|Signs', 'NAT00080 name: a check of another USI is not used (the student''s details)');
+-- AVETMISS-81-READINESS (owner 2026-12-09, 20261209470000): the activity record carries the keys a submission stores; an overseas
+-- usual residence is postcode OSPC / state 99 with survey status O; a sent start date is locked; only an Admin / RTO Manager records
+-- a submission; the portal acknowledgement is for students only; a reported client with no privacy acknowledgement is listed.
+select ok((select bool_and(x ? 'intake_id' and x ? 'unit_id' and x ? 'student_key') from zz_nat, jsonb_array_elements(zz_nat.j -> 'NAT00120') x
+            where x->>'client_id' = 'ZZNATR1'), 'NAT00120 records carry intake, unit and student keys (stored when the period is submitted)');
+set local session_replication_role = replica;
+update public.enrollment_students set details = details || '{"address_type":"Overseas Address","ov_street":"5 Sample Road","ov_suburb":"Andheri","au_zip":"","au_suburb":""}',
+  date_of_birth = '1990-01-01' where student_number = 'ZZNATR1';
+set local session_replication_role = origin;
+create function pg_temp.nat_addr() returns jsonb language sql as $$
+  select public.avetmiss_nat_extra('2026-01-01', '2026-12-31', '{"NAT00080":[{"client_id":"ZZNATR1"}]}') -> 'clients' -> 'ZZNATR1' $$;
+select is((select (x->>'postcode') || '/' || (x->>'state') || '/' || (x->>'suburb') || '/' || (x->>'survey') from pg_temp.nat_addr() x), 'OSPC/99/Andheri/O',
+  'an overseas usual residence: postcode OSPC, state 99, the overseas suburb, survey contact status O');
+select is((select (x->>'street_no') || ' ' || (x->>'street_name') from pg_temp.nat_addr() x), '5 Sample Road', 'the overseas street is split into number and name');
+insert into public.avetmiss_report_locks(id, period_from, period_to, status) values ('7f000000-0000-0000-0000-000000000001', '2026-01-01', '2026-12-31', 'submitted');
+insert into public.avetmiss_reported_activity(lock_id, intake_id, unit_id, student_id, start_date) values
+  ('7f000000-0000-0000-0000-000000000001', '7a000000-0000-0000-0000-000000000001', 'zz-nat-u', '7b000000-0000-0000-0000-00000000000b', '2026-03-02');
+select throws_like($$update public.lms_unit_students set actual_start_date = '2026-03-09' where intake_id = '7a000000-0000-0000-0000-000000000001'
+  and unit_id = 'zz-nat-u' and student_id = '7b000000-0000-0000-0000-00000000000b'$$, '%was reported to NCVER%', 'a start date sent to NCVER cannot change');
+select throws_ok($$select public.avetmiss_report_submit('2027-01-01', '2027-12-31', '')$$, '42501', null, 'only an Admin or RTO Manager records an NCVER submission');
+select throws_ok($$select public.portal_privacy_acknowledge('2026-11-25', null)$$, '42501', null, 'only a signed-in student acknowledges the privacy notice');
+select ok(public.avetmiss_privacy_missing('{"NAT00080":[{"client_id":"ZZNATR1"}]}') @> '[{"client_id":"ZZNATR1"}]',
+  'a reported client with no NCVER privacy acknowledgement is listed');
 select * from finish();
 rollback;

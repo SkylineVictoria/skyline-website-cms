@@ -70,7 +70,7 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
   });
 
   const card = (c: CalClass, compact = false) => (
-    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}${c.tentative ? `\nTentative: ${TENTATIVE_TIP}` : ""}`}
+    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}${c.tentative ? `\nNo students: ${TENTATIVE_TIP}` : ""}`}
       className={`block w-full rounded-md border px-2 py-1 text-left text-xs ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${c.tentative ? TENTATIVE_BOX : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}>
       <span className="font-semibold">{timeRange(c.start, c.end)}</span> · {c.courseCode} {c.batch}{c.tentative ? <> <TentativeTag /></> : null}
       {compact ? (c.unitCode ? <span className="block truncate opacity-80">{c.unitCode}</span> : null) : <>
@@ -129,7 +129,7 @@ export default function ClassCalendar({ people, fixed = {}, showFilters = true, 
                 {lay(byDay.get(d) ?? []).map(({ c, lane, lanes }) => {
                   const top = ((mins(c.start) - first * 60) / 60) * HOUR; const height = Math.max(22, ((mins(c.end) - mins(c.start)) / 60) * HOUR - 2);
                   return (
-                    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${timeRange(c.start, c.end)} · ${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}${c.tentative ? `\nTentative: ${TENTATIVE_TIP}` : ""}`}
+                    <button key={c.id} type="button" onClick={() => setOpen(c)} title={clash.get(c.id) ?? `${timeRange(c.start, c.end)} · ${c.courseCode} ${c.batch} · ${c.unitCode ?? ""} ${c.unitName ?? ""}${c.tentative ? `\nNo students: ${TENTATIVE_TIP}` : ""}`}
                       className={`absolute z-10 flex flex-col justify-start overflow-hidden rounded-md border px-1.5 py-1 text-left text-xs leading-tight shadow-sm ${courseColour(c.courseId)} ${c.prerequisite ? "border-dashed" : ""} ${c.tentative ? TENTATIVE_BOX : ""} ${clash.has(c.id) ? "ring-2 ring-red-500" : ""}`}
                       style={{ top, height, left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}>
                       <span className="flex items-center gap-1 font-semibold">{timeRange(c.start, c.end)}{c.tentative ? <TentativeTag /> : null}</span>

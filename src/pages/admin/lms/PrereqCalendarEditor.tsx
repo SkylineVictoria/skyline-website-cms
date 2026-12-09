@@ -11,7 +11,7 @@ import { BreakDateField } from "@/pages/admin/components/rto/BreakDatePicker";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import InheritsFrom from "@/pages/admin/lms/InheritsFrom";
 import { Link } from "react-router-dom";
-import { autoWeek, useWeekAvailability, weekHours, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { autoWeek, timesOnlyAvailability, useWeekAvailability, weekHours, weekProblems, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
 type Calendar = "coe" | "voe";
 type PlanRow = { cycle: number; unitId: string; code: string; name: string; hours: number | null; weeks: number; startDate: string; endDate: string };
@@ -121,19 +121,22 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const nextRuns = Object.values(rows.reduce<Record<number, string>>((m, r) => ({ ...m, [r.cycle]: !m[r.cycle] || r.startDate < m[r.cycle] ? r.startDate : m[r.cycle] }), {}))
     .filter((d) => d >= today).sort();
   const taken = useMemo(() => [...reserved, ...otherWeek], [reserved, otherWeek]);
-  const av = useWeekAvailability(week, start, lastEnd || start, taken);
+  // RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): the PreReq week takes days, times and type only; rooms and trainers are given when
+  // students join the batch.
+  const bookings = useWeekAvailability(week, start, lastEnd || start, taken);
+  const av = timesOnlyAvailability(bookings, week);
   // AUTO-WEEK (owner, 2026-12-01): the batch's week picked from what is free in Bookings: CoE 20 hours a week, VoE 40 (its pace).
   // rule-policy: technical prereq-pace The PreReq week aims at the calendar's weekly study load: CoE 20, VoE lms.voe_weekly_study_hours (40).
   const target = calendar === "voe" ? 40 : 20;
   const weekLoad = `${weekHours(week)} of ${target} h a week`;
   const [autoNote, setAutoNote] = useState("");
   const fillWeek = () => {
-    const w = autoWeek(av, target);
-    if (!w.length) { setAutoNote("No room and trainer are free at any time this week (Bookings): add rooms or trainer availability in Bookings, or set the week by hand."); return; }
+    const w = autoWeek(av, target).map((x) => ({ ...x, roomId: "", trainerId: "" }));
+    if (!w.length) { setAutoNote("The week could not be laid out: set it by hand."); return; }
     setWeek(w); setDirty(true);
     const h = weekHours(w);
     // rule-policy: technical prereq-pace Says how much of the weekly study load the auto-filled week reaches.
-    setAutoNote(h < target ? `Filled ${h} of ${target} hours a week: not enough is free. Check the rest by hand.` : `Filled with free rooms, trainers and times (${h} hours a week). Check it and save.`);
+    setAutoNote(h < target ? `Filled ${h} of ${target} hours a week: not enough is free. Check the rest by hand.` : `Laid out the week's hours (${h} hours a week). Check it and save.`);
   };
   const [autoDone, setAutoDone] = useState(false);
   useEffect(() => {
@@ -144,7 +147,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   const problems = useMemo(() => {
     const out: string[] = [];
     if (!start) out.push(`Save the ${calendar === "coe" ? "CoE" : "VoE"} master calendar first: this calendar follows its cycles.`);
-    out.push(...weekProblems(week, av));
+    out.push(...weekProblems(week, av, true));
     // rule-policy: technical week-hours-exact 2026-12-03 owner (WEEK-HOURS-EXACT): a CoE week (Regular and PreReq) is exactly lms.coe_weekly_study_hours (20) h, a VoE week exactly lms.voe_weekly_study_hours (40) h; no value of its own.
     if (week.length && Math.abs(weekHours(week) - target) > 0.01) out.push(`A ${calendar === "voe" ? "VoE" : "CoE"} PreReq week is ${target} h: this one has ${weekHours(week)} h.`);
     return out;
@@ -212,7 +215,7 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
             <i className="ri-magic-line" aria-hidden="true" />{av.loaded ? "Auto-fill with AI (free rooms, trainers, times)" : "Reading Bookings…"}</button> : null}
         </div>
         {autoNote ? <p className="mb-1 text-xs text-foreground-600">{autoNote}</p> : null}
-        <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} course={{ courseId: course.id }} />
+        <WeekClassesTable week={week} onChange={(w) => { setWeek(w); setDirty(true); }} av={av} disabled={!canEdit || busy} course={{ courseId: course.id }} timesOnly />
       </section>
       {problems.length && (dirty || !savedAt) ? <ul className="list-disc rounded-lg bg-amber-50 p-3 pl-7 text-sm text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       </>}

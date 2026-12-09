@@ -267,7 +267,7 @@ export default function ResourceCalendarPage() {
       <label className="ml-auto inline-flex items-center gap-1"><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
       <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showFree} onChange={(e) => setShowFree(e.target.checked)} /> Show free slots</label>
       {/* // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes can be hidden; on by default. No configurable value. */}
-      <label className="inline-flex items-center gap-1" title={TENTATIVE_TIP}><input type="checkbox" checked={showTentative} onChange={(e) => setShowTentative(e.target.checked)} data-testid="rc-show-tentative" /> <span className="h-3 w-4 rounded-sm border border-dashed border-amber-500 bg-amber-50" aria-hidden="true" />Show tentative classes{tentativeCount ? ` (${tentativeCount})` : ""}</label>
+      <label className="inline-flex items-center gap-1" title={TENTATIVE_TIP}><input type="checkbox" checked={showTentative} onChange={(e) => setShowTentative(e.target.checked)} data-testid="rc-show-tentative" /> <span className="h-3 w-4 rounded-sm border border-dashed border-amber-500 bg-amber-50" aria-hidden="true" />Show classes with no students{tentativeCount ? ` (${tentativeCount})` : ""}</label>
     </div>
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice} <button type="button" className="ml-2 text-xs underline" onClick={() => setNotice("")}>Close</button></p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}

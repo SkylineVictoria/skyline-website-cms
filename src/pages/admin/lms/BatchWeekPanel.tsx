@@ -9,8 +9,9 @@ import { LOAD_HOURS } from "@/pages/admin/lib/rto";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import CatchUpUnitEdit from "@/pages/admin/lms/CatchUpUnitEdit";
 import BatchResourcesNote from "@/pages/admin/lms/BatchResourcesNote";
+import BatchResourcesPanel from "@/pages/admin/lms/BatchResourcesPanel";
 import { Modal } from "@/pages/admin/components/ui";
-import { toMin, useWeekAvailability, weekHours, weekProblems, WEEK_DAYS, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { timesOnlyAvailability, toMin, useWeekAvailability, weekHours, weekProblems, WEEK_DAYS, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 
 interface WeekSession { weekday: number; startTime: string; endTime: string; type: WeekRow["type"]; roomId: string | null; room: string | null; trainerId: string | null; trainer: string | null; unitCode?: string }
 interface BatchWeek { batchId: string; type: string; editable: boolean; active: boolean; calendar: "coe" | "voe" | null; sessions: WeekSession[] }
@@ -63,14 +64,17 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
 
   const own: Reserved[] = useMemo(() => (data?.sessions ?? []).map((s) => ({ weekday: s.weekday, start: s.startTime, end: s.endTime, roomId: s.roomId ?? "", trainerId: s.trainerId ?? "" })), [data]);
   const from = tomorrow();
-  const av = useWeekAvailability(draft ?? [], draft ? from : "", end ?? "", [], own);
-  const problems = draft ? weekProblems(draft, av) : [];
+  // RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): the week is changed by days, times and type only; the batch's classes get their room
+  // and trainer from the students in them (one trainer and room for the student's units; empty classes hold none).
+  const bookings = useWeekAvailability(draft ?? [], draft ? from : "", end ?? "", [], own);
+  const av = timesOnlyAvailability(bookings, draft ?? []);
+  const problems = draft ? weekProblems(draft, av, true) : [];
   const target = data?.calendar ? LOAD_HOURS[data.calendar] : null;
 
   const save = async () => {
     if (!draft) return;
     setSaving(true); setError(""); setNotice("");
-    const { data: out, error: e } = await supabase.rpc("batch_week_save", { p_batch: batchId, p_week: draft.map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: w.roomId, trainerId: w.trainerId })) });
+    const { data: out, error: e } = await supabase.rpc("batch_week_save", { p_batch: batchId, p_week: draft.map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: null, trainerId: null })) });
     setSaving(false);
     if (e) { setError(e.message); return; }
     const res = out as { classes: number; from: string; week: BatchWeek };
@@ -87,6 +91,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
   // rule-policy: technical coe-week-cap 2026-12-04 owner (COE-WEEK-CAP): a CoE week is lms.coe_weekly_study_hours (20) h at most; checked again by the database.
   const over = data.calendar === "coe" && target != null && total > target + 0.001;
   return <div className="space-y-3">
+    {data.calendar === "coe" || data.calendar === "voe" ? <BatchResourcesPanel batchId={batchId} canManage={canManage} onChanged={() => { void load(); void onSaved?.(); }} /> : null}
     <BatchResourcesNote batchId={batchId} onFixed={() => { void load(); void onSaved?.(); }} />
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-background-200 bg-background-100/60 px-3 py-2 text-sm">
       {/* // rule-policy: technical batch-week-detail 2026-12-02 owner (BATCH-WEEK-DETAIL): the week's hours, shown only; the server checks what the master needs. */}
@@ -127,7 +132,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
     </div> : draft ? <>
       <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">Changing this week changes the course&rsquo;s {data.calendar === "voe" ? "VoE" : "CoE"} week: the Regular batch&rsquo;s classes are laid out again from tomorrow. Today&rsquo;s and past classes, hand-changed ones and attendance stay.</p>
       {/* // rule-policy: technical week-no-hours-no-add 2026-12-07 owner (WEEK-NO-HOURS-NO-ADD): + is off when the CoE week has no hours left (COE-WEEK-CAP); no configurable value. */}
-      <WeekClassesTable course={{ batchId }} week={draft} onChange={setDraft} av={av} disabled={saving}
+      <WeekClassesTable course={{ batchId }} week={draft} onChange={setDraft} av={av} disabled={saving} timesOnly
         noAdd={data.calendar === "coe" && target != null && total >= target - 0.001 ? `No hours left: a CoE week is ${target} h at most and this week has ${total} h. Shorten or remove a session first.` : ""} />
       {problems.length ? <ul className="list-disc rounded-lg border border-amber-200 bg-amber-50 py-2 pl-8 pr-3 text-xs text-amber-900">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
@@ -137,7 +142,7 @@ export default function BatchWeekPanel({ batchId, canManage, end, onSaved }: { b
       </div>
     </> : <>
       {/* SESSION-WEEK-GRID: the saved week, shown only; a box opens that session's details. */}
-      <WeekClassesTable course={{ batchId }} week={fromSaved(data)} onChange={() => undefined} av={av} readOnly autoFit={false}
+      <WeekClassesTable course={{ batchId }} week={fromSaved(data)} onChange={() => undefined} av={bookings} readOnly autoFit={false}
         labels={(i) => ({ room: data.sessions[i]?.room, trainer: data.sessions[i]?.trainer, unit: perUnit ? data.sessions[i]?.unitCode ?? null : null })} />
       {!data.sessions.length ? <p className="text-sm text-foreground-500">No classes in this week.</p> : null}
     </>}

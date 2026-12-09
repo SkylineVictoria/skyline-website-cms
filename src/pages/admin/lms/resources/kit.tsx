@@ -190,7 +190,7 @@ export function WeekPlanner({ monday, classes, hours, timeOff, show }: { monday:
     <div className="flex flex-wrap gap-3 text-[11px] text-foreground-600">
       <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-emerald-100 ring-1 ring-emerald-300" />Free</span>
       <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-primary-500" />Allocated</span>
-      <span className="inline-flex items-center gap-1.5" title={TENTATIVE_TIP}><span className={`h-2.5 w-4 rounded-sm border border-primary-500 bg-primary-100 ${TENTATIVE_BOX}`} />Tentative (not held)</span>
+      <span className="inline-flex items-center gap-1.5" title={TENTATIVE_TIP}><span className={`h-2.5 w-4 rounded-sm border border-primary-500 bg-primary-100 ${TENTATIVE_BOX}`} />No students (nothing booked)</span>
       {/* // rule-policy: technical resources-group 2026-12-04 owner (WEEK-PLANNER): display of existing data; no configurable value. */}
       <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-red-500" />Outside {noun} hours</span>
       <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm bg-background-200" />{show === "trainer" ? "Not available" : "Closed"}</span>

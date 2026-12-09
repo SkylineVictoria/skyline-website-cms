@@ -323,52 +323,12 @@ export default function LmsCoursesPage() {
       setLiveReport({ courseId, active: false, failed: [], missing: [e instanceof Error ? e.message : "The intakes were not created."] });
     }
   };
-  /** NO-DOUBLE-BOOKING (owner, 2026-12-02: "don't allow anything to be duplicated; if something is used, check it before allowing it"): before
-   *  Finish books anything, every week of the setup is checked again against what is booked now (a week saved earlier may have gone stale)
-   *  and against the setup's other weeks: a room or trainer used twice at the same time stops Finish with what to change. */
-  const draftClashes = async (startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek; prereqCoe?: WeekRow[]; prereqVoe?: WeekRow[] }) => {
-    type Slot = { label: string; weekday: number; start: string; end: string; roomId: string; trainerId: string };
-    const toM = (x: string) => { const [h, m] = x.slice(0, 5).split(":").map(Number); return h * 60 + (m || 0); };
-    const slots: Slot[] = [
-      // rule-policy: technical no-double-booking 2026-12-02 owner (NO-DOUBLE-BOOKING): the setup's weeks checked before Finish; the database checks again when booking. No configurable value.
-      ...(weeks.coe?.sessions ?? []).map((s) => ({ label: "CoE batch", weekday: s.weekday, start: s.startTime, end: s.endTime, roomId: s.roomId, trainerId: s.trainerId })),
-      ...(weeks.voe?.sessions ?? []).map((s) => ({ label: "VoE batch", weekday: s.weekday, start: s.startTime, end: s.endTime, roomId: s.roomId, trainerId: s.trainerId })),
-      // rule-policy: technical no-double-booking 2026-12-02 owner (NO-DOUBLE-BOOKING): the setup's weeks checked before Finish; the database checks again when booking. No configurable value.
-      ...(weeks.prereqCoe ?? []).map((s) => ({ label: "CoE PreReq batch", weekday: s.weekday, start: s.start, end: s.end, roomId: s.roomId, trainerId: s.trainerId })),
-      ...(weeks.prereqVoe ?? []).map((s) => ({ label: "VoE PreReq batch", weekday: s.weekday, start: s.start, end: s.end, roomId: s.roomId, trainerId: s.trainerId })),
-    ].filter((s) => s.start && s.end);
-    const [{ data: busy }, rooms, staff] = await Promise.all([supabase.rpc("rto_busy_windows_from", { p_start: startDate }),
-      rtoFlow<{ rooms: { id: string; name: string }[] }[]>("locations_rooms").catch(() => []), rto<{ id: string; name: string }[]>("staff_list").catch(() => [])]);
-    const roomName = (id: string) => rooms.flatMap((l) => l.rooms).find((r) => r.id === id)?.name ?? "The room";
-    const trainerName = (id: string) => staff.find((s) => s.id === id)?.name ?? "The trainer";
-    const day = (wd: number) => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][wd - 1];
-    // SOFT-HOLD-UI: times taken only by tentative classes (empty CoE / VoE batches) count as free.
-    const b = await withoutTentative((busy ?? { rooms: {}, trainers: {} }) as { rooms: Record<string, { weekday: number; start: string; end: string; day: string }[]>; trainers: Record<string, { weekday: number; start: string; end: string; day: string }[]> }, startDate || softToday());
-    const out = new Set<string>();
-    slots.forEach((s, i) => {
-      const over = (w: { weekday: number; start: string; end: string }) => w.weekday === s.weekday && toM(w.start) < toM(s.end) && toM(s.start) < toM(w.end);
-      const r = (b.rooms[s.roomId] ?? []).find(over);
-      if (r) out.add(`${s.label}: ${roomName(s.roomId)} is already booked on ${day(s.weekday)}s ${r.start.slice(0, 5)}–${r.end.slice(0, 5)} (from ${r.day}). Pick another room or time.`);
-      const tr = (b.trainers[s.trainerId] ?? []).find(over);
-      if (tr) out.add(`${s.label}: ${trainerName(s.trainerId)} already teaches on ${day(s.weekday)}s ${tr.start.slice(0, 5)}–${tr.end.slice(0, 5)} (from ${tr.day}). Pick another trainer or time.`);
-      slots.slice(i + 1).forEach((o) => {
-        if (!over(o)) return;
-        if (o.roomId === s.roomId) out.add(`${s.label} and ${o.label} both use ${roomName(s.roomId)} on ${day(s.weekday)} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}. Change one of them.`);
-        if (o.trainerId && o.trainerId === s.trainerId) out.add(`${s.label} and ${o.label} both have ${trainerName(s.trainerId)} on ${day(s.weekday)} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}. Change one of them.`);
-      });
-    });
-    return [...out];
-  };
   const finishWizard = async (courseId: string, startDate: string, weeks: { coe?: DraftWeek; voe?: DraftWeek; prereqCoe?: WeekRow[]; prereqVoe?: WeekRow[] }) => {
     if (finishing) return;
     setFinishing(true);
     // HOLD-SCREEN (owner, 2026-12-01: "while the intakes are created, hold the screen showing it is creating so the user does not keep clicking").
-    setOpening("Checking rooms and trainers are free…");
-    const clashes = await draftClashes(startDate, weeks).catch(() => [] as string[]);
-    if (clashes.length) {
-      setOpening(""); setFinishing(false);
-      throw new Error(`Nothing was booked: ${clashes.join(" ")}`);
-    }
+    // RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): Finish books no room or trainer (the batches have none until students join), so the
+    // weeks are not checked against rooms and trainers here.
     setOpening("Getting ready…");
     const discard = () => supabase.rpc("rto_intake_wizard", { p_action: "discard", p_data: { courseId } });
     try {
@@ -379,7 +339,7 @@ export default function LmsCoursesPage() {
       const loads = await loadIntakeLoads(courseId).catch(() => ({} as Record<string, StudyLoad>));
       // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): CoE and VoE batch weeks both required; fixed, no configurable value.
       const unset = (["coe", "voe"] as const).filter(l => !weeks[l] && !course.intakes.some(i => i.status !== "closed" && (loads[i.id] ?? "coe") === l));
-      if (unset.length) throw new Error(`Set the ${unset.map(l => l === "coe" ? "CoE" : "VoE").join(" and ")} batch week first (Back to the batch screen, set the days, times, room and trainer).`);
+      if (unset.length) throw new Error(`Set the ${unset.map(l => l === "coe" ? "CoE" : "VoE").join(" and ")} batch week first (Back to the batch screen, set the days and times).`);
       const names = course.intakes.map(i => i.customName || i.name);
       let firstId = "";
       for (const load of ["coe", "voe"] as const) {
@@ -792,11 +752,11 @@ export default function LmsCoursesPage() {
         // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE master calendars and
         // the weekly classes follow from the course page (Continue setup and the calendar tabs).
         // FINISH-ASK (owner, 2026-12-01): finishing asks whether to go on to the calendars and batches now or later.
-        // COURSE-WIZARD-EXTRAS (owner 2026-12-08): fees, trainers and locations come after the hours, then Finish.
-        nextStep={{ label: "Next: fees, trainers and locations", onClick: () => { setWizard({ courseId: wizard.courseId, step: "extras" }); setReloadKey(k => k + 1); } }}
+        // COURSE-WIZARD-EXTRAS (owner 2026-12-08): fees and payments come after the hours, then Finish (RESOURCES-FOLLOW-STUDENTS: no trainers or rooms).
+        nextStep={{ label: "Next: fees and payments", onClick: () => { setWizard({ courseId: wizard.courseId, step: "extras" }); setReloadKey(k => k + 1); } }}
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "extras" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
-      // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): step 4 of 4 shows fees, trainers and locations; no configurable value.
+      // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): step 4 of 4 shows fees and payments; no configurable value.
       ? <CourseExtrasStep courseId={wizard.courseId} courseCode={selected.code} stepLabel="Step 4 of 4" later={saveLater}
         onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }}
         // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): Back from step 4 returns to the hours step; no configurable value.

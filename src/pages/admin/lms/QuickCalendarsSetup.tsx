@@ -11,12 +11,11 @@ import { shortDate } from "@/pages/admin/lib/rto";
 import { CyclesUnavailable, MAX_YEARS, cyclesCall, maxCyclesFor as cyclesThatFit, planTill, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import { VOE_MAX_HOURS, VOE_MAX_UNITS, voeLayout, type VoeUnit } from "@/pages/admin/lib/masterDates";
 import { OFF_LABELS, OFF_PANE, prereqFill, defaultWeekFor, masterWeekCall, sessionsOf, weekFromSessions, weeklyTarget, type MasterCalendar, type MasterWeekSet } from "@/pages/admin/lib/masterWeek";
-import { autoWeek, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
+import { autoWeek, timesOnlyAvailability, toMin, useWeekAvailability, type Reserved, type WeekRow } from "@/pages/admin/lib/weekClasses";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 import WeekPickDialog from "@/pages/admin/lms/WeekPickDialog";
 import UnitSchedulePanel from "@/pages/admin/lms/UnitSchedulePanel";
 import BreaksStep from "@/pages/admin/lms/HolidaysStep";
-import { useCourseOnly } from "@/pages/admin/lib/courseLocations";
 
 type MasterRow = { unitId: string; code: string; hours: number | null; weeks: number; prerequisites: string[] };
 type Break = { label: string; startDate: string; endDate: string };
@@ -71,9 +70,14 @@ const fmtH = (h: number) => (Math.round(h * 100) / 100).toString();
 // rule-policy: technical pick-room-trainer 2026-12-08 owner (PICK-ROOM-TRAINER): a session without a room or trainer holds Create back; no configurable value.
 /** PREREQ-SAME-ROOM: the regular calendar of each PreReq calendar. */
 const REGULAR_OF: Partial<Record<MasterCalendar, MasterCalendar>> = { coe_prereq: "coe", voe_prereq: "voe" };
+// RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): the weekly timetables take days, times and type only; rooms and trainers are given when
+// students join the batch, so no session is missing one here.
+const NONE_MISSING = 0;
+/** RESOURCES-FOLLOW-STUDENTS: a week laid out by Fill with AI or Pick the week keeps its days and times only. */
+const timesOf = (w: WeekRow[]) => w.map((x) => ({ ...x, roomId: "", trainerId: "" }));
 const weekCheck = (cal: MasterCalendar, w: WeekRow[]) => {
   const h = weekHrs(w), target = weeklyTarget(cal);
-  const missing = w.filter((x) => !x.roomId || !x.trainerId).length;
+  const missing = NONE_MISSING;
   if (!w.length) return { h, target, ok: false, block: false, missing };
   const ok = Math.abs(h - target) < 0.01;
   return { h, target, ok, block: !ok || missing > 0, missing };
@@ -84,7 +88,8 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
   from: string; reserved: Reserved[]; fillNow: boolean; onFilled: () => void; disabled: boolean; courseId: string;
   /** PREREQ-SAME-ROOM: the regular week of a PreReq week (its rooms and trainers are tried first, at other times). */ regular?: WeekRow[];
 }) {
-  const av = useWeekAvailability(rows, from, "", reserved);
+  const bookings = useWeekAvailability(rows, from, "", reserved);
+  const av = timesOnlyAvailability(bookings, rows);
   const chk = weekCheck(cal, rows);
   // WEEK-HOURS-CAP (owner 2026-12-08): a change that takes the week over its hours (CoE 20, VoE 40) is refused, not just flagged; a change
   // that brings an over-long week down is always allowed.
@@ -99,9 +104,9 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
     setCapMsg("");
     onChange(next);
   };
-  // COURSE-ROOMS-ONLY: Fill with AI uses only the course's chosen rooms and trainers.
-  const own = useCourseOnly(av, { courseId });
-  const aiWeek = () => (cal === "coe_prereq" || cal === "voe_prereq" ? prereqFill(own, regular, chk.target) : autoWeek(own, chk.target));
+  // RESOURCES-FOLLOW-STUDENTS: Fill with AI lays out the week's hours (a PreReq week around its regular week's times).
+  const prereq = cal === "coe_prereq" || cal === "voe_prereq";
+  const aiWeek = () => timesOf(prereq ? prereqFill(timesOnlyAvailability(bookings, [], regular), regular, chk.target) : autoWeek(av, chk.target));
   const fill = () => { onChange(aiWeek()); };
   const leftMin = Math.max(0, Math.round((chk.target - chk.h) * 60));
   const fullNote = leftMin <= 0 ? `This week already has its ${fmtH(chk.target)} h. Shorten or remove a session to add another.` : "";
@@ -118,21 +123,21 @@ function WeekCard({ cal, name, rows, onChange, open, onToggle, from, reserved, f
       </button>
       <span className={"rounded-full px-2.5 py-1 text-xs font-bold " + (!rows.length ? "bg-background-100 text-foreground-500" : chk.block ? "bg-red-100 text-red-800" : chk.ok ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900")}>
         {!rows.length ? "Not set" : chk.ok && chk.missing ? `${fmtH(chk.h)} h · ${chk.missing} to finish` : chk.ok ? `${fmtH(chk.h)} h ✓` : `${fmtH(chk.h)} h of ${fmtH(chk.target)}`}</span>
-      <button type="button" disabled={disabled || !av.loaded} onClick={fill} title={av.loaded ? "Free rooms and trainers from Bookings" : from ? "Reading Bookings…" : "Pick the start date first"}
+      <button type="button" disabled={disabled || !av.loaded} onClick={fill} title="Lay out the week's hours"
         className="inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />Fill with AI</button>
       {/* PICK-THE-WEEK (owner 2026-12-08): pick the week's hours in a popup, free blocks only. */}
-      <button type="button" disabled={disabled || !from} onClick={() => setPicking(true)} data-testid={`week-pick-open-${cal}`} title={from ? `Pick the ${fmtH(chk.target)} h from the free blocks` : "Pick the start date first"}
+      <button type="button" disabled={disabled || !from} onClick={() => setPicking(true)} data-testid={`week-pick-open-${cal}`} title={from ? `Lay out the week's hours: pick the ${fmtH(chk.target)} h` : "Pick the start date first"}
         className="inline-flex items-center gap-1 rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-calendar-check-line" aria-hidden="true" />Pick the week ({fmtH(chk.target)} h)</button>
     </header>
-    {picking ? <WeekPickDialog av={av} target={chk.target} kindLabel={isVoeCal(cal) ? "VoE" : "CoE"} current={rows} course={{ courseId }} onClose={() => setPicking(false)}
-      onUse={(next) => { setCapMsg(""); onChange(next); setPicking(false); if (!open) onToggle(); }} /> : null}
+    {picking ? <WeekPickDialog av={av} target={chk.target} kindLabel={isVoeCal(cal) ? "VoE" : "CoE"} current={rows} course={{ courseId }} timesOnly onClose={() => setPicking(false)}
+      onUse={(next) => { setCapMsg(""); onChange(timesOf(next)); setPicking(false); if (!open) onToggle(); }} /> : null}
     {open ? <div className="border-t border-background-200 p-2.5">
       {!rows.length ? <p className="mb-2 rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-900">Empty: tap + on a day, or <b>Fill with AI</b>. Left empty, it stays Mon–Fri {defaultWeekFor(cal).start}–{defaultWeekFor(cal).end}.</p> : null}
       {chk.block && !chk.ok ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">A {isVoeCal(cal) ? "VoE" : "CoE"} week is {fmtH(chk.target)} h: this one has {fmtH(chk.h)} h. {chk.h > chk.target ? "Shorten or remove" : "Lengthen or add"} a session to save.</p> : null}
       {rows.length && chk.missing ? <p role="alert" className="mb-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800" data-testid={`week-missing-${cal}`}>{chk.missing} session{chk.missing === 1 ? " has" : "s have"} no room or trainer yet. Tap a session marked in red and pick them.</p> : null}
       {capMsg ? <p role="alert" className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid={`week-cap-${cal}`}>{capMsg}</p> : null}
       {/* WEEK-FULL-NO-ADD: a full week shows + as off, with the reason; a new session is cut to fit. */}
-      <WeekClassesTable week={rows} onChange={change} av={av} autoFit={false} readOnly={disabled} course={{ courseId }} noAdd={fullNote} />
+      <WeekClassesTable week={rows} onChange={change} av={av} autoFit={false} readOnly={disabled} course={{ courseId }} noAdd={fullNote} timesOnly />
     </div> : null}
   </section>;
 }
@@ -373,7 +378,7 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold text-foreground-800">3. Weekly timetables</h3>
         <span className="text-xs text-foreground-500">Only the week&rsquo;s hours count (CoE {fmtH(weeklyTarget("coe"))} h, VoE {fmtH(weeklyTarget("voe"))} h at most), not hours a day</span>
-        <button type="button" disabled={!!busy || !start || fillQueue.length > 0} onClick={() => setFillQueue(shownCals.map((c) => c.cal))} title={start ? "Free rooms and trainers from Bookings" : "Pick the start date first"}
+        <button type="button" disabled={!!busy || !start || fillQueue.length > 0} onClick={() => setFillQueue(shownCals.map((c) => c.cal))} title={start ? "Lay out the week's hours" : "Pick the start date first"}
           className="ml-auto inline-flex items-center gap-1 rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50"><i className="ri-magic-line" aria-hidden="true" />{fillQueue.length ? "Filling…" : `Fill all ${shownCals.length === 4 ? "four" : "two"} with AI`}</button>
       </div>
       <div className="space-y-2">{shownCals.map((c) => <WeekCard key={c.cal} courseId={course.id} cal={c.cal} name={c.name} rows={weeks[c.cal] ?? []} disabled={!!busy}

@@ -22,12 +22,15 @@ const keyOf = (day: number, block: number) => `${day}-${block}`;
 const SHARED_ON = "data-[shared=1]:border-violet-600 data-[shared=1]:bg-violet-600";
 const SHARED_ROW = "bg-violet-50";
 
-export default function WeekPickDialog({ av, target, kindLabel, current, onUse, onClose, course }: {
+// rule-policy: technical resources-follow-students 2026-12-08 owner (RESOURCES-FOLLOW-STUDENTS): days and times only, rooms and trainers given when students join; no configurable value.
+export default function WeekPickDialog({ av, target, kindLabel, current, onUse, onClose, course, timesOnly = false }: {
   av: WeekAvailability; target: number; kindLabel: string; current: WeekRow[]; onUse: (rows: WeekRow[]) => void; onClose: () => void;
   /** COURSE-ONLY-PICKS: the course whose chosen rooms and trainers are the only ones listed. */ course?: CourseRef;
+  /** RESOURCES-FOLLOW-STUDENTS: days and times only (the course wizard); rooms and trainers are given when students join. */ timesOnly?: boolean;
 }) {
-  // COURSE-ONLY-PICKS (owner 2026-12-08): only the course's chosen rooms and trainers.
-  const { rooms, staff } = useCourseOnly(av, course);
+  // COURSE-ONLY-PICKS (owner 2026-12-08): only the course's chosen rooms and trainers (none in a times-only week).
+  const own = useCourseOnly(av, course);
+  const rooms = timesOnly ? av.rooms : own.rooms, staff = timesOnly ? av.staff : own.staff;
   const freeRooms = (day: number, b: number) => rooms.filter((r) => av.roomOpen(r.id, day, toMin(BLOCKS[b].start), toMin(BLOCKS[b].end)));
   const freeStaff = (day: number, b: number) => staff.filter((t) => av.trainerOpen(t.id, day, toMin(BLOCKS[b].start), toMin(BLOCKS[b].end)));
   // The blocks of the week already set are ticked again when still free (their room and trainer kept when free).
@@ -62,7 +65,7 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
   const roomShared = (day: number, bi: number, id: string) => !!id && av.pencilled("room", id, day, ...span(bi));
   const trainerShared = (day: number, bi: number, id: string) => !!id && av.pencilled("trainer", id, day, ...span(bi));
   const pickShared = (p: Pick) => roomShared(p.day, p.block, p.roomId) || trainerShared(p.day, p.block, p.trainerId);
-  const missing = picks.filter((p) => !roomOk(p) || !trainerOk(p)).length;
+  const missing = timesOnly ? 0 : picks.filter((p) => !roomOk(p) || !trainerOk(p)).length;
   const why = !av.loaded ? "Reading Bookings…" : hours < target ? `Pick ${target - hours} h more (${(target - hours) / BLOCK_HOURS} block${target - hours === BLOCK_HOURS ? "" : "s"}).` : missing ? `Pick a room and trainer for ${missing} block${missing === 1 ? "" : "s"}.` : "";
   const use = () => {
     if (why) return;
@@ -75,7 +78,7 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
       <header className="flex items-center gap-2 border-b border-background-200 px-4 py-3">
         <div className="min-w-0 flex-1">
           <p className="font-heading text-base font-semibold text-foreground-950">Pick the {kindLabel} week: {target} h</p>
-          <p className="text-xs text-foreground-600">Tick free 4-hour blocks until the week has {target} h. Only blocks where one of this course's rooms and trainers is free are shown.</p>
+          <p className="text-xs text-foreground-600">Tick free 4-hour blocks until the week has {target} h. {timesOnly ? "The room and trainer are given when students join the batch." : "Only blocks where one of this course's rooms and trainers is free are shown."}</p>
         </div>
         <span className={`rounded-full px-3 py-1 text-sm font-bold ${hours === target ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`} data-testid="week-pick-hours">{hours} of {target} h</span>
         <button type="button" onClick={onClose} aria-label="Close" className="rounded px-2 text-lg text-foreground-500 hover:bg-background-100">✕</button>
@@ -98,12 +101,12 @@ export default function WeekPickDialog({ av, target, kindLabel, current, onUse, 
               })}
             </tr>)}</tbody>
           </table>
-          <p className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-foreground-600">
+          {timesOnly ? null : <p className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-foreground-600">
             <span className="inline-flex items-center gap-1"><span className="inline-block h-3 w-3 rounded-sm bg-primary-600" aria-hidden="true" />Picked, free</span>
             <span className="inline-flex items-center gap-1" title={TENTATIVE_TIP}><span className="inline-block h-3 w-3 rounded-sm bg-violet-600" aria-hidden="true" />Picked, shared (pencilled in by another course, may be taken)</span>
-          </p>
+          </p>}
         </div>}
-        {picks.length ? <section>
+        {picks.length && !timesOnly ? <section>
           <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-foreground-500">Room and trainer of each block (this course's, free then)</h3>
           <ul className="divide-y divide-background-100 rounded-lg border border-background-200">
             {picks.map((p) => {

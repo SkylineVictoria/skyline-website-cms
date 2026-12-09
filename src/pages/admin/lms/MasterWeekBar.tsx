@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import { shortDate } from "@/pages/admin/lib/rto";
 import { addDays, sessionsOf, weekFromSessions, weekHoursOf, type MasterWeek, type UnitLayout } from "@/pages/admin/lib/masterWeek";
-import { useWeekAvailability } from "@/pages/admin/lib/weekClasses";
+import { timesOnlyAvailability, useWeekAvailability } from "@/pages/admin/lib/weekClasses";
 import WeekClassesTable from "@/pages/admin/lms/WeekClassesEditor";
 
 // rule-policy: technical master-weekly-timetable 2026-12-03 owner (MASTER-WEEKLY-TIMETABLE): unit classes from hours and a weekly timetable; no configurable value.
@@ -19,8 +19,9 @@ type Opt = { id: string; name: string };
 // day with its own times (the session grid, one session open at a time); only the week's total counts.
 function WeekGrid({ week, onChange, disabled }: { week: MasterWeek; onChange: (w: MasterWeek) => void; disabled: boolean }) {
   const rows = sessionsOf(week);
-  const av = useWeekAvailability(rows, "", "");
-  return <WeekClassesTable week={rows} onChange={(next) => onChange(weekFromSessions(next))} av={av} readOnly={disabled} autoFit={false} />;
+  // RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): days, times and type only; rooms and trainers are given when students join the batch.
+  const av = timesOnlyAvailability(useWeekAvailability(rows, "", ""), rows);
+  return <WeekClassesTable week={rows} onChange={(next) => onChange(weekFromSessions(next))} av={av} readOnly={disabled} autoFit={false} timesOnly />;
 }
 
 // rule-policy: technical master-week-load 2026-12-03 owner (MASTER-WEEK-LOAD): CoE weeks at lms.coe_weekly_study_hours (20), VoE at lms.voe_weekly_study_hours (40); no value of its own.

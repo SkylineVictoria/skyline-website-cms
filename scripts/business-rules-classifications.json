@@ -3882,5 +3882,17 @@
       "dea80337a0f167c11ee1c5a75866e534337aab042b9f5f81ae67fd2015f829e0",
       "f203e7f6f1bead8f0d7e03e11bea236aad279ca056660a24c0924a2e17347659"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "resources-follow-students-ui",
+    "reason": "RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): weekly timetables take days, times and type only; rooms and trainers are given when students join. Lines in CRLF files, where an inline annotation cannot be read.",
+    "fingerprints": [
+      "2dbcd438802b1b833c34a19e748d7c7d3bda3fef92790d5728846dc5d93852f3",
+      "8f53025ff27f11479aca72f9a9a74a68ddc700f54f280e0213c35dae4cb14750",
+      "ea0297f74869742306ad8820dae579230674033bd7504f5efd008bd7d16de2cb",
+      "f683dca926a9d058aa6cd57bc90494ccb651b3ee628a7fcf001d414631187315",
+      "faa190a94083665cfd37f56ca1ab626e28717841166e20e23c92089493bcedb4"
+    ]
   }
 ]

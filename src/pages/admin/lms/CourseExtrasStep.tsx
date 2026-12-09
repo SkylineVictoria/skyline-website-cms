@@ -9,16 +9,14 @@ import { useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import PaymentOptions from "@/pages/admin/finance/CourseInstalments";
-import CourseTrainersTab from "./CourseTrainersTab";
-import CourseLocationsTab from "./CourseLocationsTab";
 
-type Part = "fees" | "payments" | "trainers" | "locations";
+// RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): this step is fees and payments only. Trainers come from staff onboarding (the courses
+// they teach) and rooms from Locations; a batch gets its room and trainer when students join.
+type Part = "fees" | "payments";
 const PARTS: { id: Part; label: string; icon: string; hint: string }[] = [
   { id: "fees", label: "Fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees; they save on their own." },
   // COURSE-PAYMENT-OPTIONS (owner 2026-12-08): right after Fees, the course's payment options (instalment plans) the admin offers students.
   { id: "payments", label: "Payments", icon: "ri-bank-card-line", hint: "Non-tuition fees are paid with the offer letter. Add a plan for the tuition fee." },
-  { id: "trainers", label: "Trainers", icon: "ri-user-star-line", hint: "Add the trainers who teach this course. Star the main one." },
-  { id: "locations", label: "Rooms", icon: "ri-map-pin-line", hint: "Add the locations and rooms for the classes. Star the main one." },
 ];
 
 export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onClose, onBack, onFinish, later }: {
@@ -36,7 +34,7 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
         : <Button icon="ri-check-line" onClick={onFinish}>Finish</Button>}
     </div>}>
     <div className="space-y-3" data-testid="course-extras-step">
-      <div role="tablist" aria-label="Fees, payments, trainers and rooms" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+      <div role="tablist" aria-label="Fees and payments" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
         {PARTS.map((p, i) => <button key={p.id} type="button" role="tab" aria-selected={part === p.id} onClick={() => setPart(p.id)} data-testid={`extras-tab-${p.id}`}
           className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold sm:text-sm ${part === p.id ? "border-primary-600 bg-primary-600 text-white" : i < at ? "border-primary-200 bg-primary-50 text-primary-800" : "border-background-300 bg-white text-foreground-600 hover:bg-background-100"}`}>
           {i < at ? <i className="ri-check-line" aria-hidden="true" /> : <span className="tabular-nums">{i + 1}</span>}
@@ -45,9 +43,7 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
       <p className="text-xs text-foreground-500"><i className={`${PARTS[at].icon} mr-1 text-primary-600`} aria-hidden="true" />{PARTS[at].hint} It saves on its own; change it later on the course page.</p>
       <div role="tabpanel">
         {part === "fees" ? <CourseFeesPage courseId={courseId} />
-          : part === "payments" ? <PaymentOptions fixedCourseId={courseId} compact />
-          : part === "trainers" ? <CourseTrainersTab courseId={courseId} canEdit compact />
-          : <CourseLocationsTab courseId={courseId} canEdit compact />}
+          : <PaymentOptions fixedCourseId={courseId} compact />}
       </div>
     </div>
   </Modal>;

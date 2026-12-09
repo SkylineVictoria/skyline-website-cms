@@ -27,20 +27,22 @@ export interface SessionLabel { room?: string | null; trainer?: string | null; u
 const KIND: Record<string, string> = { theory: "Theory", practical: "Practical", assessment: "Assessment" };
 const KIND_TONE: Record<string, string> = { theory: "border-sky-300 bg-sky-50", practical: "border-emerald-300 bg-emerald-50", assessment: "border-amber-300 bg-amber-50" };
 // SHARED-COLOUR (owner 2026-12-08): a box whose picked room or trainer is pencilled (shared) shows in violet, dashed.
+const TIMES_ONLY_NOTE = "The room and trainer are given when students join the batch.";
 const SHARED_TONE = { borderStyle: "dashed", borderColor: "#a78bfa", backgroundColor: "#f5f3ff" } as const;
 // rule-policy: technical session-week-periods 2026-12-03 owner (SESSION-WEEK-GRID): Morning before 12:00, Afternoon to 17:00, Evening from 17:00 place a box on the grid; display only. No configurable value.
 const PERIODS = [{ key: "morning", label: "Morning", from: 0, start: "09:00" }, { key: "afternoon", label: "Afternoon", from: 12 * 60, start: "13:00" }, { key: "evening", label: "Evening", from: 17 * 60, start: "18:00" }];
 const periodOf = (w: WeekRow) => { const m = w.start ? toMin(w.start) : 0; return m >= PERIODS[2].from ? 2 : m >= PERIODS[1].from ? 1 : 0; };
 const clock = (t: string) => { if (!t) return "—"; const m = toMin(t); const h = Math.floor(m / 60), mm = m % 60; return `${h % 12 || 12}${mm ? `:${String(mm).padStart(2, "0")}` : ""}${h < 12 ? "am" : "pm"}`; };
 
-export default function WeekClassesTable({ week, onChange, av, disabled = false, autoFit = true, fitKey = "", hideDay = false, readOnly = false, labels, onOpen, noAdd = "", course }: { week: WeekRow[]; onChange: (next: WeekRow[]) => void; av: WeekAvailability;
+export default function WeekClassesTable({ week, onChange, av, disabled = false, autoFit = true, fitKey = "", hideDay = false, readOnly = false, labels, onOpen, noAdd = "", course, timesOnly = false }: { week: WeekRow[]; onChange: (next: WeekRow[]) => void; av: WeekAvailability;
   /** COURSE-TRAINERS: the course (or batch / unit batch) these classes are for: its trainers are listed and auto-picked first. */ course?: CourseRef; disabled?: boolean; autoFit?: boolean;
   /** Shown only (SESSION-WEEK-GRID): a box opens its details; nothing is changed or added. */ readOnly?: boolean;
   /** Names to show when the lists of rooms and trainers are not loaded (a saved week). */ labels?: (i: number) => SessionLabel;
   /** Called when a box is opened. */ onOpen?: (i: number) => void;
   /** Changes when the dates change (e.g. the start date): the sessions are picked again. */ fitKey?: string;
   /** One date's sessions (MASTER-DAY-CLASSES): every row is on that day, so the Day column is not shown. */ hideDay?: boolean;
-  /** WEEK-NO-HOURS-NO-ADD: why no session can be added (e.g. the CoE week has no hours left); the + boxes are then off. */ noAdd?: string }) {
+  /** WEEK-NO-HOURS-NO-ADD: why no session can be added (e.g. the CoE week has no hours left); the + boxes are then off. */ noAdd?: string;
+  /** RESOURCES-FOLLOW-STUDENTS: days, times and type only; rooms and trainers are given when students join the batch. */ timesOnly?: boolean }) {
   // COURSE-TRAINERS (owner, 2026-12-08): this course's trainers first (main, confirmed, suggested), then the others; none is blocked.
   // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): picker order only; no configurable value.
   const courseTrainers = useCourseTrainers(course);
@@ -69,6 +71,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     const ends = av.endTimes({ ...open, start }, i);
     const want = hhmm(toMin(start) + len);
     const end = r.end && r.end > start && ends.includes(r.end) ? r.end : ends.includes(want) ? want : [...ends].filter((t) => toMin(t) <= toMin(start) + len).pop() ?? ends[0] ?? "";
+    if (timesOnly) return { ...r, start, end, roomId: "", trainerId: "" };
     const s = toMin(start), e = end ? toMin(end) : s;
     const rooms = roomsFirst(av.rooms.filter((x) => av.roomFree(x.id, i, r.weekday, s, e)), r.type);
     const staff = byCourse(av.staff.filter((x) => av.trainerFree(x.id, i, r.weekday, s, e)), (e - s) / 60);
@@ -116,7 +119,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
   // rule-policy: technical course-picks-first 2026-12-08 owner (COURSE-PICKS-FIRST): the course's own room and trainer filled in when free; no configurable value.
   const picksKey = `${av.loaded}|${courseLocs ? "l" : ""}|${courseTrainers.length}|${week.map((w) => `${w.weekday}${w.start}${w.end}${w.type}${w.roomId}${w.trainerId}`).join(",")}`;
   useEffect(() => {
-    if (autoFit || disabled || readOnly || !av.loaded || !week.length) return;
+    if (timesOnly || autoFit || disabled || readOnly || !av.loaded || !week.length) return;
     const next = week.map((r) => ({ ...r }));
     let changed = false;
     const clash = (k: number, key: "roomId" | "trainerId", id: string, s: number, e: number) =>
@@ -145,7 +148,7 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     {/* // rule-policy: technical session-auto-fit 2026-12-03 owner (SESSION-AUTO-FIT): the sessions picked again are named; no configurable value. */}
     {adjusted ? <p className="border-b border-sky-200 bg-sky-50 px-3 py-1.5 text-xs text-sky-900" role="status"><i className="ri-magic-line mr-1" aria-hidden="true" />{adjusted} session{adjusted === 1 ? " was" : "s were"} moved to a free time, room or trainer. Check them, then save.</p> : null}
     <table className="w-full min-w-[760px] text-left text-sm"><thead className="text-xs uppercase text-foreground-500"><tr>
-      {hideDay ? null : <th className="px-2 py-1.5">Day</th>}<th className="px-2 py-1.5">Kind</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th><th className="px-2 py-1.5">Room</th><th className="px-2 py-1.5">Trainer</th><th /></tr></thead>
+      {hideDay ? null : <th className="px-2 py-1.5">Day</th>}<th className="px-2 py-1.5">Kind</th><th className="px-2 py-1.5">Start</th><th className="px-2 py-1.5">End</th>{timesOnly ? null : <><th className="px-2 py-1.5">Room</th><th className="px-2 py-1.5">Trainer</th></>}<th /></tr></thead>
       <tbody>{week.map((w, i) => <tr key={i} className="border-t border-background-100">
         {/* // rule-policy: technical master-day-classes 2026-12-03 owner (MASTER-DAY-CLASSES): class days from hours, a weekly timetable and changed days; no configurable value. */}
         {hideDay ? null : <td className="px-2 py-1"><select aria-label="Day" disabled={disabled} className={cell} value={w.weekday} onChange={(e) => setRow(i, { weekday: Number(e.target.value) })}>{WEEK_DAYS.map((d, k) => <option key={d} value={k + 1}>{d}</option>)}</select></td>}
@@ -166,10 +169,10 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
               <option value="">{starts.length ? "Pick a start" : "No free time"}</option>{withCurrent(starts, w.start).map((t) => <option key={t} value={t}>{t}</option>)}</select></td>
             <td className="px-2 py-1"><select aria-label="End time" className={cell} value={w.end} disabled={disabled || !w.start} onChange={(ev) => setRow(i, { end: ev.target.value })}>
               <option value="">—</option>{withCurrent(ends, w.end).map((t) => <option key={t} value={t}>{t}</option>)}</select></td>
-            <td className="px-2 py-1"><select aria-label="Room" disabled={disabled || !w.end} className={cell} value={w.roomId} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{!w.end ? "—" : freeRooms.length ? "Pick a room" : "No room free then"}</option>
+            {timesOnly ? null : <><td className="px-2 py-1"><select aria-label="Room" disabled={disabled || !w.end} className={cell} value={w.roomId} onChange={(ev) => setRow(i, { roomId: ev.target.value })}><option value="">{!w.end ? "—" : freeRooms.length ? "Pick a room" : "No room free then"}</option>
               <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select></td>
             <td className="px-2 py-1"><select aria-label="Trainer" disabled={disabled || !w.roomId} className={cell} value={w.trainerId} onChange={(ev) => { setRow(i, { trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{!w.roomId ? "—" : freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
-              <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} extra={(t) => timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}</td>
+              <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={timed ? (e - s) / 60 : 0} course={courseTrainers} extra={(t) => timed && av.pencilled("trainer", t.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{trWarn(w, freeStaff, timed ? (e - s) / 60 : 0)}</td></>}
           </>;
         })()}
         <td className="px-2 py-1 text-right">{week.length > 1 && !disabled ? <button type="button" aria-label="Remove this class" className="text-red-700 hover:underline" onClick={() => onChange(week.filter((_, k) => k !== i))}>✕</button> : null}</td>
@@ -203,13 +206,13 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
     const bs = toMin(w.start), be = toMin(w.end), timedBox = be > bs;
     const sharedRoom = timedBox && !!w.roomId && av.pencilled("room", w.roomId, w.weekday, bs, be);
     const sharedTrainer = timedBox && !!w.trainerId && av.pencilled("trainer", w.trainerId, w.weekday, bs, be);
-    const shared = sharedRoom || sharedTrainer;
+    const shared = !timesOnly && (sharedRoom || sharedTrainer);
     return <button key={i} type="button" onClick={() => show(i)} aria-expanded={sel} data-testid="week-session-box" data-shared={shared ? "1" : undefined} title={shared ? TENTATIVE_TIP : undefined} style={shared ? SHARED_TONE : undefined}
       className={`w-full rounded-md border px-1.5 py-1 text-left text-[11px] leading-tight shadow-sm transition ${KIND_TONE[w.type] ?? "border-background-300 bg-background-50"} ${sel ? "ring-2 ring-primary-500" : "hover:ring-1 hover:ring-primary-300"}`}>
       <span className="block font-semibold text-foreground-900">{clock(w.start)}–{clock(w.end)}</span>
       <span className="block truncate text-foreground-700">{lab?.unit ?? KIND[w.type] ?? w.type}</span>
-      <span className={`block truncate ${roomName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{roomName(w, i) ?? (editable ? "Pick a room" : "No room")}{sharedRoom ? " ✎" : ""}</span>
-      <span className={`block truncate ${trainerName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{trainerName(w, i) ?? (editable ? "Pick a trainer" : "No trainer")}{sharedTrainer ? " ✎" : ""}</span>
+      {timesOnly ? null : <><span className={`block truncate ${roomName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{roomName(w, i) ?? (editable ? "Pick a room" : "No room")}{sharedRoom ? " ✎" : ""}</span>
+      <span className={`block truncate ${trainerName(w, i) ? "text-foreground-600" : editable ? "font-semibold text-red-700" : "text-foreground-600"}`}>{trainerName(w, i) ?? (editable ? "Pick a trainer" : "No trainer")}{sharedTrainer ? " ✎" : ""}</span></>}
       {shared && <span className="mt-0.5 block font-semibold text-violet-700">✎ Shared · may be taken</span>}
     </button>;
   };
@@ -242,8 +245,8 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm sm:grid-cols-4">
         <div><dt className="text-[11px] uppercase text-foreground-500">Type</dt><dd>{KIND[w.type] ?? w.type}</dd></div>
         <div><dt className="text-[11px] uppercase text-foreground-500">Time</dt><dd>{clock(w.start)} – {clock(w.end)}</dd></div>
-        <div><dt className="text-[11px] uppercase text-foreground-500">Location</dt><dd>{roomName(w, i) ?? "—"}</dd></div>
-        <div><dt className="text-[11px] uppercase text-foreground-500">Trainer</dt><dd>{trainerName(w, i) ?? "—"}</dd></div>
+        {timesOnly ? null : <><div><dt className="text-[11px] uppercase text-foreground-500">Location</dt><dd>{roomName(w, i) ?? "—"}</dd></div>
+        <div><dt className="text-[11px] uppercase text-foreground-500">Trainer</dt><dd>{trainerName(w, i) ?? "—"}</dd></div></>}
       </dl>
     </div>;
     // Only free times, rooms and trainers are listed (SESSION-AUTO-FIT); a change clears the fields after it (ROW-CASCADE).
@@ -289,17 +292,18 @@ export default function WeekClassesTable({ week, onChange, av, disabled = false,
         className="inline-flex items-center gap-1 rounded-full border border-background-300 bg-white px-2.5 py-1 text-xs text-foreground-800 hover:border-primary-400">
         <span className="text-foreground-500">{x.label}</span><b className="max-w-[9rem] truncate font-semibold">{x.shown}</b><i className="ri-pencil-line text-foreground-400" aria-hidden="true" /></button>)}</div>
       {current ? <div data-testid="week-session-step">{field(steps[at].label, steps[at].select)}
-        {step ? <p className="mt-1 text-[11px] text-foreground-500">Changing it clears the room and trainer; they come back with only what is free.</p> : null}</div> : null}
+        {step && !timesOnly ? <p className="mt-1 text-[11px] text-foreground-500">Changing it clears the room and trainer; they come back with only what is free.</p> : null}</div> : null}
       {!current && timed ? <div className="grid gap-3 sm:grid-cols-3" data-testid="week-session-picks">
         {field("Type", <select aria-label="Kind" className={input} value={w.type} onChange={(ev) => patch({ type: ev.target.value as WeekRow["type"] })}><option value="theory">Theory</option><option value="practical">Practical</option><option value="assessment">Assessment</option></select>)}
-        <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2">
+        {timesOnly ? <p className="self-end text-xs text-foreground-600 sm:col-span-2" data-testid="week-times-only-note"><i className="ri-information-line mr-1" aria-hidden="true" />{TIMES_ONLY_NOTE}</p>
+        : <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2">
           {field("Room", <><select aria-label="Room" className={input} value={w.roomId} onChange={(ev) => patch({ roomId: ev.target.value })}><option value="">{freeRooms.length ? "Pick a room" : "No room free then"}</option>
             {w.roomId && roomWhyNow ? <option value={w.roomId} disabled>{roomName(w, i) ?? "Room"} · {roomWhyNow}</option> : null}
             <RoomOptions list={freeRooms} course={courseLocs} useFor={kindOfClass(w.type)} extra={(r) => timed && av.pencilled("room", r.id, w.weekday, s, e) ? { title: TENTATIVE_TIP, suffix: " ✎ Shared · may be taken" } : {}} /></select>{pickHint("room", freeRooms.length, w.roomId, roomWhyNow)}</>)}
           {field("Trainer", <><select aria-label="Trainer" className={input} value={w.trainerId} onChange={(ev) => { patch({ trainerId: ev.target.value }); void addTrainerToCourse(course, ev.target.value, courseTrainers); }}><option value="">{freeStaff.length ? "Pick a trainer" : "No trainer free then"}</option>
             {w.trainerId && trainerWhyNow && !freeStaff.some((t) => t.id === w.trainerId) ? <option value={w.trainerId} disabled>{trainerName(w, i) ?? "Trainer"} · {trainerWhyNow}</option> : null}
             <TrainerOptions list={freeStaff} all={av.staff} hours={trainerHours} classHours={classLen} course={courseTrainers} onlyFree extra={trExtra} /></select>{trWarn(w, freeStaff, classLen)}{trHint}</>)}
-        </div>
+        </div>}
       </div> : null}
       <div className="flex items-center gap-2">
         {week.length > 1 ? <button type="button" className="text-sm font-semibold text-red-700 hover:underline" onClick={() => { onChange(week.filter((_, k) => k !== i)); setOpen(null); }}>Remove this session</button> : null}

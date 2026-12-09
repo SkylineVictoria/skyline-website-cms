@@ -212,7 +212,7 @@ export default function CohortsPage({ focusBatch }: { focusBatch?: string } = {}
       // PARALLEL-BATCHES: another Regular / PreReq batch with its own week and seats
       const seats = pSeats.trim() ? Number(pSeats) : null;
       const { data, error: e } = await supabase.rpc("parallel_batch_add", { p_group: x.g.id, p_type: nb.type, p_name: name, p_seats: seats,
-        p_week: (pWeek ?? []).map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: w.roomId, trainerId: w.trainerId })) });
+        p_week: (pWeek ?? []).map((w) => ({ weekday: w.weekday, startTime: w.start, endTime: w.end, type: w.type, roomId: w.roomId || null, trainerId: w.trainerId || null })) });
       if (e) { setNb((s) => ({ ...s, busy: false, error: e.message })); return; }
       const made = data as { name: string; classes: number; batchId?: string };
       const ownError = nb.type === "regular" && nb.own && made.batchId ? await makeOwn(made.batchId) : null;

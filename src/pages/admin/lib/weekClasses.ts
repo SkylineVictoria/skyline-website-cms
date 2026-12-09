@@ -155,13 +155,43 @@ export function useWeekAvailability(week: WeekRow[], from: string, to: string, r
   return { rooms, staff, roomFree, trainerFree, roomOpen, trainerOpen, startTimes, endTimes, loaded, pencilled, roomWhy, trainerWhy };
 }
 
-/** What stops the week from being saved: times, overlaps, and each class's room and trainer picked and free. */
-export function weekProblems(week: WeekRow[], av: WeekAvailability): string[] {
+/**
+ * RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): the course wizard's weekly timetables and PreReq calendars take days, times and type only;
+ * rooms and trainers are given when students join the batch. This wraps an availability so every class time is offered (only the week's
+ * own classes block a time), everything counts as open, and one blank room and trainer let autoWeek / prereqFill lay out the times.
+ * `avoid` (e.g. a PreReq week's regular week): Fill with AI lays the times out around those classes; picking by hand is not limited.
+ */
+export function timesOnlyAvailability(av: WeekAvailability, week: WeekRow[], avoid: WeekRow[] = []): WeekAvailability {
+  const clear = (w: WeekRow, i: number, s: number, e: number) =>
+    !week.some((o, k) => k !== i && o.weekday === w.weekday && toMin(o.start) < e && toMin(o.end) > s);
+  const startTimes = (w: WeekRow, i: number) => CLASS_TIMES.slice(0, -1).filter((t) => clear(w, i, toMin(t), toMin(t) + 30));
+  const endTimes = (w: WeekRow, i: number) => {
+    const out: string[] = [];
+    if (!w.start) return out;
+    for (const t of CLASS_TIMES) { if (t <= w.start) continue; if (!clear(w, i, toMin(w.start), toMin(t))) break; out.push(t); }
+    return out;
+  };
+  const open = (_id: string, wd: number, s: number, e: number) => !avoid.some((o) => o.weekday === wd && toMin(o.start) < e && toMin(o.end) > s);
+  const yes = () => true;
+  const none = () => null;
+  const no = () => false;
+  return {
+    ...av,
+    rooms: [{ id: "", name: "", locationId: null, kind: null }],
+    staff: [{ id: "", name: "", email: "" } as StaffOption],
+    roomFree: yes, trainerFree: yes, roomOpen: open, trainerOpen: open,
+    startTimes, endTimes, loaded: true, pencilled: no, roomWhy: none, trainerWhy: none,
+  };
+}
+
+/** What stops the week from being saved: times, overlaps, and (unless `timesOnly`) each class's room and trainer picked and free. */
+export function weekProblems(week: WeekRow[], av: WeekAvailability, timesOnly = false): string[] {
   const out: string[] = [];
   if (!week.length) out.push("Add at least one class.");
   week.forEach((w, i) => { if (!w.start || !w.end || w.end <= w.start) out.push(`Class ${i + 1} (${WEEK_DAYS[w.weekday - 1]}): the end time must be after the start time.`); });
   week.forEach((w, i) => week.forEach((o, k) => { if (k > i && o.weekday === w.weekday && o.start < w.end && w.start < o.end) out.push(`Classes ${i + 1} and ${k + 1} overlap on ${WEEK_DAYS[w.weekday - 1]}.`); }));
   // FREE-ONLY-EVERYWHERE: until Bookings are read nothing counts as free; one line instead of a "not free" per class.
+  if (timesOnly) return out;
   if (week.length && !av.loaded) out.push("Reading Bookings…");
   week.forEach((w, i) => {
     if (!w.start || !w.end || w.end <= w.start || !av.loaded) return;

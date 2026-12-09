@@ -37,17 +37,16 @@ export const forgetCourseTrainers = (course?: string) => { if (course) rankCache
 /** COURSE-LINK-ON-PICK (owner 2026-12-08: "When we select trainor we must pick course for him"): a trainer picked for a class who is not
  *  one of the course's trainers is added to the course (confirmed, course_trainers_set), so the course and trainer are always linked. */
 // rule-policy: technical course-link-on-pick 2026-12-08 owner (COURSE-LINK-ON-PICK): links the picked trainer to the course; no configurable value.
-export async function addTrainerToCourse(ref: CourseRef | undefined, staffId: string, list: CourseTrainer[]): Promise<void> {
-  if (!staffId || list.some((t) => t.staffId === staffId && t.status === "confirmed")) return;
-  const course = await resolveCourse(ref);
-  if (!course) return;
-  // rule-policy: technical course-link-on-pick 2026-12-08 owner (COURSE-LINK-ON-PICK): the link is saved as confirmed; no configurable value.
-  try { await courseTrainersSet(course, staffId, "confirmed"); forgetCourseTrainers(course); } catch { /* not allowed or offline: the nightly history refresh still suggests the pair */ }
+// COURSE-TRAINERS-ONLY (owner 2026-12-09: "don't allow any other trainer for that course") replaces COURSE-LINK-ON-PICK: picking a trainer
+// no longer links them to the course; the pickers offer the course's trainers only and the database refuses anyone else.
+export async function addTrainerToCourse(_ref: CourseRef | undefined, _staffId: string, _list: CourseTrainer[]): Promise<void> {
+  void _ref; void _staffId; void _list;
 }
 
 /** Picker order (owner, 2026-12-08): this course's trainers first (main, confirmed, suggested), then everyone else; nobody is hidden. */
 export function orderByCourse<T extends { id: string }>(list: T[], trainers: CourseTrainer[]): { mine: (T & { ct: CourseTrainer })[]; others: T[] } {
-  const rank = new Map(trainers.filter((t) => t.status !== "removed").map((t) => [t.staffId, t]));
+  // COURSE-TRAINERS-ONLY: only confirmed course trainers count as the course's.
+  const rank = new Map(trainers.filter((t) => t.status === "confirmed").map((t) => [t.staffId, t]));
   const score = (t: CourseTrainer) => (t.isMain ? 0 : t.status === "confirmed" ? 1 : 2);
   const mine = list.filter((x) => rank.has(x.id)).map((x) => ({ ...x, ct: rank.get(x.id)! }))
     .sort((a, b) => score(a.ct) - score(b.ct) || b.ct.classesTaught - a.ct.classesTaught);
@@ -116,7 +115,8 @@ export function splitTrainers<T extends { id: string }>(list: T[], course: Cours
     const isFree = inList.has(t.id) && (!o.freeIds || o.freeIds.has(t.id));
     if (isFree && !over) free.push(t); else busy.push({ ...t, why: isFree ? "over hours" : "busy then" });
   }
-  return { free, busy, others: others.filter((t) => inList.has(t.id)) };
+  // COURSE-TRAINERS-ONLY: other trainers are not offered once the course is known (its trainer list read); unknown course: as before.
+  return { free, busy, others: course.some((t) => t.status === "confirmed") ? [] : others.filter((t) => inList.has(t.id)) };
 }
 export const trainerTag = (t: CourseTrainer) => (t.isMain ? " ★ main trainer" : t.status === "suggested" ? " · suggested" : "");
 

@@ -127,7 +127,7 @@ export interface ScheduleRow { id: string; unitId: string; code: string; name: s
 export interface CourseDetail { course: RtoCourse; units: RtoUnit[]; fees: FeeItem[]; intakes: RtoIntake[]; batches: RtoBatch[] }
 export interface IntakeDetail { intake: RtoIntake; schedule: ScheduleRow[]; batches: RtoBatch[]; fees: FeeItem[]; courseFees: FeeItem[] }
 export interface Classroom { id: string; name: string; campus: string | null; capacity: number | null; isActive: boolean }
-export interface StaffOption { id: string; name: string; email: string }
+export interface StaffOption { id: string; name: string; email: string; isTrainer?: boolean }
 export interface StudentOption { id: string; name: string; email: string; linked?: boolean }
 export interface StudyRow {
   enrolmentId: string; type: EnrolmentType; status: string; enrolledOn: string; batchId: string; batch: string; intakeId: string; intake: string;

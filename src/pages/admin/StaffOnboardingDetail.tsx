@@ -21,6 +21,9 @@ import { money } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
+import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 import {
@@ -136,6 +139,11 @@ function StaffOnboardingDetailScreen() {
   const [role, setRole] = useState<StaffRole>("trainer");
   const [joiningDate, setJoiningDate] = useState("");
   const [confirmAdmin, setConfirmAdmin] = useState(false);
+  // COURSE-TRAINERS-ONLY (owner 2026-12-09: "when a trainer is getting active we must select his courses"): the courses a Trainer
+  // teaches are picked on Activate / Reactivate and saved first (staff_courses_set); the database refuses a Trainer without courses.
+  // rule-policy: technical course-trainers-only 2026-12-09 owner (COURSE-TRAINERS-ONLY): at least one course for a Trainer; no configurable value.
+  const [actCourses, setActCourses] = useState<string[]>([]);
+  const [courseList, setCourseList] = useState<RtoCourse[]>([]);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState("");
   const [shownLink, setShownLink] = useState<{ link: string; expiresAt?: string } | null>(null);
@@ -167,7 +175,13 @@ function StaffOnboardingDetailScreen() {
     setAction(next); setNote(""); setNotify(true); setConfirmAdmin(false); setDialogError("");
     setRole(detail?.roles.find((r) => !r.revokedAt)?.role ?? detail?.application.requested_role ?? "trainer");
     setJoiningDate(detail?.employment?.joiningDate ?? "");
+    if (next === "activate" || next === "reactivate") {
+      setActCourses([]);
+      if (!courseList.length) rto<RtoCourse[]>("course_list").then(setCourseList).catch(() => setCourseList([]));
+      if (detail) staffCoursesGet(detail.profile.id).then((r) => setActCourses(r.filter((x) => x.status === "confirmed").map((x) => x.courseId))).catch(() => undefined);
+    }
   };
+  const needsCourses = (action === "activate" && role === "trainer") || (action === "reactivate" && (detail?.roles.find((r) => !r.revokedAt)?.role ?? "") === "trainer");
 
   const run = async (): Promise<StaffAdminResult | StaffDetail | null> => {
     const pid = detail!.profile.id;
@@ -178,11 +192,15 @@ function StaffOnboardingDetailScreen() {
       case "send_reupload_link": return staffAdminActions.sendLink(pid, "reupload");
       case "revoke_link": return staffAdminActions.revokeLink(pid);
       case "withdraw_offer": return staffAdminActions.withdrawOffer(pid, note.trim());
-      case "activate": return staffAdminActions.activate(pid, role, joiningDate, confirmAdmin);
+      case "activate":
+        if (needsCourses) { await staffCoursesSet(pid, actCourses, "onboarding"); forgetCourseTrainers(); }
+        return staffAdminActions.activate(pid, role, joiningDate, confirmAdmin);
       case "resend_activation": return staffAdminActions.resendActivation(pid);
       case "reject": return staffAdminActions.reject(pid, note.trim(), notify);
       case "deactivate": return adminDeactivateStaff(pid, note.trim());
-      case "reactivate": return adminReactivateStaff(pid, note.trim());
+      case "reactivate":
+        if (needsCourses) { await staffCoursesSet(pid, actCourses, "manual"); forgetCourseTrainers(); }
+        return adminReactivateStaff(pid, note.trim());
       case "reopen": return adminReopenStaff(pid, note.trim());
       default: return null;
     }
@@ -196,6 +214,7 @@ function StaffOnboardingDetailScreen() {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDate)) { setDialogError("Enter the joining date."); return; }
       if (role === "admin" && !confirmAdmin) { setDialogError("Tick the box to confirm this person should become an Admin."); return; }
     }
+    if (needsCourses && !actCourses.length) { setDialogError("Pick the courses this trainer teaches."); return; }
     // Status check: refuse if someone else changed this person since the page was loaded (the server checks again).
     const fresh = await adminStaffDetail(detail.profile.id).catch(() => null);
     if (fresh && fresh.profile.status !== detail.profile.status) {
@@ -668,6 +687,12 @@ function StaffOnboardingDetailScreen() {
                 ) : <p className="text-xs text-foreground-600">A Trainer gets My HR but no admin console access.</p>}
               </>
             ) : null}
+            {needsCourses ? <Field label="Courses they teach" required>
+              <div data-testid="staff-activate-courses">
+                <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses (CoE, VoE, PreReq and catch-up).</p>
+                <CoursesMultiSelect courses={courseList} value={actCourses} onChange={setActCourses} />
+              </div>
+            </Field> : null}
             {action === "reject" ? (
               <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
                 <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-reject-notify" />

@@ -121,6 +121,8 @@ export default function ResourcesRoomsPage() {
     if (!d.name.trim()) return;
     const cap = d.capacity.trim() ? Number(d.capacity) : null;
     if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 10000)) { setError("Seats must be a whole number from 1 to 10000."); return; }
+    // ROOM-SEATS (owner 2026-12-09): an active room needs its seats (the database refuses it too).
+    if (d.isActive && cap === null) { setError("Enter the number of seats before making the room active."); return; }
     const values = { name: d.name.trim(), capacity: cap, is_active: d.isActive, location_id: d.locationId };
     void run(() => d.id ? supabase.from("classrooms").update(values).eq("id", d.id) : supabase.from("classrooms").insert(values), `${values.name} saved.`, after);
   };
@@ -154,7 +156,7 @@ export default function ResourcesRoomsPage() {
     return <tr key={r.id} className={`${rowCls} ${r.isActive ? "" : "opacity-60"}`} onClick={() => setOpen({ id: r.id, tab: "slots" })} data-testid="room-row">
       <td className="px-3 py-2"><button type="button" className="text-left font-semibold text-foreground-950" onClick={(e) => { e.stopPropagation(); setOpen({ id: r.id, tab: "slots" }); }}>{r.name}</button></td>
       <td className="px-3 py-2 text-foreground-600">{locName(r.locationId)}</td>
-      <td className="px-3 py-2 text-right tabular-nums">{r.capacity ?? "—"}</td>
+      <td className="px-3 py-2 text-right tabular-nums">{r.capacity ?? (r.isActive ? <span className="text-xs font-semibold text-amber-800" data-testid="room-needs-seats">Add seats</span> : "—")}</td>
       <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
       <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600">{live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.cohortName ?? live.batch} until {live.end.slice(0, 5)}</> : "—"}</td>
       <td className="px-3 py-2 text-right tabular-nums">{list.length}</td>
@@ -275,7 +277,8 @@ function RoomForm({ initial, locations, canEdit, busy, onSave, onDelete }: {
       <SearchableSelect disabled={!canEdit} className={field} value={d.locationId ?? ""} onChange={(e) => setD({ ...d, locationId: e.target.value || null })}>
         <option value="">No location</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </SearchableSelect></label>
-    <label className="flex items-center gap-2 text-sm text-foreground-800"><input disabled={!canEdit} type="checkbox" checked={d.isActive} onChange={(e) => setD({ ...d, isActive: e.target.checked })} />Active (can be booked)</label>
+    <label className="flex items-center gap-2 text-sm text-foreground-800"><input disabled={!canEdit || (!d.isActive && !Number(d.capacity))} type="checkbox" checked={d.isActive} onChange={(e) => setD({ ...d, isActive: e.target.checked })} data-testid="room-active" />Active (can be booked)</label>
+    {!Number(d.capacity) ? <p className="text-xs font-semibold text-amber-800" data-testid="room-seats-first">Enter the seats first: a room is active only with its seats.</p> : null}
     {canEdit ? <div className="flex gap-2 pt-2">
       {onDelete ? <button type="button" className={dangerBtn} disabled={busy} onClick={onDelete}><i className="ri-delete-bin-line" aria-hidden="true" />Delete</button> : null}
       <button type="button" className={`${primaryBtn} ml-auto`} disabled={busy || !d.name.trim()} onClick={() => onSave(d)}>{busy ? "Saving…" : "Save room"}</button>

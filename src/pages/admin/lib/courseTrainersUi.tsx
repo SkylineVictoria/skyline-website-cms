@@ -49,8 +49,9 @@ export function TrainerOptions<T extends { id: string; name: string }>({ list, c
   </>;
 }
 /** Searchable checklist of courses; `suggested` ids show a Suggested tag. */
-export function CoursesMultiSelect({ courses, value, onChange, suggested = [], disabled }: {
+export function CoursesMultiSelect({ courses, value, onChange, suggested = [], disabled, emptyNote = "None selected (optional)" }: {
   courses: { id: string; code: string; name: string }[]; value: string[]; onChange: (ids: string[]) => void; suggested?: string[]; disabled?: boolean;
+  /** EASY-PICK: the footer when nothing is ticked. */ emptyNote?: string;
 }) {
   const [q, setQ] = useState("");
   const shown = useMemo(() => {
@@ -70,6 +71,6 @@ export function CoursesMultiSelect({ courses, value, onChange, suggested = [], d
         {suggested.includes(c.id) ? <SuggestedTag /> : null}</label></li>)
         : <li className="px-2 py-3 text-center text-xs text-foreground-500">No matching courses</li>}
     </ul>
-    <p className="border-t border-background-200 px-3 py-1.5 text-xs text-foreground-500">{value.length ? `${value.length} selected` : "None selected (optional)"}</p>
+    <p className="border-t border-background-200 px-3 py-1.5 text-xs text-foreground-500">{value.length ? `${value.length} selected` : emptyNote}</p>
   </div>;
 }

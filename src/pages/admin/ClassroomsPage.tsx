@@ -21,7 +21,7 @@ export function RoomsManager() {
   const [locations, setLocations] = useState<LocationRooms[] | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [error, setError] = useState("");
-  const [adding, setAdding] = useState<{ locationId: string | null; name: string } | null>(null);
+  const [adding, setAdding] = useState<{ locationId: string | null; name: string; seats: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -36,8 +36,8 @@ export function RoomsManager() {
     catch (e) { push(e instanceof Error ? e.message : "Not saved.", "error"); void load(); }
   };
   const add = async () => {
-    if (!adding?.name.trim()) return;
-    try { setLocations(await rtoFlow<LocationRooms[]>("room_save", { name: adding.name, locationId: adding.locationId })); push(`${adding.name.trim()} added.`); setAdding(null); }
+    if (!adding?.name.trim() || !Number(adding.seats)) return;
+    try { setLocations(await rtoFlow<LocationRooms[]>("room_save", { name: adding.name, locationId: adding.locationId, capacity: adding.seats })); push(`${adding.name.trim()} added.`); setAdding(null); }
     catch (e) { push(e instanceof Error ? e.message : "Not added.", "error"); }
   };
 
@@ -50,7 +50,7 @@ export function RoomsManager() {
         <Card key={l.id ?? "other"} className="overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-4 py-2.5">
             <div className="min-w-0"><p className="font-heading font-semibold text-foreground-950">{l.name}</p>{l.address ? <p className="text-xs text-foreground-500">{l.address}</p> : null}</div>
-            {canEdit && l.id ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setAdding({ locationId: l.id, name: "" })}>Add room</Button> : null}
+            {canEdit && l.id ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setAdding({ locationId: l.id, name: "", seats: "" })}>Add room</Button> : null}
           </div>
           <div className="divide-y divide-background-100">
             {l.rooms.map((r) => <RoomRow key={r.id} room={r} canEdit={canEdit} onSave={(patch, message) => void save(r, patch, message)} />)}
@@ -58,7 +58,9 @@ export function RoomsManager() {
               <div className="flex flex-wrap items-center gap-2 px-4 py-2">
                 <TextInput autoFocus className="w-56" placeholder="Room name, e.g. Room 8.5" aria-label="New room name" value={adding.name}
                   onChange={(e) => setAdding({ ...adding, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") void add(); if (e.key === "Escape") setAdding(null); }} />
-                <Button size="sm" disabled={!adding.name.trim()} onClick={() => void add()}>Add</Button>
+                <TextInput className="w-20" inputMode="numeric" placeholder="Seats" aria-label="Seats" value={adding.seats} data-testid="room-add-seats"
+                  onChange={(e) => setAdding({ ...adding, seats: e.target.value.replace(/\D/g, "") })} onKeyDown={(e) => { if (e.key === "Enter") void add(); if (e.key === "Escape") setAdding(null); }} />
+                <Button size="sm" disabled={!adding.name.trim() || !Number(adding.seats)} title={adding.name.trim() && !Number(adding.seats) ? "Enter the seats first" : undefined} onClick={() => void add()}>Add</Button>
                 <Button size="sm" variant="ghost" onClick={() => setAdding(null)}>Cancel</Button>
               </div>
             ) : null}
@@ -80,7 +82,11 @@ function RoomRow({ room, canEdit, onSave }: { room: Room; canEdit: boolean; onSa
         onBlur={() => { if (name.trim() && name.trim() !== room.name) onSave({ name }, `${room.name} renamed to ${name.trim()}.`); else setName(room.name); }} />
       <TextInput disabled={!canEdit} aria-label="Seats" inputMode="numeric" placeholder="Seats" value={capacity} onChange={(e) => setCapacity(e.target.value.replace(/\D/g, ""))}
         onBlur={() => { if (capacity !== (room.capacity ? String(room.capacity) : "")) onSave({ capacity }, `${room.name}: ${capacity || "no"} seats.`); }} />
-      <Toggle disabled={!canEdit} checked={room.isActive} onChange={(v) => onSave({ isActive: v }, `${room.name} ${v ? "in use" : "not in use"}.`)} />
+      {/* ROOM-SEATS (owner 2026-12-09): a room is switched on only with its seats; the database refuses it too. */}
+      <span className="flex items-center gap-1.5" title={!room.isActive && !Number(capacity) ? "Enter the seats first" : undefined}>
+        <Toggle disabled={!canEdit || (!room.isActive && !Number(capacity))} checked={room.isActive} onChange={(v) => onSave({ isActive: v }, `${room.name} ${v ? "in use" : "not in use"}.`)} />
+        {room.isActive && !room.capacity ? <span className="text-xs font-semibold text-amber-800" data-testid="room-needs-seats">Add seats</span> : null}
+      </span>
     </div>
   );
 }

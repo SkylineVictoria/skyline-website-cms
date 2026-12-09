@@ -93,6 +93,8 @@ export default function LmsLocationsPage() {
     if (!room || !room.name.trim()) return;
     const cap = room.capacity.trim() ? Number(room.capacity) : null;
     if (cap !== null && (!Number.isInteger(cap) || cap < 1 || cap > 10000)) { setError("Places must be a whole number from 1 to 10000."); return; }
+    // ROOM-SEATS (owner 2026-12-09): an active room needs its seats (the database refuses it too).
+    if (room.isActive && cap === null) { setError("Enter the number of seats before making the room active."); return; }
     const values = { name: room.name.trim(), capacity: cap, is_active: room.isActive, location_id: room.locationId };
     void run(() => room.id ? supabase.from("classrooms").update(values).eq("id", room.id) : supabase.from("classrooms").insert(values),
       `${values.name} saved.`, () => setRoom(null));
@@ -107,7 +109,7 @@ export default function LmsLocationsPage() {
       {rooms.map(r => <li key={r.id} className={"flex flex-wrap items-center gap-3 px-3 py-2 text-sm " + (r.isActive ? "" : "text-foreground-400")}>
         <i className="ri-door-open-line text-foreground-500" aria-hidden="true" />
         <span className="flex-1 font-semibold">{r.name}{!r.isActive && <span className="ml-2 rounded-full bg-background-200 px-2 py-0.5 text-xs font-medium">Inactive</span>}</span>
-        <span className="text-xs text-foreground-500">{r.capacity ? `${r.capacity} seats` : "No seat count: intakes here use 25"}</span>
+        <span className="text-xs text-foreground-500">{r.capacity ? `${r.capacity} seats` : r.isActive ? "Add seats (an active room needs them)" : "No seats"}</span>
         {canEdit && <span className="flex gap-3">
           <button type="button" disabled={busy} onClick={() => { setNotice(""); setRoom({ id: r.id, name: r.name, capacity: r.capacity ? String(r.capacity) : "", isActive: r.isActive, locationId: r.locationId }); }} className="text-xs font-semibold text-primary-700 hover:underline">Edit</button>
           <button type="button" disabled={busy} onClick={() => deleteRoom(r)} className="text-xs font-semibold text-red-700 hover:underline">Delete</button>
@@ -201,7 +203,8 @@ export default function LmsLocationsPage() {
                 <option value="">No location</option>
                 {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
               </SearchableSelect></label>
-            <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" checked={room.isActive} onChange={e => setRoom({ ...room, isActive: e.target.checked })} />Active (can be booked)</label>
+            <label className="flex items-center gap-2 text-sm text-foreground-800"><input type="checkbox" disabled={!room.isActive && !Number(room.capacity)} checked={room.isActive} onChange={e => setRoom({ ...room, isActive: e.target.checked })} />Active (can be booked)</label>
+            {!Number(room.capacity) ? <p className="text-xs font-semibold text-amber-800">Enter the seats first: a room is active only with its seats.</p> : null}
           </div>
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" onClick={() => setRoom(null)} className="rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold hover:bg-background-100">Cancel</button>

@@ -12,6 +12,8 @@ import StaffRolePicker from "@/pages/admin/components/hrms/StaffRolePicker";
 import { listStaffRoleTypes, type StaffRoleType } from "@/lib/staffRolesApi";
 import { isEmailTakenError } from "@/lib/identity/email";
 import { textableMobile } from "@/lib/textableMobile";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 
 type Problems = Partial<Record<keyof EmployeeForm, string>>;
 type BankProblems = Partial<Record<keyof EmployeeBank, string>>;
@@ -58,6 +60,14 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
     return () => { live = false; };
   }, [defaultRole, id]);
   const simple = !id && mode === "onboard";
+  // COURSE-TRAINERS-ONLY (owner 2026-12-09: "when a trainer is getting active we must select his courses"): a Trainer added as Active
+  // picks the courses they teach here; the database refuses an active Trainer without courses.
+  // rule-policy: technical course-trainers-only 2026-12-09 owner (COURSE-TRAINERS-ONLY): at least one course for an active Trainer; no configurable value.
+  const askCourses = !id && mode === "active" && role?.access === "trainer";
+  const [courseIds, setCourseIds] = useState<string[]>([]);
+  const [courseList, setCourseList] = useState<RtoCourse[]>([]);
+  const [coursesProblem, setCoursesProblem] = useState("");
+  useEffect(() => { if (askCourses && !courseList.length) rto<RtoCourse[]>("course_list").then(setCourseList).catch(() => setCourseList([])); }, [askCourses, courseList.length]);
 
   // Saved bank details are shown masked and changed on the "Bank details" card (with its audited Reveal), never loaded into this form.
   useEffect(() => { if (id) setBankLoaded(true); }, [id]);
@@ -79,8 +89,9 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
     const found = problemsFor(form);
     const foundBank = id || simple || lean ? {} : bankProblems(bank);
     const missingRole = !id && !role ? "Choose a role." : "";
-    setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setError(""); setEmailError(null);
-    if (Object.keys(found).length || Object.keys(foundBank).length || missingRole) return;
+    const missingCourses = askCourses && !courseIds.length ? "Pick the courses this trainer teaches." : "";
+    setTouched(true); setProblems(found); setBankIssues(foundBank); setRoleProblem(missingRole); setCoursesProblem(missingCourses); setError(""); setEmailError(null);
+    if (Object.keys(found).length || Object.keys(foundBank).length || missingRole || missingCourses) return;
     setBusy(true);
     let personId = savedId;
     let message = id ? "Details saved." : "";
@@ -100,7 +111,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
         }
         if (!personId) throw new Error("The staff member could not be added.");
       } else {
-        personId = await saveEmployee(personId, form, personId ? null : role?.key ?? null);
+        personId = await saveEmployee(personId, form, personId ? null : role?.key ?? null, askCourses ? courseIds : undefined);
         if (!id) message = "Employee added as Active. Upload their documents below.";
       }
       setSavedId(personId);
@@ -179,6 +190,12 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
             <StaffRolePicker value={role} onChange={(next) => { setRole(next); if (next) setRoleProblem(""); }} disabled={busy || Boolean(savedId)} problem={roleProblem} />
           </div>
         ) : null}
+        {askCourses ? <div data-testid="employee-add-courses">
+          <p className="mb-1.5 text-label font-medium text-foreground-800">Courses they teach <span className="text-primary-600">*</span></p>
+          <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses.</p>
+          <CoursesMultiSelect courses={courseList} value={courseIds} onChange={(v) => { setCourseIds(v); if (v.length) setCoursesProblem(""); }} disabled={busy || Boolean(savedId)} />
+          {coursesProblem ? <p role="alert" className="mt-1 text-xs text-primary-700">{coursesProblem}</p> : null}
+        </div> : null}
         {/* OFFER-NO-MOBILE (owner 2026-12-09: "remove mobile since it is optional"): Send an offer asks name, email and role only; the person
             adds their mobile through the link. */}
         {simple ? null : <>

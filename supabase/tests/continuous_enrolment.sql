@@ -2646,15 +2646,30 @@ begin
  perform public.course_default_room_set(v_c, v_r1);
  perform public.course_default_room_set(v_c, coalesce(v_r2, v_r1));
  select count(*) into v_n from public.lms_audit_log where action = 'course_default_room_set' and entity_id = v_c;
- perform pg_temp.chk('course-default-room', 'the Admin''s room is kept (one row per course, the latest wins) and each change is logged',
-  (select room_id from public.course_default_rooms where course_id = v_c) = coalesce(v_r2, v_r1) and (select count(*) from public.course_default_rooms where course_id = v_c) = 1
+ perform pg_temp.chk('course-default-room', 'the Admin''s room is kept (the latest is the main room, one main per course) and each change is logged',
+  (select room_id from public.course_default_rooms where course_id = v_c and is_main) = coalesce(v_r2, v_r1) and (select count(*) from public.course_default_rooms where course_id = v_c and is_main) = 1
   and v_n = case when v_r2 is null then 1 else 2 end, 'audit rows ' || v_n);
+ -- COURSE-ROOMS-MANY (owner 2026-12-09, 20261209460000): a course has many rooms, one main; the list replaces the course's rooms
+ perform public.course_rooms_set(v_c, array[v_r1, coalesce(v_r2, v_r1)], coalesce(v_r2, v_r1));
+ perform pg_temp.chk('course-rooms-many', 'a course keeps several rooms with one main room',
+  (select count(*) from public.course_default_rooms where course_id = v_c) = case when v_r2 is null then 1 else 2 end
+  and (select room_id from public.course_default_rooms where course_id = v_c and is_main) = coalesce(v_r2, v_r1));
+ perform public.course_rooms_set(v_c, array[v_r1], null);
+ perform pg_temp.chk('course-rooms-many', 'a room taken off the list is removed and the main moves to a room still on it',
+  (select array_agg(room_id) from public.course_default_rooms where course_id = v_c) = array[v_r1] and (select is_main from public.course_default_rooms where course_id = v_c and room_id = v_r1));
+ begin perform public.course_rooms_set(v_c, array[v_r1], coalesce(v_r2, gen_random_uuid())); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-rooms-many', 'the main room must be on the list', t like 'refused: The main room must be one of the course''s rooms%', t);
+ perform pg_temp.chk('course-rooms-many', 'the course''s rooms come first in the room picker',
+  coalesce((select (x->>'tier')::int from jsonb_array_elements(public.course_room_candidates_x(v_c, 'theory', current_date + 400, '06:00', '06:30', null)) x where (x->>'roomId')::uuid = v_r1 limit 1), 0) = 0);
  insert into public.classrooms(name, is_active, location_id) select 'ZZ CDR closed room', false, location_id from public.classrooms where id = v_r1 returning id into v_off;
  begin perform public.course_default_room_set(v_c, v_off); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('course-default-room', 'an inactive room is refused', t like 'refused: Room not found or not active%', t);
  perform pg_temp.chk('course-default-room', 'staff read the table; the browser cannot write it',
   has_table_privilege('authenticated', 'public.course_default_rooms', 'select') and not has_table_privilege('authenticated', 'public.course_default_rooms', 'insert')
   and not has_function_privilege('anon', 'public.course_default_room_set(text, uuid)', 'execute'));
+ begin perform public.course_rooms_set(v_c, array[v_off], null); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-rooms-many', 'an inactive room is refused in the list', t like 'refused: Room not found or not active%', t);
+ perform pg_temp.chk('course-rooms-many', 'anon cannot set a course''s rooms', not has_function_privilege('anon', 'public.course_rooms_set(text, uuid[], uuid)', 'execute'));
 end $cdr$;
 
 -- COURSE-TRAINERS-ONLY (owner 2026-12-09): only a course's confirmed trainers on its classes and batches; a Trainer needs courses.

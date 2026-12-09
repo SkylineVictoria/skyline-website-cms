@@ -10,8 +10,11 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- review, closing); the combined request and pay link (Stripe webhook dedup, request version and amount); excess to the same
 -- Qualification only and Qualification credit; credit notes; refunds (CEO); enrolment changes open a financial assessment (no automatic
 -- cancel or date shift); bad debt (CEO write-off, no student email); conditional fees; reports; who sees what. Fixtures only; rolled back.
+-- PAYMENT-PLAN-ROWS (owner 2026-12-09, 20261209400000): calculate by amount or number of instalments (Round to), dragged / edited rows saved
+-- with the draft and logged, the server refusing rows that do not add up or break a row rule, Recalculate, paid rows locked, a student
+-- plan's reorder without approval and more instalments with the RTO Manager or CEO.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(191);
+select plan(215);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -290,18 +293,22 @@ select is((select (due_date = current_date + 60)::text || '|' || (due_date - iss
   'PLAN the first instalment is due on the course start; its invoice is issued 15 days before');
 select is(pg_temp.probe(format($$select public.student_payment_plan_admin('draft', '{"enrolmentId": "%s", "templateId": "%s"}')$$, pg_temp.v('q1'), pg_temp.v('lib3'))),
   'refused: That library plan is for another course.', 'PLAN only a plan of the qualification');
-select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
-  pg_temp.rows(pg_temp.v('p1'), array[90000]::bigint[], null))), 'PLAN draft saved with instalment 1 = 900');
+-- PAYMENT-PLAN-ROWS: the server refuses a draft that does not add up to the tuition (the browser disables Save with the same message)
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
+  pg_temp.rows(pg_temp.v('p1'), array[90000]::bigint[], null)))), 'refused: Instalments total $9,400.00, $100.00 less than the tuition of $9,500.00.',
+  'ROWS a draft whose instalments do not add up to the tuition is refused by the server');
 select is((select (x->>'templateTotalCents') || '|' || (x->>'looTuitionCents') || '|' || (x->>'revisedTotalCents') || '|' || (x->>'differenceCents') from (select public.payment_plan_checks(pg_temp.v('p1')) x) y),
-  '950000|950000|940000|-10000', 'PLAN live totals: template, agreed LOO, revised, difference');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))),
-  'refused: The plan cannot be activated: The instalments add up to $9,400.00; the agreed Letter of Offer tuition is $9,500.00 (difference -$100.00).', 'PLAN activation blocked unless the difference is 0');
+  '950000|950000|950000|0', 'PLAN live totals: template, agreed LOO, revised, difference (the refused save changed nothing)');
 select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
-  pg_temp.rows(pg_temp.v('p1'), array[100000]::bigint[], null))), 'PLAN fixed back to 1,000');
+  pg_temp.rows(pg_temp.v('p1'), array[50000,150000]::bigint[], null))), 'ROWS a draft with amounts moved between rows (same total) is saved');
+select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
+  pg_temp.rows(pg_temp.v('p1'), array[100000,100000]::bigint[], null))), 'PLAN fixed back to 1,000');
 select lives_ok(format($$select public.student_payment_plan_admin('exclude', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ', 'ids',
   jsonb_build_array(pg_temp.inst_n(pg_temp.v('p1'), 9), pg_temp.inst_n(pg_temp.v('p1'), 10)))), 'PLAN bulk exclude two instalments');
 select is((public.payment_plan_checks(pg_temp.v('p1'))->>'revisedTotalCents') || '|' || (select count(*) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and excluded_at is not null),
   '800000|2', 'PLAN excluded rows leave the revised total');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))),
+  'refused: The plan cannot be activated: The instalments add up to $8,000.00; the agreed Letter of Offer tuition is $9,500.00 (difference -$1,500.00).', 'PLAN activation blocked unless the difference is 0');
 select lives_ok(format($$select public.student_payment_plan_admin('restore', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'ids',
   (select jsonb_agg(id) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and excluded_at is not null))), 'PLAN bulk restore');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
@@ -328,9 +335,9 @@ select is(pg_temp.probe($$select public.application_record_induction('b9100000-0
   'GATE the plan from the LOO is checked against the LOO (chart 03): refused with the reason');
 select pg_temp.put('p2', (public.student_payment_plan_admin('draft', jsonb_build_object('enrolmentId', pg_temp.v('q2'), 'templateId', pg_temp.v('lib1')))->>'id'));
 select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p2'), 'rows',
-  pg_temp.rows(pg_temp.v('p2'), array[100000,100000,100000,100000,100000,100000,100000,100000,55000]::bigint[], null))), 'PLAN student 2 rows 1-9 = 8,550');
-select lives_ok(format($$select public.student_payment_plan_admin('exclude', %L)$$, jsonb_build_object('planId', pg_temp.v('p2'), 'reason', 'Balanced on row 9', 'ids',
-  jsonb_build_array(pg_temp.inst_n(pg_temp.v('p2'), 10)))), 'PLAN the 10th row excluded');
+  jsonb_set(jsonb_set(pg_temp.rows(pg_temp.v('p2'), array[100000,100000,100000,100000,100000,100000,100000,100000,55000]::bigint[], null), '{9,excluded}', 'true'),
+    '{9,excludeReason}', '"Balanced on row 9"'))), 'PLAN student 2 rows 1-9 = 8,550, the 10th excluded in the same save');
+select is((select count(*)::int from public.payment_plan_instalments where plan_id = pg_temp.v('p2') and excluded_at is not null and exclude_reason = 'Balanced on row 9'), 1, 'PLAN the 10th row excluded');
 select lives_ok($$select public.application_record_induction('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction activates the Admin''s fixed draft');
 select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p2')), 'active|855000', 'PLAN student 2 active at 8,550');
 select is((select count(*)::int from public.payment_allocations a where a.payment_id = '97100000-0000-0000-0000-000000000002'), 0, 'DEPOSIT the initial payment is never deducted from tuition');
@@ -373,8 +380,8 @@ select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)
 select is(pg_temp.amts(pg_temp.v('p1')) || '|' || (select status from public.payment_plan_variations where plan_id = pg_temp.v('p1') order by created_at desc, id limit 1),
   '500,1500,1000,1000,1000,1000,1000,1000,1000,500|applied', 'VARY 500 moved without approval');
 select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ split',
-  'rows', pg_temp.rows(pg_temp.v('p1'), array[null,100000]::bigint[], null) || jsonb_build_array(jsonb_build_object('amountCents', 50000,
-    'dueDate', (select due_date - 7 from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 2)))))), 'VARY split within the same total (the new part earlier, never later)');
+  'rows', (select jsonb_agg(x order by (x->>'dueDate')::date) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p1'), array[null,100000]::bigint[], null) || jsonb_build_array(jsonb_build_object('amountCents', 50000,
+    'dueDate', (select due_date - 7 from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 2))))) x))), 'VARY split within the same total (the new part earlier, never later; rows in date order)');
 select is(cardinality(pg_temp.inst(pg_temp.v('p1'))), 11, 'VARY split: 11 instalments, no approval');
 select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ later',
   'rows', pg_temp.rows(pg_temp.v('p1'), null, array[null, null, null, null, (select due_date + 7 from public.payment_plan_instalments where id = pg_temp.inst_n(pg_temp.v('p1'), 5))]::date[]))),
@@ -667,6 +674,88 @@ select is((select (jsonb_array_length(x->'plans') >= 1 and x::text not like '%"p
 select is(pg_temp.probe(format($$select public.portal_instalment_pay('%s')$$, pg_temp.inst_n(pg_temp.v('p1'), 3))) like 'refused: %', true, 'AGENT agents never pay or collect fees');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000022');
 select is(pg_temp.probe($$select public.portal_student_payments('e9100000-0000-0000-0000-000000000011')$$) like 'refused: %', true, 'AGENT another agency''s agent sees nothing');
+
+-- ---------------------------------------------------------------- 11. plan rows (PAYMENT-PLAN-ROWS): calculate by amount or number, drag, edit, server checks
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select pg_temp.put('rdef', jsonb_build_object('name', 'ZZ rows 8,000', 'courseId', 'course-sp-test', 'feeOverrideCents', 800000, 'feeOverrideReason', 'ZZ the 8,000 example',
+  'frequency', 'monthly', 'calcMode', 'amount', 'amountCents', 130000)::text);
+create function pg_temp.vj(p_k text) returns jsonb language sql stable as $$ select v::jsonb from t where k = p_k $$;
+create function pg_temp.vi(p_k text) returns integer language sql stable as $$ select v::integer from t where k = p_k $$;
+create function pg_temp.pv(p_plan jsonb) returns jsonb language sql as $$ select public.payment_library_admin('preview', jsonb_build_object('plan', p_plan, 'startDate', '2027-01-15')) $$;
+create function pg_temp.pamts(p jsonb) returns text language sql as $$ select string_agg(((x->>'amountCents')::bigint / 100)::text, ',' order by (x->>'seq')::integer) from jsonb_array_elements(p->'rows') x $$;
+create function pg_temp.pdates(p jsonb) returns text language sql as $$ select string_agg(x->>'dueDate', ',' order by (x->>'seq')::integer) from jsonb_array_elements(p->'rows') x $$;
+-- the amount-mode rows with the 200 balance dragged to the top (amounts move, the k of each row = its date stays)
+select pg_temp.put('rdrag', (select jsonb_agg(jsonb_build_object('amountCents', case when (x->>'seq')::int = 1 then 20000 else 130000 end, 'k', x->'k') order by (x->>'seq')::int)
+  from jsonb_array_elements(pg_temp.pv(pg_temp.vj('rdef'))->'rows') x)::text);
+select is(pg_temp.pamts(pg_temp.pv(pg_temp.vj('rdef'))) || '|' || (pg_temp.pv(pg_temp.vj('rdef'))->'rows'->6->>'balance'),
+  '1300,1300,1300,1300,1300,1300,200|true', 'ROWS amount per instalment: 8,000 at 1,300 = 6 x 1,300 + 200, the balance row last');
+select is(pg_temp.pamts(pg_temp.pv(pg_temp.vj('rdef') || '{"calcMode": "count", "instalmentCount": 6}')),
+  '1333,1333,1333,1333,1333,1335', 'ROWS number of instalments: 8,000 over 6 = 5 x 1,333 (whole dollars) and 1,335 in the balance row');
+select pg_temp.rule('finance.plan_round_to', '"cents"');
+select is((select string_agg(x->>'amountCents', ',' order by (x->>'seq')::int) from jsonb_array_elements(pg_temp.pv(pg_temp.vj('rdef') || '{"calcMode": "count", "instalmentCount": 6}')->'rows') x),
+  '133333,133333,133333,133333,133333,133335', 'ROWS Round to cents (Business Rules finance.plan_round_to)');
+select pg_temp.rule('finance.plan_round_to', '"dollars"');
+select is((select pg_temp.pamts(p) || '|' || (pg_temp.pdates(p) = pg_temp.pdates(pg_temp.pv(pg_temp.vj('rdef'))))::text || '|' || (p->>'sumCents') || '|' || jsonb_array_length(p->'errors')
+  from (select pg_temp.pv(pg_temp.vj('rdef') || jsonb_build_object('calcMode', 'custom', 'rows', pg_temp.vj('rdrag'))) p) y),
+  '200,1300,1300,1300,1300,1300,1300|true|800000|0', 'ROWS dragging the 200 row to the top moves the amount; the due dates stay in date order; the total is unchanged');
+select pg_temp.put('rlib', (public.payment_library_admin('save', jsonb_build_object('plan', pg_temp.vj('rdef') || jsonb_build_object('calcMode', 'custom', 'rows', pg_temp.vj('rdrag'))))->>'id'));
+select is((select calc_mode || '|' || jsonb_array_length(custom_rows) || '|' || (custom_rows->0->>'amountCents') || '|' || amount_cents from public.payment_plan_templates where id = pg_temp.v('rlib')),
+  'custom|7|20000|130000', 'ROWS the new order is saved with the draft');
+select is((select (x->'log'->0->>'action') || '|' || (x->'log'->0->'detail'->'after'->0->>'amountCents') || '|' || (x->'log'->0->>'by' is not null)::text
+  from (select public.payment_library_admin('get', jsonb_build_object('id', pg_temp.v('rlib'))) x) y), 'created|20000|true', 'ROWS who saved which rows is logged');
+select pg_temp.as_postgres();
+select is(public.payment_template_summary(pg_temp.v('rlib'), '2027-01-15') like '7 instalments, monthly: 6 x $1,300.00 and $200.00 (first)%', true,
+  'ROWS the approvers and the letter see the new order');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.payment_library_admin('save', %L)$$, jsonb_build_object('id', pg_temp.v('rlib'), 'plan', pg_temp.vj('rdef') || jsonb_build_object('calcMode', 'custom',
+  'rows', jsonb_set(pg_temp.vj('rdrag'), '{6,amountCents}', '120000'))))), 'refused: Instalments total $7,900.00, $100.00 less than the tuition of $8,000.00.',
+  'ROWS the server refuses rows that do not add up to the tuition');
+select is(pg_temp.probe(format($$select public.payment_library_admin('save', %L)$$, jsonb_build_object('id', pg_temp.v('rlib'), 'plan', pg_temp.vj('rdef') || jsonb_build_object('calcMode', 'custom',
+  'rows', jsonb_set(jsonb_set(pg_temp.vj('rdrag'), '{0,amountCents}', '0'), '{1,amountCents}', '150000'))))), 'refused: Instalment 1: Enter an amount of more than $0.',
+  'ROWS the server refuses an amount of 0');
+select is(pg_temp.probe(format($$select public.payment_library_admin('save', %L)$$, jsonb_build_object('id', pg_temp.v('rlib'), 'plan', pg_temp.vj('rdef') || jsonb_build_object('calcMode', 'custom',
+  'rows', jsonb_set(pg_temp.vj('rdrag'), '{1}', '{"amountCents": 130000, "dueDays": 0}'))))), 'refused: Instalment 2: Due on or before the instalment above: keep the due dates in order.',
+  'ROWS the server refuses due dates out of order');
+select is(pg_temp.probe(format($$select public.payment_library_admin('save', %L)$$, jsonb_build_object('id', pg_temp.v('rlib'), 'plan', pg_temp.vj('rdef') || jsonb_build_object('calcMode', 'custom',
+  'rows', jsonb_set(pg_temp.vj('rdrag'), '{0}', '{"amountCents": 20000, "dueDays": -5}'))))) like 'refused: Instalment 1: Due before the course start%', true,
+  'ROWS the server refuses a due date before the course start');
+select is((select p->'rows'->6->>'dueDate' = ((p->>'startDate')::date + 250)::text from (select pg_temp.pv(pg_temp.vj('rdef') || jsonb_build_object('calcMode', 'custom',
+  'rows', jsonb_set(pg_temp.vj('rdrag'), '{6}', '{"amountCents": 130000, "dueDays": 250}'))) p) y), true, 'ROWS an edited due date keeps its distance from the course start');
+select lives_ok(format($$select public.payment_library_admin('save', %L)$$, jsonb_build_object('id', pg_temp.v('rlib'), 'plan', pg_temp.vj('rdef'))), 'ROWS Recalculate: saved by amount again');
+select is((select calc_mode || '|' || (custom_rows is null)::text from public.payment_plan_templates where id = pg_temp.v('rlib')) || '|' ||
+  pg_temp.pamts((public.payment_library_admin('get', jsonb_build_object('id', pg_temp.v('rlib')))->'preview')), 'amount|true|1300,1300,1300,1300,1300,1300,200',
+  'ROWS Recalculate restores the calculated rows');
+
+-- student plans: recalculate keeps paid rows; a drag (amounts swapped, dates kept) needs no approval; more instalments (later dates) need the RTO Manager or CEO
+select pg_temp.put('p3n', cardinality(pg_temp.inst(pg_temp.v('p3')))::text);
+select is((select (select count(*) from jsonb_array_elements(r->'rows') x where (x->>'locked')::boolean)::text || '|' ||
+    ((select sum((x->>'amountCents')::bigint) from jsonb_array_elements(r->'rows') x) = (r->>'totalCents')::bigint)::text || '|' ||
+    (select bool_and(exists (select 1 from public.payment_plan_instalments i where i.id = (x->>'id')::uuid and i.amount_cents = (x->>'amountCents')::bigint and i.due_date = (x->>'dueDate')::date))
+       from jsonb_array_elements(r->'rows') x where (x->>'locked')::boolean)::text
+  from (select public.student_payment_plan_admin('recalculate', jsonb_build_object('planId', pg_temp.v('p3'), 'mode', 'count', 'count', pg_temp.vi('p3n'))) r) y),
+  '4|true|true', 'ROWS recalculate keeps the 4 paid instalments as they are and spreads the rest; the total is unchanged');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ drag onto a paid row',
+  'rows', (select jsonb_set(jsonb_set(j, '{1,amountCents}', j->(n - 1)->'amountCents'), array[(n - 1)::text, 'amountCents'], j->1->'amountCents')
+           from (select pg_temp.rows(pg_temp.v('p3'), null, null) j, pg_temp.vi('p3n') n) z)))) like 'refused: %has payments or credits: it cannot change%', true,
+  'ROWS a paid instalment cannot be dragged or dropped onto');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ drag the balance up',
+  'rows', (select jsonb_set(jsonb_set(j, array[(n - 2)::text, 'amountCents'], j->(n - 1)->'amountCents'), array[(n - 1)::text, 'amountCents'], j->(n - 2)->'amountCents')
+           from (select pg_temp.rows(pg_temp.v('p3'), null, null) j, pg_temp.vi('p3n') n) z))), 'ROWS a student plan''s balance row dragged up one place');
+select is((select status || '|' || needs_approval from public.payment_plan_variations where plan_id = pg_temp.v('p3') and reason = 'ZZ drag the balance up') || '|' ||
+  array_to_string((string_to_array(pg_temp.amts(pg_temp.v('p3')), ','))[pg_temp.vi('p3n') - 1:pg_temp.vi('p3n')], ','), 'applied|false|500,1000', 'ROWS reordering amounts on a student plan needs no approval (no due date later, same total)');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ two more instalments',
+  'rows', public.student_payment_plan_admin('recalculate', jsonb_build_object('planId', pg_temp.v('p3'), 'mode', 'count', 'count', pg_temp.vi('p3n') + 2))->'rows')),
+  'ROWS more instalments (the schedule ends later) are proposed');
+select is((select x.status || '|' || (select string_agg(role, ',') from public.finance_approvals where subject_id = x.id and status = 'pending')
+  from public.payment_plan_variations x where x.plan_id = pg_temp.v('p3') and x.reason = 'ZZ two more instalments'), 'pending|rto_or_ceo', 'ROWS ...they need the RTO Manager or CEO');
+select lives_ok(format($$select public.student_payment_plan_admin('variation_cancel', %L)$$, jsonb_build_object('variationId',
+  (select id from public.payment_plan_variations where plan_id = pg_temp.v('p3') and status = 'pending'))), 'ROWS the pending variation is cancelled');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ two fewer instalments',
+  'rows', public.student_payment_plan_admin('recalculate', jsonb_build_object('planId', pg_temp.v('p3'), 'mode', 'count', 'count', pg_temp.vi('p3n') - 2))->'rows')),
+  'ROWS fewer instalments (finishing earlier) are proposed');
+select is((select status || '|' || needs_approval from public.payment_plan_variations where plan_id = pg_temp.v('p3') and reason = 'ZZ two fewer instalments') || '|' ||
+  cardinality(pg_temp.inst(pg_temp.v('p3'))) || '|' || (select total_cents from public.student_payment_plans where id = pg_temp.v('p3')),
+  'applied|false|' || (pg_temp.vi('p3n') - 2) || '|950000', 'ROWS ...finishing on or before the current last due date needs no approval');
 
 select * from finish();
 rollback;

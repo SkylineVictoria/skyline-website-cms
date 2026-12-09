@@ -8,6 +8,7 @@ import { Badge, Button, Card, DangerDialog, EmptyState, Field, Modal, PageHeader
 import { HrLink } from "@/pages/admin/components/Recruitment";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
+import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { EMPLOYEE_STATUS_LABEL, listEmployees, type Employee, type EmployeeStatus } from "@/lib/employeesApi";
 import { adminDeactivateStaff, adminDeleteStaff, adminEditStaff, adminListStaff, adminReactivateStaff, staffAdminActions, type StaffListRow } from "@/lib/staffApi";
 import { staffCoursesGet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
@@ -49,21 +50,6 @@ function Teaches({ courses }: { courses?: StaffCourse[] }) {
     {courses.length > shown.length ? <span className="text-xs text-foreground-500">+{courses.length - shown.length}</span> : null}
   </span>;
 }
-function StatusPick({ id, status, onDone, onError }: { id: string; status: string; onDone: (m: string) => void; onError: (m: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const change = (next: string) => {
-    if (next === status) return;
-    setBusy(true);
-    (next === "inactive" ? adminDeactivateStaff(id, "") : adminReactivateStaff(id, ""))
-      .then(() => onDone(next === "inactive" ? "Marked inactive." : "Made active again."), (e: Error) => onError(e.message))
-      .finally(() => setBusy(false));
-  };
-  return <select aria-label="Status" value={status} disabled={busy} onChange={(e) => change(e.target.value)} data-testid={`staff-status-${id}`}
-    className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs font-semibold ${status === "active" ? "border-accent-300 bg-accent-50 text-accent-900" : "border-background-300 bg-background-100 text-foreground-700"}`}>
-    <option value="active">Active</option><option value="inactive">Inactive</option>
-  </select>;
-}
-
 /** Staff > Employees: everyone Active or Inactive. Add an employee, then open them to upload documents or change their status. */
 // DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
 export default function StaffPage() {
@@ -137,7 +123,7 @@ function StaffPageScreen() {
                 <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
                 <td data-label="Documents approved" className="px-4 py-3">{r.docs.approved}/{r.docs.required}{r.docs.rejected ? ` (${r.docs.rejected} rejected)` : ""}</td>
                 {/* // rule-policy: technical status-label Shows each record's stored status; the document link column only on Onboarding. */}
-                <td data-label={status === "onboarding" ? "Stage" : "Status"} className="px-4 py-3">{r.status === "active" || r.status === "inactive" ? <StatusPick id={r.id} status={r.status} onDone={statusDone} onError={setError} /> : <Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>}{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</td>
+                <td data-label={status === "onboarding" ? "Stage" : "Status"} className="px-4 py-3">{r.status === "active" || r.status === "inactive" ? <StaffStatusPick id={r.id} name={r.name} status={r.status} isTrainer={r.role === "trainer"} onDone={statusDone} onError={setError} /> : <Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>}{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</td>
                 {status !== "onboarding" ? null : <td data-label="Document link" className="px-4 py-3"><ResendLinkButton row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} /></td>}
                 <td data-label="Actions" className="px-4 py-3"><div className="flex gap-1.5">
                   <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setEditing(r)} data-testid={`staff-edit-${r.id}`}>Edit</Button>
@@ -167,7 +153,7 @@ function StaffPageScreen() {
                 <td data-label="Email" className="px-4 py-3">{r.email}</td>
                 <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
                 <td data-label="Documents" className="px-4 py-3">{r.documents}</td>
-                <td data-label="Status" className="px-4 py-3"><StatusPick id={r.id} status={r.status} onDone={statusDone} onError={setError} /></td>
+                <td data-label="Status" className="px-4 py-3"><StaffStatusPick id={r.id} name={[r.firstName, r.lastName].filter(Boolean).join(" ") || undefined} status={r.status} onDone={statusDone} onError={setError} /></td>
                 <td data-label="Sign-in" className="px-4 py-3"><EmployeeSignIn row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} onError={setError} /></td>
                 {/* Owner 2026-11-24: Active / Inactive employees can be deleted too (same confirmation and rules; never your own record). */}
                 <td data-label="Actions" className="px-4 py-3">

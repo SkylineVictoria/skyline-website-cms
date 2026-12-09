@@ -21,6 +21,7 @@ import { money } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
+import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
@@ -290,6 +291,7 @@ function StaffOnboardingDetailScreen() {
   const signedOffer = detail.offers.find((o) => o.signedAt) ?? null;
   const liveLinks = detail.invites.filter((i) => i.state === "live");
   const openJob = detail.jobApplications.find((j) => j.status === "applied") ?? null;
+  const statusPick = profile.status === "active" || profile.status === "inactive";
   const actions = employeeActions({
     status: profile.status,
     liveDocumentLink: liveLinks.some((i) => i.purpose !== "offer"),
@@ -344,11 +346,15 @@ function StaffOnboardingDetailScreen() {
       <PageHeader title={name}
         description={`${activeRole ? `Role: ${ROLE_LABEL[activeRole]} · ` : ""}${employment?.jobTitle ? `${employment.jobTitle} · ` : ""}Documents approved ${summary.approved}/${summary.required}${joining ? ` · Joining ${new Date(`${joining}T00:00:00`).toLocaleDateString()}` : ""}`}
         actions={<>
-          <span data-testid="staff-detail-status"><Badge tone={STAFF_STATUS_TONE[profile.status]}>{STAFF_STATUS_LABEL[profile.status]}</Badge></span>
+          {/* TRAINER-STATUS-COURSES (owner 2026-12-09): Active / Inactive is a drop-down; Active for a Trainer asks for their courses first. */}
+          <span data-testid="staff-detail-status">{statusPick
+            ? <StaffStatusPick id={profile.id} name={name} status={profile.status} isTrainer={activeRole === "trainer"} size="md"
+                onDone={(m) => { setError(""); setNotice(m); void load(); }} onError={setError} />
+            : <Badge tone={STAFF_STATUS_TONE[profile.status]}>{STAFF_STATUS_LABEL[profile.status]}</Badge>}</span>
           {/* OFFER-FOCUS (owner 2026-12-09: "remove Withdraw / reject, Send document link, Add pay details, Message"): while the offer
               details are open, the header keeps only the status; the form's own buttons do the work. */}
           {payOpen ? null : <MessagePersonButton kind="staff" refId={profile.id} name={name} />}
-          {payOpen ? null : actions.map((a, i) => (
+          {payOpen ? null : actions.filter((a) => !(statusPick && (a === "deactivate" || a === "reactivate"))).map((a, i) => (
             <Button key={a} variant={EMPLOYEE_ACTION[a].danger ? "outline" : i === 0 ? "primary" : "outline"} onClick={() => openAction(a)} data-testid={`staff-action-${a}`}>{EMPLOYEE_ACTION[a].label}</Button>
           ))}
         </>} />

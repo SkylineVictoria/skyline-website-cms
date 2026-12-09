@@ -6437,5 +6437,18 @@
       "eabcbb8cfedbfbf1559cc84dd5fff73be2eab5046863b52750185cba8d9b69d9",
       "f2c6a6da96330abdaef28014b6ff009fc474d845ccc468080ea1a4e67f4f49b3"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "trainer-status-courses",
+    "reason": "TRAINER-STATUS-COURSES (owner 2026-12-09): the employee status is an Active / Inactive drop-down; Active for a Trainer without a course opens the course tick list first (staff_courses_set, then hr_admin_staff_activate). The database refuses a Trainer without a course; no configurable value.",
+    "fingerprints": [
+      "06a8db637e70b9790129c8eebf9eb9d0232da5515c62c1f0ae6bfe29034e76df",
+      "18be1958fc2632513404b5fe0f1e195f3821e9aae1ca6d9c6015facaa3caa63d",
+      "7f5ba64c7fbe56f8aa9a86af85eaf013cfbd4ea2f49d507e156473e3744eedfd",
+      "c715514b41d0c5a7c7ef6a7ff1991dd67670c4beb7d0f949eb91e1337b12346d",
+      "d5380ea0ca5c9dc68771c809d4f69357b80fbe1d10cb48de9403866466024b4c",
+      "f270e7bc9c3cda05ee14d5c6c2b47f0e53ae756f02f31148af9b0bc5e382e67a"
+    ]
   }
 ]

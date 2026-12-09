@@ -4,6 +4,7 @@ import { EnrolmentDetail } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading, PortalModal } from "@/pages/agency/components/PortalUI";
 import { supabase } from "@/pages/admin/lib/supabase";
 import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/MissedClassesBox";
+import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 import { deferralReturnOptions, DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, qualificationTone, returnOptionLabel, type PortalQualification, type ReturnOption } from "@/lib/qualification";
 
 type MyQualification = PortalQualification & { type: string };
@@ -45,6 +46,7 @@ function MyQualification() {
   const [notice, setNotice] = useState("");
   const [reload, setReload] = useState(0);
   const [asking, setAsking] = useState<MyQualification | null>(null);
+  const [timeline, setTimeline] = useState<MyQualification | null>(null); // PREREQ-ON-DEMAND: one timeline in a drawer
   // DEFERRAL-RETURN-ALERTS (owner, 2026-12-04: "a student can join back early and request it"): early-return requests while deferred / suspended.
   const [returns, setReturns] = useState<ReturnRequestRow[]>([]);
   const [returning, setReturning] = useState<{ q: MyQualification; kind: ReturnKind } | null>(null);
@@ -76,6 +78,8 @@ function MyQualification() {
             // rule-policy: technical deferral-requests-portal 2026-12-04 owner (DEFERRAL-REQUESTS-PORTAL): a deferral can be asked for while In Progress or Tentative, one at a time; no configurable value.
             return (
             <div key={q.id} className="space-y-3">
+            <div className="flex justify-end"><button type="button" onClick={() => setTimeline(q)} data-testid="my-timeline-open"
+              className="rounded-md border border-primary-300 bg-primary-50 px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-route-line mr-1" aria-hidden="true" />My timeline</button></div>
             {/* // rule-policy: technical deferral-on-top 2026-12-04 owner (DEFERRAL-ON-TOP): layout order only; no configurable value. */}
             {/* DEFERRAL-ON-TOP (owner, 2026-12-04: "it should be on top"): the deferral answer and course documents above the enrolment view. */}
             {/* MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "my application seems clutter fix ui"): this card only when it has something to say */}
@@ -134,6 +138,8 @@ function MyQualification() {
             );
           })}
       </div>
+      {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the student's own timeline (student_timeline), read-only. */}
+      {timeline ? <StudentTimelineDrawer enrolmentId={timeline.id} title={`My timeline · ${timeline.courseCode ?? ""}`} onClose={() => setTimeline(null)} /> : null}
       {asking ? <RequestDeferral q={asking} reasons={deferral.reasons} onClose={() => setAsking(null)}
         onDone={() => { setAsking(null); setNotice("Your deferral request was sent. You will see the answer here."); setReload((n) => n + 1); }} /> : null}
       {returning ? <RequestReturn q={returning.q} kind={returning.kind} onClose={() => setReturning(null)}

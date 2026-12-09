@@ -17,6 +17,7 @@ import { addDays, mondayOf, rto, rtoFlow, shortDate, todayIso, type LocationRoom
 import { bookingRooms, bookingTrainers, roomAvailability, saveRoomAvailability, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type TimeOffRow } from "@/lib/bookingApi";
 import { loadClassStudents, type ClassStudent } from "@/pages/admin/lms/timetable/calendarData";
 import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
+import BatchResourcesDialog from "@/pages/admin/lms/BatchResourcesDialog";
 import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import LoadingState from "@/components/ui/LoadingState";
@@ -81,7 +82,8 @@ export default function ResourceCalendarPage() {
   const [showTentative, setShowTentative] = useState(true);
   const [selected, setSelected] = useState<string | null>(null);
   const [freeSlot, setFreeSlot] = useState<{ row: string; date: string; period: number } | null>(null);
-  const [dialog, setDialog] = useState<null | { kind: "reschedule" | "cant_run" | "register"; cls: Cls }>(null);
+  // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the calendar's dialogs, incl. room / trainer (batch_resources_set).
+  const [dialog, setDialog] = useState<null | { kind: "reschedule" | "cant_run" | "register" | "resources"; cls: Cls }>(null);
   // RESOURCE-CALENDAR-POPUPS (owner, 2026-12-03: "don't move users to other screens, use popups"; "popups coming from the side, a single
   // page"): a batch's week, a student, the catch-up batches and every dialog slide in from the right (SidePopups); nothing leaves the page.
   // rule-policy: technical resource-calendar-popups 2026-12-03 owner (RESOURCE-CALENDAR-POPUPS): popups instead of links; no configurable value.
@@ -350,12 +352,15 @@ export default function ResourceCalendarPage() {
     {popup?.kind === "catch_up" ? <Modal open title="Catch-up batches" width="max-w-6xl" onClose={() => { setPopup(null); void load(); }}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
     {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
+    {dialog?.kind === "resources" && dialog.cls.cohortId ? <BatchResourcesDialog batchId={dialog.cls.cohortId} sessionId={dialog.cls.id}
+      title={`Room / trainer · ${dialog.cls.courseCode} ${dialog.cls.cohortName ?? dialog.cls.batch}`} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "register" ? <TrainerAttendanceDialog sessionId={dialog.cls.id} title={`${dayLabel(dialog.cls.date)} ${clock(dialog.cls.start)}–${clock(dialog.cls.end)} · ${dialog.cls.unitCode ?? ""} · ${dialog.cls.courseCode} ${dialog.cls.cohortName ?? dialog.cls.batch}`}
       onClose={() => { setDialog(null); void load(); }} onSaved={() => undefined} side /> : null}
   </div></SidePopups>;
 }
 
-function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register") => void; onPopup: (p: Popup) => void }) {
+// rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the class panel opens the room / trainer dialog; batch_resources_set holds the rules.
+function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register" | "resources") => void; onPopup: (p: Popup) => void }) {
   const [students, setStudents] = useState<ClassStudent[] | null>(null);
   const [showStudents, setShowStudents] = useState(false);
   useEffect(() => { setStudents(null); setShowStudents(false); }, [c.id]);
@@ -370,7 +375,7 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
   const row = (k: string, v: React.ReactNode) => <><dt className="text-foreground-500">{k}</dt><dd className="min-w-0 text-foreground-950">{v}</dd></>;
   return <div className="rounded-xl border-2 border-primary-300 bg-white" data-testid="rc-panel">
     <div className="flex items-start justify-between gap-2 border-b border-background-200 px-3 py-2">
-      <div className="min-w-0"><p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}{c.tentative ? <TentativeTag className="text-foreground-600" /> : null}</p>
+      <div className="min-w-0"><p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary-700">{KIND[c.kind].label} · {c.type}{c.tentative ? <TentativeTag className="text-foreground-600" /> : realId(c) ? <span className="rounded-full bg-green-50 px-1.5 text-[10px] normal-case text-green-800" data-testid="rc-panel-booked">Booked</span> : null}</p>
         {c.tentative ? <p className="mt-0.5 text-xs text-foreground-600" data-testid="rc-panel-tentative">{TENTATIVE_TIP}</p> : null}
         <p className="font-semibold text-foreground-950">{c.unitCode ?? c.courseCode} · {dayLabel(c.date)} · {clock(c.start)}–{clock(c.end)}</p>
         <p className="truncate text-xs text-foreground-500">{c.courseCode} · {c.cohortName ?? c.batch} · {hrs(c)} h</p></div>
@@ -396,6 +401,9 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
         <button type="button" onClick={() => onAction("register")} disabled={c.date > todayIso() || !c.unitCode} title={c.date > todayIso() ? "The register opens on the day" : ""} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-checkbox-circle-line" />Register</button>
         <button type="button" disabled={!c.cohortId} onClick={() => c.cohortId && onPopup({ kind: "batch", id: c.cohortId, name: `${c.courseCode} · ${c.cohortName ?? c.batch}` })} className={`${btn} border border-background-300 hover:bg-background-100`}><i className="ri-team-line" />Batch week</button>
         <button type="button" onClick={() => onAction("cant_run")} className={`${btn} border border-red-200 text-red-700 hover:bg-red-50`}><i className="ri-calendar-close-line" />Can&rsquo;t run…</button>
+        {/* RESOURCES-FOLLOW-STUDENTS (owner 2026-12-09): the same room / trainer dialog as the batch page; a class with no students books nothing. */}
+        <button type="button" disabled={!c.cohortId || c.tentative} title={c.tentative ? "No students: a room and trainer are given when a student joins" : ""} onClick={() => onAction("resources")} data-testid="rc-resources"
+          className={`${btn} col-span-2 border border-primary-300 bg-primary-50 text-primary-800 hover:bg-primary-100 disabled:opacity-50`}><i className="ri-door-open-line" />Room / trainer…</button>
       </> : <><p className="col-span-2 text-xs text-foreground-600">A late joiners&rsquo; prerequisite class: its trainer, room and weekly times are set on the course&rsquo;s prerequisite class.</p>
         <button type="button" disabled={!c.courseId} onClick={() => c.courseId && onPopup({ kind: "prereq", courseId: c.courseId, name: `${c.courseCode} ${c.courseName}` })} className={`${btn} col-span-2 bg-primary-600 text-white hover:bg-primary-700`}><i className="ri-settings-3-line" />Prerequisite class</button></>}
     </div>

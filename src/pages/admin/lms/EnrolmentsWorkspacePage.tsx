@@ -32,6 +32,8 @@ import { toMin, useWeekAvailability, weekHours, weekProblems, type WeekRow } fro
 import { ruleNumber } from "@/lib/businessRules";
 import DeferralAlertDialog from "@/pages/admin/students/DeferralAlertDialog";
 import { alertLabel, listDeferralAlerts, type DeferralAlert } from "@/pages/admin/lib/deferralAlerts";
+import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
+import PrereqMoveDialog from "@/pages/admin/lms/PrereqMoveDialog";
 import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
@@ -287,6 +289,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [alertOpen, setAlertOpen] = useState(false);
   const [returnOn, setReturnOn] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const [timeline, setTimeline] = useState(false);
+  const [movingPrereq, setMovingPrereq] = useState(false);
   const copyStarted = useRef(false);
   const detailRequest = useRef(0);
   const load = useCallback(async () => {
@@ -356,6 +360,9 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
       run: () => setChanging(m.status), danger: m.status === "withdrawn" })) : []),
     ...(q.canUndo ? [{ label: "Undo last change", run: () => setUndoing(true) }] : []),
     ...(q.canEditDates ? [{ label: "Edit dates", run: () => setEditingDates(true) }] : []),
+    // PREREQ-ON-DEMAND (owner, 2026-12-09): one timeline (PreReq, waiting, Regular, catch-up) and the PreReq move.
+    { label: "Timeline", run: () => setTimeline(true) },
+    { label: "Move PreReq…", run: () => setMovingPrereq(true) },
     { label: "Record CT / RPL", to: "/admin/lms/results" },
     { label: "Transfer course", disabled: true, title: "Not built yet" },
   ] : [];
@@ -450,6 +457,9 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />
         : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
+      {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and the PreReq move dialog; the rules are server-side (prereq_move). */}
+      {timeline ? <StudentTimelineDrawer enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}
+      {movingPrereq ? <PrereqMoveDialog enrolmentId={id} onClose={() => setMovingPrereq(false)} onDone={(msg) => { setMovingPrereq(false); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}

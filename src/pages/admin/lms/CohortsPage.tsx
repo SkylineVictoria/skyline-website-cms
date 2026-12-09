@@ -1774,6 +1774,8 @@ function StatusChip({ students, held, ended = false }: { students: number; held:
   const [label, tone, title] = ended ? ["Finished", "bg-sky-100 text-sky-800", "Its last class is over."]
     : held ? ["Deactivated", "bg-background-200 text-foreground-700", "Deactivated by hand: its future classes wait. Activate puts them back."]
     : students > 0 ? ["Active", "bg-green-100 text-green-800", `${students} student${students === 1 ? "" : "s"} in it.`]
-    : ["Inactive", "bg-background-100 text-foreground-500 ring-1 ring-background-300", "No students yet: it turns Active when the first student is assigned. Its classes stay booked but trainers do not see them."];
+    // BATCH-STATUS-ONE-WORD (owner 2026-12-09: "I am seeing active and inactive both status for same"): a batch switched on with nobody in it
+    // reads "No students yet" (not "Inactive"), so it never contradicts the Active / Deactivated switch.
+    : ["No students yet", "bg-background-100 text-foreground-600 ring-1 ring-background-300", "Active, no students yet: nothing is booked (no room or trainer) until the first student joins."];
   return <span title={title} className={`inline-block rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${tone}`}>{label}</span>;
 }

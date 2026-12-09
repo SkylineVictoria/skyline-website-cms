@@ -74,9 +74,9 @@ export default function SuggestWeekButton({ courseId, calendar, disabled = false
       </div> : <div className="space-y-3">
         <p className={"rounded-md px-3 py-2 text-sm font-semibold " + (Math.abs(hours - target) > 0.01 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-800")} data-testid="week-hours">
           Weekly hours {fmtH(hours)} of {fmtH(target)}</p>
-        {!sugg.hasConfirmedTrainers || !sugg.hasConfirmedLocations ? <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-          {!sugg.hasConfirmedTrainers ? <>This course has no confirmed trainers yet: <Link className="font-semibold underline" to={`/admin/lms/courses?course=${encodeURIComponent(courseId)}&tab=trainers`}>Course › Trainers</Link>. </> : null}
-          {!sugg.hasConfirmedLocations ? <>No confirmed locations yet: <Link className="font-semibold underline" to={`/admin/lms/courses?course=${encodeURIComponent(courseId)}&tab=locations`}>Course › Locations</Link>.</> : null}
+        {!sugg.hasConfirmedTrainers ? <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+          {!sugg.hasConfirmedTrainers ? <>This course has no confirmed trainers yet: <b>Staff › a staff member › Courses they teach</b>. </> : null}
+          
         </p> : null}
         {sugg.notes.map((n) => <p key={n} className="text-xs text-foreground-600">{n}</p>)}
         {sugg.unfilled.map((u, i) => <p key={i} className="rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">{u.reason}</p>)}

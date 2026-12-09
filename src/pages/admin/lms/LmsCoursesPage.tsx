@@ -24,14 +24,10 @@ import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSectio
 import TrainingGovBulkSync from "@/pages/admin/components/rto/TrainingGovBulkSync";
 import CourseFromDocuments from "@/pages/admin/components/rto/CourseFromDocuments";
 import LmsUnitsPage from "./LmsUnitsPage";
-import CourseTrainersTab from "./CourseTrainersTab";
-import CourseLocationsTab from "./CourseLocationsTab";
 import CourseExtrasStep from "./CourseExtrasStep";
 import CourseEnrolmentControl from "./CourseEnrolmentControl";
-import { enrolmentTag } from "@/pages/admin/lib/enrolmentPause";
+import { enrolmentTag, pauseEnrolments } from "@/pages/admin/lib/enrolmentPause";
 import { useAuth } from "@/pages/admin/lib/authContext";
-import { courseLocationsReview, locationsSummary, type LocationReview } from "@/pages/admin/lib/courseLocations";
-import { courseTrainersReview, type CourseReview } from "@/pages/admin/lib/courseTrainers";
 import UnitHoursEditor from "./UnitHoursEditor";
 import StartDateBreaksEditor from "./StartDateBreaksEditor";
 import MasterTimetableTab from "./MasterTimetableTab";
@@ -44,7 +40,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import { isMissingDbObject } from "@/lib/dbErrors";
 import { deleteAxcelerateLines, deleteStudentLines, type DeleteAxcelerate, type DeleteStudent } from "@/pages/admin/lib/deleteImpact";
 
-type Tab = "overview" | "fees" | "units" | "trainers" | "locations" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
+type Tab = "overview" | "fees" | "units" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
 const icon = (name: string) => <i className={name + " text-xl text-primary-600"} aria-hidden="true" />;
 
@@ -141,17 +137,8 @@ export default function LmsCoursesPage() {
   // COURSE-ENROLMENT-PAUSE: filter by Enrolments (Open / CoE paused / VoE paused / Paused)
   const [enrolFilter, setEnrolFilter] = useState("");
   const isAdmin = useAuth().user?.role === "Admin";
-  // COURSE-TRAINERS (owner, 2026-12-08): confirmed / to-review counts per course (course_trainers_review; Admin / RTO Manager, else empty).
-  // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): counts and a review filter on the course list; no configurable value.
-  const [review, setReview] = useState<Record<string, CourseReview>>({});
-  const [needsReview, setNeedsReview] = useState(false);
-  const loadReview = useCallback(() => { courseTrainersReview().then((l) => setReview(Object.fromEntries(l.map((r) => [r.courseId, r])))).catch(() => setReview({})); }, []);
-  // COURSE-LOCATIONS (owner, 2026-12-08): theory / practical location per course, and suggestions to review, with the trainers.
-  // rule-policy: technical course-locations 2026-12-08 owner (COURSE-LOCATIONS): counts and the review filter on the course list; no configurable value.
-  const [locReview, setLocReview] = useState<Record<string, LocationReview>>({});
-  const loadLocReview = useCallback(() => { courseLocationsReview().then((l) => setLocReview(Object.fromEntries(l.map((r) => [r.courseId, r])))).catch(() => setLocReview({})); }, []);
-  useEffect(() => { loadReview(); loadLocReview(); }, [loadReview, loadLocReview]);
-  const toReview = useCallback((id: string) => (review[id]?.suggested ?? 0) + (locReview[id]?.suggested ?? 0), [review, locReview]);
+  // NO-COURSE-RESOURCE-TABS (owner 2026-12-09: "Still seeing trainer and rooms remove it"): the course page has no Trainers or Locations tabs;
+  // trainers come from the staff profile (Courses they teach) and rooms from Locations when students join.
   const [tab, setTab] = useState<Tab>("overview");
 
   const [error, setError] = useState("");
@@ -225,6 +212,7 @@ export default function LmsCoursesPage() {
   // stays unfinished and Continue setup comes back to the step still to do (the batch weeks stay kept on this page until Finish).
   const saveLater = () => { void releaseLock(); setWizard(null); setTab("overview"); setReloadKey(k => k + 1); };
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "the wizard got finished without the course becoming active"): what the course still needs.
+  const [pausing, setPausing] = useState(false);
   const [liveReport, setLiveReport] = useState<{ courseId: string; active: boolean; missing: string[]; failed: string[] } | null>(null);
   // FIX-CLASHES (owner 2026-12-08: "No buttons are doing anything here"): a refused Finish opens the weekly timetables with the clashes listed,
   // instead of trying again and failing silently.
@@ -433,7 +421,7 @@ export default function LmsCoursesPage() {
     if (!params.get("course") || !courses.length) return;
     // The calendars are their own screens (LMS › Master calendar): an old link to the course's calendar tab opens it there.
     if (wanted === "master" || wanted === "voe") { navigate(`/admin/lms/master-calendar?course=${encodeURIComponent(params.get("course") ?? "")}${wanted === "voe" ? "&load=voe" : ""}`, { replace: true }); return; }
-    if (wanted === "units" || wanted === "trainers" || wanted === "locations") setTab(wanted);
+    if (wanted === "units") setTab(wanted);
     if (params.get("setup")) setAutoSetup(true);
     setParams({}, { replace: true });
   }, [courses, params, setParams, navigate]);
@@ -517,11 +505,11 @@ export default function LmsCoursesPage() {
   }, [canEdit, load, selectedId, syncing]);
   const campuses = useMemo(() => Array.from(new Set(courses.map(c => c.campus).filter((x): x is string => !!x))).sort(), [courses]);
   const visible = useMemo(() => courses.filter(c =>
-    (!activeOnly || c.isActive) && (!campus || c.campus === campus) && (!needsReview || toReview(c.id) > 0) &&
+    (!activeOnly || c.isActive) && (!campus || c.campus === campus) &&
     // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): paused course sides shown / refused with an Admin override; no configurable value.
     (!enrolFilter || (enrolFilter === "paused" ? enrolmentTag(c.enrolment) !== "Open" : enrolmentTag(c.enrolment) === enrolFilter)) &&
     (c.label + " " + c.code).toLowerCase().includes(query.trim().toLowerCase())
-  ), [courses, query, campus, activeOnly, needsReview, toReview, enrolFilter]);
+  ), [courses, query, campus, activeOnly, enrolFilter]);
   const selected = courses.find(c => c.id === selectedId);
   // Inactive units (electives not delivered) do not count toward the course.
   const units = (detail?.units ?? []).filter(unit => unit.isActive);
@@ -616,12 +604,10 @@ export default function LmsCoursesPage() {
   // daily calendars are on each intake (Intakes › an intake › Weekly and daily calendars); here only while the setup wizard needs them.
   // Owner 2026-11-28: the course view shows the course and its units only (no intakes, master or weekly calendars: those are their own
   // LMS screens, Intakes, Master calendar and Weekly calendar).
-  // COURSE-TRAINERS (owner, 2026-12-08): the course's trainers, with how many still need a review.
+  // NO-COURSE-RESOURCE-TABS (owner 2026-12-09): no Trainers / Locations tabs (trainers from the staff profile, rooms from Locations).
   // OVERVIEW-UNTIL-HOURS (owner 2026-12-08): while the setup is on Units or Hours only the Overview tab is offered (no units table or hours behind the popup).
   // FEES-TAB (owner 2026-12-08: "make fees a separate tab on the course, don't mix with overview"): Fees and Payment options have their own tab.
-  const allTabs = [{ id: "overview", label: "Overview" }, { id: "fees", label: "Fees" }, { id: "units", label: "Units" },
-    { id: "trainers", label: selectedId && review[selectedId]?.suggested ? `Trainers (${review[selectedId].suggested} to review)` : "Trainers" },
-    { id: "locations", label: selectedId && locReview[selectedId]?.suggested ? `Locations (${locReview[selectedId].suggested} to review)` : "Locations" }] as const;
+  const allTabs = [{ id: "overview", label: "Overview" }, { id: "fees", label: "Fees" }, { id: "units", label: "Units" }] as const;
   // rule-policy: technical overview-until-hours 2026-12-08 owner (OVERVIEW-UNTIL-HOURS): only the Overview tab and no RTO hours until the units and hours are set; no configurable value.
   const tabs = setupBeforeHours ? allTabs.filter(t => t.id === "overview") : allTabs;
   const shownTab = tabs.some(t => t.id === tab) ? tab : "overview";
@@ -677,11 +663,19 @@ export default function LmsCoursesPage() {
     <Modal open={!!liveReport} title={liveReport?.active ? "Your course is live on the website" : "The course is not live yet"} width={liveReport?.active ? "max-w-2xl" : "max-w-lg"} onClose={() => setLiveReport(null)}
       footer={<div className="flex flex-wrap justify-end gap-2">
         {liveReport && !liveReport.active ? <Button variant="outline" onClick={() => { const r = liveReport; setLiveReport(null); setReloadKey(k => k + 1); if (r.failed.length) fixClashes(r.courseId, r.failed); else setAutoSetup(true); }}>Continue setup</Button> : null}
-        {liveReport?.active ? <Button variant="outline" icon="ri-pause-circle-line" onClick={() => {
-          setLiveReport(null);
-          // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box wording and its Pause link; no configurable value.
-          window.setTimeout(() => { const el = document.querySelector<HTMLElement>("[data-testid='course-enrolments']"); el?.scrollIntoView({ behavior: "smooth", block: "center" }); el?.querySelector<HTMLElement>("button")?.focus(); }, 150);
-        }}>Pause enrolments</Button> : null}
+        {/* PAUSE-AFTER-WIZARD (owner 2026-12-09: "after wizard if I say don't make live still it's not pausing"): the button pauses new
+            enrolments on both sides (course_enrolment_pause) instead of only pointing at the Enrolments switch. */}
+        {liveReport?.active ? <Button variant="outline" icon="ri-pause-circle-line" disabled={pausing} onClick={() => {
+          const r = liveReport;
+          setPausing(true);
+          // rule-policy: technical pause-after-wizard 2026-12-09 owner (PAUSE-AFTER-WIZARD): the go-live box pauses both sides through course_enrolment_pause; no configurable value.
+          void pauseEnrolments(r.courseId, "both", "Not ready to take students yet (set at the end of the course setup).", "")
+            // rule-policy: technical pause-after-wizard 2026-12-09 owner (PAUSE-AFTER-WIZARD): the result of course_enrolment_pause; no configurable value.
+            .then(() => { setLiveReport(null); setReloadKey(k => k + 1); void load(r.courseId); },
+              (e: unknown) => window.alert(e instanceof Error ? e.message : "Enrolments were not paused."))
+            // rule-policy: technical pause-after-wizard 2026-12-09 owner (PAUSE-AFTER-WIZARD): the result of course_enrolment_pause; no configurable value.
+            .finally(() => setPausing(false));
+        }}>{pausing ? "Pausing…" : "Pause enrolments"}</Button> : null}
         <Button onClick={() => setLiveReport(null)}>{liveReport?.active ? "Keep it live" : "OK"}</Button>
       </div>}>
       {/* // rule-policy: technical course-go-live-report 2026-12-01 owner (COURSE-GO-LIVE-REPORT): go-live report wording; fixed, no configurable value. */}
@@ -706,7 +700,7 @@ export default function LmsCoursesPage() {
             <figcaption className="border-t border-background-200 px-3 py-2 text-xs text-foreground-600">What students see now. <a href={url} target="_blank" rel="noreferrer" className="font-semibold text-primary-700 hover:underline">Open it on the website ↗</a></figcaption>
           </figure>
           {/* // rule-policy: technical live-on-website 2026-12-08 owner (LIVE-ON-WEBSITE): the go-live box wording and its Pause link; no configurable value. */}
-          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><b>Not ready to take students yet?</b> Press <b>Pause enrolments</b>: the course stays set up, but no new enrolments are taken until you open them again.</p>
+          <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><b>Not ready to take students yet?</b> Press <b>Pause enrolments</b>: the course stays set up, but no new enrolments are taken (CoE and VoE) until you open them again under Enrolments.</p>
         </div>;
       })()
         : <>
@@ -881,8 +875,6 @@ export default function LmsCoursesPage() {
         <div className="mt-2 flex items-center gap-2 text-xs">
           <button type="button" aria-pressed={activeOnly} onClick={() => setActiveOnly(v => !v)}
             className={"rounded-full border px-2.5 py-1 font-semibold " + (activeOnly ? "border-primary-500 bg-primary-50 text-primary-700" : "border-background-300 text-foreground-600")}>Active only</button>
-          {courses.some(c => toReview(c.id) > 0) ? <button type="button" aria-pressed={needsReview} onClick={() => setNeedsReview(v => !v)} data-testid="courses-needs-review"
-            className={"rounded-full border px-2.5 py-1 font-semibold " + (needsReview ? "border-amber-500 bg-amber-50 text-amber-900" : "border-background-300 text-foreground-600")}>Needs review ({courses.filter(c => toReview(c.id) > 0).length})</button> : null}
           {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): filter by the Enrolments switch; no configurable value. */}
           <select aria-label="Enrolments" value={enrolFilter} onChange={e => setEnrolFilter(e.target.value)} data-testid="courses-enrolment-filter"
             className="rounded-full border border-background-300 bg-transparent px-2 py-1 font-semibold text-foreground-600">
@@ -899,15 +891,14 @@ export default function LmsCoursesPage() {
           {loading ? <LoadingState variant="list" rows={7} label="Loading courses" /> : visible.length === 0 ? <div className="px-3 py-8 text-center"><i className="ri-search-eye-line text-3xl text-foreground-300" aria-hidden="true" />
             <p className="mt-2 text-sm font-medium text-foreground-700">No matching courses</p>
             {query || activeOnly || campus ? <button type="button" onClick={() => { setQuery(""); setActiveOnly(false); setCampus(""); }} className="mt-2 text-xs font-semibold text-primary-700 underline">Clear search and filters</button> : null}</div> : visible.map(c =>
-            <button key={c.id} type="button" aria-pressed={selectedId === c.id} onClick={() => { pick(c.id); if (needsReview) setTab((review[c.id]?.suggested ?? 0) > 0 ? "trainers" : "locations"); }}
+            <button key={c.id} type="button" aria-pressed={selectedId === c.id} onClick={() => { pick(c.id); }}
               className={"flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left transition-colors " + (selectedId === c.id ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100")}>
               <span className={"mt-1.5 h-2 w-2 shrink-0 rounded-full " + (c.isActive ? "bg-green-500" : "bg-background-300")} title={c.isActive ? "Active" : "Inactive"} />
               <span className="min-w-0"><span className="block text-sm font-semibold text-foreground-950">{c.code}</span>
                 <span className="line-clamp-2 block text-xs text-foreground-600">{c.name}</span>
                 {/* // rule-policy: technical course-enrolment-pause 2026-12-08 owner (COURSE-ENROLMENT-PAUSE): the Enrolments value per course; no configurable value. */}
                 {enrolmentTag(c.enrolment) !== "Open" ? <span className="mt-0.5 inline-block rounded-full bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-900" data-testid="course-enrolment-tag">Enrolments: {enrolmentTag(c.enrolment)}</span> : null}
-                {review[c.id] ? <span className="mt-0.5 block text-[11px] text-foreground-500" data-testid="course-trainer-count">{review[c.id].confirmed} confirmed{review[c.id].suggested ? <> · <b className="text-amber-800">{review[c.id].suggested} to review</b></> : null}</span> : null}
-                {locReview[c.id] ? <span className="block text-[11px] text-foreground-500" data-testid="course-location-summary">{locationsSummary(locReview[c.id])}{locReview[c.id].suggested ? <> · <b className="text-amber-800">{locReview[c.id].suggested} location{locReview[c.id].suggested === 1 ? "" : "s"} to review</b></> : null}</span> : null}</span>
+              </span>
             </button>)}
         </div>
       </section>
@@ -988,8 +979,6 @@ export default function LmsCoursesPage() {
                 <CourseInstalments key={selectedId + ":pay:" + reloadKey} fixedCourseId={selectedId} /></section> : null}
               {shownTab === "overview" && detail && selected ? <TrainingGovOverview key={selectedId + ":" + reloadKey} courseId={selectedId} courseCode={selected.code} units={detail.units} /> : null}
               {shownTab === "overview" && detail && selected ? <div className="mt-4"><CricosOverview key={selectedId + ":cricos:" + reloadKey} courseId={selectedId} cricosCode={selected.cricos ?? ""} /></div> : null}
-              {shownTab === "trainers" && selectedId ? <CourseTrainersTab key={selectedId} courseId={selectedId} canEdit={canEdit} onChanged={loadReview} /> : null}
-              {shownTab === "locations" && selectedId ? <CourseLocationsTab key={selectedId} courseId={selectedId} canEdit={canEdit} onChanged={loadLocReview} /> : null}
               {/* UNITS-BEFORE-HOURS (owner 2026-12-08), see unitsPending above. */}
               {shownTab === "units" && selectedId && unitsPending ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="units-pending">
                 {UNITS_PENDING_NOTE}</p> : null}

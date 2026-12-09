@@ -148,6 +148,7 @@ export default function HolidaysStep({ courseId, courseCode, from, onChanged }: 
           <i className="ri-add-line" aria-hidden="true" />Add a holiday</button> : null}
         </span>
       </header>
+      {/* // rule-policy: technical holidays-from-victoria 2026-12-09 owner (HOLIDAYS-FROM-VICTORIA): wording only, no configurable value. */}
       {vicNote ? <p role="status" className="border-b border-background-200 bg-green-50 px-4 py-2 text-xs text-green-800">{vicNote}</p> : null}
 
       {adding ? <div className="grid gap-3 border-b border-background-200 bg-primary-50/40 px-4 py-3 sm:grid-cols-[1fr_10rem_10rem]" data-testid="holiday-form">
@@ -166,6 +167,7 @@ export default function HolidaysStep({ courseId, courseCode, from, onChanged }: 
         </div>
       </div> : null}
 
+      {/* // rule-policy: technical holidays-from-victoria 2026-12-09 owner (HOLIDAYS-FROM-VICTORIA): wording only, no configurable value. */}
       {rows === null || (vicBusy && !shown.length) ? <p className="px-4 py-6 text-sm text-foreground-500">{rows === null ? "Reading the holidays…" : "Reading the Victorian school holidays…"}</p>
         : !shown.length ? <p className="px-4 py-6 text-center text-sm text-foreground-500">No holidays yet. Classes run every week of the year.</p>
         : <ul className="divide-y divide-background-100">

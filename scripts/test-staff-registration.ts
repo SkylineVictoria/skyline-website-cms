@@ -4801,6 +4801,24 @@ test("offer letter PDF: logo and office details in the header and the footer on 
   assert.ok((await pdfText(sample.bytes)).map((t) => t.text).join(" ").includes("Ms Asha Rani Patel 0101234"), "sample values print");
 });
 
+test("INDUCTION-LOGO: a {{institute.logo|h46}} picture variable (the standard letterhead) is embedded and drawn when its bytes are given", async () => {
+  const logoUrl = "https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/public/cms-media/cms/1eac2ecf-2992-41a2-b795-4c8232fb3146.png";
+  const logoVar: LetterVariableT = { key: "institute.logo", group: "Institute", label: "Logo", description: "", sourceKind: "institute", source: "logo", format: "image",
+    inputType: "text", required: false, editableSource: false, aliases: [], sample: "" };
+  const registry = [...LETTER_REGISTRY.filter((v) => v.key !== "institute.logo"), logoVar];
+  const values = { "institute.logo": { value: logoUrl, raw: logoUrl, source: "Website settings › Logo", missing: false } };
+  const header = `<table style="border:none;width:100%"><tr><td style="width:50%">{{institute.logo|h46}}</td><td style="width:50%;text-align:right">RTO 45989</td></tr></table>`;
+  const build = (images: Record<string, Uint8Array>) => documentPdf.buildDocumentPdf({ title: "Student induction", header, body: "<p>Induction</p>", footer: null, values: {}, brackets: false, images,
+    curly: letterVars.letterResolver(registry, values, [], "") });
+  const pictures = async (bytes: Uint8Array) => (await PdfLib.PDFDocument.load(bytes)).getPages()[0].node.Resources()?.lookup(PdfLib.PDFName.of("XObject"), PdfLib.PDFDict)?.keys().length ?? 0;
+  const withLogo = await build({ [logoUrl]: Uint8Array.from(atob(PNG_1PX), (c) => c.charCodeAt(0)) });
+  const without = await build({});
+  assert.deepEqual([withLogo.missing, without.missing], [[], []], "the logo is never a missing detail");
+  assert.equal(await pictures(withLogo.bytes), 1, "the logo is drawn in the header");
+  assert.ok(withLogo.bands.header > without.bands.header + 30, `the header is 46 pt taller with the logo (${withLogo.bands.header} vs ${without.bands.header})`);
+  assert.equal(await pictures(without.bytes), 0, "no bytes (the picture could not be loaded): nothing drawn");
+});
+
 const letterBlocks = await load.import<typeof import("../supabase/functions/_shared/letter-variables.ts")>("../supabase/functions/_shared/letter-variables.ts");
 test("letter {{#if discount}} rows print only for the courses that have a discount", () => {
   const html = "<table><tr><td>{{#each courses}}</td></tr><tr><td>{{course.name}}</td></tr><tr><td>{{#if discount}}</td></tr><tr><td>Discount {{fees.discount_percent}}</td></tr><tr><td>{{/if}}</td></tr><tr><td>{{/each}}</td></tr></table>";

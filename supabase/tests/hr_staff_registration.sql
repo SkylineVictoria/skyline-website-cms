@@ -102,11 +102,16 @@ begin
  return v_id;
 end $$;
 -- Walks a fresh application to offer_signed with direct writes (the guard still checks every move).
+insert into public.cms_courses(id, slug, code, name) values ('zz-hr-course', 'zz-hr-course', 'ZZHR1', 'ZZ HR course') on conflict do nothing;
+create function pg_temp.link_course(p_id uuid) returns void language sql as $$
+  insert into public.course_trainers(course_id, staff_id, status, source) values ('zz-hr-course', p_id, 'confirmed', 'manual')
+  on conflict (course_id, staff_id) do update set status = 'confirmed' $$;
 create function pg_temp.to_signed(p_key text, p_first text, p_email text, p_phone text) returns uuid language plpgsql as $$
 declare v_id uuid;
 begin
  v_id := (public.hr_svc_apply(p_first, 'Walker', p_email, p_phone)->>'profileId')::uuid;
  insert into t values (p_key, v_id);
+ perform pg_temp.link_course(v_id); -- a trainer is activated only with a course (COURSE-TRAINERS-ONLY 20261209410000)
  update hr.staff_profiles set status = 'invited' where id = v_id;
  update hr.staff_profiles set status = 'documents_submitted' where id = v_id;
  update hr.staff_applications set submitted_at = now() where profile_id = v_id;
@@ -743,6 +748,7 @@ create function pg_temp.tpl_defaults(p_type text) returns integer language sql s
 insert into t select 'f1', public.hr_svc_apply('Flo', 'One', 'flow.one@example.test', '0400 000 951', pg_temp.v('fjob'), null)->>'profileId';
 update hr.staff_applications set resume_path = pg_temp.v('f1') || '/resume/r.pdf', resume_filename = 'r.pdf', resume_mime = 'application/pdf', resume_size = 10 where profile_id = pg_temp.v('f1');
 insert into t select 'fapp', id::text from hr.job_applications where profile_id = pg_temp.v('f1');
+select pg_temp.link_course(pg_temp.v('f1'));
 select is(hr.onboarding_stage(pg_temp.v('f1'))->>'stage', 'applied', 'a new application is at Applied');
 select is((hr.onboarding_stage(pg_temp.v('f1'))->'steps'->0->>'state') || '/' || (hr.onboarding_stage(pg_temp.v('f1'))->'steps'->1->>'state'), 'current/todo', 'Applied is the current step, the rest are not started');
 set local role authenticated;

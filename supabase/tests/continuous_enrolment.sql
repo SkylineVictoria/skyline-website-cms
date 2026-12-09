@@ -604,7 +604,7 @@ begin
  perform pg_temp.chk('UE', 'an aXcelerate-linked student is allocated and gets the unit enrolment from Skyline too (IMPORTED-UNIT-STATUS)', n > 0 and n2 > 0, 'allocations=' || n || ' rows=' || n2);
  perform pg_temp.chk('UE', 'the one check (unit_enrolment_from_skyline_allowed) now allows it: the row is reused', public.unit_enrolment_from_skyline_allowed(s7) and (public.unit_enrolment_ensure(e7, (select unit_id from public.batch_allocations where enrolment_id = e7 limit 1))->>'action') = 'reused');
  update public.cms_courses set delivery_mode_identifier = 'YNN', predominant_delivery_mode = 'I' where id = cA;
- insert into public.classrooms(name, location_id) values ('ZZ CE room', v_loc) returning id into v_room;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CE room', v_loc, 30) returning id into v_room;
  update public.intake_batch_units set classroom_id = v_room where unit_id = a1;
  -- IMPORTED-UNIT-STATUS (owner 2026-12-04): a deferred Qualification is re-planned by an Admin / RTO Manager, from the resume date only
  perform set_config('qualification.system', 'on', true);
@@ -1895,9 +1895,10 @@ do $cdays$ declare rb uuid; rub uuid; rub2 uuid; c text := 'zz-ce-days'; s0 date
  insert into public.course_intakes(course_id, start_date, study_load, status) values (c, s0 - 14, 'coe', 'open') returning id into i;
  insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ CE days intake', s0 - 14) returning id into g;
  select id into v_loc from public.locations limit 1;
- insert into public.classrooms(name, location_id) values ('ZZ CD room 1', v_loc) returning id into r1;
- insert into public.classrooms(name, location_id) values ('ZZ CD room 2', v_loc) returning id into r2;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CD room 1', v_loc, 30) returning id into r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ CD room 2', v_loc, 30) returning id into r2;
  insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, status) values (t1, 'ce000000-0000-0000-0000-0000000000d1', 'ZZ', 'Days trainer', 'active');
+ insert into public.course_trainers(course_id, staff_id, status, source) values (c, t1, 'confirmed', 'manual') on conflict (course_id, staff_id) do update set status = 'confirmed'; -- course trainers only (20261209410000)
  insert into public.enrollment_students(agency_id, full_name, email, details)
   values ((select agency_id from public.enrollment_students where agency_id is not null limit 1), 'ZZ Days Student', 'zz.ce.days@example.test', '{}'::jsonb) returning id into st;
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (st, i, c, 'active', 'CoE', '01', s0 - 14) returning id into e;
@@ -2650,6 +2651,77 @@ begin
   has_table_privilege('authenticated', 'public.course_default_rooms', 'select') and not has_table_privilege('authenticated', 'public.course_default_rooms', 'insert')
   and not has_function_privilege('anon', 'public.course_default_room_set(text, uuid)', 'execute'));
 end $cdr$;
+
+-- COURSE-TRAINERS-ONLY (owner 2026-12-09): only a course's confirmed trainers on its classes and batches; a Trainer needs courses.
+do $cto$
+declare v_c text := 'zz-ce-cto-course'; v_u text := 'zz-ce-cto-unit'; v_tr uuid; v_other uuid; v_b uuid; v_s uuid; t text; v_id uuid; v_i uuid;
+begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform set_config('axcelerate.importing', '', true); -- not an import: an import links the trainer instead of refusing
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (v_c, v_c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (v_u, v_c, 'ZZCTO', 'CTO unit', 20, '080301', true);
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CTO Linked', 'zz.cto.tr@example.test', 'active') returning id into v_tr;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'CTO Other', 'zz.cto.other@example.test', 'active') returning id into v_other;
+ insert into public.course_trainers(course_id, staff_id, status, source) values (v_c, v_tr, 'confirmed', 'manual'), (v_c, v_other, 'suggested', 'skyline');
+ insert into public.course_intakes(course_id, start_date, study_load) values (v_c, current_date + 30, 'coe') returning id into v_i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (v_i, 'ZZCTO', 'ZZ CTO batch', v_c, 'catch_up', 'coe', 'planned', current_date + 30) returning id into v_b;
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, trainer_id)
+  values (current_date + 31, '09:00', '13:00', 'theory', v_u, 'scheduled', v_i, v_tr) returning id into v_s;
+ perform pg_temp.chk('course-trainers-only', 'a confirmed course trainer can be put on the course''s class', (select trainer_id from public.class_sessions where id = v_s) = v_tr);
+ begin update public.class_sessions set trainer_id = v_other where id = v_s; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'a trainer not linked (only suggested) is refused on the class', t like 'refused: ZZ CTO Other is not a trainer of%', t);
+ begin update public.intake_batches set default_trainer_id = v_other where id = v_b; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'and as the batch''s trainer', t like 'refused:%is not a trainer of%', t);
+ begin insert into public.batch_week_times(batch_id, weekday, place, start_time, end_time, trainer_id) values (v_b, 2, 1, '09:00', '13:00', v_other); t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'and on the batch''s weekly timetable', t like 'refused:%is not a trainer of%', t);
+ perform pg_temp.chk('course-trainers-only', 'automatic assignment offers confirmed course trainers only',
+  not exists (select 1 from jsonb_array_elements(public.course_trainer_candidates_x(v_c, current_date + 40, '09:00', '13:00', null)) x where (x->>'staffId')::uuid = v_other));
+ perform pg_temp.chk('course-trainers-only', 'the room / trainer pickers list confirmed course trainers only',
+  not exists (select 1 from jsonb_array_elements(public.batch_resources_options(v_b, 'batch', null, null)->'trainers') x where (x->>'id')::uuid = v_other)
+  and position('ct.status = ''confirmed''' in pg_get_functiondef('public.placement_resource_options(text,jsonb,integer)'::regprocedure)) > 0);
+ update public.course_trainers set status = 'confirmed' where course_id = v_c and staff_id = v_other;
+ update public.class_sessions set trainer_id = v_other where id = v_s;
+ perform pg_temp.chk('course-trainers-only', 'once linked, the trainer is accepted', (select trainer_id from public.class_sessions where id = v_s) = v_other);
+ -- An active Trainer needs at least one course (Add as Active now).
+ begin
+  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer'));
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'a Trainer added as Active without courses is refused', t like 'refused: Pick the courses this trainer teaches%', t);
+ begin
+  v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer', 'courseIds', jsonb_build_array(v_c)));
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-trainers-only', 'with a course it is saved and linked', t = 'accepted'
+  and exists (select 1 from public.course_trainers where staff_id = v_id and course_id = v_c and status = 'confirmed'), t);
+ perform pg_temp.chk('course-trainers-only', 'activation and reactivation check the courses',
+  position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate_account(uuid,text,date,uuid,boolean)'::regprocedure)) > 0
+  and position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate(uuid,text)'::regprocedure)) > 0);
+exception when others then perform pg_temp.chk('course-trainers-only', 'scenario ran', false, sqlerrm);
+end $cto$;
+-- ROOM-SEATS (owner 2026-12-09, 20261209411000): a room is made active only with its seats.
+do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.classrooms where location_id is not null limit 1); begin
+ perform set_config('axcelerate.importing', '', true);
+ begin insert into public.classrooms(name, is_active, location_id) values ('ZZ RS no seats', true, v_l); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'a new active room without seats is refused', t = 'refused: Enter the number of seats for ZZ RS no seats before making it active.', t);
+ insert into public.classrooms(name, is_active, location_id) values ('ZZ RS draft', false, v_l) returning id into v_r;
+ perform pg_temp.chk('room-seats', 'an inactive room may be saved without seats', v_r is not null);
+ begin update public.classrooms set is_active = true where id = v_r; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'switching it on without seats is refused', t like 'refused: Enter the number of seats%', t);
+ begin update public.classrooms set capacity = 0 where id = v_r; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'seats must be 1 or more', t = 'refused: Seats must be 1 or more.', t);
+ update public.classrooms set capacity = 20, is_active = true where id = v_r;
+ perform pg_temp.chk('room-seats', 'with seats it is switched on', (select is_active from public.classrooms where id = v_r));
+ begin update public.classrooms set capacity = null where id = v_r; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'an active room cannot lose its seats', t like 'refused: Enter the number of seats%', t);
+ perform set_config('axcelerate.importing', 'on', true);
+ insert into public.classrooms(name, is_active, location_id) values ('ZZ RS import', true, v_l) returning id into v_r;
+ perform pg_temp.chk('room-seats', 'the aXcelerate import may still create its placeholder room (staff add the seats)', v_r is not null);
+ perform set_config('axcelerate.importing', '', true);
+exception when others then perform set_config('axcelerate.importing', '', true); perform pg_temp.chk('room-seats', 'scenario ran', false, sqlerrm);
+end $rs$;
 
 do $report$ begin if current_setting('skyline.suite_report', true) = 'raise' then
   raise exception 'SUITE passed=% failed=% :: %', (select count(*) filter (where ok) from ce_results), (select count(*) filter (where not ok) from ce_results),

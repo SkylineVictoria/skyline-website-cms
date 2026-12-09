@@ -27,10 +27,18 @@ export interface InductionSubmission {
   signature: string; office: InductionOffice; revision: number;
   documents: { id: string; kind: string; title: string; fileName: string | null; createdAt: string; sha256: string | null }[];
 }
-export interface InductionOshc { provider: string | null; policyNumber: string | null; expiry: string | null }
+/** INDUCTION-OSHC (owner 2026-12-09): memberName, coverType and start are read from the certificate with provider, number and end date. */
+export interface InductionOshc { provider: string | null; policyNumber: string | null; expiry: string | null; memberName?: string | null; coverType?: string | null; start?: string | null }
+/** One line for the PDF and the staff panel: provider, number, member, cover, period. */
+export function oshcSummary(o: InductionOshc): string {
+  const period = o.start && o.expiry ? `${auDate(o.start)} to ${auDate(o.expiry)}` : o.expiry ? `expires ${auDate(o.expiry)}` : "";
+  return [o.provider, o.policyNumber, o.memberName ? `member ${o.memberName}` : "", o.coverType ? `${o.coverType} cover` : "", period].filter(Boolean).join(", ");
+}
 export interface InductionForm {
   applicationId: string; reference: string | null; status: string; statusLabel: string; viewer: "student" | "staff";
   canSign: boolean; qualificationReady: boolean; domestic: boolean; today: string;
+  /** INDUCTION-OSHC: the latest course end of the Qualification (the OSHC should cover it). */
+  courseEnd?: string | null;
   /** INDUCTION-PLACEMENT: inducted, but the Qualification has not started yet (staff task open); the reason only for staff. */
   placementPending?: boolean; placementProblem?: string | null;
   template: { version: number; content: InductionContent; headerHtml: string | null; footerHtml: string | null };
@@ -106,7 +114,7 @@ export function inductionPages(input: InductionPdfInput): string[] {
     row("Date of Birth", `${esc(auDate(d.dob))}&nbsp;&nbsp;&nbsp;&nbsp;Gender: ${esc(d.gender)}`), row("Student ID", esc(d.studentId)),
     row("Passport Number", esc(d.passportNumber || na)), row("Visa Number", esc(d.visaNumber || na)), row("Visa Expiry Date", esc(auDate(d.visaExpiry) || na)),
     row("Residential Address", esc(d.address)), row("Phone", esc(d.mobile)), row("Email", esc(d.email)), row("USI Number", esc(d.usi)),
-    ...(input.form.domestic ? [] : [row("Health insurance (OSHC)", esc([input.oshc.provider, input.oshc.policyNumber, input.oshc.expiry ? `expires ${auDate(input.oshc.expiry)}` : ""].filter(Boolean).join(", ")))]),
+    ...(input.form.domestic ? [] : [row("Health insurance (OSHC)", esc(oshcSummary(input.oshc)))]),
     band("Emergency Contact Details"),
     row("Name", esc(d.emergencyName)), row("Address", esc(d.emergencyAddress)), row("Telephone Number", esc(d.emergencyPhone)), row("Relationship to you", esc(d.emergencyRelationship)),
     `<tr><td colspan="2" style="border:0.75pt solid #000000;padding:4pt"><span style="color:${RED}"><strong>${esc(c.enrolmentDeclaration)}</strong></span></td></tr>`,

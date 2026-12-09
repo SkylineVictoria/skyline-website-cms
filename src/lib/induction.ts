@@ -42,6 +42,26 @@ export const saveInductionOfficeUse = (applicationId: string, office: InductionO
     p_pdf: { name: "induction.pdf", content: toBase64(pdf) },
   });
 
+/**
+ * INDUCTION-OSHC (owner 2026-12-09): reads the student's OSHC certificate with the document reader (document-classify, purpose
+ * induction-oshc; the file is not stored there). The values come back for review; "" where nothing was read.
+ */
+export interface OshcRead { type: string; mismatch: boolean; fields: { provider: string; policyNumber: string; memberName: string; coverType: string; start: string; expiry: string } }
+export async function readOshcCertificate(applicationId: string, file: File): Promise<OshcRead> {
+  const body = new FormData();
+  body.append("applicationId", applicationId);
+  body.append("purpose", "induction-oshc");
+  body.append("file", file);
+  const { data, error } = await supabase.functions.invoke<OshcRead & { error?: string }>("document-classify", { body });
+  if (error) {
+    const context = (error as { context?: Response }).context;
+    const detail = context && typeof context.json === "function" ? await context.json().catch(() => null) as { error?: string } | null : null;
+    throw new Error(detail?.error || "We couldn't read the certificate right now. Try again, or enter the details yourself.");
+  }
+  if (!data?.fields) throw new Error("We couldn't read the certificate right now. Try again, or enter the details yourself.");
+  return data;
+}
+
 export async function fileToInductionFile(file: File): Promise<InductionFile> {
   return { name: file.name.slice(0, 200), content: toBase64(new Uint8Array(await file.arrayBuffer())) };
 }

@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { openQualificationDocument } from "@/lib/qualification";
 import {
-  auDate, buildInductionPdf, closeInductionTask, inductionForm, saveInductionOfficeUse, sendInductionLink, withdrawMediaConsent,
+  auDate, buildInductionPdf, closeInductionTask, inductionForm, oshcSummary, saveInductionOfficeUse, sendInductionLink, withdrawMediaConsent,
   type InductionForm, type InductionOffice,
 } from "@/lib/induction";
 import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
@@ -109,7 +109,7 @@ export default function InductionPanel({ applicationId, onChanged }: { applicati
         <section className={CARD}>
           <h4 className="text-sm font-semibold text-foreground-900">Answers</h4>
           <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
-            <div><dt className="text-xs text-foreground-500">Health insurance (OSHC)</dt><dd>{form.domestic ? "Not applicable (domestic student)" : [form.oshc.provider, form.oshc.policyNumber, form.oshc.expiry ? `expires ${auDate(form.oshc.expiry)}` : ""].filter(Boolean).join(", ")}</dd></div>
+            <div><dt className="text-xs text-foreground-500">Health insurance (OSHC)</dt><dd>{form.domestic ? "Not applicable (domestic student)" : oshcSummary(form.oshc)}</dd></div>
             <div><dt className="text-xs text-foreground-500">Checklist</dt><dd>All {sub.topics.length} topics confirmed (initials {form.initials}); CCTV acknowledged</dd></div>
             {(["publications", "events"] as const).map((k) => <div key={k}><dt className="text-xs text-foreground-500">Media consent: {choiceLabel(k)}</dt>
               <dd data-testid={`induction-media-${k}`}>{sub.media[k] ? "Yes" : "No"}{signedMedia![k] && !sub.media[k] ? " (withdrawn)" : ""}

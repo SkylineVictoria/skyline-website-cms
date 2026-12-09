@@ -9,7 +9,7 @@ import { requiredDocumentSteps, usiRequired } from "@/pages/agency/lib/admission
  */
 
 /** "health" is a staff-only screen (health insurance); it is never read automatically. */
-export type WizardStepId = ScanType | "health" | "cheque";
+export type WizardStepId = ScanType | "health" | "cheque" | "photo";
 
 export interface WizardStep {
   id: WizardStepId;
@@ -27,6 +27,8 @@ export interface WizardStep {
   multiple?: boolean;
   /** The agent cannot move past this step without uploading the document. */
   required?: boolean;
+  /** A file that is kept but never read (the induction ID photo): its row says "Added" instead of a reading result. */
+  unread?: boolean;
 }
 
 export const WIZARD_STEPS: WizardStep[] = [

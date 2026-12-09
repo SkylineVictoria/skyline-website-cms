@@ -45,6 +45,8 @@ interface Props {
   onEditValue?: (key: string, value: string) => void;
   /** A value corrected earlier (shown instead of what was read). */
   editedValue?: (key: string) => string | undefined;
+  /** The delete question (default: a stored draft document is deleted permanently). */
+  deleteText?: (filename: string) => string;
 }
 
 
@@ -56,7 +58,7 @@ function expiryNote(step: WizardStep, doc: WizardDoc): { text: string; tone: str
   return text ? { text, tone: expiryTone(expiry.status) } : null;
 }
 
-export default function WizardDocumentStep({ step, docs, pending, dismissed, onPickFiles, onRetryUpload, onDropUpload, onRetryDoc, onDismissDoc, onRemoveDoc, logView, signedUrl, dropzone, camera, fieldLabel, onEditValue, editedValue }: Props) {
+export default function WizardDocumentStep({ step, docs, pending, dismissed, onPickFiles, onRetryUpload, onDropUpload, onRetryDoc, onDismissDoc, onRemoveDoc, logView, signedUrl, dropzone, camera, fieldLabel, onEditValue, editedValue, deleteText }: Props) {
   const [dragging, setDragging] = useState(false);
   const [deleteCandidate, setDeleteCandidate] = useState<WizardDoc | null>(null);
   const [removing, setRemoving] = useState("");
@@ -194,7 +196,7 @@ export default function WizardDocumentStep({ step, docs, pending, dismissed, onP
               <DocumentRow
                 key={doc.id}
                 filename={doc.filename}
-                pill={doc.extraction === "done" ? { text: "Ready for review", tone: "ready" }
+                pill={step.unread ? { text: "Added", tone: "ready" } : doc.extraction === "done" ? { text: "Ready for review", tone: "ready" }
                   : doc.extraction === "empty" ? { text: "No details found", tone: "warn", title: "Nothing readable; add the details in the form" }
                     : failed ? { text: "Couldn’t read", tone: "failed" } : { text: "Add details in the form", tone: "neutral" }}
                 actions={
@@ -214,7 +216,7 @@ export default function WizardDocumentStep({ step, docs, pending, dismissed, onP
                 {doc.carriedFrom ? <p className="mt-1.5 flex items-center gap-1.5 text-xs text-foreground-600" data-testid="doc-carried-from"><i className="ri-history-line" aria-hidden="true" />{doc.carriedFrom}. Replace it if it has changed.</p> : null}
                 {expiry ? <p className={`mt-1.5 flex items-center gap-1.5 text-xs ${expiry.tone}`}><i className="ri-time-line" aria-hidden="true" />{expiry.text}</p> : null}
                 {failed ? <ReadFailure message={doc.error ?? "We couldn’t read this document."} onRetry={() => onRetryDoc(doc)} onManual={() => onDismissDoc(doc)} /> : null}
-                {doc.extraction === "empty" ? <p className="mt-1.5 text-xs text-foreground-600">Nothing readable on this one; add the details in the form.</p> : null}
+                {doc.extraction === "empty" && !step.unread ? <p className="mt-1.5 text-xs text-foreground-600">Nothing readable on this one; add the details in the form.</p> : null}
                 {values.length && onEditValue ? (
                   <div className="mt-2 space-y-1.5 px-1">
                     <p className="text-xs text-foreground-500">Check what was read and correct anything that is wrong.</p>
@@ -300,7 +302,7 @@ export default function WizardDocumentStep({ step, docs, pending, dismissed, onP
           <div className="w-full max-w-md rounded-lg bg-background-50 p-5 shadow-xl">
             <h3 className="font-heading font-bold text-foreground-950">Delete document?</h3>
             <p className="mt-2 text-sm text-foreground-600">
-              Delete <strong>{deleteCandidate.filename}</strong> permanently from this editable draft? Retained/submitted documents cannot be deleted.
+              {deleteText ? deleteText(deleteCandidate.filename) : <>Delete <strong>{deleteCandidate.filename}</strong> permanently from this editable draft? Retained/submitted documents cannot be deleted.</>}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" onClick={() => setDeleteCandidate(null)} className="rounded-md border border-background-300 px-3 py-2 text-sm font-semibold">Cancel</button>

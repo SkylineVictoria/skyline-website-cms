@@ -50,6 +50,7 @@ import {
 import { formatExtractionCandidates } from "@/pages/agency/lib/documentExtraction";
 import { formatExpiryDate, getDocumentExpiryStatus } from "@/pages/agency/lib/documentExpiry";
 import WizardDocumentStep from "@/components/shared/wizard/WizardDocumentStep";
+import { nameTokens } from "@/lib/nameMatch";
 import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardLock, WizardNotice } from "@/components/shared/wizard/WizardShell";
 import { ConfirmDialog } from "@/components/shared/application-status/ActionDrawer";
 import WizardStages, { type WizardStage } from "@/components/shared/wizard/WizardStages";
@@ -700,7 +701,6 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     const combined = ["full_name", "student_name", "name", "candidate_name", "holder_name"].map(key => values[key]).find(Boolean);
     return combined || [values.first_name || values.given_names || values.given_name, values.middle_name, values.last_name || values.surname || values.family_name].filter(Boolean).join(" ");
   };
-  const nameTokens = (name: string) => name.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z\\s]/g, " ").split(/\\s+/).filter(Boolean);
   const passportName = documents.filter(doc => doc.category === "Passport" && doc.extraction === "done").map(doc => extractedName(doc.extracted)).find(Boolean) || "";
   const academicNameReviews = ruleBool("admissions.academic_passport_name_review", true) && passportName
     ? documents.filter(doc => doc.category === "Academic" && doc.extraction === "done").flatMap(doc => {

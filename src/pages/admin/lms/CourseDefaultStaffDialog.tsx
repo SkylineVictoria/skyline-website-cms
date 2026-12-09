@@ -11,29 +11,45 @@ import { Button, Modal } from "@/pages/admin/components/ui";
 import type { CourseStaffChoice } from "@/pages/admin/lib/courseStaffChoice";
 import { useCourseStaffChoice } from "@/pages/admin/lib/courseStaffChoice";
 
-const SEL = "mt-1 block w-full rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm font-normal disabled:bg-background-100";
+/** One tick list (trainers or rooms) with a Main button per ticked line; a search box when the list is long. */
+function TickList({ label, items, picked, main, onToggle, onMain, disabled, loading, testid }: { label: string; items: { id: string; name: string; sub?: string; assigned: boolean }[] | null;
+  picked: string[]; main: string; onToggle: (id: string) => void; onMain: (id: string) => void; disabled?: boolean; loading: string; testid: string }) {
+  const [q, setQ] = useState("");
+  const s = q.trim().toLowerCase();
+  const list = (items ?? []).filter((x) => !s || `${x.name} ${x.sub ?? ""}`.toLowerCase().includes(s))
+    .sort((a, b) => Number(picked.includes(b.id)) - Number(picked.includes(a.id)) || Number(b.assigned) - Number(a.assigned) || a.name.localeCompare(b.name));
+  return <fieldset className="min-w-0" data-testid={testid}>
+    <legend className="text-sm font-semibold text-foreground-800">{label} <span className="font-normal text-foreground-500">({picked.length} picked)</span></legend>
+    <div className="mt-1 rounded-lg border border-background-300 bg-white">
+      {(items?.length ?? 0) > 6 ? <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" aria-label={`Search ${label.toLowerCase()}`}
+        className="block w-full rounded-t-lg border-b border-background-200 px-2 py-1.5 text-sm" /> : null}
+      {items === null ? <p className="px-2 py-2 text-sm text-foreground-500">{loading}</p> : <ul className="max-h-56 overflow-y-auto p-1">
+        {list.map((x) => { const on = picked.includes(x.id), isMain = on && main === x.id;
+          return <li key={x.id} className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-background-50">
+            <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" checked={on} disabled={disabled} onChange={() => onToggle(x.id)} />
+              <span className="min-w-0 break-words">{isMain ? <i className="ri-star-fill mr-1 text-amber-500" aria-label="Main" /> : null}{x.name}
+                {x.sub ? <span className="text-foreground-500"> · {x.sub}</span> : null}{x.assigned ? <span className="ml-1 text-[11px] font-semibold text-emerald-700">assigned</span> : null}</span>
+            </label>
+            {on && picked.length > 1 ? <button type="button" aria-pressed={isMain} disabled={disabled || isMain} onClick={() => onMain(x.id)} title={isMain ? "Main" : "Make main"}
+              className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold ${isMain ? "border-amber-400 bg-amber-50 text-amber-900" : "border-background-300 hover:bg-background-100"}`}>
+              <i className={isMain ? "ri-star-fill text-amber-500" : "ri-star-line"} aria-hidden="true" /> Main</button> : null}
+          </li>; })}
+        {!list.length ? <li className="px-1.5 py-1 text-sm text-foreground-500">Nothing matches.</li> : null}
+      </ul>}
+    </div>
+  </fieldset>;
+}
 
-/** The two pickers (trainer, room); they wrap to one column on a phone. COURSE-DEFAULT-ROOM (owner 2026-12-09: "in the drop-down show the
- *  trainer and room who are assigned"): the ones assigned to the course come first, marked "assigned". */
+/** The trainers and rooms of the course (tick lists; they wrap to one column on a phone). COURSE-ROOMS-MANY (owner 2026-12-09): any number
+ *  of trainers and rooms, one main of each (star); the ones assigned to the course now are marked "assigned". */
 export function CourseStaffFields({ choice, disabled }: { choice: CourseStaffChoice; disabled?: boolean }) {
-  const { staff, rooms, trainerId, roomId, setTrainerId, setRoomId, assignedTrainers, assignedRooms } = choice;
-  const tIn = (staff ?? []).filter((t) => assignedTrainers.has(t.id)), tOut = (staff ?? []).filter((t) => !assignedTrainers.has(t.id));
-  const rIn = (rooms ?? []).filter((r) => assignedRooms.has(r.id)), rOut = (rooms ?? []).filter((r) => !assignedRooms.has(r.id));
+  const { staff, rooms, trainerIds, roomIds, mainTrainer, mainRoom, toggleTrainer, toggleRoom, setMainTrainer, setMainRoom, assignedTrainers, assignedRooms } = choice;
   return <div className="grid gap-4 sm:grid-cols-2">
-    <label className="min-w-0 text-sm font-semibold text-foreground-800">Trainer
-      <select className={SEL} disabled={disabled || staff === null} value={trainerId} onChange={(e) => setTrainerId(e.target.value)} aria-label="Default trainer for the course">
-        <option value="" disabled>{staff === null ? "Loading…" : "Pick a trainer"}</option>
-        {tIn.length ? <optgroup label="Assigned to this course">{tIn.map((t) => <option key={t.id} value={t.id}>{t.name} (assigned)</option>)}</optgroup> : null}
-        {tIn.length ? <optgroup label="Other trainers">{tOut.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>
-          : tOut.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-      </select></label>
-    <label className="min-w-0 text-sm font-semibold text-foreground-800">Room
-      <select className={SEL} disabled={disabled || rooms === null} value={roomId} onChange={(e) => setRoomId(e.target.value)} aria-label="Default room for the course">
-        <option value="" disabled>{rooms === null ? "Loading…" : "Pick a room"}</option>
-        {rIn.length ? <optgroup label="Assigned to this course">{rIn.map((r) => <option key={r.id} value={r.id}>{r.name} (assigned)</option>)}</optgroup> : null}
-        {rIn.length ? <optgroup label="Other rooms">{rOut.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</optgroup>
-          : rOut.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-      </select></label>
+    <TickList label="Trainers" testid="course-staff-trainers" loading="Loading…" disabled={disabled} picked={trainerIds} main={mainTrainer} onToggle={toggleTrainer} onMain={setMainTrainer}
+      items={staff === null ? null : staff.map((t) => ({ id: t.id, name: t.name, assigned: assignedTrainers.has(t.id) }))} />
+    <TickList label="Rooms" testid="course-staff-rooms" loading="Loading…" disabled={disabled} picked={roomIds} main={mainRoom} onToggle={toggleRoom} onMain={setMainRoom}
+      items={rooms === null ? null : rooms.map((r) => ({ id: r.id, name: r.name, sub: r.location, assigned: assignedRooms.has(r.id) }))} />
   </div>;
 }
 
@@ -46,15 +62,15 @@ export default function CourseDefaultStaffDialog({ courseId, courseCode, onClose
     if (!choice.ready || busy) return;
     setBusy(true); setError("");
     try { await choice.save(); onClose(true); }
-    catch (e) { setError(e instanceof Error ? e.message : "The trainer and room were not saved."); } finally { setBusy(false); }
+    catch (e) { setError(e instanceof Error ? e.message : "The trainers and rooms were not saved."); } finally { setBusy(false); }
   };
-  return <Modal open title={`Default trainer and room · ${courseCode}`} width="max-w-xl" onClose={() => { if (!busy) onClose(false); }}
+  return <Modal open title={`Trainers and rooms · ${courseCode}`} width="max-w-xl" onClose={() => { if (!busy) onClose(false); }}
     footer={<div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" disabled={busy} onClick={() => onClose(false)}>Later</Button>
       <Button icon="ri-check-line" disabled={busy || !choice.ready} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
     </div>}>
     <div className="space-y-3" data-testid="course-default-staff">
-      <p className="text-sm text-foreground-700">We are <b>not assigning a trainer and room</b> to the classes now. Pick the course&rsquo;s default trainer and room: when a new student joins a batch, they are assigned to that student&rsquo;s classes automatically (another trainer or room of the course where they are busy).</p>
+      <p className="text-sm text-foreground-700">We are <b>not assigning a trainer and room</b> to the classes now. Pick the course&rsquo;s trainers and rooms (tick as many as you need; the star marks the main one). Classes get them when you book them.</p>
       <CourseStaffFields choice={choice} disabled={busy} />
       <p className="text-xs text-foreground-500">The course setup is finished and enrolments can be opened once the course has a trainer and a room. You can change them later from the course.</p>
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-sm text-red-700">{error}</p> : null}

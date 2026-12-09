@@ -24,6 +24,8 @@ import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSectio
 import TrainingGovBulkSync from "@/pages/admin/components/rto/TrainingGovBulkSync";
 import CourseFromDocuments from "@/pages/admin/components/rto/CourseFromDocuments";
 import LmsUnitsPage from "./LmsUnitsPage";
+import CourseTrainersTab from "./CourseTrainersTab";
+import CourseRoomsTab from "./CourseRoomsTab";
 import CourseExtrasStep from "./CourseExtrasStep";
 import CourseEnrolmentControl from "./CourseEnrolmentControl";
 import CourseDefaultStaffDialog from "./CourseDefaultStaffDialog";
@@ -43,7 +45,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import { isMissingDbObject } from "@/lib/dbErrors";
 import { deleteAxcelerateLines, deleteStudentLines, type DeleteAxcelerate, type DeleteStudent } from "@/pages/admin/lib/deleteImpact";
 
-type Tab = "overview" | "fees" | "units" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
+type Tab = "overview" | "fees" | "units" | "trainers" | "rooms" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
 const icon = (name: string) => <i className={name + " text-xl text-primary-600"} aria-hidden="true" />;
 
@@ -140,8 +142,8 @@ export default function LmsCoursesPage() {
   // COURSE-ENROLMENT-PAUSE: filter by Enrolments (Open / CoE paused / VoE paused / Paused)
   const [enrolFilter, setEnrolFilter] = useState("");
   const isAdmin = useAuth().user?.role === "Admin";
-  // NO-COURSE-RESOURCE-TABS (owner 2026-12-09: "Still seeing trainer and rooms remove it"): the course page has no Trainers or Locations tabs;
-  // trainers come from the staff profile (Courses they teach) and rooms from Locations when students join.
+  // COURSE-ROOMS-MANY (owner 2026-12-09: "Show trainor and room screen here"): the course page has Trainers and Rooms tabs again
+  // (replaces NO-COURSE-RESOURCE-TABS); several of each, one main.
   const [tab, setTab] = useState<Tab>("overview");
 
   const [error, setError] = useState("");
@@ -629,10 +631,10 @@ export default function LmsCoursesPage() {
   // daily calendars are on each intake (Intakes › an intake › Weekly and daily calendars); here only while the setup wizard needs them.
   // Owner 2026-11-28: the course view shows the course and its units only (no intakes, master or weekly calendars: those are their own
   // LMS screens, Intakes, Master calendar and Weekly calendar).
-  // NO-COURSE-RESOURCE-TABS (owner 2026-12-09): no Trainers / Locations tabs (trainers from the staff profile, rooms from Locations).
+  // COURSE-ROOMS-MANY (owner 2026-12-09): Trainers and Rooms tabs after Units.
   // OVERVIEW-UNTIL-HOURS (owner 2026-12-08): while the setup is on Units or Hours only the Overview tab is offered (no units table or hours behind the popup).
   // FEES-TAB (owner 2026-12-08: "make fees a separate tab on the course, don't mix with overview"): Fees and Payment options have their own tab.
-  const allTabs = [{ id: "overview", label: "Overview" }, { id: "fees", label: "Fees" }, { id: "units", label: "Units" }] as const;
+  const allTabs = [{ id: "overview", label: "Overview" }, { id: "fees", label: "Fees" }, { id: "units", label: "Units" }, { id: "trainers", label: "Trainers" }, { id: "rooms", label: "Rooms" }] as const;
   // rule-policy: technical overview-until-hours 2026-12-08 owner (OVERVIEW-UNTIL-HOURS): only the Overview tab and no RTO hours until the units and hours are set; no configurable value.
   const tabs = setupBeforeHours ? allTabs.filter(t => t.id === "overview") : allTabs;
   const shownTab = tabs.some(t => t.id === tab) ? tab : "overview";
@@ -1008,9 +1010,9 @@ export default function LmsCoursesPage() {
             <CourseFacts key={selectedId + ":" + reloadKey} course={detail.course} readOnly={false} busy={saving} autosave onSave={data => void save("course_save", data)} />
             <CricosCourseSection key={selectedId + ":edit"} courseId={selectedId} onSaved={() => { setReloadKey(k => k + 1); void load(selectedId); }} />
           </div> : <>
-            <div role="tablist" aria-label="Course sections" className="mt-5 flex gap-5 border-b border-background-200">
+            <div role="tablist" aria-label="Course sections" className="mt-5 flex gap-5 overflow-x-auto border-b border-background-200">
               {tabs.map(t => <button key={t.id} role="tab" aria-selected={shownTab === t.id} type="button" onClick={() => setTab(t.id)}
-                className={"-mb-px border-b-2 px-1 py-2 text-sm font-semibold " + (shownTab === t.id ? "border-primary-600 text-primary-700" : "border-transparent text-foreground-500 hover:text-foreground-800")}>{t.label}</button>)}
+                className={"-mb-px shrink-0 whitespace-nowrap border-b-2 px-1 py-2 text-sm font-semibold " + (shownTab === t.id ? "border-primary-600 text-primary-700" : "border-transparent text-foreground-500 hover:text-foreground-800")}>{t.label}</button>)}
             </div>
             <div role="tabpanel" className="pt-4">
               {/* FEES-TAB: the course's fees and payment options on their own tab (no longer in the Overview). */}
@@ -1025,6 +1027,8 @@ export default function LmsCoursesPage() {
               {shownTab === "units" && selectedId && unitsPending ? <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="units-pending">
                 {UNITS_PENDING_NOTE}</p> : null}
               {shownTab === "units" && selectedId && !unitsPending ? <LmsUnitsPage key={selectedId + ":" + reloadKey} embeddedCourseId={selectedId} /> : null}
+              {shownTab === "trainers" && selectedId ? <CourseTrainersTab key={selectedId + ":tr:" + reloadKey} courseId={selectedId} canEdit={canEdit} /> : null}
+              {shownTab === "rooms" && selectedId ? <CourseRoomsTab key={selectedId + ":rm:" + reloadKey} courseId={selectedId} canEdit={canEdit} /> : null}
             </div>
           </>}
         </>}

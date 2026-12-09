@@ -14,7 +14,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- with the draft and logged, the server refusing rows that do not add up or break a row rule, Recalculate, paid rows locked, a student
 -- plan's reorder without approval and more instalments with the RTO Manager or CEO.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(215);
+select plan(219);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -757,5 +757,19 @@ select is((select status || '|' || needs_approval from public.payment_plan_varia
   cardinality(pg_temp.inst(pg_temp.v('p3'))) || '|' || (select total_cents from public.student_payment_plans where id = pg_temp.v('p3')),
   'applied|false|' || (pg_temp.vi('p3n') - 2) || '|950000', 'ROWS ...finishing on or before the current last due date needs no approval');
 
+-- PAYMENT-WAIVE-REASON: a waived row on a variation keeps its own reason next to the variation reason (instalment, approval text, version changes).
+select pg_temp.put('wv', (select jsonb_set(r, array[(jsonb_array_length(r) - 1)::text], (r->(jsonb_array_length(r) - 1)) || '{"excluded": true, "excludeReason": "ZZ hardship"}')::text
+  from (select pg_temp.rows(pg_temp.v('p3'), null, null) r) z));
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ waive the last one',
+  'rows', (select v::jsonb from t where k = 'wv'))), 'WAIVE a row waived with its own reason is proposed');
+select is((select (check_result->'reasons')::text like '%is waived: ZZ hardship%' and (select count(*) from jsonb_array_elements(check_result->'changes') c where c->>'reason' = 'ZZ hardship') = 1
+  from public.payment_plan_variations where plan_id = pg_temp.v('p3') and reason = 'ZZ waive the last one'), true, 'WAIVE the approval shows the row''s own reason with the variation reason');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select lives_ok(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_variation', (select id from public.payment_plan_variations
+  where plan_id = pg_temp.v('p3') and reason = 'ZZ waive the last one'))), 'WAIVE the CEO approves (a lower total)');
+select pg_temp.as_postgres();
+select is((select string_agg(i.exclude_reason, ';') from public.payment_plan_instalments i where i.plan_id = pg_temp.v('p3') and i.exclude_reason like 'ZZ hardship%') || '|' ||
+  (select count(*) from public.payment_plan_versions x, jsonb_array_elements(x.changes) c where x.plan_id = pg_temp.v('p3') and x.reason = 'Approved variation: ZZ waive the last one' and c->>'reason' = 'ZZ hardship'),
+  'ZZ hardship (Variation: ZZ waive the last one)|1', 'WAIVE both reasons stored on the instalment and in the version');
 select * from finish();
 rollback;

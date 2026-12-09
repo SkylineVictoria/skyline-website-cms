@@ -144,6 +144,13 @@ export const writeNote = (target: { planId: string } | { instalmentId: string },
 export const activatePlan = (planId: string) => admin<StaffPlan>("activate", { planId });
 export const discardDraft = (planId: string) => admin<{ discarded: string }>("discard_draft", { planId });
 export const proposeVariation = (planId: string, rows: PlanRowInput[], reason: string) => admin<StaffPlan>("propose", { planId, rows, reason });
+/** PAYMENT-PLAN-ROWS: a recalculation of a draft or active plan's rows (nothing saved); paid or credited rows stay, sorted by date. */
+export interface RecalcResult {
+  mode: "amount" | "count"; totalCents: number; lockedCents: number; frequency: string; startDate: string; roundTo: string;
+  regularCents: number | null; count: number; rows: { id?: string | null; amountCents: number; dueDate: string; issueDate: string | null; locked: boolean }[];
+}
+export const recalculatePlan = (planId: string, mode: "amount" | "count", value: number) =>
+  admin<RecalcResult>("recalculate", mode === "amount" ? { planId, mode, amountCents: value } : { planId, mode, count: value });
 export const cancelVariation = (variationId: string) => admin<StaffPlan>("variation_cancel", { variationId });
 export interface StaffPaymentInput {
   enrolmentId: string; amountCents: number; paidOn: string; method: "bank_transfer" | "eftpos"; reference: string; evidencePath: string; evidenceNote?: string; invoiceId?: string | null;

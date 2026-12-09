@@ -1,14 +1,19 @@
-// PAYMENT-CHARTS (owner 2026-12-09, chart 05A): Propose change on an active plan. Balancing top or bottom, moving amounts between
-// instalments, adding, splitting or combining instalments with the same total and no due date later than before apply at once (a new
-// version; the student is told and acknowledges it). A later date or a longer schedule needs the RTO Manager or CEO, a lower total the
-// CEO, a higher total an authorised review (RTO Manager or CEO); until it is approved the current schedule stays in force. Paid or
-// credited instalments cannot change (a credit note does that). The database decides; the screen only previews which route applies.
+// PAYMENT-CHARTS (owner 2026-12-09, chart 05A): Propose change on an active plan. Moving amounts between instalments, adding, splitting or
+// combining instalments with the same total and no due date later than before apply at once (a new version; the student is told and
+// acknowledges it). A later date or a longer schedule needs the RTO Manager or CEO, a lower total the CEO, a higher total an authorised
+// review (RTO Manager or CEO); until it is approved the current schedule stays in force. Paid or credited instalments cannot change (a
+// credit note does that). The database decides; the screen only previews which route applies.
+// PAYMENT-PLAN-ROWS (owner 2026-12-09): "Calculate by" (the current total over the unpaid rows), rows dragged / moved / edited directly,
+// waived rows; a different total is a warning with its approval route, not a block. Rows are sent in date order.
 import { useMemo, useState } from "react";
 import { Button, Field, Select, TextArea } from "@/pages/admin/components/ui";
 import { financeRpc } from "@/lib/financeAdmin";
 import { proposeVariation, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
-import RowEditor from "./RowEditor";
-import { blankRow, byDate, nextMonth, putDifference, rowCents, rowFrom, rowsSum, toInput, type Row } from "./rows";
+import PlanRowsEditor from "../PlanRowsEditor";
+import PlanCalcBar from "../PlanCalcBar";
+import { addDays, assessRows, daysBetween, scheduleSummary } from "../planRows";
+import { blankRow, byDate, nextMonth, rowCents, rowFrom, toInput, type Row } from "./rows";
+import { usePlanCalc } from "./usePlanCalc";
 import { centsToInput, day, errorText, money, today } from "./format";
 
 interface PreviewRow { seq: number; amountCents: number; dueDate: string; issueDate: string }
@@ -22,43 +27,48 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
   const [rows, setRows] = useState<Row[]>(current);
   const [reason, setReason] = useState(""); const [templateId, setTemplateId] = useState("");
   const [busy, setBusy] = useState(""); const [error, setError] = useState(""); const [info, setInfo] = useState("");
-  const after = rowsSum(rows);
-  const later = rows.some((r) => r.originalDue && r.dueDate > r.originalDue) || (rows.map((r) => r.dueDate).sort().pop() ?? "") > lastBefore;
-  const diff = after === null ? 0 : before - after;
+  const calc = usePlanCalc(plan, current, setRows, false);
+  const checks = { courseStart: plan.courseStartDate, startCheck: "changed" as const, waive: true };
+  const a = assessRows(rows, before, { ...checks, differenceBlocks: false });
+  const after = a.sum;
+  const kept = rows.filter((r) => !r.excluded);
+  const later = kept.some((r) => r.originalDue && r.dueDate > r.originalDue) || (kept.map((r) => r.dueDate).sort().pop() ?? "") > lastBefore;
   const route = after === null ? "" : after < before ? "Needs the CEO (the total goes down)." : after > before ? "Needs an authorised review by the RTO Manager or CEO (the total goes up)."
     : later ? "Needs the RTO Manager or CEO (a due date moves later or the schedule gets longer)." : "Applies at once: same total and no later date.";
   const free = after !== null && after === before && !later;
-  const selected = rows.filter((r) => r.selected && !r.locked);
+  const selected = rows.filter((r) => r.selected && !r.locked && !r.excluded);
+  const edit = (next: Row[]) => { setRows(next); calc.markCustom(); };
 
+  /** The selected row in two halves: the second half gets a date between it and the next row (or a month later when it is the last). */
   const split = () => {
     const r = selected[0]; const c = rowCents(r) ?? 0;
-    if (c < 2) return;
+    const i = rows.findIndex((x) => x.key === r.key);
+    const next = rows.slice(i + 1).find((x) => !x.excluded);
+    const gap = next ? daysBetween(r.dueDate, next.dueDate) : 0;
+    if (c < 2 || !r.dueDate || (next && gap < 2)) { setError("There is no date between this instalment and the next one: move a date first."); return; }
     const half = Math.floor(c / 2);
-    setRows((rs) => byDate(rs.flatMap((x) => (x.key === r.key ? [{ ...x, amountText: centsToInput(c - half), selected: false }, { ...blankRow(x.dueDate, half) }] : [x]))));
+    const due = next ? addDays(r.dueDate, Math.floor(gap / 2)) : nextMonth(r.dueDate);
+    setError("");
+    edit(rows.flatMap((x) => (x.key === r.key ? [{ ...x, amountText: centsToInput(c - half), selected: false }, blankRow(due, half)] : [x])));
   };
   const combine = () => {
-    const sorted = byDate(selected); const keep = sorted[0];
-    const total = sorted.reduce((s, r) => s + (rowCents(r) ?? 0), 0);
-    const drop = new Set(sorted.slice(1).map((r) => r.key));
-    setRows((rs) => rs.filter((r) => !drop.has(r.key)).map((r) => (r.key === keep.key ? { ...r, amountText: centsToInput(total), selected: false } : r)));
+    const keep = selected[0];
+    const total = selected.reduce((s, r) => s + (rowCents(r) ?? 0), 0);
+    const drop = new Set(selected.slice(1).map((r) => r.key));
+    edit(rows.filter((r) => !drop.has(r.key)).map((r) => (r.key === keep.key ? { ...r, amountText: centsToInput(total), selected: false } : r)));
   };
-  const balance = (where: "first" | "last") => {
-    const out = putDifference(rows, diff, where);
-    if (!out) { setError("No unpaid instalment can take that difference."); return; }
-    setError(""); setRows(out);
-  };
-  const add = () => setRows((rs) => [...rs, blankRow(nextMonth(rs.map((r) => r.dueDate).filter(Boolean).sort().pop() ?? plan.courseStartDate ?? today()))]);
   /** Another active library plan of the Qualification: its rows from the course start replace the unpaid ones (paid rows stay). */
   const loadTemplate = async () => {
     setBusy("template"); setError(""); setInfo("");
     try {
       const t = await financeRpc<Record<string, unknown>>("payment_library_admin", "get", { id: templateId });
       const def = { templateId: t.id, lineageId: t.lineageId, name: t.name, courseId: t.courseId, amountCents: t.amountCents, frequency: t.frequency, customDays: t.customDays,
-        balancePosition: t.balancePosition, issueDaysBefore: t.issueDaysBefore, feeOverrideCents: t.feeOverrideCents, feeOverrideReason: t.feeOverrideReason };
+        issueDaysBefore: t.issueDaysBefore, feeOverrideCents: t.feeOverrideCents, feeOverrideReason: t.feeOverrideReason, calcMode: t.calcMode, instalmentCount: t.instalmentCount,
+        rows: t.customRows, ...(t.balancePosition === "first" ? { balancePosition: "first" } : {}) };
       const pv = await financeRpc<{ rows: PreviewRow[]; errors: string[] }>("payment_library_admin", "preview", { plan: def, startDate: plan.courseStartDate, endDate: plan.courseEndDate });
-      if (pv.errors?.length) throw new Error(pv.errors[0]);
+      if (!pv.rows?.length && pv.errors?.length) throw new Error(pv.errors[0]);
       const locked = rows.filter((r) => r.locked);
-      setRows(byDate([...locked, ...pv.rows.map((x) => blankRow(x.dueDate, x.amountCents))]));
+      edit(byDate([...locked, ...pv.rows.map((x) => blankRow(x.dueDate, x.amountCents))]));
       setInfo(`Loaded ${pv.rows.length} instalments of "${String(t.name)}". Paid instalments stay as they are: adjust the rows so the total is what you mean.`);
     } catch (e) { setError(errorText(e, "The library plan could not be loaded.")); } finally { setBusy(""); }
   };
@@ -71,14 +81,14 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
         : `Change applied: version ${v?.appliedVersion ?? next.version}. The student is told and asked to acknowledge it.`);
     } catch (e) { setError(errorText(e, "The change could not be proposed.")); setBusy(""); }
   };
-  const problems = [after === null ? "Enter every amount as dollars and cents." : "", rows.some((r) => !r.dueDate) ? "Enter every due date." : "", !reason.trim() ? "Give the reason for the change." : ""].filter(Boolean);
+  const block = a.block ?? (!reason.trim() ? "Give the reason for the change." : null);
 
   return <div className="space-y-3 rounded-lg border border-primary-200 bg-primary-50/30 p-3" data-testid="payments-variation-editor">
     <div className="rounded-md border border-background-200 bg-background-50 p-2 text-xs text-foreground-700">
       <p className="font-semibold text-foreground-900">How a change is applied</p>
       <ul className="mt-1 list-disc space-y-0.5 pl-4">
-        <li>Balance top or bottom, move amounts between instalments, add, split or combine instalments: with the same total and no later due date it applies at once.</li>
-        <li>A later due date or an extension needs the RTO Manager or CEO. A reduction of the total needs the CEO. An increase needs an authorised review (RTO Manager or CEO).</li>
+        <li>Move amounts between instalments (drag a row or use the arrows), add, split or combine instalments: with the same total and no later due date it applies at once.</li>
+        <li>A later due date or an extension needs the RTO Manager or CEO. A reduction of the total (for example a waived instalment) needs the CEO. An increase needs an authorised review (RTO Manager or CEO).</li>
         <li>Until it is approved the current schedule stays in force. Paid or credited instalments cannot change (use a credit note).</li>
       </ul>
     </div>
@@ -89,25 +99,21 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
       <Button size="sm" variant="outline" disabled={!templateId || Boolean(busy)} onClick={() => void loadTemplate()}>{busy === "template" ? "Loading…" : "Load its rows"}</Button>
     </div> : null}
     {info ? <p className="text-xs text-foreground-700">{info}</p> : null}
-    <RowEditor rows={rows} onChange={setRows} showIssue={false} disabled={Boolean(busy)} />
+    <PlanCalcBar {...calc.bar} readOnly={Boolean(busy)} summary={scheduleSummary(rows)} calculatedCount={kept.length} />
+    <PlanRowsEditor rows={rows} onChange={edit} totalCents={before} totalLabel="Current total" checks={checks} differenceBlocks={false} waive selectable
+      readOnly={Boolean(busy)} newRow={(last) => blankRow(last?.dueDate ? nextMonth(last.dueDate) : plan.courseStartDate ?? today())} testId="payments-row-editor" />
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <Button size="sm" variant="outline" icon="ri-add-line" onClick={add}>Add instalment</Button>
       <Button size="sm" variant="outline" disabled={selected.length !== 1} onClick={split}>Split selected</Button>
       <Button size="sm" variant="outline" disabled={selected.length < 2} onClick={combine}>Combine selected</Button>
-      {diff !== 0 ? <>
-        <Button size="sm" variant="ghost" onClick={() => balance("first")}>Balance top</Button>
-        <Button size="sm" variant="ghost" onClick={() => balance("last")}>Balance bottom</Button>
-      </> : null}
     </div>
     <div className="rounded-md border border-background-200 bg-background-50 p-2 text-sm" data-testid="payments-variation-route">
-      <p>Current total {money(before)} (last due {day(lastBefore)}) · proposed {after === null ? "—" : money(after)}{diff !== 0 && after !== null ? ` · difference ${money(-diff)}` : ""}</p>
+      <p>Current total {money(before)} (last due {day(lastBefore)}) · proposed {after === null ? "—" : money(after)}{after !== null && after !== before ? ` · difference ${money(after - before)}` : ""}</p>
       <p className={free ? "font-semibold text-primary-800" : "font-semibold text-amber-900"}>{route}</p>
     </div>
     <Field label="Reason for the change" required hint="Kept in the plan's history and shown to the approver."><TextArea rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="payments-variation-reason" /></Field>
-    {problems.length ? <ul className="list-disc pl-5 text-xs text-foreground-600">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
     {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
     <div className="flex gap-2">
-      <Button onClick={() => void submit()} disabled={problems.length > 0 || Boolean(busy)} data-testid="payments-variation-submit">{busy === "propose" ? "Sending…" : free ? "Apply change" : "Ask for approval"}</Button>
+      <Button onClick={() => void submit()} disabled={Boolean(block) || Boolean(busy)} title={block ?? undefined} data-testid="payments-variation-submit">{busy === "propose" ? "Sending…" : free ? "Apply change" : "Ask for approval"}</Button>
       <Button variant="outline" onClick={onCancel} disabled={busy === "propose"}>Cancel</Button>
     </div>
   </div>;

@@ -12,14 +12,26 @@ export type Tone = "primary" | "accent" | "secondary" | "success" | "muted" | "w
 export interface ApprovalStep { id: string; round: number; step: number; action: string; role: string; roleLabel: string; status: string; summary: string | null;
   requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedRole: string | null; comments: string | null; decidedAt: string | null }
 
-export interface LibraryDef { name: string; courseId: string; amountCents: number | null; frequency: string; customDays: number | null; balancePosition: "first" | "last";
-  issueDaysBefore: number | null; feeOverrideCents: number | null; feeOverrideReason: string; description: string }
-export interface PreviewRow { seq: number; amountCents: number; dueDate: string; issueDate: string; balance: boolean }
+/** PAYMENT-PLAN-ROWS: how a library plan's rows are made: n x an amount, a number of equal instalments, or its own (Custom) rows. */
+export type CalcMode = "amount" | "count" | "custom";
+/** A Custom plan's row: its amount and the k-th frequency date from the course start, or (an edited date) days after the start. */
+export interface CustomRow { amountCents: number; k?: number | null; dueDays?: number | null }
+export interface LibraryDef { name: string; courseId: string; frequency: string; customDays: number | null; issueDaysBefore: number | null; feeOverrideCents: number | null;
+  feeOverrideReason: string; description: string; calcMode: CalcMode; amountCents?: number | null; instalmentCount?: number | null; rows?: CustomRow[];
+  /** Only an older plan's read-only preview (new plans put the balance last). */
+  balancePosition?: "first" }
+export interface PreviewRow { seq: number; amountCents: number; dueDate: string; issueDate: string; balance: boolean; k?: number | null; dueDays?: number; errors?: string[] }
 export interface Preview { courseFeeCents: number | null; totalCents: number | null; startDate: string; courseEndDate: string | null; rows: PreviewRow[]; instalments: number;
-  errors: string[]; warnings: string[] }
+  errors: string[]; warnings: string[]; calcMode?: CalcMode; regularCents?: number | null; sumCents?: number; differenceCents?: number; sumMessage?: string | null;
+  rowErrors?: boolean; roundTo?: string }
+/** Who changed a library plan's rows (payment_template_log). */
+export interface LibraryLogEntry { at: string; by: string | null; action: "created" | "saved" | "copied";
+  detail: { calcMode?: CalcMode; before?: { seq: number; amountCents: number; dueDays: number }[] | null; after?: { seq: number; amountCents: number; dueDays: number }[];
+    kind?: string } }
 export interface LibraryPlan { id: string; lineageId: string; version: number; previousId: string | null; name: string; status: string; courseId: string | null;
   courseCode: string | null; courseTitle: string | null; feeCents: number | null; feeOverrideCents: number | null; feeOverrideReason: string | null; totalCents: number | null;
-  amountCents: number | null; frequency: string | null; customDays: number | null; balancePosition: "first" | "last"; issueDaysBefore: number | null; description: string | null;
+  amountCents: number | null; frequency: string | null; customDays: number | null; balancePosition: "first" | "last" | null; issueDaysBefore: number | null; description: string | null;
+  calcMode?: CalcMode; instalmentCount?: number | null; customRows?: CustomRow[] | null; log?: LibraryLogEntry[];
   instalments: number; legacy: boolean; createdAt: string; createdBy: string | null; updatedAt: string | null; updatedBy: string | null; submittedAt: string | null;
   submittedBy: string | null; approvedAt: string | null; deactivatedAt: string | null; deactivatedBy: string | null; deactivationReason: string | null;
   studentPlans: number; versionStudentPlans: number; newerDraft: string | null;

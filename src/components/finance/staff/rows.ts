@@ -1,48 +1,39 @@
-// PAYMENT-CHARTS (owner 2026-12-09): the editable instalment rows of the draft editor and of Propose change, and their arithmetic.
-import type { PlanRowInput, StaffInstalment } from "@/lib/studentPayments";
-import { centsToInput, parseMoney } from "./format";
+// PAYMENT-CHARTS (owner 2026-12-09): the editable instalment rows of the draft editor and of Propose change: a student instalment as an
+// editable row and the rows sent to save_draft / propose. PAYMENT-PLAN-ROWS: the row model and its arithmetic are shared with the library
+// form (../planRows); rows are always sent in display order, which is date order.
+import type { PlanRowInput, RecalcResult, StaffInstalment } from "@/lib/studentPayments";
+import { centsToInput } from "./format";
+import { emptyRow, rowCents, type PlanRow } from "../planRows";
 
-export interface Row {
-  key: string; id?: string; amountText: string; dueDate: string; issueDate: string; label: string | null; locked: boolean; excluded: boolean;
-  excludeReason: string | null; status: string | null; invoiceNumber: string | null; paidCents: number; selected: boolean;
-  /** The due date before any change (a variation compares with it). */
-  originalDue: string | null;
-}
-let seq = 0;
-export const newKey = () => `new-${++seq}`;
+export type Row = PlanRow;
+export { emptyRow as blankRow, nextMonth, rowCents, rowsSum } from "../planRows";
+
 export const rowFrom = (i: StaffInstalment): Row => ({
   key: i.id, id: i.id, amountText: centsToInput(i.amountCents), dueDate: i.dueDate, issueDate: i.issueDate ?? "", label: i.label, locked: i.locked, excluded: i.excluded,
   excludeReason: i.excludeReason, status: i.status, invoiceNumber: i.invoiceNumber, paidCents: i.paidCents + i.creditedCents, selected: false, originalDue: i.dueDate,
 });
-export const blankRow = (dueDate: string, cents = 0): Row => ({
-  key: newKey(), amountText: centsToInput(cents), dueDate, issueDate: "", label: null, locked: false, excluded: false, excludeReason: null, status: null,
-  invoiceNumber: null, paidCents: 0, selected: false, originalDue: null,
-});
-export const rowCents = (r: Row) => parseMoney(r.amountText);
-/** The sum of the rows that count (not excluded); null when an amount is not a number. */
-export function rowsSum(rows: Row[]): number | null {
-  let s = 0;
-  for (const r of rows) { if (r.excluded) continue; const c = rowCents(r); if (c === null) return null; s += c; }
-  return s;
-}
 export const byDate = (rows: Row[]) => [...rows].sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999"));
-/** One month after an ISO date (the next added row's suggested due date; the last day of a shorter month). */
-export function nextMonth(iso: string): string {
-  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
-  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(y, m, Math.min(d, last))).toISOString().slice(0, 10);
+
+/** The rows a recalculation returns, as editable rows: a row that keeps an instalment's id keeps its status, invoice and original date. */
+export function rowsFromRecalc(result: RecalcResult, instalments: StaffInstalment[]): Row[] {
+  const byId = new Map(instalments.map((i) => [i.id, i]));
+  return result.rows.map((x) => {
+    const i = x.id ? byId.get(x.id) : undefined;
+    const base = i ? rowFrom(i) : emptyRow(x.dueDate);
+    return { ...base, amountText: centsToInput(x.amountCents), dueDate: x.dueDate, issueDate: x.issueDate ?? "", locked: x.locked, excluded: false, excludeReason: null };
+  });
 }
-/** Rows for save_draft / propose. */
+
+/** Rows for save_draft / propose, in display order (date order): a waived row is sent excluded with its reason. */
 export const toInput = (rows: Row[], withIssue: boolean): PlanRowInput[] => rows.map((r) => ({
-  ...(r.id ? { id: r.id } : {}), amountCents: rowCents(r) ?? 0, dueDate: r.dueDate, ...(withIssue ? { issueDate: r.issueDate || null, label: r.label } : {}),
-  ...(r.excluded ? { excluded: true } : {}),
+  ...(r.id ? { id: r.id } : {}), amountCents: rowCents(r) ?? 0, dueDate: r.dueDate,
+  ...(withIssue ? { issueDate: r.issueDate || null, label: r.label } : {}),
+  ...(r.excluded ? { excluded: true, excludeReason: r.excludeReason } : {}),
 }));
-/** Puts a difference on the first or last unlocked row (balance top / bottom); false when there is none or it would go to 0 or below. */
-export function putDifference(rows: Row[], diffCents: number, where: "first" | "last"): Row[] | null {
-  const open = byDate(rows).filter((r) => !r.locked && !r.excluded);
-  const target = where === "first" ? open[0] : open[open.length - 1];
-  if (!target) return null;
-  const next = (rowCents(target) ?? 0) + diffCents;
-  if (next <= 0) return null;
-  return rows.map((r) => (r.key === target.key ? { ...r, amountText: centsToInput(next) } : r));
+
+/** The amount most rows have (the calculator's starting amount). */
+export function commonAmount(rows: Row[]): number | null {
+  const counts = new Map<number, number>();
+  rows.filter((r) => !r.locked && !r.excluded).forEach((r) => { const c = rowCents(r); if (c !== null && c > 0) counts.set(c, (counts.get(c) ?? 0) + 1); });
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
 }

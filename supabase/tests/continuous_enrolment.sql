@@ -173,6 +173,128 @@ exception when others then
  perform pg_temp.chk('prereq-on-demand', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 300));
 end $pod$;
 
+-- PLACEMENT-DIALOG (owner 2026-12-09, 20261209200000): the student "Add to batch" placement. Its own fixtures (course zz-ce-pl).
+-- The proposed PreReq run ends before the next unit start; a second student joins the run with the same dates; changed dates are checked
+-- (not before today; an overlap with the next unit start moves the Regular start on; a Regular start before the first allowed is refused);
+-- the room / trainer chosen in the dialog is kept by the automatic assigner; reopened, the dialog moves the student's PreReq.
+do $pl$
+declare
+ v_today date := public.course_intake_today(); cP text := 'zz-ce-pl'; uP text := 'zz-ce-pl-p'; uQ text := 'zz-ce-pl-q';
+ v_ag uuid; v_loc uuid; v_r1 uuid; v_r2 uuid; tr1 uuid; tr2 uuid; ip uuid; gp uuid; rp uuid; pp uuid; t1 date; t2 date; t3 date;
+ sa uuid; sb uuid; ea uuid; eb uuid; p jsonb; s jsonb; v_ub uuid; v_ub2 uuid; t text; v_ctx text; v_start date; v_app uuid;
+begin
+ perform set_config('rto.carry_over_planning', 'on', true);
+ insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('ce000000-0000-0000-0000-0000000000e1', 'zz.ce.pl.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager)
+  values ('zz-ce-pl-admin', 'ZZ PL Admin', 'zz.ce.pl.admin@example.test', 'Admin', 'Active', 'ce000000-0000-0000-0000-0000000000e1', false, true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ insert into public.agencies(code) values ('ZZPL') returning id into v_ag;
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cP, cP, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (uP, cP, 'ZZPLP', 'PL PreReq', 20, '080301', true), (uQ, cP, 'ZZPLQ', 'PL Regular', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, uP, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[uP] where id = uQ;
+ insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ PL campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZPL1') returning id into v_loc;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PL room 1', v_loc, 30) returning id into v_r1;
+ insert into public.classrooms(name, location_id, capacity) values ('ZZ PL room 2', v_loc, 30) returning id into v_r2;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PL Trainer', 'zz.pl.tr1@example.test', 'active') returning id into tr1;
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PL Second', 'zz.pl.tr2@example.test', 'active') returning id into tr2;
+ insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, tr1, 'confirmed', true, 'manual'), (cP, tr2, 'confirmed', false, 'manual');
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (cP, 'coe', v_today, 1, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]');
+ t1 := v_today + 42 + ((1 - extract(isodow from v_today + 42)::int + 7) % 7); t2 := t1 + 28; t3 := t1 + 56;
+ insert into public.course_intakes(course_id, start_date, study_load) values (cP, v_today, 'coe') returning id into ip;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (cP, 'coe', 'ZZ PL intake', v_today) returning id into gp;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (ip, 'ZZPLR', 'ZZ PL Regular', cP, 'regular', 'coe', gp, 'planned', t1) returning id into rp;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (ip, 'ZZPLP', 'ZZ PL PreReq', cP, 'prerequisite', 'coe', gp, 'planned', v_today) returning id into pp;
+ perform set_config('lms.master_sync', 'on', true);
+ insert into public.intake_batch_units(batch_id, unit_id, batch_type, course_id, start_date, end_date, capacity, cycle) values
+  (rp, uQ, 'regular', cP, t1, t1 + 20, 10, 1), (rp, uQ, 'regular', cP, t2, t2 + 20, 10, 2), (rp, uQ, 'regular', cP, t3, t3 + 20, 10, 3);
+ perform set_config('lms.master_sync', '', true);
+ sa := pg_temp.mk_student(v_ag, 'ZZ PL Student A'); sb := pg_temp.mk_student(v_ag, 'ZZ PL Student B');
+ update public.enrollment_students set details = details || '{"study_reason": "01"}', residency_status = 'international' where id in (sa, sb);
+ perform set_config('request.jwt.claims', '', true); -- the fixture applications are made as the database, not through the portal
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sa) returning id into v_app;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ insert into public.enrollment_applications(agency_id, student_id) values (v_ag, sb) returning id into v_app;
+ insert into public.enrollment_application_courses(application_id, course_id) values (v_app, cP);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+
+ -- 1. the proposed run ends before the next unit start
+ p := public.placement_plan(gp, sa);
+ perform pg_temp.chk('placement-dialog', 'the PreReq is proposed as ONE run that ends before the next Regular unit start (20 h at 8 h a week, Tue / Thu)',
+  p->>'mode' = 'new' and (p->'prereq'->>'needed')::boolean and (p->'prereq'->>'target')::date = t1 and (p->'prereq'->>'end')::date < t1
+  and (p->'prereq'->>'hours')::numeric = 20 and (p->'prereq'->>'days')::int = 5 and extract(isodow from (p->'prereq'->>'start')::date) in (2, 4)
+  and p->'prereq'->'existing' = 'null'::jsonb and (p->'regular'->>'first')::date = t1 and (p->'regular'->>'chosen')::date = t1
+  and exists (select 1 from jsonb_array_elements(p->'timeline') i where i->>'kind' = 'waiting'), left(p::text, 600));
+ perform pg_temp.chk('placement-dialog', 'a room and a trainer are proposed for the PreReq run and the Regular batch, with the busy ones listed',
+  (p->'prereq'->'resources'->>'proposedTrainer') is not null and (p->'prereq'->'resources'->>'proposedRoom') is not null
+  and jsonb_array_length(p->'prereq'->'resources'->'trainers') >= 2, left((p->'prereq'->'resources')::text, 400));
+
+ -- 4. the room / trainer chosen in the dialog is kept (second trainer, second room)
+ s := public.placement_save(gp, sa, null, null, rp, pp, v_r2, tr2, null, null, 'PL test');
+ ea := (s->>'enrolmentId')::uuid;
+ select a.batch_id into v_ub from public.batch_allocations a where a.enrolment_id = ea and a.unit_id = uP and a.allocation_status = 'active';
+ perform public.batch_soft_sync(pp);
+ perform pg_temp.chk('placement-dialog', 'saved: the run is made, the student is in it, waits for the Regular start chosen, and the PreReq row points to the PreReq batch',
+  (select start_date = (p->'prereq'->>'start')::date and end_date = (p->'prereq'->>'end')::date from public.intake_batch_units where id = v_ub)
+  and exists (select 1 from public.batch_students m where m.enrolment_id = ea and m.batch_id = rp and m.waiting_prereq and m.regular_from = t1 and m.archived_at is null)
+  and exists (select 1 from public.lms_unit_students u where u.student_id = sa and u.unit_id = uP and u.batch_id = pp)
+  and exists (select 1 from public.lms_audit_log l where l.action = 'placement_saved' and l.entity_id = ea::text), s::text);
+ perform pg_temp.chk('placement-dialog', 'the room and trainer chosen in the dialog are booked for the run''s classes and kept by the automatic assigner',
+  not exists (select 1 from public.class_sessions where unit_batch_id = v_ub and session_date >= v_today and (soft or room_id is distinct from v_r2 or trainer_id is distinct from tr2 or not resources_manual))
+  and exists (select 1 from public.class_sessions where unit_batch_id = v_ub),
+  (select string_agg(coalesce(room_id::text, '-') || '/' || coalesce(trainer_id::text, '-') || '/' || soft || '/' || resources_manual, ',') from public.class_sessions where unit_batch_id = v_ub));
+
+ -- 2. a second student joins the run with the same dates
+ p := public.placement_plan(gp, sb);
+ perform pg_temp.chk('placement-dialog', 'the same dates: the existing run is offered to join, with its other student and its room / trainer',
+  (p->'prereq'->'existing'->>'students')::int = 1 and (p->'prereq'->'existing'->'unitBatchIds'->>0)::uuid = v_ub
+  and (p->'prereq'->'resources'->>'currentTrainer')::uuid = tr2 and (p->'prereq'->'resources'->>'proposedRoom')::uuid = v_r2, left(p::text, 600));
+ s := public.placement_save(gp, sb, null, null, rp, pp, v_r2, tr2, null, null, 'PL test');
+ eb := (s->>'enrolmentId')::uuid;
+ perform pg_temp.chk('placement-dialog', 'the second student joins the same run (no new run made)',
+  exists (select 1 from public.batch_allocations a where a.enrolment_id = eb and a.batch_id = v_ub and a.allocation_status = 'active')
+  and (select count(*) from public.intake_batch_units where batch_id = pp) = 1, s::text);
+
+ -- 3. changed dates are checked
+ begin perform public.placement_plan(gp, sb, v_today - 1); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('placement-dialog', 'a PreReq start before today is refused', t like 'refused: The PreReq can start today%', t);
+ begin perform public.placement_save(gp, sb, t1 - 7, null, rp, null, null, null, null, null, 'PL test'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('placement-dialog', 'dates that overlap another run of the PreReq batch at the same class times are refused', t like 'refused: These PreReq dates overlap%', t);
+ v_start := t1;
+ p := public.placement_plan(gp, sb, v_start);
+ perform pg_temp.chk('placement-dialog', 'a start that runs past the next unit start: the end is worked out, the overlap is warned about and the following unit start is used',
+  (p->'prereq'->>'custom')::boolean and (p->'prereq'->>'start')::date >= v_start and (p->'prereq'->>'end')::date >= t1
+  and (p->'prereq'->>'target')::date = t2 and (p->'regular'->>'first')::date = t2
+  and exists (select 1 from jsonb_array_elements_text(p->'warnings') w where w like '%instead%'), left(p::text, 600));
+ begin perform public.placement_save(gp, sb, v_start, t1, rp, pp, null, null, null, null, 'PL test'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('placement-dialog', 'a Regular start before the first unit start after the PreReq is refused', t like 'refused: The Regular units can start on%', t);
+ -- reopened from the student page: student B's PreReq moves to the new dates, the Regular start moves on
+ s := public.placement_save(gp, sb, v_start, null, rp, pp, null, null, null, null, 'PL test: later dates');
+ select a.batch_id into v_ub2 from public.batch_allocations a where a.enrolment_id = eb and a.unit_id = uP and a.allocation_status = 'active';
+ perform pg_temp.chk('placement-dialog', 'reopened: the student''s PreReq moves to the run from the new start and waits for the following unit start',
+  s->>'mode' = 'change' and v_ub2 <> v_ub and (select start_date >= v_start and end_date >= t1 from public.intake_batch_units where id = v_ub2)
+  and exists (select 1 from public.batch_students m where m.enrolment_id = eb and m.waiting_prereq and m.regular_from = t2 and m.archived_at is null)
+  and exists (select 1 from public.batch_allocations a where a.enrolment_id = ea and a.batch_id = v_ub and a.allocation_status = 'active'), s::text);
+ -- reopened for a student already in the Regular units (not waiting): the start unit moves to a later unit start, not yet locked
+ update public.batch_students set waiting_prereq = false where enrolment_id = ea and unit_id is null and archived_at is null;
+ s := public.placement_save(gp, sa, null, t2, rp, pp, null, null, null, null, 'PL test: later start unit');
+ p := public.placement_plan(gp, sa);
+ perform pg_temp.chk('placement-dialog', 'reopened in Regular: the start unit moves to the later unit start and stays changeable before it starts',
+  s->>'mode' = 'change' and (p->'regular'->>'current')::date = t2 and not (p->'regular'->>'locked')::boolean and (p->'regular'->>'chosen')::date = t2
+  and exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = ea and x.batch_id = rp and x.start_date = t2 and a.allocation_status = 'active')
+  and not exists (select 1 from public.batch_allocations a join public.intake_batch_units x on x.id = a.batch_id where a.enrolment_id = ea and x.batch_id = rp and x.start_date = t1 and a.allocation_status = 'active'),
+  left(s::text, 300) || ' / ' || left((p->'regular')::text, 300));
+ perform set_config('request.jwt.claims', '', true);
+ perform set_config('rto.course', '', true);
+exception when others then
+ get stacked diagnostics v_ctx = pg_exception_context;
+ perform pg_temp.chk('placement-dialog', 'scenario ran', false, sqlerrm || ' / ' || left(v_ctx, 400));
+end $pl$;
+
 do $suite$
 declare
  v_today date := public.course_intake_today(); base date;

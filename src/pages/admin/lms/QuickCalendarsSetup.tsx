@@ -154,6 +154,29 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
   useEffect(() => { onPick?.(start, cycles); }, [start, cycles, onPick]);
   const [breaks, setBreaks] = useState<Break[]>([]);
   const [prereq, setPrereq] = useState<{ code: string }[] | null>(null);
+  // PREREQ-BATCH-OFF (owner 2026-12-09: "it's not prereq"): a course whose units list a prerequisite on training.gov.au can be switched to
+  // "No PreReq batch": those units run in the Regular batch, the PreReq timetables and batches go, the calendars are made again.
+  // rule-policy: technical prereq-batch-off 2026-12-09 owner (PREREQ-BATCH-OFF): a per-course switch that the course has no PreReq batch; no configurable value.
+  const [prereqOff, setPrereqOff] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void supabase.from("cms_courses").select("prereq_batch_off").eq("id", course.id).maybeSingle()
+      .then(({ data, error: e }) => { if (live) setPrereqOff(e ? null : !!(data as { prereq_batch_off?: boolean } | null)?.prereq_batch_off); });
+    return () => { live = false; };
+  }, [course.id]);
+  const togglePrereqOff = async (off: boolean) => {
+    if (off && !window.confirm(`No PreReq batch for ${course.code}? ${prereq?.map((p) => p.code).join(", ") || "The prerequisite units"} will run in the Regular batch, and the calendars are made again when you press Next.`)) return;
+    setError(""); setBusy(off ? "Switching the PreReq batch off…" : "Switching the PreReq batch on…");
+    try {
+      const { error: e } = await supabase.rpc("course_prereq_batch_set", { p_course: course.id, p_off: off });
+      if (e) throw new Error(e.message);
+      setPrereqOff(off);
+      const { data } = await supabase.rpc("course_prereq_units", { p_course: course.id });
+      setPrereq(((data ?? []) as { code: string }[]));
+      // The calendars are made again on Next (the PreReq units move in or out of the Master CoE / VoE).
+      setMade((m) => (m ? { ...m, start: "" } : m));
+    } catch (e) { setError(e instanceof Error ? e.message : "The PreReq switch was not saved."); } finally { setBusy(""); }
+  };
   const [busy, setBusy] = useState("");
   // HOLIDAYS-STEP (owner 2026-12-08): after the weekly timetables, a clean step for the course's holidays; the calendars are rebuilt around
   // any change before the batches are made.
@@ -440,6 +463,12 @@ export default function QuickCalendarsSetup({ course, stepLabel, onDone, onDetai
           </div> : null}
         </div>
         {showFit ? <p className="mt-3 border-t border-background-100 pt-2 text-xs text-foreground-500">{fitText}</p> : null}
+        {/* // rule-policy: technical prereq-batch-off 2026-12-09 owner (PREREQ-BATCH-OFF): the switch and its wording; no configurable value. */}
+        {prereqOff !== null && (prereqOff || !!prereq?.length) ? <label className="mt-3 flex items-start gap-2 border-t border-background-100 pt-2 text-sm text-foreground-800" data-testid="prereq-batch-off">
+          <input type="checkbox" className="mt-0.5" checked={prereqOff} disabled={!!busy} onChange={(e) => void togglePrereqOff(e.target.checked)} />
+          <span><b>No PreReq batch for this course</b>
+            <span className="block text-xs text-foreground-500">{prereqOff ? "The prerequisite units run in the Regular batch; no PreReq timetables or batches." : `training.gov.au lists ${prereq?.map((p) => p.code).join(", ")} as a prerequisite. Tick to run it in the Regular batch instead of a PreReq batch.`}</span></span>
+        </label> : null}
       </div>}
       {/* CALENDARS-NO-LOCATIONS (owner 2026-12-08): the theory / practical location pickers are not on this screen (start date and cycles
           only); they stay on the course's Locations tab. */}

@@ -6450,5 +6450,31 @@
       "d5380ea0ca5c9dc68771c809d4f69357b80fbe1d10cb48de9403866466024b4c",
       "f270e7bc9c3cda05ee14d5c6c2b47f0e53ae756f02f31148af9b0bc5e382e67a"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "status-picks",
+    "reason": "STATUS-PICKS (owner 2026-12-09): Active / Inactive drop-downs for employees, rooms and students; Active for a Trainer without a course asks for the courses, Active for a room without seats asks for the seats; the database refuses both (COURSE-TRAINERS-ONLY, ROOM-SEATS) and admin_student_set_status checks students; no configurable value.",
+    "fingerprints": [
+      "053e8f52a7303277a2434f809e29856985c6f7797f1f03a84e1b401a5d96562d",
+      "0e21e9d50fde1bc461b9069268ae4922a652d495d3b74cda4d29782dedb65e11",
+      "2d74c9b223ff5edea156432b0e32962eff064999d822d3b7baead72ec2f1c2a7",
+      "31c8bcca9ee1a107c7b74fba0509d31e0ea21641c993ceacd1f88ed9d52801c0",
+      "4195d71e5de55322c549dcd23dcf29783fe5f22257fcc1f18cec9f9da0d088d4",
+      "47af4d9fc41052974947ecd37d756ee8266c2b3312607af1bbd0ddd25412dd53",
+      "5046f811f443252aa3e5b291bc3470a904a68f2f62a9913e28997823a4c7d963",
+      "51cdea1c825d8f829c3fee4570380bcc378449053f72eef05feb580125f0f0f9",
+      "5772508310c0711ec20f2df1547dc0e84263fb5e7a614f310c9d8acbcd1f8280",
+      "5cf57cd7d7b3c521035b9ea319103c22d7f17e19b3351644f22818508d8b0e9c",
+      "6d497a4072a426731664cd389eef0cb4fa553f058bd0f32c89351d58d29bc0cc",
+      "78dd0011da6f323191ef9ea6d5fe87dd3e303f8d3b0bb33919d8226c2968990e",
+      "7a7c24f0af98401a26ecff4129c0e371bc1f29297210a0fda261afd4440ad663",
+      "7bd0b1e3df73d60718b92e592cb4b571e6140d0f966ceb9295ebef938e8ed027",
+      "8d4a63ca678ed3cc785756bfa1d38de12c36a841619aba086e2c221f0cbbf89a",
+      "c9df39fbac1102a09df54142930617345f2722d114cba8291bf60c8f2741ddcf",
+      "d704246b61b1f94b7530e51dd6daea9d05e3b9901c8eff04ac4831cbf9300223",
+      "da23df9a0703be44db36adb1b71fef07b6179fbf0577e298965d1c16a539c854",
+      "dcdf7ffa4f28f2bdf0849c84bf32a1b2cfd9f840b8b99d6ad74307d4bb1984e8"
+    ]
   }
 ]

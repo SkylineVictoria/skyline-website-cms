@@ -1,5 +1,6 @@
+import RoomStatusPick from "@/pages/admin/components/RoomStatusPick";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Card, PageHeader, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { Button, Card, PageHeader, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { ErrorNote, ReadOnlyNote } from "@/pages/admin/components/rto/shared";
 import { SkeletonLines } from "@/pages/admin/components/rto/overlay";
@@ -32,8 +33,8 @@ export function RoomsManager() {
   useEffect(() => { void load(); }, [load]);
 
   const save = async (room: Room, patch: Partial<{ name: string; capacity: string; isActive: boolean }>, message: string) => {
-    try { setLocations(await rtoFlow<LocationRooms[]>("room_save", { id: room.id, ...patch })); push(message); }
-    catch (e) { push(e instanceof Error ? e.message : "Not saved.", "error"); void load(); }
+    try { setLocations(await rtoFlow<LocationRooms[]>("room_save", { id: room.id, ...patch })); push(message); return true; }
+    catch (e) { push(e instanceof Error ? e.message : "Not saved.", "error"); void load(); return false; }
   };
   const add = async () => {
     if (!adding?.name.trim() || !Number(adding.seats)) return;
@@ -53,7 +54,7 @@ export function RoomsManager() {
             {canEdit && l.id ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setAdding({ locationId: l.id, name: "", seats: "" })}>Add room</Button> : null}
           </div>
           <div className="divide-y divide-background-100">
-            {l.rooms.map((r) => <RoomRow key={r.id} room={r} canEdit={canEdit} onSave={(patch, message) => void save(r, patch, message)} />)}
+            {l.rooms.map((r) => <RoomRow key={r.id} room={r} canEdit={canEdit} onSave={(patch, message) => save(r, patch, message)} />)}
             {adding && adding.locationId === l.id ? (
               <div className="flex flex-wrap items-center gap-2 px-4 py-2">
                 <TextInput autoFocus className="w-56" placeholder="Room name, e.g. Room 8.5" aria-label="New room name" value={adding.name}
@@ -72,21 +73,19 @@ export function RoomsManager() {
   );
 }
 
-function RoomRow({ room, canEdit, onSave }: { room: Room; canEdit: boolean; onSave: (patch: Partial<{ name: string; capacity: string; isActive: boolean }>, message: string) => void }) {
+function RoomRow({ room, canEdit, onSave }: { room: Room; canEdit: boolean; onSave: (patch: Partial<{ name: string; capacity: string; isActive: boolean }>, message: string) => Promise<boolean> }) {
   const [name, setName] = useState(room.name);
   const [capacity, setCapacity] = useState(room.capacity ? String(room.capacity) : "");
   useEffect(() => { setName(room.name); setCapacity(room.capacity ? String(room.capacity) : ""); }, [room.name, room.capacity]);
   return (
     <div className={`grid grid-cols-[minmax(0,1fr)_6rem_auto] items-center gap-2 px-4 py-2 ${room.isActive ? "" : "opacity-60"}`}>
       <TextInput disabled={!canEdit} aria-label="Room name" value={name} onChange={(e) => setName(e.target.value)}
-        onBlur={() => { if (name.trim() && name.trim() !== room.name) onSave({ name }, `${room.name} renamed to ${name.trim()}.`); else setName(room.name); }} />
+        onBlur={() => { if (name.trim() && name.trim() !== room.name) void onSave({ name }, `${room.name} renamed to ${name.trim()}.`); else setName(room.name); }} />
       <TextInput disabled={!canEdit} aria-label="Seats" inputMode="numeric" placeholder="Seats" value={capacity} onChange={(e) => setCapacity(e.target.value.replace(/\D/g, ""))}
-        onBlur={() => { if (capacity !== (room.capacity ? String(room.capacity) : "")) onSave({ capacity }, `${room.name}: ${capacity || "no"} seats.`); }} />
-      {/* ROOM-SEATS (owner 2026-12-09): a room is switched on only with its seats; the database refuses it too. */}
-      <span className="flex items-center gap-1.5" title={!room.isActive && !Number(capacity) ? "Enter the seats first" : undefined}>
-        <Toggle disabled={!canEdit || (!room.isActive && !Number(capacity))} checked={room.isActive} onChange={(v) => onSave({ isActive: v }, `${room.name} ${v ? "in use" : "not in use"}.`)} />
-        {room.isActive && !room.capacity ? <span className="text-xs font-semibold text-amber-800" data-testid="room-needs-seats">Add seats</span> : null}
-      </span>
+        onBlur={() => { if (capacity !== (room.capacity ? String(room.capacity) : "")) void onSave({ capacity }, `${room.name}: ${capacity || "no"} seats.`); }} />
+      {/* ROOM-STATUS-PICK (owner 2026-12-09): Active / Inactive drop-down; Active asks for the seats first when the room has none. */}
+      <RoomStatusPick name={room.name} isActive={room.isActive} capacity={room.capacity} disabled={!canEdit}
+        onSave={async (p) => { if (!await onSave({ isActive: p.isActive, ...(p.capacity ? { capacity: String(p.capacity) } : {}) }, `${room.name} ${p.isActive ? "in use" : "not in use"}.`)) throw new Error("Not saved: see the message above."); }} />
     </div>
   );
 }

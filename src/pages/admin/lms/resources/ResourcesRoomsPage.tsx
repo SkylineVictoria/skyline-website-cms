@@ -2,6 +2,7 @@
 // hours); a room opens a side popup with its week, its open hours and closures, and its details. Locations (with their AVETMISS details,
 // kept as on the old Locations & rooms screen) are edited in a popup too. Nothing leaves the screen.
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): rooms and locations from the existing tables; no configurable value.
+import RoomStatusPick from "@/pages/admin/components/RoomStatusPick";
 import AvailabilityTimeline from "./AvailabilityTimeline";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -126,6 +127,12 @@ export default function ResourcesRoomsPage() {
     const values = { name: d.name.trim(), capacity: cap, is_active: d.isActive, location_id: d.locationId };
     void run(() => d.id ? supabase.from("classrooms").update(values).eq("id", d.id) : supabase.from("classrooms").insert(values), `${values.name} saved.`, after);
   };
+  // ROOM-STATUS-PICK (owner 2026-12-09): the Status drop-down; Active asks for the seats first when the room has none.
+  const setRoomStatus = async (r: Room, p: { isActive: boolean; capacity?: number }) => {
+    const { error: e } = await supabase.from("classrooms").update({ is_active: p.isActive, ...(p.capacity ? { capacity: p.capacity } : {}) }).eq("id", r.id);
+    if (e) throw new Error(e.message);
+    await load(); setError(""); setNotice(`${r.name} ${p.isActive ? `is active${p.capacity ? ` with ${p.capacity} seats` : ""}` : "is inactive"}.`);
+  };
   const deleteRoom = (r: Room) => {
     if (!window.confirm(`Delete the room ${r.name}? Classes booked in it will show "No room". To keep them, untick Active instead.`)) return;
     void run(() => supabase.from("classrooms").delete().eq("id", r.id), `${r.name} deleted.`, () => setOpen(null));
@@ -157,7 +164,9 @@ export default function ResourcesRoomsPage() {
       <td className="px-3 py-2"><button type="button" className="text-left font-semibold text-foreground-950" onClick={(e) => { e.stopPropagation(); setOpen({ id: r.id, tab: "slots" }); }}>{r.name}</button></td>
       <td className="px-3 py-2 text-foreground-600">{locName(r.locationId)}</td>
       <td className="px-3 py-2 text-right tabular-nums">{r.capacity ?? (r.isActive ? <span className="text-xs font-semibold text-amber-800" data-testid="room-needs-seats">Add seats</span> : "—")}</td>
-      <td className="px-3 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
+      <td className="px-3 py-2"><span className="flex flex-wrap items-center gap-1.5">
+        {canEdit ? <RoomStatusPick name={r.name} isActive={r.isActive} capacity={r.capacity} disabled={busy} onSave={(p) => setRoomStatus(r, p)} /> : null}
+        {st !== "inactive" || !canEdit ? <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span> : null}</span></td>
       <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600">{live ? <><b className="text-foreground-900">{live.unitCode ?? live.courseCode}</b> · {live.cohortName ?? live.batch} until {live.end.slice(0, 5)}</> : "—"}</td>
       <td className="px-3 py-2 text-right tabular-nums">{list.length}</td>
       <td className="px-3 py-2 text-right tabular-nums">{fmtH(used)}</td>

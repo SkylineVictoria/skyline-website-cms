@@ -1,3 +1,4 @@
+import RoomStatusPick from "@/pages/admin/components/RoomStatusPick";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -99,6 +100,12 @@ export default function LmsLocationsPage() {
     void run(() => room.id ? supabase.from("classrooms").update(values).eq("id", room.id) : supabase.from("classrooms").insert(values),
       `${values.name} saved.`, () => setRoom(null));
   };
+  // ROOM-STATUS-PICK (owner 2026-12-09): the Status drop-down; Active asks for the seats first when the room has none.
+  const setRoomStatus = async (r: Room, p: { isActive: boolean; capacity?: number }) => {
+    const { error: e } = await supabase.from("classrooms").update({ is_active: p.isActive, ...(p.capacity ? { capacity: p.capacity } : {}) }).eq("id", r.id);
+    if (e) throw new Error(e.message);
+    await load(); setError(""); setNotice(`${r.name} ${p.isActive ? `is active${p.capacity ? ` with ${p.capacity} seats` : ""}` : "is inactive"}.`);
+  };
   const deleteRoom = (r: Room) => {
     if (!window.confirm(`Delete the room ${r.name}? Classes booked in it will show "No room". To keep them, untick Active instead.`)) return;
     void run(() => supabase.from("classrooms").delete().eq("id", r.id), `${r.name} deleted.`);
@@ -108,7 +115,8 @@ export default function LmsLocationsPage() {
     {!rooms.length ? <p className="text-sm text-foreground-500">No rooms yet.</p> : <ul className="divide-y divide-background-100 rounded-lg border border-background-200">
       {rooms.map(r => <li key={r.id} className={"flex flex-wrap items-center gap-3 px-3 py-2 text-sm " + (r.isActive ? "" : "text-foreground-400")}>
         <i className="ri-door-open-line text-foreground-500" aria-hidden="true" />
-        <span className="flex-1 font-semibold">{r.name}{!r.isActive && <span className="ml-2 rounded-full bg-background-200 px-2 py-0.5 text-xs font-medium">Inactive</span>}</span>
+        <span className="flex-1 font-semibold">{r.name}{!r.isActive && !canEdit && <span className="ml-2 rounded-full bg-background-200 px-2 py-0.5 text-xs font-medium">Inactive</span>}</span>
+        {canEdit && <RoomStatusPick name={r.name} isActive={r.isActive} capacity={r.capacity} disabled={busy} onSave={(p) => setRoomStatus(r, p)} />}
         <span className="text-xs text-foreground-500">{r.capacity ? `${r.capacity} seats` : r.isActive ? "Add seats (an active room needs them)" : "No seats"}</span>
         {canEdit && <span className="flex gap-3">
           <button type="button" disabled={busy} onClick={() => { setNotice(""); setRoom({ id: r.id, name: r.name, capacity: r.capacity ? String(r.capacity) : "", isActive: r.isActive, locationId: r.locationId }); }} className="text-xs font-semibold text-primary-700 hover:underline">Edit</button>

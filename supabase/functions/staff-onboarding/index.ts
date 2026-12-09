@@ -89,7 +89,7 @@ Deno.serve(async (req) => {
   const rules = await loadRules(admin, ["hrms.staff_minimum_age", "auth.password_min_staff", "hrms.employee_document_max_bytes", TIME_ZONE_RULE]);
   setInstitutionTimeZoneFrom(rules);
   setStaffMinimumAge(ruleNumber(rules, "hrms.staff_minimum_age", 14));
-  setPasswordMin(ruleNumber(rules, "auth.password_min_staff", 12));
+  setPasswordMin(ruleNumber(rules, "auth.password_min_staff", 6));
   setDocumentMaxBytes(ruleNumber(rules, "hrms.employee_document_max_bytes", 10 * 1024 * 1024));
   // A signed-in person (no link token): the session is verified with Auth; the anon key and expired or forged tokens give no session.
   let session: { userId: string } | null = null;

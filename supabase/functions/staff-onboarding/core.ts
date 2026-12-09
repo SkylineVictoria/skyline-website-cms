@@ -33,9 +33,10 @@ import { EMPTY_STAFF_DETAILS, STAFF_FIELDS, normalizeStaffField, staffProblems, 
 
 export const LINK_INVALID = "This link is not valid any more. Ask us for a new one.";
 export const NO_OFFER = "There is no offer letter for your account right now.";
-/** The shortest staff password: Business Rule auth.password_min_staff (index.ts sets it from the rule; 12 until then). */
-export let PASSWORD_MIN = 12;
-export function setPasswordMin(n: unknown) { if (typeof n === "number" && Number.isInteger(n) && n >= 12 && n <= PASSWORD_MAX) PASSWORD_MIN = n; }
+/** PASSWORD-SIX (owner 2026-12-09: "password should be minimum 6 characters; enforce this rule on admin, student and staff, not different everywhere"): the one password
+ *  rule of every account; Business Rule auth.password_min_staff (index.ts sets it from the rule; 6 until then). */
+export let PASSWORD_MIN = 6;
+export function setPasswordMin(n: unknown) { if (typeof n === "number" && Number.isInteger(n) && n >= 6 && n <= PASSWORD_MAX) PASSWORD_MIN = n; }
 export const PASSWORD_MAX = 72;
 export const MAX_DOCUMENT_BYTES = DOCUMENT_MAX_BYTES;
 export const MAX_REQUEST_BYTES = MAX_DOCUMENT_BYTES + 64 * 1024;
@@ -89,9 +90,8 @@ export interface OnboardingDeps {
 export function passwordProblem(password: unknown, email = ""): string | null {
   if (typeof password !== "string" || password.length < PASSWORD_MIN) return `Choose a password of at least ${PASSWORD_MIN} characters.`;
   if (password.length > PASSWORD_MAX) return `Choose a password of at most ${PASSWORD_MAX} characters.`;
-  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "Use at least one letter and one number.";
-  const local = email.split("@")[0]?.toLowerCase() ?? "";
-  if (email && (password.toLowerCase() === email.toLowerCase() || (local.length >= 4 && password.toLowerCase().includes(local)))) return "Do not use your email address as the password.";
+  if (/skyline|slit/i.test(password)) return "Please avoid using the organisation name in your password.";
+  void email;
   return null;
 }
 

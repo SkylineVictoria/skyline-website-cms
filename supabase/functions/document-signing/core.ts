@@ -491,8 +491,9 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
           submission = checkApplicationSubmission(body.application, collectAnswers(fields.map((f) => ({ key: f.key, type: f.type, value: String(values[f.id] ?? f.value ?? "") }))));
           const chosen = (body.application as { account?: { password?: unknown } } | undefined)?.account?.password;
           if (typeof chosen === "string" && chosen.length) {
-            if (chosen.length < 8 || chosen.length > 72) throw new SigningError("Your password needs 8 to 72 characters.");
-            if (!/[A-Za-z]/.test(chosen) || !/\d/.test(chosen)) throw new SigningError("Use letters and at least one number in your password.");
+            // PASSWORD-SIX (owner 2026-12-09): the one password rule of every account (6 to 72 characters, not the organisation's name).
+            if (chosen.length < 6 || chosen.length > 72) throw new SigningError("Your password needs 6 to 72 characters.");
+            if (/skyline|slit/i.test(chosen)) throw new SigningError("Please avoid using the organisation name in your password.");
             portalPassword = chosen;
           }
           // A correction (2026-11-18): only the fields staff flagged can change; the ACN and the MARN stay as reviewed unless flagged.

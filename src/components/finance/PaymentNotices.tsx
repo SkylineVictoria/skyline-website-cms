@@ -1,5 +1,5 @@
 // PAYMENT-PLANS (owner, 2026-12-07: "in place of emails use the portal dashboard"; "payment: use our Stripe and Sign modules").
-// PaymentNoticeBanner: the most urgent open payment notice on every page of the student portal. MyPaymentPlan (My fees): the open plan
+// PaymentNoticeBanner: the most urgent open payment notice on every page of the student portal. MyPaymentPlan (Fees & payments): the open plan
 // invoices with "Pay by card" (Stripe Checkout, the full balance only), every notice with "I have read this", and the plan's schedule.
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -27,7 +27,7 @@ export function PaymentNoticeBanner() {
   const serious = n.kind === "final" || n.kind === "warning_1" || n.kind === "warning_2";
   return <div role={serious ? "alert" : "status"} data-testid="payment-notice-banner"
     className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm ${n.kind === "final" ? "border-red-400 bg-red-50 text-red-900" : serious ? "border-amber-400 bg-amber-50 text-amber-950" : "border-primary-200 bg-primary-50 text-foreground-900"}`}>
-    <span><strong>{n.title}.</strong> {n.kind === "final" ? "Please read this notice now." : "Open My fees to see the invoice and pay."}</span>
+    <span><strong>{n.title}.</strong> {n.kind === "final" ? "Please read this notice now." : "Open Fees & payments to see the invoice and pay."}</span>
     <Link to="/agency/fees" className="rounded-md bg-primary-600 px-3 py-2 font-semibold text-white hover:bg-primary-700">View and pay</Link>
   </div>;
 }

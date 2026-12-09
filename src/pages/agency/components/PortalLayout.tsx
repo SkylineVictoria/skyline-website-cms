@@ -25,7 +25,8 @@ const STUDENT_NAV: NavEntry[] = [
   { to: "/agency/applications", label: "My applications", icon: "ri-file-list-3-line", end: true },
   { to: "/agency/qualification", label: "My Qualification", icon: "ri-graduation-cap-line" },
   { to: "/agency/profile", label: "My Profile", icon: "ri-user-line" },
-  { to: "/agency/fees", label: "My fees", icon: "ri-bill-line" },
+  // FEES-PAYMENTS-NAME (owner 2026-12-09): "My fees" is "Fees & payments".
+  { to: "/agency/fees", label: "Fees & payments", icon: "ri-bill-line" },
   // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
   { to: "/agency/attendance", label: "My attendance", icon: "ri-user-follow-line" },
   // rule-policy: technical my-hours 2026-12-06 owner (MY-HOURS): menu link to the student's hours and classes; no configurable value.
@@ -62,7 +63,7 @@ const CRUMB_LABELS: Record<string, string> = {
   assessments: "Assessments",
   learning: "My learning",
   qualification: "My Qualification",
-  fees: "My fees",
+  fees: "Fees & payments",
   // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
   attendance: "My attendance",
   timetable: "My timetable",

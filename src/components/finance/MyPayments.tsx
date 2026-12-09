@@ -1,4 +1,4 @@
-// STUDENT-PAYMENTS (owner 2026-12-09): Student portal › My fees › Payments: the plan of each Qualification (course fee, discount, deposit
+// STUDENT-PAYMENTS (owner 2026-12-09): Student portal › Fees & payments: the plan of each Qualification (course fee, discount, deposit
 // paid, concession, total payable), the schedule with each instalment's status and invoice PDF, Pay now (Stripe Checkout for the stored
 // balance of a due, overdue or part-paid instalment; the amount is never sent from the browser), payment history and receipts.
 // A reminder email links here with ?pay=<invoice>: that instalment is highlighted with its Pay now button.

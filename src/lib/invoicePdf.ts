@@ -37,7 +37,7 @@ export function invoiceHtml(doc: InvoiceDocument): string {
     v.allocations.length ? p(`Payments received: ${v.allocations.map((a) => `${esc(auDate(a.paidAt))} ${money(a.amountCents)}${a.receiptNumber ? ` (receipt ${esc(a.receiptNumber)})` : ""}`).join("; ")}`, "font-size:9pt;margin-top:4pt") : "",
     doc.instalment ? p(`Status: ${esc(statusLabel(doc.instalment.status))}`, "font-size:9pt") : "",
     p("<strong>Payment options</strong>", "margin-top:10pt;margin-bottom:2pt"),
-    doc.payLink ? p(`Pay online by card: ${esc(doc.payLink)} (sign in to the student portal › My fees › Pay now)`, "font-size:9.5pt") : "",
+    doc.payLink ? p(`Pay online by card: ${esc(doc.payLink)} (sign in to the student portal › Fees & payments › Pay now)`, "font-size:9.5pt") : "",
     p(bank, "font-size:9.5pt"),
     p("In person: card or cash at reception, quoting the invoice number.", "font-size:9.5pt"),
     p("Fees are charged under your written agreement and the Fees and Refund Policy. Tuition for accredited training is GST-free.", "font-size:8.5pt;margin-top:8pt;color:#555555"),

@@ -228,10 +228,12 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   };
   const setAll = (rate: number) => setRates(Object.fromEntries((master?.rows ?? []).map(r => [r.unitId, rate])));
 
+  // SETUP-CLOSE-X (owner, 2026-12-09: "add a cancel icon to the popup, it should save and exit"): the X does what Save and finish later does.
+  const exitLater = later ? () => void (async () => { if ((dirty || !savedAt) && plan && start && !notMonday && !bad.length && !missing) await save(); later(); })() : undefined;
   const footer = <div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700">{voeEnd ? <><b>First cycle ends {shortDate(voeEnd)}</b>{cycles > 1 && planEnd ? <> · {cycles} cycles until {shortDate(planEnd)}</> : null} · CoE ends {master?.endDate ? shortDate(master.endDate) : "—"}{bad.length ? <span className="ml-2 font-semibold text-red-700">{bad.length} week{bad.length === 1 ? "" : "s"} over the limit</span> : null}</> : "Pick the VoE start date."}</span>
       <div className="flex gap-2">
-        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => void (async () => { if ((dirty || !savedAt) && plan && start && !notMonday && !bad.length && !missing) await save(); later(); })()}>Save and finish later</Button> : null}
+        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={exitLater}>Save and finish later</Button> : null}
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {missing && nextStep ? <Button variant="outline" onClick={nextStep.onClick}>Finish without saving VoE</Button> : null}
         {nextStep && dailyStep ? <Button variant="outline" icon="ri-calendar-check-line" disabled={busy || notMonday || !!bad.length || !plan || missing}
@@ -389,7 +391,7 @@ export default function VoeCalendarEditor({ course, stepLabel, onClose, nextStep
   </>;
   // Save at the top, like the CoE calendar (owner, 2026-11-30).
   if (inline) return <div className="space-y-4"><div className="border-b border-background-200 pb-3">{footer}</div>{body}</div>;
-  return <Modal open keepOpen={!!stepLabel} closable={!stepLabel} title={`${stepLabel ? stepLabel + " · " : ""}VoE master calendar · ${course.code}`} width="max-w-5xl" onClose={onClose} footer={footer}>
+  return <Modal open keepOpen={!!stepLabel} closable={!stepLabel || !!exitLater} title={`${stepLabel ? stepLabel + " · " : ""}VoE master calendar · ${course.code}`} width="max-w-5xl" onClose={() => { if (stepLabel && exitLater) exitLater(); else onClose(); }} footer={footer}>
     {body}
   </Modal>;
 }

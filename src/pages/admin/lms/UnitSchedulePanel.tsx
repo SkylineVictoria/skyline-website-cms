@@ -1,79 +1,245 @@
 // UNIT-SCHEDULE (owner 2026-12-08: "once the master calendar is created show the full calendar for all unit schedule to the user and allow to
 // change it in case he wants"): every created calendar (CoE, VoE, and the PreReq ones when the course has them) with each unit's dates in
-// order, read from the saved calendars; Change opens that calendar's own editor.
-// rule-policy: technical unit-schedule 2026-12-08 owner (UNIT-SCHEDULE): display of saved calendar dates; no configurable value.
-import { useEffect, useState } from "react";
+// order, read from the saved calendars.
+// SCHEDULE-ONE-PAGE (owner 2026-12-09: "show CoE and VoE master calendars on one page so no extra clicks, and make the UI neat").
+// SCHEDULE-REORDER (owner 2026-12-09: "change should not hop pages, make the user edit here, allow drag and drop and change the unit number"):
+// drag a CoE unit or type its number; Save new order rebuilds the Master CoE and Master VoE calendars in that order (onReorder).
+// SCHEDULE-DATES (owner 2026-12-09: "allow to change start and end date and based on it change next; show breaks; in master VoE show the
+// units running together"): each unit's start and end can be changed here and the units after it move with it (CoE: the unit's gap /
+// extension days, laid out again by the database; VoE: the later units shift by the same days). Term breaks sit between the units by date,
+// and VoE units whose dates overlap are shown as one "running together" group. Both lists show the current cycle.
+// rule-policy: technical unit-schedule 2026-12-09 owner (SCHEDULE-DATES): editing of saved calendar dates; no configurable value.
+import { useEffect, useMemo, useState, type DragEvent } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { shortDate } from "@/pages/admin/lib/rto";
+import { CyclesUnavailable, cyclesCall, rollCourseIntakes } from "@/pages/admin/lib/masterCycles";
 import type { MasterCalendar } from "@/pages/admin/lib/masterWeek";
 
-interface Line { cycle: number; code: string; name: string; startDate: string; endDate: string }
+interface CoeRow { unitId: string; code: string; name: string; weeks: number; startDate: string | null; endDate: string | null; block?: number | null; hoursWeek?: number | null; gapDays?: number; extDays?: number }
+interface VoeRow { unitId: string; cycle: number; rates: number[]; startDate: string; endDate: string }
+interface PreLine { cycle: number; code: string; name: string; startDate: string; endDate: string }
+interface Brk { id: string; label: string; startDate: string; endDate: string }
+interface Data {
+  coeStart: string | null; coe: CoeRow[]; coeLast: string | null; coeCycles: number | null;
+  voe: VoeRow[]; voeMethod: string; voeStart: string | null; voeCycles: number | null;
+  pre: Partial<Record<"coe_prereq" | "voe_prereq", PreLine[]>>; breaks: Brk[];
+}
 const NAMES: Record<MasterCalendar, string> = { coe: "Master CoE", voe: "Master VoE", coe_prereq: "CoE PreReq", voe_prereq: "VoE PreReq" };
-const weeks = (a: string, b: string) => Math.round(((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000 + 1) / 7 * 10) / 10;
+const ms = (d: string) => Date.parse(d + "T00:00:00Z");
+const dayDiff = (a: string, b: string) => Math.round((ms(b) - ms(a)) / 86400000);
+const addDays = (d: string, n: number) => new Date(ms(d) + n * 86400000).toISOString().slice(0, 10);
+const weeks = (a: string, b: string) => Math.round((dayDiff(a, b) + 1) / 7 * 10) / 10;
+const today = () => new Date().toISOString().slice(0, 10);
 
-async function loadAll(courseId: string): Promise<Partial<Record<MasterCalendar, Line[]>>> {
-  const [m, v, p] = await Promise.all([
+async function loadAll(courseId: string): Promise<Data> {
+  const [m, v, p, b, last, cyc] = await Promise.all([
     supabase.rpc("rto_master_timetable", { p_action: "get", p_data: { courseId } }),
     supabase.rpc("rto_voe_calendar", { p_action: "get", p_data: { courseId } }),
     supabase.rpc("prereq_calendar", { p_action: "get", p_data: { courseId } }),
+    supabase.from("academic_breaks").select("id,label,start_date,end_date").or(`course_id.is.null,course_id.eq.${courseId}`).order("start_date"),
+    // ROLLING-SPAN (owner 2026-12-09: "this is a rolling calendar, the end date is the last date of the last cycle"): the whole plan's end.
+    supabase.rpc("master_last_end", { p_course: courseId, p_calendar: "coe" }),
+    cyclesCall("get", { courseId }).then((x) => x.cyclesPlanned || null).catch(() => null),
   ]);
-  const master = (m.data ?? { rows: [] }) as { rows: { unitId: string; code: string; name: string; startDate: string | null; endDate: string | null }[] };
-  const byId = new Map(master.rows.map((r) => [r.unitId, r]));
-  const out: Partial<Record<MasterCalendar, Line[]>> = {};
-  out.coe = master.rows.filter((r) => r.startDate && r.endDate).map((r) => ({ cycle: 1, code: r.code, name: r.name, startDate: r.startDate as string, endDate: r.endDate as string }));
-  const voe = (v.error ? null : v.data) as { rows?: { unitId: string; cycle?: number; startDate: string; endDate: string }[] } | null;
-  out.voe = (voe?.rows ?? []).map((r) => ({ cycle: r.cycle ?? 1, code: byId.get(r.unitId)?.code ?? r.unitId, name: byId.get(r.unitId)?.name ?? "", startDate: r.startDate, endDate: r.endDate }));
-  const pre = (p.error ? null : p.data) as Record<string, { rows?: { cycle: number; code: string; name: string; startDate: string; endDate: string }[] } | undefined> | null;
-  out.coe_prereq = (pre?.coe?.rows ?? []).map((r) => ({ cycle: r.cycle, code: r.code, name: r.name, startDate: r.startDate, endDate: r.endDate }));
-  out.voe_prereq = (pre?.voe?.rows ?? []).map((r) => ({ cycle: r.cycle, code: r.code, name: r.name, startDate: r.startDate, endDate: r.endDate }));
-  for (const k of Object.keys(out) as MasterCalendar[]) out[k] = (out[k] ?? []).sort((a, b) => a.startDate.localeCompare(b.startDate));
-  return out;
+  if (m.error) throw new Error(m.error.message);
+  const master = (m.data ?? { rows: [] }) as { startDate?: string | null; rows: CoeRow[] };
+  const voe = (v.error ? null : v.data) as { method?: string | null; startDate?: string | null; cyclesPlanned?: number | null; rows?: VoeRow[] } | null;
+  const pre = (p.error ? null : p.data) as Record<string, { rows?: PreLine[] } | undefined> | null;
+  return {
+    coeStart: master.startDate ?? null, coe: master.rows ?? [], coeLast: (last.data as string | null) ?? null, coeCycles: cyc,
+    voe: (voe?.rows ?? []).map((r) => ({ ...r, cycle: r.cycle ?? 1, rates: r.rates ?? [] })), voeMethod: voe?.method ?? "automatic", voeStart: voe?.startDate ?? null, voeCycles: voe?.cyclesPlanned ?? null,
+    pre: { coe_prereq: pre?.coe?.rows ?? [], voe_prereq: pre?.voe?.rows ?? [] },
+    breaks: ((b.data ?? []) as { id: string; label: string; start_date: string; end_date: string }[]).map((x) => ({ id: x.id, label: x.label, startDate: x.start_date, endDate: x.end_date })),
+  };
 }
 
-export default function UnitSchedulePanel({ courseId, reloadKey, onChange, disabled }: { courseId: string; reloadKey: string; onChange: (cal: MasterCalendar) => void; disabled?: boolean }) {
-  const [data, setData] = useState<Partial<Record<MasterCalendar, Line[]>> | null>(null);
+const dateCls = "w-[8.5rem] rounded-md border border-background-300 bg-white px-1.5 py-1 text-xs text-foreground-900 disabled:bg-background-50 disabled:text-foreground-500";
+const card = "overflow-hidden rounded-xl border border-background-200 bg-white";
+const changeBtn = "inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50";
+const BreakRow = ({ b }: { b: Brk }) => <li className="flex items-center gap-2 bg-amber-50 px-4 py-1.5 text-xs text-amber-900" data-testid="schedule-break">
+  <i className="ri-calendar-close-line" aria-hidden="true" /><b className="font-semibold">{b.label}</b><span className="ml-auto whitespace-nowrap">{shortDate(b.startDate)} → {shortDate(b.endDate)} · {weeks(b.startDate, b.endDate)} wk</span></li>;
+
+export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReorder, disabled }: { courseId: string; reloadKey: string; onChange: (cal: MasterCalendar) => void;
+  onReorder?: (unitIds: string[]) => Promise<boolean>; disabled?: boolean }) {
+  const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<MasterCalendar>("coe");
-  const [cycle, setCycle] = useState(1);
+  const [note, setNote] = useState("");
+  const [moved, setMoved] = useState<string[] | null>(null);
+  const [drag, setDrag] = useState<string | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [saving, setSaving] = useState("");
+  const [mine, setMine] = useState(0);
+  // SCHEDULE-FOLD (owner 2026-12-09: "make CoE and VoE master expandable"): each list folds to one line; stacked, Master VoE under Master CoE.
+  const [open, setOpen] = useState<{ coe: boolean; voe: boolean }>({ coe: false, voe: false });
   useEffect(() => {
     let live = true;
-    setData(null); setError("");
+    setData(null); setError(""); setMoved(null);
     void loadAll(courseId).then((d) => { if (live) setData(d); }).catch((e: Error) => { if (live) setError(e.message); });
     return () => { live = false; };
-  }, [courseId, reloadKey]);
-  useEffect(() => { setCycle(1); }, [tab]);
+  }, [courseId, reloadKey, mine]);
+
+  // The VoE cycle running now (or the next one), to sit beside the CoE cycle the master returns.
+  const voeCycle = useMemo(() => {
+    const rows = data?.voe ?? [];
+    const cycles = [...new Set(rows.map((r) => r.cycle))].sort((a, b) => a - b);
+    const t = today();
+    return cycles.find((c) => rows.some((r) => r.cycle === c && r.endDate >= t)) ?? cycles[cycles.length - 1] ?? 1;
+  }, [data]);
+
   if (error) return <p role="alert" className="text-sm text-red-700">The unit schedule could not be read: {error}</p>;
   if (!data) return <p className="text-sm text-foreground-500" role="status">Reading the unit schedule…</p>;
-  const cals = (Object.keys(NAMES) as MasterCalendar[]).filter((c) => (data[c] ?? []).length);
-  if (!cals.length) return null;
-  const cur = cals.includes(tab) ? tab : cals[0];
-  const all = data[cur] ?? [];
-  const cycles = [...new Set(all.map((l) => l.cycle))].sort((a, b) => a - b);
-  const lines = all.filter((l) => l.cycle === cycle);
-  return <section className="rounded-xl border border-background-200 bg-white" data-testid="unit-schedule">
-    <header className="flex flex-wrap items-center gap-2 border-b border-background-200 px-3 py-2.5">
-      <h3 className="text-sm font-semibold text-foreground-900"><i className="ri-calendar-2-line mr-1" aria-hidden="true" />Unit schedule</h3>
-      <span className="text-xs text-foreground-500">Every unit&rsquo;s dates in each calendar. Change one if you want; nothing else moves until you save there.</span>
-    </header>
-    <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2.5" role="tablist">
-      {cals.map((c) => <button key={c} type="button" role="tab" aria-selected={c === cur} onClick={() => setTab(c)}
-        className={"rounded-full px-3 py-1 text-xs font-semibold " + (c === cur ? "bg-primary-600 text-white" : "bg-background-100 text-foreground-700 hover:bg-background-200")}>{NAMES[c]}</button>)}
-      {cycles.length > 1 ? <label className="ml-auto text-xs text-foreground-600">Cycle <select className="ml-1 rounded-md border border-background-300 bg-white px-1.5 py-0.5 text-xs" value={cycle} onChange={(e) => setCycle(Number(e.target.value))}>
-        {cycles.map((n) => <option key={n} value={n}>{n} of {cycles.length}</option>)}</select></label> : null}
+
+  const coe = data.coe.filter((r) => r.startDate && r.endDate);
+  const unitOf = new Map(data.coe.map((r) => [r.unitId, r]));
+  const voe = data.voe.filter((r) => r.cycle === voeCycle).sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
+  const busy = !!disabled || !!saving;
+  const voeSpan = data.voe.length ? { cycles: new Set(data.voe.map((r) => r.cycle)).size, from: data.voe.reduce((m, x) => (x.startDate < m ? x.startDate : m), data.voe[0].startDate),
+    to: data.voe.reduce((m, x) => (x.endDate > m ? x.endDate : m), "") } : null;
+
+  // ---- CoE: order (drag / number) and dates (gap before a unit, extension at its end) ----
+  const ids = coe.map((r) => r.unitId);
+  const shown = moved ?? ids;
+  const dirty = !!moved && moved.join("|") !== ids.join("|");
+  const canMove = !!onReorder && !busy;
+  const moveTo = (id: string, pos: number) => { const l = shown.filter((c) => c !== id); l.splice(Math.max(0, Math.min(l.length, pos)), 0, id); setMoved(l); };
+  const onDrop = (e: DragEvent, target: string) => {
+    e.preventDefault();
+    if (drag && drag !== target) moveTo(drag, shown.filter((c) => c !== drag).indexOf(target) + (shown.indexOf(drag) < shown.indexOf(target) ? 1 : 0));
+    setDrag(null); setOver(null);
+  };
+  const run = async (label: string, work: () => Promise<void>) => {
+    setSaving(label); setNote("");
+    try { await work(); setMine((k) => k + 1); } catch (e) { setNote(e instanceof Error ? e.message : "The change was not saved."); } finally { setSaving(""); }
+  };
+  const saveOrder = () => run("Rebuilding both calendars in the new order…", async () => {
+    if (!onReorder || !moved) return;
+    if (!(await onReorder(moved))) throw new Error("The new order was not saved (see the message above).");
+  });
+  const saveCoe = (rows: CoeRow[]) => run("Saving the Master CoE dates…", async () => {
+    const payload = rows.map((r) => ({ unitId: r.unitId, weeks: r.weeks, block: r.block ?? null, hoursWeek: r.hoursWeek ?? null, gapDays: Math.max(0, r.gapDays ?? 0), extDays: Math.max(0, r.extDays ?? 0) }));
+    const { error: e } = await supabase.rpc("rto_master_timetable", { p_action: "save", p_data: { courseId, startDate: data.coeStart, rows: payload } });
+    if (e) throw new Error(e.message);
+    try { const n = (await cyclesCall("get", { courseId })).cyclesPlanned; if (n) await cyclesCall("set", { courseId, cycles: n }); } catch (x) { if (!(x instanceof CyclesUnavailable)) throw x; }
+    await rollCourseIntakes(courseId);
+  });
+  const coeDate = (r: CoeRow, edge: "start" | "end", value: string) => {
+    if (!value || !r.startDate || !r.endDate) return;
+    const delta = dayDiff(edge === "start" ? r.startDate : r.endDate, value);
+    if (!delta) return;
+    if (edge === "end" && value < r.startDate) { setNote(`${r.code} cannot end before it starts.`); return; }
+    const gap = (r.gapDays ?? 0) + (edge === "start" ? delta : 0), ext = (r.extDays ?? 0) + (edge === "end" ? delta : 0);
+    if (gap < 0) { setNote(`${r.code} cannot start earlier than ${shortDate(addDays(r.startDate, -(r.gapDays ?? 0)))}: the unit before it ends then. Move that unit's end first.`); return; }
+    if (ext < 0) { setNote(`${r.code} needs its ${r.weeks} weeks: it cannot end before ${shortDate(addDays(r.endDate, -(r.extDays ?? 0)))}.`); return; }
+    void saveCoe(data.coe.map((x) => (x.unitId === r.unitId ? { ...x, gapDays: gap, extDays: ext } : x)));
+  };
+
+  // ---- VoE: a unit's dates change, the units after it move by the same days (this cycle and the later ones) ----
+  const saveVoe = (rows: VoeRow[]) => run("Saving the Master VoE dates…", async () => {
+    const { error: e } = await supabase.rpc("rto_voe_calendar", { p_action: "save", p_data: { courseId, method: data.voeMethod, startDate: data.voeStart ?? rows[0]?.startDate, cyclesPlanned: data.voeCycles,
+      rows: rows.map((r) => ({ unitId: r.unitId, cycle: r.cycle, rates: r.rates, startDate: r.startDate, endDate: r.endDate })) } });
+    if (e) throw new Error(e.message);
+    await rollCourseIntakes(courseId);
+  });
+  const voeDate = (r: VoeRow, edge: "start" | "end", value: string) => {
+    if (!value) return;
+    const delta = dayDiff(edge === "start" ? r.startDate : r.endDate, value);
+    if (!delta) return;
+    if (edge === "end" && value < r.startDate) { setNote("A unit cannot end before it starts."); return; }
+    const after = (x: VoeRow) => x !== r && (x.cycle > r.cycle || (x.cycle === r.cycle && (edge === "start" ? x.startDate > r.startDate : x.startDate > r.endDate)));
+    void saveVoe(data.voe.map((x) => x === r ? (edge === "start" ? { ...x, startDate: addDays(x.startDate, delta), endDate: addDays(x.endDate, delta) } : { ...x, endDate: value })
+      : after(x) ? { ...x, startDate: addDays(x.startDate, delta), endDate: addDays(x.endDate, delta) } : x));
+  };
+
+  // VoE units grouped while their dates overlap (they run together).
+  const groups: VoeRow[][] = [];
+  for (const r of voe) { const g = groups[groups.length - 1]; if (g && r.startDate <= g.reduce((m, x) => (x.endDate > m ? x.endDate : m), "")) g.push(r); else groups.push([r]); }
+  const breaksIn = (from: string, to: string) => data.breaks.filter((b) => b.endDate >= from && b.startDate <= to);
+  const coeLines: ({ k: "u"; r: CoeRow; n: number } | { k: "b"; b: Brk })[] = [];
+  {
+    const byId = new Map(coe.map((r) => [r.unitId, r]));
+    const list = shown.map((id) => byId.get(id)).filter(Boolean) as CoeRow[];
+    const used = new Set<string>();
+    const span = coe.length ? breaksIn(coe[0].startDate as string, coe.reduce((m, x) => ((x.endDate as string) > m ? x.endDate as string : m), "")) : [];
+    list.forEach((r, i) => { if (!dirty) for (const b of span) if (!used.has(b.id) && b.startDate < (r.startDate as string)) { used.add(b.id); coeLines.push({ k: "b", b }); } coeLines.push({ k: "u", r, n: i + 1 }); });
+  }
+  const voeLines: ({ k: "g"; g: VoeRow[] } | { k: "b"; b: Brk })[] = [];
+  {
+    const used = new Set<string>();
+    const span = voe.length ? breaksIn(voe[0].startDate, voe.reduce((m, x) => (x.endDate > m ? x.endDate : m), "")) : [];
+    for (const g of groups) { for (const b of span) if (!used.has(b.id) && b.startDate < g[0].startDate) { used.add(b.id); voeLines.push({ k: "b", b }); } voeLines.push({ k: "g", g }); }
+  }
+  const pres = (["coe_prereq", "voe_prereq"] as const).filter((c) => (data.pre[c] ?? []).length);
+
+  return <section className="space-y-3" data-testid="unit-schedule">
+    <p className="text-xs text-foreground-500">Change a start or end date and the units after it move with it. Drag a CoE unit by its handle, or type a new number in its box, to set the order. The lists show the current cycle (later cycles repeat it); the dates on each line are the whole rolling plan.</p>
+    {saving ? <p role="status" className="text-sm text-foreground-600">{saving}</p> : null}
+    {note ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{note}</p> : null}
+    <div className="space-y-3">
+      <div className={card}>
+        <button type="button" aria-expanded={open.coe} onClick={() => setOpen((o) => ({ ...o, coe: !o.coe }))} data-testid="schedule-toggle-coe"
+          className={"flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-left hover:bg-background-50 " + (open.coe ? "border-b border-background-200" : "")}>
+          <i className={(open.coe ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line") + " text-lg text-foreground-500"} aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-foreground-900">Master CoE</h3><span className="text-xs text-foreground-500">20 h a week · one unit at a time</span>
+          <span className="ml-auto text-xs text-foreground-600">{coe.length} units{data.coeCycles ? ` · ${data.coeCycles} cycles` : ""}{coe.length ? ` · ${shortDate(data.coeStart ?? coe[0].startDate as string)} – ${shortDate(data.coeLast ?? coe.reduce((m, x) => ((x.endDate as string) > m ? x.endDate as string : m), ""))}` : ""}</span>
+        </button>
+        {open.coe ? <><ul className="max-h-[52vh] divide-y divide-background-100 overflow-auto">
+          {coeLines.map((l) => l.k === "b" ? <BreakRow key={"b" + l.b.id} b={l.b} /> : <li key={l.r.unitId} draggable={canMove} data-testid={`unit-row-${l.r.code}`}
+            onDragStart={(e) => { setDrag(l.r.unitId); e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { setDrag(null); setOver(null); }}
+            onDragOver={(e) => { if (drag) { e.preventDefault(); setOver(l.r.unitId); } }} onDrop={(e) => onDrop(e, l.r.unitId)}
+            className={"flex items-center gap-2 px-3 py-2 " + (drag === l.r.unitId ? "opacity-40 " : "") + (over === l.r.unitId && drag !== l.r.unitId ? "bg-primary-50 outline outline-2 -outline-offset-2 outline-primary-300" : "")}>
+            {canMove ? <span className="cursor-grab rounded p-0.5 text-foreground-400 hover:bg-background-100 hover:text-foreground-700" title="Drag to move"><i className="ri-draggable text-base" aria-hidden="true" /></span> : null}
+            <input type="number" min={1} max={shown.length} aria-label={`Position of ${l.r.code}`} title="Type a new number to move this unit" key={`${l.r.unitId}-${l.n}`} defaultValue={l.n} disabled={!canMove}
+              onBlur={(e) => { const n = Number(e.target.value); if (n && n !== l.n) moveTo(l.r.unitId, n - 1); else e.target.value = String(l.n); }}
+              onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+              className="w-10 shrink-0 rounded-md border-2 border-primary-300 bg-white px-1 py-0.5 text-center text-sm font-semibold text-primary-800 focus:border-primary-600 focus:outline-none disabled:border-transparent disabled:bg-transparent disabled:text-foreground-500" />
+            <span className="min-w-0 flex-1"><b className="block text-sm font-semibold text-foreground-900">{l.r.code}</b><span className="block truncate text-xs text-foreground-500" title={l.r.name}>{l.r.name}</span></span>
+            <span className={"flex shrink-0 flex-col items-end gap-1 " + (dirty ? "opacity-40" : "")}>
+              <span className="flex items-center gap-1">
+                <input type="date" aria-label={`${l.r.code} CoE start`} className={dateCls} value={l.r.startDate ?? ""} disabled={busy || dirty} onChange={(e) => coeDate(l.r, "start", e.target.value)} />
+                <span className="text-foreground-400">→</span>
+                <input type="date" aria-label={`${l.r.code} CoE end`} className={dateCls} value={l.r.endDate ?? ""} min={l.r.startDate ?? undefined} disabled={busy || dirty} onChange={(e) => coeDate(l.r, "end", e.target.value)} />
+              </span>
+              <span className="text-[11px] text-foreground-500">{l.r.startDate && l.r.endDate ? `${weeks(l.r.startDate, l.r.endDate)} wk` : ""}</span>
+            </span>
+          </li>)}
+        </ul>
+        {dirty ? <div className="flex flex-wrap items-center gap-2 border-t border-amber-200 bg-amber-50 px-4 py-2.5" role="status" data-testid="unit-order-bar">
+          <span className="text-sm text-amber-900">New order: the dates update when you save (both calendars are rebuilt).</span>
+          <button type="button" disabled={!!saving} onClick={() => setMoved(null)} className="ml-auto rounded-md border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 hover:bg-background-100">Undo</button>
+          <button type="button" disabled={!!saving} onClick={() => void saveOrder()} data-testid="unit-order-save" className="rounded-md bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Save new order</button>
+        </div> : null}</> : dirty ? <p className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-900">New order not saved yet: open to save or undo it.</p> : null}
+      </div>
+
+      <div className={card}>
+        <button type="button" aria-expanded={open.voe} onClick={() => setOpen((o) => ({ ...o, voe: !o.voe }))} data-testid="schedule-toggle-voe"
+          className={"flex w-full flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-left hover:bg-background-50 " + (open.voe ? "border-b border-background-200" : "")}>
+          <i className={(open.voe ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line") + " text-lg text-foreground-500"} aria-hidden="true" />
+          <h3 className="text-sm font-semibold text-foreground-900">Master VoE</h3><span className="text-xs text-foreground-500">up to 40 h a week · units can run together</span>
+          <span className="ml-auto text-xs text-foreground-600">{voe.length} units{voeSpan ? ` · ${voeSpan.cycles} cycle${voeSpan.cycles === 1 ? "" : "s"} · ${shortDate(voeSpan.from)} – ${shortDate(voeSpan.to)}` : ""}</span>
+        </button>
+        {!open.voe ? null : !voe.length ? <p className="px-4 py-6 text-center text-sm text-foreground-500">No Master VoE calendar yet.</p> : <ul className="max-h-[52vh] divide-y divide-background-100 overflow-auto">
+          {voeLines.map((l, gi) => l.k === "b" ? <BreakRow key={"b" + l.b.id} b={l.b} /> : <li key={"g" + gi} className={l.g.length > 1 ? "border-l-4 border-primary-300 bg-primary-50/30" : ""}>
+            {l.g.length > 1 ? <p className="px-3 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-primary-700" data-testid="voe-together"><i className="ri-links-line mr-1" aria-hidden="true" />Running together · {l.g.length} units <span className="normal-case tracking-normal">({l.g.map((x) => unitOf.get(x.unitId)?.code ?? x.unitId).join(", ")})</span></p> : null}
+            {l.g.map((r) => { const u = unitOf.get(r.unitId); return <div key={`${r.unitId}-${r.cycle}`} className="flex items-center gap-2 px-3 py-2">
+              <span className="min-w-0 flex-1"><b className="block text-sm font-semibold text-foreground-900">{u?.code ?? r.unitId}</b><span className="block truncate text-xs text-foreground-500" title={u?.name}>{u?.name}{r.rates.length ? ` · ${[...new Set(r.rates)].join(" / ")} h a week` : ""}</span></span>
+              <span className="flex shrink-0 flex-col items-end gap-1">
+                <span className="flex items-center gap-1">
+                  <input type="date" aria-label={`${u?.code ?? ""} VoE start`} className={dateCls} value={r.startDate} disabled={busy} onChange={(e) => voeDate(r, "start", e.target.value)} />
+                  <span className="text-foreground-400">→</span>
+                  <input type="date" aria-label={`${u?.code ?? ""} VoE end`} className={dateCls} value={r.endDate} min={r.startDate} disabled={busy} onChange={(e) => voeDate(r, "end", e.target.value)} />
+                </span>
+                <span className="text-[11px] text-foreground-500">{weeks(r.startDate, r.endDate)} wk</span>
+              </span>
+            </div>; })}
+          </li>)}
+        </ul>}
+      </div>
     </div>
-    <div className="max-h-72 overflow-auto px-3 py-2">
-      <table className="w-full text-left text-sm"><thead className="sticky top-0 bg-white text-[11px] uppercase text-foreground-500"><tr>
-        <th className="py-1.5 pr-2">#</th><th className="py-1.5 pr-2">Unit</th><th className="py-1.5 pr-2">Starts</th><th className="py-1.5 pr-2">Ends</th><th className="py-1.5 text-right">Weeks</th></tr></thead>
-        <tbody>{lines.map((l, i) => <tr key={`${l.code}-${i}`} className="border-t border-background-100">
-          <td className="py-1.5 pr-2 text-foreground-500">{i + 1}</td>
-          <td className="py-1.5 pr-2"><b className="font-semibold">{l.code}</b>{l.name ? <span className="block text-xs text-foreground-500">{l.name}</span> : null}</td>
-          <td className="py-1.5 pr-2 whitespace-nowrap">{shortDate(l.startDate)}</td><td className="py-1.5 pr-2 whitespace-nowrap">{shortDate(l.endDate)}</td>
-          <td className="py-1.5 text-right">{weeks(l.startDate, l.endDate)}</td></tr>)}</tbody></table>
-    </div>
-    <footer className="flex flex-wrap items-center gap-2 border-t border-background-200 px-3 py-2">
-      <span className="text-xs text-foreground-500">{lines.length} unit{lines.length === 1 ? "" : "s"}{lines.length ? ` · ${shortDate(lines[0].startDate)} – ${shortDate(lines[lines.length - 1].endDate)}` : ""}</span>
-      <button type="button" disabled={disabled} onClick={() => onChange(cur)} data-testid={`unit-schedule-change-${cur}`}
-        className="ml-auto inline-flex items-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-2.5 py-1 text-xs font-semibold text-primary-800 hover:bg-primary-100 disabled:opacity-50"><i className="ri-pencil-line" aria-hidden="true" />Change the {NAMES[cur]} calendar</button>
-    </footer>
+
+    {pres.length ? <div className="grid gap-3 sm:grid-cols-2">{pres.map((c) => { const all = data.pre[c] ?? []; const first = Math.min(...all.map((x) => x.cycle)); const ls = all.filter((l) => l.cycle === first); return <div key={c} className="rounded-xl border border-background-200 bg-white px-4 py-3">
+      <div className="mb-1.5 flex items-center gap-2"><h4 className="text-sm font-semibold text-foreground-900">{NAMES[c]}</h4>
+        <button type="button" disabled={busy} onClick={() => onChange(c)} data-testid={`unit-schedule-change-${c}`} className={changeBtn + " ml-auto"}><i className="ri-pencil-line" aria-hidden="true" />Change</button></div>
+      <ul className="space-y-1 text-sm">{ls.map((l, i) => <li key={`${l.code}-${i}`} className="flex flex-wrap items-center gap-x-2"><b className="font-semibold">{l.code}</b><span className="text-foreground-700">{shortDate(l.startDate)} → {shortDate(l.endDate)}</span></li>)}</ul>
+    </div>; })}</div> : null}
   </section>;
 }

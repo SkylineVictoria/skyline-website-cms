@@ -222,8 +222,10 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
     </div>;
 
   const blocked = busy || !canEdit || !units?.length || problems.length > 0;
+  // SETUP-CLOSE-X (owner, 2026-12-09: "add a cancel icon to the popup, it should save and exit"): the X does what Save and finish later does.
+  const exitLater = later ? () => { if (draft && units?.length) draft.onDraft(week); later(); } : undefined;
   const footer = <div className="flex flex-wrap items-center justify-end gap-2">
-    {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => { if (draft && units?.length) draft.onDraft(week); later(); }}>Save and finish later</Button> : null}
+    {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={exitLater}>Save and finish later</Button> : null}
     {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
     {nextStep && !asBatch ? <Button icon="ri-arrow-right-line" onClick={() => nextStep.onClick()}>{nextStep.label}</Button>
       : nextStep
@@ -238,5 +240,5 @@ export default function PrereqCalendarEditor({ course, calendar, stepLabel, next
   </div>;
 
   if (inline) return <div className="space-y-4">{asBatch ? footer : null}{body}</div>;
-  return <Modal open keepOpen={!!stepLabel} closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}${asBatch ? `${calendar === "coe" ? "CoE" : "VoE"} PreReq batch` : look.name} · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy) onClose?.(); }} footer={footer}>{body}</Modal>;
+  return <Modal open keepOpen={!!stepLabel} closable={(!stepLabel || !!exitLater) && !busy} title={`${stepLabel ? stepLabel + " · " : ""}${asBatch ? `${calendar === "coe" ? "CoE" : "VoE"} PreReq batch` : look.name} · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel && exitLater) exitLater(); else onClose?.(); }} footer={footer}>{body}</Modal>;
 }

@@ -350,7 +350,7 @@ export async function masterWeekCall(action: "get" | "save", data: Record<string
 // rule-policy: technical holidays-step 2026-12-08 owner (HOLIDAYS-STEP): screen labels only; no configurable value.
 export const OFF_PANE = "holidays" as const;
 // rule-policy: technical holidays-step 2026-12-08 owner (HOLIDAYS-STEP): screen labels only; no configurable value.
-export const OFF_LABELS = { title: "Holidays", next: "Next: holidays", rebuilt: "The calendars will be rebuilt around these days when you finish." } as const;
+export const OFF_LABELS = { title: "Holidays", next: "Next: holidays", rebuilt: "The calendars will be rebuilt around these days when you press Next." } as const;
 
 // PREREQ-SAME-ROOM (owner, 2026-12-08: "make diff time for pre req so coe regular and prereq same room same trainer diff time will do
 // the trick"): Fill with AI for a PreReq week takes 4-hour blocks (morning, afternoon, evening; weekdays first) in its regular week's rooms

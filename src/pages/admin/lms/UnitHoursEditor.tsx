@@ -89,11 +89,13 @@ export default function UnitHoursEditor({ course, onClose, onSaved, stepLabel, n
   };
 
   const cell = "w-20 rounded-md border border-background-300 bg-background-50 px-2 py-1 text-right text-sm";
-  return <Frame inline={inline} open keepOpen={!!stepLabel} closable={!stepLabel && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Unit hours · ${course.code}`} width="max-w-5xl" onClose={() => { if (!busy && !stepLabel) onClose(); }}
+  // SETUP-CLOSE-X (owner, 2026-12-09: "add a cancel icon to the popup, it should save and exit"): the X does what Save and finish later does.
+  const exitLater = later ? () => void (async () => { if (!bad.length && rows.length && toAccept) await save(false); later(); })() : undefined;
+  return <Frame inline={inline} open keepOpen={!!stepLabel} closable={(!stepLabel || !!exitLater) && !busy} title={`${stepLabel ? stepLabel + " · " : ""}Unit hours · ${course.code}`} width="max-w-5xl" onClose={() => { if (busy) return; if (stepLabel) exitLater?.(); else onClose(); }}
     footer={<div className="flex flex-wrap items-center justify-between gap-3">
       <span className="text-sm text-foreground-700"><b>{total.toLocaleString()} RTO hours</b> · about {weeks} weeks at {HOURS_PER_WEEK} hours a week (CoE)</span>
       <div className="flex gap-2">
-        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={() => void (async () => { if (!bad.length && rows.length && toAccept) await save(false); later(); })()}>Save and finish later</Button> : null}
+        {later ? <Button variant="outline" icon="ri-time-line" disabled={busy} onClick={exitLater}>Save and finish later</Button> : null}
         {backStep ? <Button variant="outline" icon="ri-arrow-left-line" disabled={busy} onClick={backStep.onClick}>{backStep.label}</Button> : null}
         {nextStep ? <Button icon="ri-calendar-event-line" disabled={busy || !detail || !!bad.length || !rows.length} onClick={() => void save()}>{busy ? "Saving…" : nextStep.label}</Button>
           : <><Button variant="outline" disabled={busy} onClick={onClose}>{saved ? "Close" : "Cancel"}</Button>

@@ -163,6 +163,7 @@ export const getQualification = (id: string) => rpc<QualificationDetail>("qualif
 export interface DeferralRequest {
   id: string; enrolmentId: string; effectiveOn: string; resumeDate: string; reason: string; note: string | null; evidenceId: string | null;
   status: "pending" | "approved" | "rejected"; requestedAt: string; requestedBy: string | null; decidedAt: string | null; decidedBy: string | null; decisionNote: string | null; requestedVia?: "staff" | "student";
+  /** qualification_deferral_request_json adds the student and course */ studentId?: string; studentName?: string | null; courseCode?: string | null; courseName?: string | null;
 }
 /** The pending requests (no id) or every request of one Qualification, newest first. */
 export const listDeferralRequests = (enrolmentId?: string) => rpc<DeferralRequest[]>("qualification_deferral_requests_list", { p_enrolment: enrolmentId ?? null });

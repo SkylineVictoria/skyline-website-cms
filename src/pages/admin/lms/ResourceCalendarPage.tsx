@@ -31,6 +31,10 @@ import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
 import CourseRoomsDrawer from "@/pages/admin/lms/CourseRoomsDrawer";
 import AddBatchDrawer from "@/pages/admin/lms/AddBatchDrawer";
 import type { RtoCourse } from "@/pages/admin/lib/rto";
+import Drawer from "@/components/ui/Drawer";
+import ScheduleApprovalsPage from "@/pages/admin/lms/ScheduleApprovalsPage";
+import { listLeave, type LeaveRequest } from "@/lib/hrmsApi";
+import { listDeferralRequests } from "@/lib/qualification";
 
 type Kind = "coe" | "voe" | "prereq" | "catch_up";
 interface Cls {
@@ -49,7 +53,11 @@ type Popup = { kind: "catch_up" } | { kind: "new_batch" } | { kind: "cohorts" } 
 // rule-policy: technical resource-calendar-everything 2026-12-03 owner (RESOURCE-CALENDAR-EVERYTHING): rooms' and trainers' Bookings hours and time off, holidays and the prerequisite class open in side popups; no configurable value.
 const ROOM_KIND: ResourceKind = { noun: "room", load: roomAvailability, save: saveRoomAvailability, empty: "No rooms yet." };
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
-interface Problem { key: string; cls: Cls; tone: "red" | "amber" | "sky"; title: string; fix: "reschedule" | "cant_run" | "open" }
+// rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value.
+interface Problem { key: string; cls: Cls; tone: "red" | "amber" | "sky"; title: string; fix: "reschedule" | "cant_run" | "open" | "requests"; chip?: string }
+/** RESOURCE-CALENDAR-REQUESTS: a class's requests and exceptions (resource_calendar_flags, 20261211030000). */
+interface Flag { sessionId: string; date: string; moveRequested: boolean; onLeave: string[]; leaveAsked: string[]; deferring: string[] }
+const names = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(", ")} +${l.length - 3}` : l.join(", "));
 
 const KIND: Record<Kind, { label: string; tone: string; chip: string }> = {
   coe: { label: "Regular · CoE", tone: "border-sky-400 bg-sky-50 text-sky-950", chip: "border-sky-400 bg-sky-100" },
@@ -128,6 +136,30 @@ export default function ResourceCalendarPage() {
   }, [from, to]);
   useEffect(() => { setClasses(null); void load(); }, [load]);
   useDataChanged(load);
+  // RESOURCE-CALENDAR-REQUESTS (owner 2026-12-10: "approve student request, assign batch trainer, reschedule class, trainer leave, student
+  // deferred flow; show in red when some exception is there"): every request waiting for an Admin opens in the Requests drawer (trainers'
+  // reschedules, staff leave, students' leave and deferrals: ScheduleApprovalsPage), and a class with a request or a student away is red.
+  const [flags, setFlags] = useState<Map<string, Flag>>(new Map());
+  const [staffLeave, setStaffLeave] = useState<LeaveRequest[]>([]);
+  const [waitingCount, setWaitingCount] = useState(0);
+  const [requestsOpen, setRequestsOpen] = useState(false);
+  const loadRequests = useCallback(async () => {
+    const [f, sl, mv, ab, df] = await Promise.all([
+      supabase.rpc("resource_calendar_flags", { p_from: from, p_to: to }),
+      // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value.
+      listLeave({ status: "pending" }).then((r) => r.requests, () => [] as LeaveRequest[]),
+      supabase.rpc("class_reschedule_requests_list"),
+      supabase.rpc("student_absence_requests_list"),
+      listDeferralRequests().catch(() => []),
+    ]);
+    if (!f.error) setFlags(new Map(((f.data ?? []) as Flag[]).map((x) => [x.sessionId, x])));
+    setStaffLeave(sl);
+    // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): the waiting count on the Requests button; no configurable value.
+    const moves = ((mv.data as { requests?: { status: string }[] } | null)?.requests ?? []).filter((r) => r.status === "pending").length;
+    setWaitingCount(moves + sl.length + ((ab.data as unknown[] | null)?.length ?? 0) + df.filter((d) => d.status === "pending").length);
+  }, [from, to]);
+  useEffect(() => { void loadRequests(); }, [loadRequests]);
+  useDataChanged(() => { void loadRequests(); });
   useEffect(() => {
     rtoFlow<LocationRooms[]>("locations_rooms").then(setLocations).catch(() => undefined);
     rto<StaffOption[]>("staff_list").then(setStaff).catch(() => undefined);
@@ -170,9 +202,17 @@ export default function ResourceCalendarPage() {
       if (!c.roomId) out.push({ key: `nr${c.id}`, cls: c, tone: "amber", fix: "reschedule", title: "No room" });
       if (c.capacity && c.students > c.capacity) out.push({ key: `cap${c.id}`, cls: c, tone: "amber", fix: "reschedule", title: `${c.room} holds ${c.capacity}; ${c.students} students` });
       if (c.needsReschedule) out.push({ key: `nrs${c.id}`, cls: c, tone: "sky", fix: "cant_run", title: "Waiting for a new time" });
+      const f = flags.get(c.id);
+      // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and students away are red exceptions; no configurable value.
+      if (f?.moveRequested) out.push({ key: `mv${c.id}`, cls: c, tone: "red", fix: "requests", chip: "Move asked", title: "The trainer asked to reschedule this class" });
+      const asking = c.trainers.filter((t) => staffLeave.some((l) => l.profileId === t.id && l.startDate <= c.date && c.date <= l.endDate));
+      if (asking.length) out.push({ key: `tl${c.id}`, cls: c, tone: "red", fix: "requests", chip: "Leave asked", title: `${asking.map((t) => t.name).join(", ")} asked for leave that day` });
+      if (f?.leaveAsked.length) out.push({ key: `la${c.id}`, cls: c, tone: "red", fix: "requests", chip: "Leave asked", title: `Asked for leave: ${names(f.leaveAsked)}` });
+      if (f?.onLeave.length) out.push({ key: `ol${c.id}`, cls: c, tone: "red", fix: "open", chip: "On leave", title: `On leave: ${names(f.onLeave)}` });
+      if (f?.deferring.length) out.push({ key: `df${c.id}`, cls: c, tone: "red", fix: "requests", chip: "Deferral", title: `Deferring: ${names(f.deferring)}` });
     }
     return out.sort((a, b) => (a.cls.date + a.cls.start).localeCompare(b.cls.date + b.cls.start));
-  }, [shown, hours]);
+  }, [shown, hours, flags, staffLeave]);
   const problemIds = useMemo(() => new Set(problems.map((p) => p.cls.id)), [problems]);
   const visible = onlyProblems ? shown.filter((c) => problemIds.has(c.id)) : shown;
 
@@ -222,7 +262,8 @@ export default function ResourceCalendarPage() {
   const roomUse = roomCount ? Math.round((roomHours / (roomCount * days.length * 15)) * 100) : 0;
   const trainerHours = shown.filter((c) => !c.tentative).reduce((n, c) => n + hrs(c) * Math.max(1, c.trainers.length), 0);
   const tentativeCount = all.filter((c) => c.tentative && kinds[c.kind] && (!course || c.courseCode === course)).length;
-  const clashes = problems.filter((p) => p.tone === "red").length;
+  // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): clashes and time off only; requests have their own count; no configurable value.
+  const clashes = problems.filter((p) => p.tone === "red" && !p.chip).length;
   const noTrainer = problems.filter((p) => p.title === "No trainer").length;
   const waiting = problems.filter((p) => p.fix === "cant_run").length;
   const trainerLoad = useMemo(() => {
@@ -253,15 +294,21 @@ export default function ResourceCalendarPage() {
   const clearFilters = () => { setQ(""); setLocation(""); setCourse(""); setTrainerF(""); setRoomF(""); setOnlyProblems(false); setParts([true, true, true]); };
   const rangeText = span === "day" ? dayLabel(anchor, true) : span === "week" ? `${shortDate(from).replace(/ \d{4}$/, "")} – ${shortDate(to)}` : new Date(`${from}T00:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
   const done = (msg: string) => { setDialog(null); setNotice(msg); void load(); };
-  const fix = (p: Problem) => { pick(p.cls.id); if (realId(p.cls)) setDialog({ kind: p.fix === "cant_run" ? "cant_run" : "reschedule", cls: p.cls }); };
+  const fix = (p: Problem) => {
+    pick(p.cls.id);
+    if (p.fix === "requests") { setRequestsOpen(true); return; }
+    if (p.fix === "open") return;
+    // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value.
+    if (realId(p.cls)) setDialog({ kind: p.fix === "cant_run" ? "cant_run" : "reschedule", cls: p.cls });
+  };
 
   // CALENDAR-LOOK-LIKE-COHORTS (owner 2026-12-10: "make the UI look like the Cohorts batch view"): each class is a box like the Cohorts
   // planner's: time and a status chip on top, the batch, then the trainer and room lines with their icons; a missing trainer / room is a red chip.
   // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value.
   const box = (c: Cls) => {
-    const bad = problems.some((p) => p.cls.id === c.id && p.tone === "red"), warn = problemIds.has(c.id), on = selected === c.id;
+    const red = problems.find((p) => p.cls.id === c.id && p.tone === "red"), bad = !!red, warn = problemIds.has(c.id), on = selected === c.id;
     // rule-policy: technical calendar-look-like-cohorts 2026-12-10 owner (CALENDAR-LOOK-LIKE-COHORTS): layout only; no configurable value.
-    const chip = c.status === "cancelled" ? ["Cancelled", "bg-background-200 text-foreground-600"] : bad ? ["Clash", "bg-red-600 text-white"] : warn ? ["Check", "bg-amber-500 text-white"]
+    const chip = c.status === "cancelled" ? ["Cancelled", "bg-background-200 text-foreground-600"] : bad ? [red?.chip ?? "Clash", "bg-red-600 text-white"] : warn ? ["Check", "bg-amber-500 text-white"]
       : c.tentative ? null : ["Booked", "bg-emerald-100 text-emerald-800"];
     return <button key={c.id} type="button" onClick={() => { const next = !on; pick(next ? c.id : null); if (next && realId(c) && c.cohortId && !c.tentative) setPopup({ kind: "class_box", cls: c }); }} data-testid="rc-class"
       title={`${c.unitCode ?? ""} ${c.courseCode} ${c.cohortName ?? c.batch} · ${clock(c.start)}–${clock(c.end)} · ${c.room ?? "No room"} · ${c.trainers.map((t) => t.name).join(", ") || "No trainer"}${c.tentative ? `\nTentative: ${TENTATIVE_TIP}` : ""}`}
@@ -376,6 +423,9 @@ export default function ResourceCalendarPage() {
         <button type="button" onClick={() => setPopup({ kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: null, name: "" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-time-line" /> Hours &amp; time off</button>
         <button type="button" onClick={() => setPopup({ kind: "holidays" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-sun-line" /> Holidays</button>
         {/* NEW-BATCH-FROM-CALENDAR (owner, 2026-12-07: "not only catch-up but prereq and regular batch also can be scheduled from here"). */}
+        <button type="button" onClick={() => setRequestsOpen(true)} data-testid="rc-requests"
+          className={`rounded-lg border px-3 py-1.5 font-semibold ${waitingCount ? "border-red-600 bg-red-600 text-white" : "border-background-300 bg-white text-foreground-700"}`}>
+          <i className="ri-inbox-line mr-1" aria-hidden="true" />Requests{waitingCount ? ` · ${waitingCount}` : ""}</button>
         <button type="button" onClick={() => setPopup({ kind: "new_batch" })} data-testid="rc-new-batch" className="rounded-lg bg-primary-600 px-3 py-1.5 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line" /> New batch</button>
       </div>
     </div>
@@ -437,7 +487,7 @@ export default function ResourceCalendarPage() {
       </div>
 
       <div className="space-y-3" ref={panelRef}>
-        {sel ? <ClassPanel c={sel} problems={problems.filter((p) => p.cls.id === sel.id)} onClose={() => pick(null)} onAction={(kind) => setDialog({ kind, cls: sel })} onPopup={setPopup} /> : null}
+        {sel ? <ClassPanel c={sel} problems={problems.filter((p) => p.cls.id === sel.id)} onClose={() => pick(null)} onAction={(kind) => setDialog({ kind, cls: sel })} onPopup={setPopup} onRequests={() => setRequestsOpen(true)} /> : null}
         {freeSlot ? <FreePanel slot={freeSlot} view={view} all={all} staff={staff} locations={locations} hours={hours} onClose={() => setFreeSlot(null)} onPopup={setPopup}
           waiting={problems.filter((p) => p.fix === "cant_run").map((p) => p.cls)} onMove={(c) => { setFreeSlot(null); pick(c.id); setDialog({ kind: "reschedule", cls: c }); }} /> : null}
         <div className="rounded-xl border border-background-200 bg-white">
@@ -449,7 +499,7 @@ export default function ResourceCalendarPage() {
               <button type="button" className="min-w-0 flex-1 text-left" onClick={() => pick(p.cls.id)}>
                 <p className="font-semibold text-foreground-950">{p.title}</p>
                 <p className="truncate text-xs text-foreground-500">{p.cls.unitCode ?? p.cls.courseCode} · {p.cls.cohortName ?? p.cls.batch} · {dayLabel(p.cls.date)} {clock(p.cls.start)}–{clock(p.cls.end)}</p></button>
-              {realId(p.cls) ? <button type="button" onClick={() => fix(p)} className={`${btn} shrink-0 border border-primary-300 bg-primary-50 text-primary-800 hover:bg-primary-100`}>Fix</button> : null}
+              {realId(p.cls) ? <button type="button" onClick={() => fix(p)} className={`${btn} shrink-0 border border-primary-300 bg-primary-50 text-primary-800 hover:bg-primary-100`}>{p.fix === "requests" ? "Review" : p.fix === "open" ? "Open" : "Fix"}</button> : null}
             </li>)}</ul> : <p className="px-3 py-3 text-sm text-foreground-500">{classes === null ? <LoadingState variant="inline" label="Checking" /> : "Nothing to fix in this range."}</p>}
         </div>
         <div className="rounded-xl border border-background-200 bg-white px-3 py-2">
@@ -506,6 +556,10 @@ export default function ResourceCalendarPage() {
     </Modal> : null}
     {popup?.kind === "cohorts" ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setPopup(null); void load(); }}><CohortsPage embedded /></Modal> : null}
     {popup?.kind === "catch_up" ? <Modal open title="Catch-up batches" width="max-w-6xl" onClose={() => { setPopup(null); void load(); }}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
+    {requestsOpen ? <Drawer title="Requests waiting for an Admin" onClose={() => setRequestsOpen(false)} testId="rc-requests-drawer">
+      {/* // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value. */}
+      <div className="p-4 sm:p-5"><ScheduleApprovalsPage embedded onChanged={() => { void load(); void loadRequests(); }} /></div>
+    </Drawer> : null}
     {dialog?.kind === "reschedule" ? <RescheduleClassDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "cant_run" ? <CantRunDialog sessionId={dialog.cls.id} onClose={() => setDialog(null)} onDone={done} /> : null}
     {dialog?.kind === "resources" && dialog.cls.cohortId ? <BatchResourcesDialog batchId={dialog.cls.cohortId} sessionId={dialog.cls.id}
@@ -516,7 +570,7 @@ export default function ResourceCalendarPage() {
 }
 
 // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the class panel opens the room / trainer dialog; batch_resources_set holds the rules.
-function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register" | "resources") => void; onPopup: (p: Popup) => void }) {
+function ClassPanel({ c, problems, onClose, onAction, onPopup, onRequests }: { c: Cls; problems: Problem[]; onClose: () => void; onAction: (k: "reschedule" | "cant_run" | "register" | "resources") => void; onPopup: (p: Popup) => void; onRequests: () => void }) {
   const [students, setStudents] = useState<ClassStudent[] | null>(null);
   const [showStudents, setShowStudents] = useState(false);
   useEffect(() => { setStudents(null); setShowStudents(false); }, [c.id]);
@@ -537,7 +591,8 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
         <p className="truncate text-xs text-foreground-500">{c.courseCode} · {c.cohortName ?? c.batch} · {Math.round(hrs(c) * 100) / 100} h</p></div>
       <button type="button" aria-label="Close" onClick={onClose} className="text-foreground-400 hover:text-foreground-700"><i className="ri-close-line text-lg" /></button>
     </div>
-    {problems.length ? <ul className="space-y-1 border-b border-background-200 px-3 py-2 text-xs">{problems.map((p) => <li key={p.key} className={p.tone === "red" ? "text-red-700" : p.tone === "amber" ? "text-amber-800" : "text-sky-800"}><i className="ri-error-warning-line mr-1" />{p.title}</li>)}</ul> : null}
+    {problems.length ? <ul className="space-y-1 border-b border-background-200 px-3 py-2 text-xs">{problems.map((p) => <li key={p.key} className={p.tone === "red" ? "text-red-700" : p.tone === "amber" ? "text-amber-800" : "text-sky-800"}><i className="ri-error-warning-line mr-1" />{p.title}</li>)}
+      {problems.some((p) => p.fix === "requests") ? <li><button type="button" onClick={onRequests} data-testid="rc-panel-requests" className="font-semibold text-primary-700 hover:underline">Review the requests ›</button></li> : null}</ul> : null}
     <dl className="grid grid-cols-[4.5rem_1fr] gap-x-2 gap-y-1 px-3 py-2 text-sm">
       {row("Unit", c.unitName ?? "—")}
       {row("Room", c.room ? <button type="button" title="Hours and time off" className="text-left hover:text-primary-700 hover:underline" onClick={() => c.roomId && onPopup({ kind: "hours", noun: "room", id: c.roomId, name: c.room ?? "" })}>{c.room}{c.campus ? ` · ${c.campus}` : ""}</button> : <span className="text-amber-800">No room</span>)}

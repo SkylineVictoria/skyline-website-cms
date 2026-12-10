@@ -2308,8 +2308,38 @@ begin
    exists (select 1 from jsonb_array_elements(r->'students') x where x->>'id' = sd::text and x->'what'->>0 like 'course ZZCEDEL on application%'), r::text);
   perform pg_temp.chk('delete-cleanup', 'the course DELETE confirmation lists the aXcelerate record a re-import would bring back',
    exists (select 1 from jsonb_array_elements(r->'axcelerate') x where x->>'axcelerateId' = '990101' and x->>'entity' = 'course' and x->>'label' = 'ZZ CE delete course'), r::text);
+  -- FEES-SAFETY / COURSE-FEES-AUDIT (20261210070000): every course fee save is logged with who, the lines and the tuition before and after
+  perform public.rto_admin('fees_save', jsonb_build_object('courseId', 'zz-ce-del', 'items', jsonb_build_array(
+    jsonb_build_object('type', 'tuition', 'label', 'Tuition', 'amountCents', 1500000, 'includedInTotal', true, 'refundable', false))));
+  perform public.rto_admin('fees_save', jsonb_build_object('courseId', 'zz-ce-del', 'items', jsonb_build_array(
+    jsonb_build_object('type', 'tuition', 'label', 'Tuition', 'amountCents', 1600000, 'includedInTotal', true, 'refundable', false),
+    jsonb_build_object('type', 'application', 'label', 'Application fee', 'amountCents', 25000, 'includedInTotal', true, 'refundable', false))));
+  perform pg_temp.chk('fees-audit', 'a course fee save is logged with who and the tuition old -> new',
+   exists (select 1 from public.lms_audit_log where action = 'course_fees_saved' and entity = 'course' and entity_id = 'zz-ce-del'
+     and actor = 'ce000000-0000-0000-0000-0000000000a1' and (before->>'tuitionCents')::bigint = 1500000 and (after->>'tuitionCents')::bigint = 1600000
+     and jsonb_array_length(after->'lines') = 2),
+   (select string_agg(before::text || ' -> ' || after::text, ' | ') from public.lms_audit_log where action = 'course_fees_saved' and entity_id = 'zz-ce-del'));
+  perform public.rto_admin('fees_save', jsonb_build_object('courseId', 'zz-ce-del', 'items', jsonb_build_array(
+    jsonb_build_object('type', 'tuition', 'label', 'Tuition', 'amountCents', 1600000, 'includedInTotal', true, 'refundable', false),
+    jsonb_build_object('type', 'application', 'label', 'Application fee', 'amountCents', 25000, 'includedInTotal', true, 'refundable', false))));
+  perform pg_temp.chk('fees-audit', 'a save that changes nothing is not logged again; the first save is logged from no lines',
+   (select count(*) from public.lms_audit_log where action = 'course_fees_saved' and entity_id = 'zz-ce-del') = 2
+   and exists (select 1 from public.lms_audit_log where action = 'course_fees_saved' and entity_id = 'zz-ce-del' and before->'lines' = '[]'::jsonb and before->>'tuitionCents' is null));
+  -- COURSE-DELETE-GUARD (20261210070000): a course with fee lines, intakes or applications needs its code typed and a reason; logged
+  r := public.admin_delete_course('zz-ce-del', null, true);
+  perform pg_temp.chk('delete-guard', 'the confirmation says the code is needed and what the course has',
+   (r->'guard'->>'needsCode')::boolean and r->'guard'->>'code' = 'ZZCEDEL' and (r->'guard'->>'feeLines')::int = 2 and (r->'guard'->>'applications')::int = 1, (r->'guard')::text);
+  begin perform public.admin_delete_course('zz-ce-del', 'DELETE', false, 'ZZ suite reason'); perform pg_temp.chk('delete-guard', 'DELETE alone is refused', false);
+  exception when sqlstate '22023' then perform pg_temp.chk('delete-guard', 'DELETE alone is refused', sqlerrm = 'Type the course code ZZCEDEL to confirm.', sqlerrm); end;
+  begin perform public.admin_delete_course('zz-ce-del', ' zzcedel ', false, ' '); perform pg_temp.chk('delete-guard', 'no reason is refused', false);
+  exception when sqlstate '22023' then perform pg_temp.chk('delete-guard', 'no reason is refused', sqlerrm = 'Give the reason for deleting this course.', sqlerrm); end;
+  perform pg_temp.chk('delete-guard', 'a refused delete keeps the course and logs nothing',
+   exists (select 1 from public.cms_courses where id = 'zz-ce-del') and not exists (select 1 from public.lms_audit_log where action = 'course_deleted' and entity_id = 'zz-ce-del'));
   -- course: the delete
-  r := public.admin_delete_course('zz-ce-del', 'DELETE', false);
+  r := public.admin_delete_course('zz-ce-del', 'zzcedel', false, 'ZZ suite: duplicate course');
+  perform pg_temp.chk('delete-guard', 'the delete is logged with who, the reason and what the course had',
+   exists (select 1 from public.lms_audit_log where action = 'course_deleted' and entity_id = 'zz-ce-del' and actor = 'ce000000-0000-0000-0000-0000000000a1'
+     and reason = 'ZZ suite: duplicate course' and (before->>'applications')::int = 1 and jsonb_array_length(before->'feeLines') = 2));
   perform pg_temp.chk('delete-cleanup', 'the course delete removes the application-course row (empty tenant), keeps the application',
    not exists (select 1 from public.enrollment_application_courses where course_id = 'zz-ce-del') and exists (select 1 from public.enrollment_applications where id = ap), r::text);
   perform pg_temp.chk('delete-cleanup', 'the course''s aXcelerate link is deleted and the delete is logged with it',

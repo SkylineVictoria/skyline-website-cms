@@ -7,9 +7,15 @@ import type { PortalAgency } from "@/pages/agency/lib/portalAuthContext";
 /** An application status: one of the values of the database's catalogue (application_statuses). */
 export type ApplicationStatus = string;
 
+/** ACM-004 (client 2026-12-10): an agency user is an administrator, a consultant (agent) or the financial-only agency accountant. */
+export function memberRole(role: unknown): "agency_admin" | "agent" | "agency_accountant" {
+  return role === "agency_admin" ? "agency_admin" : role === "agency_accountant" ? "agency_accountant" : "agent";
+}
+
 export const ROLE_LABELS: Record<string, string> = {
   slit_admin: "SLIT Admin",
   agency_admin: "Business admin agent",
+  agency_accountant: "Agency accountant",
   agent: "Agent",
   student: "Student",
 };
@@ -26,7 +32,7 @@ export interface AgencyMemberRow {
   profileId: string;
   fullName: string;
   email: string;
-  role: "agency_admin" | "agent";
+  role: "agency_admin" | "agent" | "agency_accountant";
   status: string;
 }
 
@@ -37,7 +43,7 @@ export interface PortalUserRow {
   email: string;
   phone: string;
   status: string;
-  role: "agency_admin" | "agent" | "student" | null;
+  role: "agency_admin" | "agent" | "agency_accountant" | "student" | null;
   agencyId: string | null;
   agencyName: string;
 }
@@ -164,7 +170,7 @@ export async function listAgencyInvitations(agencyId: string): Promise<Invitatio
     const expiresAt = String(r.expires_at ?? "");
     return {
       id: String(r.id), email: String(r.email ?? ""), fullName: String(r.full_name ?? ""),
-      role: r.role === "agency_admin" ? "agency_admin" : "agent", agencyId: String(r.agency_id ?? ""),
+      role: memberRole(r.role), agencyId: String(r.agency_id ?? ""),
       agencyName: String((r.agencies as Record<string, unknown> | null)?.name ?? ""),
       status: new Date(expiresAt).getTime() < Date.now() ? "expired" : "pending", expiresAt,
       invitedBy: r.invited_by ? String(r.invited_by) : null, invitedByName: String(r.invited_by_name ?? ""),
@@ -273,7 +279,7 @@ export async function listAgencyMembers(agencyId: string): Promise<AgencyMemberR
       profileId: String(profile.id ?? ""),
       fullName: String(profile.full_name ?? ""),
       email: String(profile.email ?? ""),
-      role: (row as { role?: string }).role === "agency_admin" ? "agency_admin" : "agent",
+      role: memberRole((row as { role?: string }).role),
       status: String((row as { status?: string }).status ?? "Active"),
     };
   });
@@ -299,7 +305,7 @@ export async function listPortalUsers(): Promise<PortalUserRow[]> {
       email: String(r.email ?? ""),
       phone: String(r.phone ?? ""),
       status: String(r.status ?? "Active"),
-      role: m ? (m.role === "agency_admin" ? "agency_admin" : m.role === "student" ? "student" : "agent") : null,
+      role: m ? (m.role === "student" ? "student" : memberRole(m.role)) : null,
       agencyId: m ? String(m.agency_id ?? "") || null : null,
       agencyName: String(agency?.name ?? ""),
     };
@@ -413,7 +419,7 @@ export interface InvitationRow {
   id: string;
   email: string;
   fullName: string;
-  role: "agency_admin" | "agent";
+  role: "agency_admin" | "agent" | "agency_accountant";
   agencyId: string;
   agencyName: string;
   status: "pending" | "expired";
@@ -437,7 +443,7 @@ export async function listInvitations(): Promise<InvitationRow[]> {
       id: String(r.id),
       email: String(r.email ?? ""),
       fullName: String(r.full_name ?? ""),
-      role: r.role === "agency_admin" ? "agency_admin" : "agent",
+      role: memberRole(r.role),
       agencyId: String(r.agency_id ?? ""),
       agencyName: String((r.agencies as Record<string, unknown> | null)?.name ?? ""),
       status: new Date(expiresAt).getTime() < Date.now() ? "expired" : "pending",

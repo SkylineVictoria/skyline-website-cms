@@ -7,12 +7,14 @@
 export type PortalAccessState = "org_admin" | "active" | "agency_suspended" | "agency_onboarding" | "agreement_expired" | "user_suspended" | "invite_expired" | "invite_link_required" | "no_access" | "pending_review" | "registration_declined";
 
 /** Landing page per database-resolved role. Navigation convenience only; RLS and the edge function decide access. */
-export function portalLanding(role: "slit_admin" | "agency_admin" | "agent" | "student" | null): string {
+export function portalLanding(role: "slit_admin" | "agency_admin" | "agent" | "agency_accountant" | "student" | null): string {
+  // ACM-004 (client 2026-12-10): the agency accountant works only in Commissions
+  if (role === "agency_accountant") return "/agency/commissions";
   return role === "slit_admin" ? "/agency/dashboard" : role === "student" ? "/agency/applications" : "/agency/workspace";
 }
 
 /** Only organization and agency administrators see user management. The server enforces the same rule. */
-export function canManagePortalUsers(role: "slit_admin" | "agency_admin" | "agent" | "student" | null): boolean {
+export function canManagePortalUsers(role: "slit_admin" | "agency_admin" | "agent" | "agency_accountant" | "student" | null): boolean {
   return role === "slit_admin" || role === "agency_admin";
 }
 

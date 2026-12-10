@@ -1,0 +1,841 @@
+begin;
+-- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
+do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project.'; end if; end $hosted_guard$;
+-- ACM (owner 2026-12-10, SLIT-ACM-001..009; migrations 20261211000000-003000): Agent Commission Management.
+-- SLIT-ACM-008 UAT-001..028, the ACM-002 worked numbers (BR-001 $287.50 / $345, BR-011 $379.50 / $313.64 + $31.36, BR-029 $759,
+-- BR-030 $214.50, BR-032 half-up), ACM-004 PER-T01..T09, concurrency (one lock, one reservation), duplicate events, cross-agency
+-- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
+-- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
+-- Run: node scripts/lab/staff-lab.mjs sql
+select plan(223);
+
+create temp table t(k text primary key, v text);
+grant all on t to public;
+create function pg_temp.v(text) returns uuid language sql stable as $$ select v::uuid from t where k = $1 $$;
+create function pg_temp.s(text) returns text language sql stable as $$ select v from t where k = $1 $$;
+create function pg_temp.put(text, text) returns void language sql as $$ insert into t values ($1, $2) on conflict (k) do update set v = excluded.v $$;
+create function pg_temp.as_user(p uuid, p_aal text default 'aal1') returns void language plpgsql as $$
+begin
+  perform set_config('role', 'authenticated', true); perform set_config('request.jwt.claim.sub', p::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated', 'aal', p_aal)::text, true);
+end $$;
+create function pg_temp.as_postgres() returns void language plpgsql as $$
+begin perform set_config('role', 'postgres', true); perform set_config('request.jwt.claim.sub', '', true); perform set_config('request.jwt.claims', '', true); end $$;
+create function pg_temp.probe(p_sql text) returns text language plpgsql as $$
+begin
+ begin execute p_sql; raise exception 'ACM_PROBE_ACCEPTED';
+ exception when others then if sqlerrm = 'ACM_PROBE_ACCEPTED' then return 'accepted'; end if; return 'refused: ' || sqlerrm; end;
+end $$;
+create function pg_temp.hint(p_sql text) returns text language plpgsql as $$
+declare h text;
+begin
+ begin execute p_sql; return 'accepted';
+ exception when others then get stacked diagnostics h = pg_exception_hint; return coalesce(nullif(h, ''), sqlstate); end;
+end $$;
+create function pg_temp.today() returns date language sql stable as $$ select public.course_intake_today() $$;
+-- the pending approval step of a subject
+create function pg_temp.appr(p_type text, p_id uuid) returns uuid language sql stable security definer as $$
+ select id from public.finance_approvals where subject_type = p_type and subject_id = p_id and status = 'pending' order by round desc, step limit 1 $$;
+create function pg_temp.txn(p_alloc text, p_comp text default 'tuition') returns public.acm_transactions language sql stable security definer as $$
+ select * from public.acm_transactions where allocation_id = pg_temp.v(p_alloc) and component = p_comp $$;
+create function pg_temp.rev(p_batch uuid) returns public.acm_batch_revisions language sql stable security definer as $$
+ select r.* from public.acm_batch_revisions r join public.acm_batches b on b.id = r.batch_id and r.revision_no = b.current_revision_no where b.id = p_batch $$;
+create function pg_temp.batch(p_res jsonb, p_type text) returns uuid language sql stable as $$
+ select (x->>'id')::uuid from jsonb_array_elements(p_res->'batches') x where x->>'type' = p_type and x->>'status' = 'draft' limit 1 $$;
+-- Business Rules values for this run (MFA off by default, switched on for its case)
+create temp table rule_over(k text primary key, v jsonb);
+grant all on rule_over to public;
+create function pg_temp.rule(p_k text, p_v jsonb) returns void language sql as $$ insert into rule_over values (p_k, p_v) on conflict (k) do update set v = excluded.v $$;
+alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_acm0;
+create function public.business_rule_evaluate(p_scope_key text, p_identifier text, p_context jsonb) returns jsonb
+language sql stable security definer set search_path to '' as $$
+  select coalesce((select o.v from pg_temp.rule_over o where o.k = p_identifier), public.business_rule_evaluate_acm0(p_scope_key, p_identifier, p_context));
+$$;
+-- the suite reads the tables while signed in (the RPCs are what is tested; these read policies are rolled back with the run)
+do $$ declare r record; begin
+  for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and (c.relname like 'acm\_%' or c.relname in (
+    'notification_deliveries', 'finance_approvals', 'agent_commissions', 'enrollment_applications', 'payment_allocations')) loop
+    execute format('grant select on public.%I to authenticated', r.relname);
+    execute format('create policy zz_acm_suite_read on public.%I for select to authenticated using (true)', r.relname);
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------- fixtures
+-- SLIT: Admin (Admin only), RTO Manager (not an Admin), CEO and Accountant (Admins with the permission), a CMS Editor.
+-- Agency A: administrator, agency accountant, consultants K1 and K2. Agency B: administrator, consultant. Agency C: expired agreement.
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('a8a00000-0000-0000-0000-000000000001', 'acm.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000002', 'acm.rto@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000003', 'acm.ceo@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000004', 'acm.acct@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000005', 'acm.editor@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000011', 'acm.a.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000012', 'acm.a.acct@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000013', 'acm.a.k1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000014', 'acm.a.k2@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000021', 'acm.b.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000022', 'acm.b.k1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8a00000-0000-0000-0000-000000000031', 'acm.c.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager) values
+ ('acm-admin', 'ACM Admin', 'acm.admin@example.test', 'Admin', 'Active', 'a8a00000-0000-0000-0000-000000000001', false, false),
+ ('acm-rto', 'ACM Rto', 'acm.rto@example.test', 'Editor', 'Active', 'a8a00000-0000-0000-0000-000000000002', false, true),
+ ('acm-ceo', 'ACM Ceo', 'acm.ceo@example.test', 'Admin', 'Active', 'a8a00000-0000-0000-0000-000000000003', false, false),
+ ('acm-acct', 'ACM Acct', 'acm.acct@example.test', 'Admin', 'Active', 'a8a00000-0000-0000-0000-000000000004', false, false),
+ ('acm-editor', 'ACM Editor', 'acm.editor@example.test', 'Editor', 'Active', 'a8a00000-0000-0000-0000-000000000005', false, false);
+insert into public.cms_permissions(user_id, permission) values ('a8a00000-0000-0000-0000-000000000003', 'finance.ceo'), ('a8a00000-0000-0000-0000-000000000004', 'finance.accountant');
+insert into public.agencies(id, name, code, registration_number) values
+ ('c8a00000-0000-0000-0000-000000000001', 'ZZ ACM Agency A', 'ZZ-ACM-A', '51824753556'),
+ ('c8a00000-0000-0000-0000-000000000002', 'ZZ ACM Agency B', 'ZZ-ACM-B', 'BREG-0002'),
+ ('c8a00000-0000-0000-0000-000000000003', 'ZZ ACM Agency C', 'ZZ-ACM-C', 'CREG-0003');
+insert into public.business_documents(business_id, kind, file_name, storage_path) values
+ ('c8a00000-0000-0000-0000-000000000001', 'agent_agreement', 'a.pdf', 'fixtures/acm/a.pdf'),
+ ('c8a00000-0000-0000-0000-000000000002', 'agent_agreement', 'b.pdf', 'fixtures/acm/b.pdf'),
+ ('c8a00000-0000-0000-0000-000000000003', 'agent_agreement', 'c.pdf', 'fixtures/acm/c.pdf');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values
+ ('d8a00000-0000-0000-0000-000000000011', 'a8a00000-0000-0000-0000-000000000011', 'A Admin', 'acm.a.admin@example.test'),
+ ('d8a00000-0000-0000-0000-000000000012', 'a8a00000-0000-0000-0000-000000000012', 'A Accountant', 'acm.a.acct@example.test'),
+ ('d8a00000-0000-0000-0000-000000000013', 'a8a00000-0000-0000-0000-000000000013', 'A Consultant One', 'acm.a.k1@example.test'),
+ ('d8a00000-0000-0000-0000-000000000014', 'a8a00000-0000-0000-0000-000000000014', 'A Consultant Two', 'acm.a.k2@example.test'),
+ ('d8a00000-0000-0000-0000-000000000021', 'a8a00000-0000-0000-0000-000000000021', 'B Admin', 'acm.b.admin@example.test'),
+ ('d8a00000-0000-0000-0000-000000000022', 'a8a00000-0000-0000-0000-000000000022', 'B Consultant', 'acm.b.k1@example.test'),
+ ('d8a00000-0000-0000-0000-000000000031', 'a8a00000-0000-0000-0000-000000000031', 'C Admin', 'acm.c.admin@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, status) values
+ ('d8a00000-0000-0000-0000-000000000011', 'c8a00000-0000-0000-0000-000000000001', 'agency_admin', 'Active'),
+ ('d8a00000-0000-0000-0000-000000000012', 'c8a00000-0000-0000-0000-000000000001', 'agency_accountant', 'Active'),
+ ('d8a00000-0000-0000-0000-000000000013', 'c8a00000-0000-0000-0000-000000000001', 'agent', 'Active'),
+ ('d8a00000-0000-0000-0000-000000000014', 'c8a00000-0000-0000-0000-000000000001', 'agent', 'Active'),
+ ('d8a00000-0000-0000-0000-000000000021', 'c8a00000-0000-0000-0000-000000000002', 'agency_admin', 'Active'),
+ ('d8a00000-0000-0000-0000-000000000022', 'c8a00000-0000-0000-0000-000000000002', 'agent', 'Active'),
+ ('d8a00000-0000-0000-0000-000000000031', 'c8a00000-0000-0000-0000-000000000003', 'agency_admin', 'Active');
+insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values
+ ('course-acm', 'acm-test-course', 'ZZACM1', 'ACM Test Course', 'Published', 'Face to Face', '0403', '332211', 'Certificate III');
+-- students (international unless stated), applications, enrolments, plan instalments, invoices and payments: plain rows (no workflow)
+set local session_replication_role = replica;
+insert into public.enrollment_students(id, agency_id, full_name, email, residency_status)
+select ('e8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, case when k = 3 then 'c8a00000-0000-0000-0000-000000000002' else 'c8a00000-0000-0000-0000-000000000001' end::uuid,
+       'Zz Acm ' || k, 'acm.s' || k || '@example.test', 'international'
+from generate_series(1, 9) k;
+-- S1 old enrolment (K1), S2 main enrolment (K1), S3 agency B, S4..S8 the Standard 4 cases (K2), S9 transfer (Std 7) case (K2)
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, student_id, student_name, student_email, status, submitted_at, reference, data)
+select ('b8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, case when k = 3 then 'c8a00000-0000-0000-0000-000000000002' else 'c8a00000-0000-0000-0000-000000000001' end::uuid,
+       case when k in (1, 2) then 'd8a00000-0000-0000-0000-000000000013' when k = 3 then 'd8a00000-0000-0000-0000-000000000022' else 'd8a00000-0000-0000-0000-000000000014' end::uuid,
+       ('e8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'Zz Acm ' || k, 'acm.s' || k || '@example.test', 'enrolled', now() - interval '40 days', 'ZZ-ACM-' || k,
+       case k when 6 then '{"values": {"prior_au_study": "yes", "prior_au_provider": "ZZ College", "prior_au_course": "ZZ Diploma", "prior_principal_completed": "no"}}'::jsonb
+              when 7 then '{"values": {"prior_au_study": "unknown"}}'::jsonb else '{"values": {}}'::jsonb end
+from generate_series(1, 9) k;
+insert into public.acm_attributions(application_id, agency_id, consultant_profile_id, assigned_at, source, reason)
+select id, agency_id, assigned_agent_id, now() - interval '40 days', 'application', 'Application created' from public.enrollment_applications where id::text like 'b8a00000-%';
+-- E1 started 200 days ago, S4 before 1 April 2026 (transitional), the others ten days ago
+insert into public.course_intakes(id, course_id, start_date, label, study_load) values ('1ca00000-0000-0000-0000-000000000001', 'course-acm', date '2026-01-05', 'ZZ ACM intake', 'coe');
+insert into public.intake_enrolments(id, intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date, actual_start_date)
+select ('8ea00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, '1ca00000-0000-0000-0000-000000000001'::uuid, ('e8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid,
+       ('b8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'course-acm', 'CoE', 'active',
+       case k when 1 then current_date - 200 when 4 then date '2026-03-01' else current_date - 10 end,
+       case k when 1 then current_date - 200 when 4 then date '2026-03-01' else current_date - 10 end,
+       case k when 1 then current_date - 200 when 4 then date '2026-03-01' else current_date - 10 end,
+       case k when 1 then current_date - 200 when 4 then date '2026-03-01' else current_date - 10 end
+from generate_series(1, 9) k;
+-- E2: a plan of five tuition instalments of 1,150 (I1..I5) and an initial-fees invoice (enrolment 250, materials 750, late fee 50)
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status)
+values ('9fa00000-0000-0000-0000-000000000002', 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000002', 'course-acm', 'ZZ ACM plan', 575000, current_date - 10, 'active');
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
+select ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'e8a00000-0000-0000-0000-000000000002', '8ea00000-0000-0000-0000-000000000002', 'course-acm',
+       'ZZACM-INV-' || k, current_date - 10, current_date, 'aud', case when k = 6 then 105000 else 115000 end, case when k = 6 then 105000 else 115000 end, 0, 'manual',
+       case when k = 6 then 'non_tuition' else 'tuition' end
+from generate_series(1, 6) k;
+insert into public.student_invoice_items(invoice_id, description, fee_type, quantity, unit_cents, total_cents, sort)
+select ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'Tuition instalment ' || k, 'tuition', 1, 115000, 115000, 1 from generate_series(1, 5) k;
+insert into public.student_invoice_items(invoice_id, description, fee_type, quantity, unit_cents, total_cents, sort) values
+ ('f8a00000-0000-0000-0000-000000000006', 'Enrolment fee', 'enrolment', 1, 25000, 25000, 1),
+ ('f8a00000-0000-0000-0000-000000000006', 'Material fee', 'materials', 1, 75000, 75000, 2),
+ ('f8a00000-0000-0000-0000-000000000006', 'Late fee', 'late_fee', 1, 5000, 5000, 3);
+insert into public.payment_plan_instalments(id, plan_id, seq, amount_cents, issue_date, due_date, invoice_id, stage, kind)
+select ('7fa00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, '9fa00000-0000-0000-0000-000000000002', k, 115000, current_date - 10, current_date,
+       ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'paid', 'tuition'
+from generate_series(1, 5) k;
+-- one tuition invoice each for E1, E3 (agency B) and E4..E9 (no plan: the invoice kind decides the category)
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
+select ('f8a00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'))::uuid, ('e8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid,
+       ('8ea00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'course-acm', 'ZZACM-T-' || k, current_date - 10, current_date, 'aud', 115000, 115000, 0, 'manual', 'tuition'
+from unnest(array[1, 3, 4, 5, 6, 7, 8, 9]) k;
+-- payments (paid, not yet reconciled) and their allocations: P1 Stripe (gross 1,150, fee 20), P2..P5 bank transfers, P6 initial fees
+insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, status, paid_at, source, student_id, intake_enrolment_id, invoice_id, plan_id,
+  stripe_fee_cents, stripe_net_cents)
+select ('98a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, 'other', gen_random_uuid(), 'ZZ ACM receipt ' || k, case when k = 6 then 105000 else 115000 end,
+       case when k = 6 then 105000 else 115000 end, 'aud', 'paid', now() - interval '1 hour', case when k = 1 then 'stripe' else 'manual' end, 'e8a00000-0000-0000-0000-000000000002',
+       '8ea00000-0000-0000-0000-000000000002', ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, case when k <= 5 then '9fa00000-0000-0000-0000-000000000002'::uuid end,
+       case when k = 1 then 2000 end, case when k = 1 then 113000 end
+from generate_series(1, 6) k;
+insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, status, paid_at, source, student_id, intake_enrolment_id, invoice_id)
+select ('98a00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'))::uuid, 'other', gen_random_uuid(), 'ZZ ACM receipt T' || k, 115000, 115000, 'aud', 'paid', now() - interval '1 hour', 'manual',
+       ('e8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, ('8ea00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid,
+       ('f8a00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'))::uuid
+from unnest(array[1, 3, 4, 5, 6, 7, 8, 9]) k;
+insert into public.payment_allocations(id, payment_id, invoice_id, amount_cents)
+select ('5aa00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, ('98a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid,
+       ('f8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'))::uuid, case when k = 6 then 105000 else 115000 end
+from generate_series(1, 6) k;
+insert into public.payment_allocations(id, payment_id, invoice_id, amount_cents)
+select ('5aa00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'))::uuid, ('98a00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'))::uuid,
+       ('f8a00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'))::uuid, 115000
+from unnest(array[1, 3, 4, 5, 6, 7, 8, 9]) k;
+-- a second, smaller receipt of S3 (agency B): $500 tuition
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
+values ('f8a00000-0000-0000-0000-000000000199', 'e8a00000-0000-0000-0000-000000000003', '8ea00000-0000-0000-0000-000000000003', 'course-acm', 'ZZACM-T-3B', current_date, current_date, 'aud', 50000, 50000, 0, 'manual', 'tuition');
+insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, status, paid_at, source, student_id, intake_enrolment_id, invoice_id)
+values ('98a00000-0000-0000-0000-000000000199', 'other', gen_random_uuid(), 'ZZ ACM receipt T3B', 50000, 50000, 'aud', 'paid', now() - interval '1 hour', 'manual',
+        'e8a00000-0000-0000-0000-000000000003', '8ea00000-0000-0000-0000-000000000003', 'f8a00000-0000-0000-0000-000000000199');
+insert into public.payment_allocations(id, payment_id, invoice_id, amount_cents)
+values ('5aa00000-0000-0000-0000-000000000199', '98a00000-0000-0000-0000-000000000199', 'f8a00000-0000-0000-0000-000000000199', 50000);
+set local session_replication_role = origin;
+select pg_temp.put('pt3b', '98a00000-0000-0000-0000-000000000199'); select pg_temp.put('alt3b', '5aa00000-0000-0000-0000-000000000199');
+select pg_temp.put('rule', (select id::text from public.acm_regulatory_rules where rule_code = 'NC-STD4-ONSHORE-TRANSFER' order by version desc limit 1));
+do $$ declare k integer; begin
+  for k in 1..9 loop
+    perform pg_temp.put('e' || k, '8ea00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'));
+    perform pg_temp.put('app' || k, 'b8a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'));
+  end loop;
+  for k in 1..6 loop
+    perform pg_temp.put('al' || k, '5aa00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'));
+    perform pg_temp.put('p' || k, '98a00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'));
+    perform pg_temp.put('i' || k, '7fa00000-0000-0000-0000-0000000000' || lpad(k::text, 2, '0'));
+  end loop;
+  foreach k in array array[1, 3, 4, 5, 6, 7, 8, 9] loop
+    perform pg_temp.put('alt' || k, '5aa00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'));
+    perform pg_temp.put('pt' || k, '98a00000-0000-0000-0000-0000000001' || lpad(k::text, 2, '0'));
+  end loop;
+end $$;
+select pg_temp.put('A', 'c8a00000-0000-0000-0000-000000000001'); select pg_temp.put('B', 'c8a00000-0000-0000-0000-000000000002'); select pg_temp.put('C', 'c8a00000-0000-0000-0000-000000000003');
+select pg_temp.put('u_admin', 'a8a00000-0000-0000-0000-000000000001'); select pg_temp.put('u_rto', 'a8a00000-0000-0000-0000-000000000002');
+select pg_temp.put('u_ceo', 'a8a00000-0000-0000-0000-000000000003'); select pg_temp.put('u_acct', 'a8a00000-0000-0000-0000-000000000004');
+select pg_temp.put('u_editor', 'a8a00000-0000-0000-0000-000000000005');
+select pg_temp.put('ua_admin', 'a8a00000-0000-0000-0000-000000000011'); select pg_temp.put('ua_acct', 'a8a00000-0000-0000-0000-000000000012');
+select pg_temp.put('ua_k1', 'a8a00000-0000-0000-0000-000000000013'); select pg_temp.put('ua_k2', 'a8a00000-0000-0000-0000-000000000014');
+select pg_temp.put('ub_admin', 'a8a00000-0000-0000-0000-000000000021'); select pg_temp.put('ub_k1', 'a8a00000-0000-0000-0000-000000000022');
+select pg_temp.put('uc_admin', 'a8a00000-0000-0000-0000-000000000031');
+select is((select count(*)::int from public.acm_transactions where enrolment_id::text like '8ea00000-%'), 0, 'FIXTURE nine enrolments, paid receipts not reconciled yet: no commission');
+
+-- ================================================================================================ 1. agreements (UAT-001, UAT-023)
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agA', public.acm_agreement_save(pg_temp.v('A'), '{"signedAt": "2024-12-01", "startDate": "2025-01-01", "endDate": "2027-12-31", "activate": true}')->>'id');
+select pg_temp.put('agB', public.acm_agreement_save(pg_temp.v('B'), '{"signedAt": "2024-12-01", "startDate": "2025-01-01", "endDate": "2027-12-31", "activate": true,
+  "recoveryAuthority": "both", "recoveryClause": "Clause 12.3: SLIT may deduct overpaid commission or ask for repayment"}')->>'id');
+select pg_temp.put('agC', public.acm_agreement_save(pg_temp.v('C'), jsonb_build_object('signedAt', '2024-12-01', 'startDate', '2025-01-01', 'endDate', pg_temp.today() - 1, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+select is(public.acm_agreement_status(public.acm_current_agreement(pg_temp.v('C'))), 'expired', 'UAT-001 an agreement past its end date is expired');
+select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000003', 'draft', '{}')$$), 'agreement_blocked',
+  'UAT-001 / AUT-006 an expired agreement blocks new applications from that agency (clear message)');
+select ok(public.acm_agency_blocked_reason(pg_temp.v('C')) like '%expired, so new applications cannot be submitted%', 'UAT-001 the block message says why');
+select is(pg_temp.probe($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000001', 'draft', '{}')$$), 'accepted',
+  'UAT-001 an agency with an active agreement can start applications');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('agC2', public.acm_agreement_save(pg_temp.v('C'), jsonb_build_object('signedAt', now(), 'startDate', pg_temp.today(), 'endDate', pg_temp.today() + 60, 'activate', true))->>'id');
+select pg_temp.as_postgres();
+select is(public.acm_agreement_status(public.acm_current_agreement(pg_temp.v('C'))), 'expiring', 'UAT-001 the renewal is a new signed version (expiring within 90 days)');
+select is((select version from public.acm_agreements where id = pg_temp.v('agC2')), 2, 'UAT-001 the expired version stays as version 1 (history kept)');
+select is(pg_temp.probe($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000003', 'draft', '{}')$$), 'accepted',
+  'UAT-001 after renewal the agency can submit again');
+select public.acm_daily();
+select public.acm_daily();
+select is((select count(*)::int from public.acm_outbox where dedupe_key in ('acm_agreement_reminder:' || pg_temp.s('agC2') || ':60:slit', 'acm_agreement_reminder:' || pg_temp.s('agC2') || ':60:agency')), 2,
+  'UAT-023 / AUT-005 the 60-day milestone reminds SLIT admin and the agency administrator, once (run twice)');
+select is((select count(*)::int from public.acm_outbox where dedupe_key like 'acm_agreement_reminder:' || pg_temp.s('agC2') || ':%:rto'), 0, 'UAT-023 the RTO Manager is reminded only from 7 days');
+
+-- ================================================================================================ 2. rates, tax, eligibility (UAT-002, UAT-004, UAT-008, PER-T01)
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000001', '{"effectiveFrom": "2025-01-01", "reason": "x", "categories": {"tuition": {"enabled": true, "percent": 30}}}')$$),
+  '^refused', 'PER-T01 / UAT-002 the Accountant cannot set commission rates');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000001', '{"effectiveFrom": "2025-01-01", "reason": "x", "categories": {"tuition": {"enabled": true, "percent": 30}}}')$$),
+  '^refused', 'PER-T01 the RTO Manager cannot set commission rates');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe($$select public.acm_rate_save('c8a00000-0000-0000-0000-000000000001', '{"effectiveFrom": "2025-01-01", "reason": "x", "categories": {"tuition": {"enabled": true, "percent": 30}}}')$$),
+  '^refused', 'PER-T01 / UAT-025 the system administrator has no financial authority (rates)');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select pg_temp.put('rv1', public.acm_rate_save(pg_temp.v('A'), '{"effectiveFrom": "2025-01-01", "reason": "Agreement 2025: 25% tuition", "scope": "new", "confirm": true,
+  "categories": {"tuition": {"enabled": true, "percent": 25}}}')->>'id');
+select pg_temp.put('rv2', public.acm_rate_save(pg_temp.v('A'), jsonb_build_object('effectiveFrom', pg_temp.today() - 30, 'reason', 'Renegotiated: 30% for new enrolments only', 'scope', 'new', 'confirm', true,
+  'evidence', 'Signed variation letter', 'categories', jsonb_build_object('tuition', jsonb_build_object('enabled', true, 'percent', 30))))->>'id');
+select pg_temp.as_postgres();
+select is((select status || ':' || version || ':' || scope from public.acm_rate_versions where id = pg_temp.v('rv2')), 'confirmed:2:new', 'PER-T01 / UAT-002 the CEO''s new rate is a confirmed version 2 (new enrolments)');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select matches(pg_temp.probe($$select public.acm_tax_save('c8a00000-0000-0000-0000-000000000001', '{"treatment": "exclusive", "abn": "51824753556"}')$$), '^refused', 'PER the CEO does not set tax profiles (Accountant only)');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe($$select public.acm_tax_save('c8a00000-0000-0000-0000-000000000001', '{"treatment": "exclusive"}')$$), '^refused: A GST-registered agency needs its ABN', 'UAT-008 GST registered needs the ABN');
+select pg_temp.put('txA', public.acm_tax_save(pg_temp.v('A'), '{"treatment": "exclusive", "abn": "51 824 753 556", "gstRate": 10, "effectiveFrom": "2025-01-01", "verify": true,
+  "evidence": "ABN Lookup: GST registered from 2019"}')->>'id');
+select pg_temp.as_postgres();
+select is((select status || ':' || treatment || ':' || abn from public.acm_tax_profiles where id = pg_temp.v('txA')), 'verified:exclusive:51824753556', 'UAT-008 the Accountant verified A: GST exclusive 10%');
+select is(public.acm_eligibility_for('course-acm', null, null)->>'enabled', 'false', 'UAT-004 / BR-004 a qualification is not commissionable by default (OFF)');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe($$select public.acm_eligibility_set('qualification', 'course-acm', true, null, 'x')$$), '^refused', 'PER the Accountant cannot change eligibility');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.acm_eligibility_set('qualification', 'course-acm', true, null, 'ACM Test Course is commissionable under the agreements');
+select matches(pg_temp.probe($$select public.acm_eligibility_set('instalment', '7fa00000-0000-0000-0000-000000000003', false, null, 'Third instalment onward')$$),
+  '^refused: Choose the non-commission reason', 'BR-005 turning commission off needs an NC reason');
+select public.acm_eligibility_set('instalment', pg_temp.s('i3'), false, 'NC04', 'Third instalment is not commissionable');
+select pg_temp.as_postgres();
+select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i2'))->>'scope', 'qualification', 'UAT-004 instalment 2 inherits the qualification switch');
+select is(public.acm_eligibility_for('course-acm', pg_temp.v('e2'), pg_temp.v('i3'))->>'enabled', 'false', 'UAT-004 instalment 3 is switched off by the RTO Manager');
+-- Standard 4 (client Q10): international students stay on compliance hold until assessed; the RTO Manager documents E1-E3
+select is(public.acm_regulatory_outcome(pg_temp.v('e2'))->>'result', 'pending', 'Q10 unverified rule, no documented assessment: commission on compliance hold');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_regulatory_decide(%L, %L, 'not_engaged', 'No previous study', 'Declaration')$$, pg_temp.s('e2'), pg_temp.s('rule'))), '^refused',
+  'Q10 only the RTO Manager or CEO records a commission restriction assessment');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select matches(pg_temp.probe(format($$select public.acm_regulatory_decide(%L, %L, 'not_engaged', 'No previous study', null)$$, pg_temp.s('e2'), pg_temp.s('rule'))), '^refused: A documented assessment needs',
+  'Q10 a documented assessment needs its evidence');
+select public.acm_regulatory_decide(pg_temp.v('e' || k), pg_temp.v('rule'), 'not_engaged', 'No previous study with an Australian registered provider', 'Student declaration and PRISMS check ' || k)
+from unnest(array[1, 2, 3]) k;
+select pg_temp.as_postgres();
+select is(public.acm_regulatory_outcome(pg_temp.v('e2'))->>'result', 'clear', 'Q10 documented "restriction not engaged" clears the hold while the rule is unverified');
+
+-- ================================================================================================ 3. reconciliation and calculation (UAT-006, UAT-007, UAT-008, BR-001, BR-011, BR-032)
+select is((public.acm_calc(1150, 25, 'na', 10)->>'total')::numeric, 287.50, 'BR-001 25% of $1,150 = $287.50');
+select is((public.acm_calc(1150, 30, 'na', 10)->>'total')::numeric, 345.00, 'BR-001 30% of $1,150 = $345');
+select is(public.acm_calc(1150, 30, 'exclusive', 10), '{"net": 345.00, "gst": 34.50, "total": 379.50}'::jsonb, 'BR-011 / UAT-008 GST exclusive: $345 + $34.50 = $379.50');
+select is(public.acm_calc(1150, 30, 'inclusive', 10), '{"net": 313.64, "gst": 31.36, "total": 345.00}'::jsonb, 'BR-011 / UAT-008 GST inclusive: $313.64 + $31.36 = $345');
+select is((public.acm_calc(0.05, 10, 'na', 0)->>'total')::numeric * 2, 0.02, 'BR-032 two $0.05 receipts at 10% = $0.01 each (half-up), $0.02 in total');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_payment_reconcile(%L, 'Bank line')$$, pg_temp.s('p2'))), '^refused', 'PER only the Accountant reconciles student receipts');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_payment_reconcile(pg_temp.v(k), 'Bank statement line ' || k) from unnest(array['p2', 'p3', 'p6']) k;
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.acm_transactions where allocation_id = pg_temp.v('al1')), 0, 'UAT-007 the Stripe receipt is not commissionable before its payout is reconciled');
+update public.payments set settled_on = current_date, stripe_payout_id = 'po_zz_acm_1' where id = pg_temp.v('p1');
+select ok((select reconciled_at is not null and reconciled_by_name = 'Stripe payout' from public.payments where id = pg_temp.v('p1')), 'UAT-007 a recorded Stripe payout reconciles the receipt');
+select is((select gross_basis || ':' || commission_ex_gst || ':' || gst || ':' || total || ':' || rate from pg_temp.txn('al1')), '1150.00:345.00:34.50:379.50:30.00',
+  'UAT-007 commission on the gross $1,150 (not $1,130 after the $20 fee): $345 + GST');
+select is((select eligibility_status || ':' || reason_code from pg_temp.txn('al3')), 'ineligible:NC04', 'BR-029 instalment 3 switched off: NC04, no commission');
+select is((select string_agg(component || '=' || gross_basis || ':' || eligibility_status || ':' || reason_code, ', ' order by component) from public.acm_transactions where allocation_id = pg_temp.v('al6')),
+  'enrolment=250.00:ineligible:NC05, material=750.00:ineligible:NC05', 'UAT-006 tuition-only agency: enrolment and material fees are NC05; the $50 late fee never appears');
+select is(public.acm_evaluate_allocation(pg_temp.v('al2')), 0, 'duplicate event: evaluating a receipt again changes nothing');
+select is((select count(*)::int from public.acm_transactions where allocation_id = pg_temp.v('al2')), 1, 'duplicate event: still one commission transaction per receipt and category');
+select is(pg_temp.probe(format($$insert into public.acm_transactions(code, allocation_id, component, payment_id, invoice_id, agency_id, gross_basis, reconciled_at, eligibility_status)
+  values ('CT-DUP', %L, 'tuition', %L, 'f8a00000-0000-0000-0000-000000000002', 'c8a00000-0000-0000-0000-000000000001', 1150, now(), 'eligible')$$, pg_temp.s('al2'), pg_temp.s('p2'))) like 'refused: duplicate key%', true,
+  'duplicate event: the database refuses a second transaction for the same receipt component');
+
+-- ================================================================================================ 4. batches (BR-029, UAT-009, UAT-010, UAT-011, UAT-013, PER-T02, PER-T03, PER-T05)
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe($$select public.acm_batch_generate('c8a00000-0000-0000-0000-000000000001', null)$$), '^refused', 'PER the system administrator cannot prepare commission batches');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is(jsonb_array_length(public.acm_batch_generate(pg_temp.v('A'), (date_trunc('month', pg_temp.today()) - interval '1 day')::date)->'batches'), 0,
+  'UAT-009 receipts reconciled after the previous cutoff are not in the previous cycle (carried forward)');
+select pg_temp.put('g1', public.acm_batch_generate(pg_temp.v('A'), pg_temp.today())::text);
+select pg_temp.put('cb1', pg_temp.batch(pg_temp.s('g1')::jsonb, 'CB')::text);
+select pg_temp.put('ncb1', pg_temp.batch(pg_temp.s('g1')::jsonb, 'NCB')::text);
+select pg_temp.as_postgres();
+select is((select display_name from public.acm_batches where id = pg_temp.v('cb1')), 'CB_' || to_char(pg_temp.today(), 'Mon_YYYY'), 'UAT-009 CB named CB_<Mon>_<YYYY> for the cycle');
+select is((select net_total || ':' || gst_total || ':' || payable_total || ':' || line_count from pg_temp.rev(pg_temp.v('cb1'))), '690.00:69.00:759.00:2',
+  'BR-029 CB: $345 + $345 = $690 net, GST $69, payable $759');
+select is((select string_agg(reason_code || '=' || total, ',' order by reason_code, gross_received) from public.acm_batch_lines where batch_id = pg_temp.v('ncb1')), 'NC04=0.00,NC05=0.00,NC05=0.00',
+  'BR-029 / UAT-010 NCB: the third $1,150 receipt with NC04 and the enrolment / material fees with NC05, all at $0');
+select is((select count(*)::int from public.acm_batch_lines where batch_id = pg_temp.v('ncb1') and gross_received = 1150 and snapshot->>'paymentId' = pg_temp.s('p3')), 1,
+  'UAT-010 the NCB line keeps the receipt and payment details');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is(jsonb_array_length(public.acm_batch_generate(pg_temp.v('A'), pg_temp.today())->'batches'), 0, 'UAT-011 a second draft finds nothing left to reserve (one reservation per receipt)');
+select pg_temp.as_postgres();
+select matches(pg_temp.probe(format($$insert into public.acm_reservations(transaction_id, batch_id) values (%L, %L)$$, (pg_temp.txn('al1')).id, pg_temp.s('ncb1'))), '^refused: duplicate key',
+  'UAT-011 the database refuses a second reservation of the same transaction');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select matches(pg_temp.probe(format($$select public.acm_batch_approve(%L, 1)$$, pg_temp.s('cb1'))), '^refused: This batch is not waiting for your approval', 'BR-016 a draft cannot be approved before SLIT sends it');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_batch_submit(pg_temp.v('cb1'));
+select public.acm_batch_submit(pg_temp.v('ncb1'));
+select pg_temp.as_postgres();
+select is((select audience from public.acm_outbox where dedupe_key = 'acm_batch_submitted:' || pg_temp.s('cb1') || ':1'), 'agency_finance', 'AUT-034 the statement notice goes to agency financial users only');
+select pg_temp.as_user(pg_temp.v('ua_k1'));
+select matches(pg_temp.probe(format($$select public.acm_batch_approve(%L, 1)$$, pg_temp.s('cb1'))), '^refused: Only the agency administrator or the agency accountant', 'PER-T02 a consultant cannot approve a batch');
+select pg_temp.as_user(pg_temp.v('ub_admin'));
+select matches(pg_temp.probe(format($$select public.acm_batch_approve(%L, 1)$$, pg_temp.s('cb1'))), '^refused: Only the agency administrator', 'PER-T05 another agency''s administrator cannot approve');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select matches(pg_temp.probe(format($$select public.acm_batch_approve(%L, 1)$$, pg_temp.s('cb1'))), '^refused', 'PER the CEO cannot approve on the agency''s behalf');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select is(pg_temp.hint(format($$select public.acm_batch_approve(%L, 7)$$, pg_temp.s('cb1'))), 'stale_revision', 'PER-T03 approving a version that is not the current one is refused');
+select is((public.acm_batch_approve(pg_temp.v('cb1'), 1, 'Checked against our records')->>'locked')::boolean, true, 'UAT-013 / BR-017 the first valid approval locks the batch');
+select pg_temp.as_user(pg_temp.v('ua_admin'));
+select is((public.acm_batch_approve(pg_temp.v('cb1'), 1)->>'already')::boolean, true, 'UAT-013 / PER-T02 a second approval of a locked batch changes nothing');
+select public.acm_batch_approve(pg_temp.v('ncb1'), 1);
+select pg_temp.as_postgres();
+select is((select count(*)::int || ':' || count(*) filter (where decision = 'approved') from public.acm_batch_approvals where batch_id = pg_temp.v('cb1')), '2:1', 'UAT-013 one approval locked it; the other is recorded as already locked');
+select is((select count(*)::int from public.acm_final_links where batch_id = pg_temp.v('cb1')), 2, 'BR-018 each original transaction is final in exactly one batch');
+select is((select status || ':' || payment_status from public.acm_batches where id = pg_temp.v('ncb1')), 'locked:closed', 'UAT-010 the NCB is locked with nothing to pay');
+select matches(pg_temp.probe(format($$update public.acm_batch_lines set total = 0 where batch_id = %L$$, pg_temp.s('cb1'))), '^refused', 'UAT-013 locked lines cannot be edited by anyone');
+select matches(pg_temp.probe(format($$delete from public.acm_batches where id = %L$$, pg_temp.s('cb1'))), '^refused: Commission batches are never deleted', 'UAT-013 batches are never deleted');
+select matches(pg_temp.probe(format($$update public.acm_batches set period_end = period_end + 1 where id = %L$$, pg_temp.s('cb1'))), '^refused: A locked batch cannot be edited', 'UAT-013 a locked batch keeps its content');
+select is((select count(*)::int from public.acm_outbox where dedupe_key = 'acm_invoice_requested:' || pg_temp.s('cb1')), 1, 'AUT invoice request sent to the agency at lock');
+
+-- ================================================================================================ 5. invoice, bank, payment (UAT-014..017, UAT-027, UAT-028, PER-T06)
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is(pg_temp.hint(format($$select public.acm_rcti_issue(%L)$$, pg_temp.s('cb1'))), 'rcti_off', 'UAT-015 RCTI is off for SLIT: no RCTI can be issued');
+select pg_temp.as_user(pg_temp.v('ua_k1'));
+select matches(pg_temp.probe(format($$select public.acm_invoice_upload(%L, '{"number": "X1", "issueDate": "2026-12-01", "legalName": "A", "total": 759, "gst": 69, "documentPath": "a.pdf"}')$$, pg_temp.s('cb1'))),
+  '^refused: Only the agency administrator or the agency accountant', 'PER a consultant cannot upload commission invoices');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select pg_temp.put('inv1', public.acm_invoice_upload(pg_temp.v('cb1'), '{"number": "ZZ-INV-001", "issueDate": "2026-12-01", "legalName": "ZZ ACM Agency A Pty Ltd", "abn": "51824753556",
+  "total": 760, "gst": 69, "documentPath": "acm/inv1.pdf"}')::text);
+select is(pg_temp.s('inv1')::jsonb->>'status', 'mismatch', 'UAT-014 an invoice that does not match the locked batch is a mismatch');
+select pg_temp.as_postgres();
+select is((select payment_status from public.acm_batches where id = pg_temp.v('cb1')), 'invoice_mismatch', 'UAT-014 a mismatch holds the payment');
+select is((select count(*)::int from public.acm_holds where batch_id = pg_temp.v('cb1') and system_kind = 'invoice_mismatch' and released_at is null), 1, 'UAT-014 a system hold is placed');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select ok(public.acm_invoice_upload(pg_temp.v('cb1'), '{"number": "ZZ-INV-002", "issueDate": "2026-12-01", "legalName": "ZZ ACM Agency A Pty Ltd", "abn": "11 111 111 111",
+  "total": 759, "gst": 69, "documentPath": "acm/inv2.pdf"}')->'errors' @> '[{"field": "abn"}]', 'BR-019 the ABN must be the agency''s ABN on record');
+select pg_temp.put('inv3', public.acm_invoice_upload(pg_temp.v('cb1'), '{"number": "ZZ-INV-003", "issueDate": "2026-12-01", "legalName": "ZZ ACM Agency A Pty Ltd", "abn": "51824753556",
+  "total": 759, "gst": 69, "exGst": 690, "documentPath": "acm/inv3.pdf"}')->>'id');
+select pg_temp.as_postgres();
+select is((select validation_status from public.acm_invoices where id = pg_temp.v('inv3')), 'valid', 'UAT-014 the corrected exact-amount invoice is accepted');
+select is((select payment_status || ':' || (due_date - pg_temp.today()) from public.acm_batches where id = pg_temp.v('cb1')), 'invoice_received:30',
+  'Q3 due date = valid invoice received + 30 calendar days (Business Rule, pending SLIT management confirmation)');
+select is((select count(*)::int from public.acm_holds where batch_id = pg_temp.v('cb1') and released_at is null), 0, 'UAT-014 the corrected invoice releases the mismatch hold');
+select pg_temp.as_user(pg_temp.v('ua_admin'));
+select is(public.acm_invoice_upload(pg_temp.v('cb1'), '{"number": "zz-inv-003", "issueDate": "2026-12-02", "legalName": "ZZ ACM Agency A Pty Ltd", "abn": "51824753556",
+  "total": 759, "gst": 69, "documentPath": "acm/inv3b.pdf"}')->>'status', 'duplicate', 'UAT-014 reusing an invoice number is flagged as a duplicate');
+select pg_temp.as_postgres();
+select is((select payment_status || ':' || (select validation_status from public.acm_invoices where id = pg_temp.v('inv3')) from public.acm_batches where id = pg_temp.v('cb1')),
+  'invoice_received:valid', 'UAT-014 the duplicate does not displace the valid invoice; the batch is unchanged');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_invoice_verify(pg_temp.v('inv3'), 'Matches CB and ABN');
+select ok(public.acm_payment_readiness(pg_temp.v('cb1'))->'blockers' ? 'No verified bank account', 'UAT-016 no payment without a verified bank account');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select matches(pg_temp.probe(format($$select public.acm_bank_request(%L, '{"holder": "ZZ ACM Agency A", "bsb": "06300", "accountNumber": "12345678"}')$$, pg_temp.s('A'))),
+  '^refused: Enter a 6-digit BSB', 'UAT-016 bank details are validated');
+select pg_temp.put('bank1', public.acm_bank_request(pg_temp.v('A'), '{"holder": "ZZ ACM Agency A Pty Ltd", "bsb": "063-000", "accountNumber": "1234 5678", "bankName": "ZZ Bank"}')->>'id');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select ok(public.acm_payment_readiness(pg_temp.v('cb1'))->'blockers' ? 'A bank details change is waiting for verification', 'UAT-016 a pending bank change blocks payment');
+select matches(pg_temp.probe(format($$select public.acm_payment_initiate(%L, 759, 'manual_transfer', 'try-before-verify')$$, pg_temp.s('cb1'))), '^refused: Not ready to pay',
+  'UAT-016 payment refused before independent verification');
+select matches(pg_temp.probe(format($$select public.acm_bank_verify(%L, 'verified', '')$$, pg_temp.s('bank1'))), '^refused: Record how they were verified', 'UAT-016 verification records how it was checked');
+select public.acm_bank_verify(pg_temp.v('bank1'), 'verified', 'Phoned the agency on the number on file; confirmed by the director');
+select pg_temp.as_postgres();
+select is((select status || ':' || last4 from public.acm_bank_accounts where id = pg_temp.v('bank1')), 'verified:5678', 'UAT-016 bank details verified (only the last 4 digits are shown)');
+select ok((select account_enc is not null and holder_enc is not null from public.acm_bank_accounts where id = pg_temp.v('bank1')), 'bank numbers are stored encrypted');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('hold1', public.acm_hold_apply(pg_temp.v('cb1'), 'Agency compliance review in progress', pg_temp.today() + 7)->>'id');
+select ok(public.acm_payment_readiness(pg_temp.v('cb1'))->'blockers' ? 'On hold', 'UAT-016 / PER-T06 a held batch cannot be paid');
+select matches(pg_temp.probe(format($$select public.acm_payment_initiate(%L, 759, 'manual_transfer', 'held')$$, pg_temp.s('cb1'))), '^refused: Not ready to pay: On hold', 'PER-T06 the Accountant cannot pay a held batch');
+select public.acm_hold_release(pg_temp.v('hold1'), 'Review closed: no issue');
+select is(pg_temp.hint(format($$select public.acm_payment_initiate(%L, 759, 'bank_api', 'api-1')$$, pg_temp.s('cb1'))), 'payout_off', 'UAT-027 banking API payouts are off');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_settings_save('{"bankApiEnabled": true, "reason": "Sandbox check (UAT-027)"}');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is(pg_temp.hint(format($$select public.acm_payment_initiate(%L, 759, 'bank_api', 'api-2')$$, pg_temp.s('cb1'))), 'payout_not_connected', 'UAT-027 a switch alone is not an integration: still manual transfer');
+select matches(pg_temp.probe(format($$select public.acm_payment_initiate(%L, 700, 'manual_transfer', 'part')$$, pg_temp.s('cb1'))), '^refused: Pay exactly 759', 'BR-021 no partial payment');
+select pg_temp.put('att1', public.acm_payment_initiate(pg_temp.v('cb1'), 759, 'manual_transfer', 'cb1-pay-1')->>'id');
+select is((public.acm_payment_initiate(pg_temp.v('cb1'), 759, 'manual_transfer', 'cb1-pay-1')->>'repeat')::boolean, true, 'UAT-017 the same idempotency key returns the same payment');
+select matches(pg_temp.probe(format($$select public.acm_payment_initiate(%L, 759, 'manual_transfer', 'cb1-pay-2')$$, pg_temp.s('cb1'))), 'A payment is already recorded', 'UAT-017 / PER-T06 no second payment');
+select public.acm_payment_fail(pg_temp.v('att1'), 'uncertain', 'Bank portal timed out before confirming');
+select is(pg_temp.hint(format($$select public.acm_payment_initiate(%L, 759, 'manual_transfer', 'cb1-pay-3')$$, pg_temp.s('cb1'))), 'uncertain', 'UAT-028 an unknown result must be checked with the bank before any retry');
+select public.acm_payment_mark_paid(pg_temp.v('att1'), pg_temp.today(), 'ZZ-BANKREF-001');
+select pg_temp.put('ev1', public.acm_payment_evidence_add(pg_temp.v('att1'), 'receipt', 'acm/receipt.png')->>'id');
+select is(pg_temp.hint(format($$select public.acm_payment_reconcile_attempt(%L, 'ZZ-BANKREF-001', 759, %L, %L)$$, pg_temp.s('att1'), pg_temp.today(), pg_temp.s('ev1'))), 'needs_bank_confirmation',
+  'UAT-017 / BR-022 a receipt alone does not prove settlement');
+select matches(pg_temp.probe(format($$select public.acm_payment_evidence_add(%L, 'bank_confirmation', 'acm/statement.txt')$$, pg_temp.s('att1'))), '^refused: Evidence must be a PDF', 'evidence files are PDF / JPG / PNG');
+select pg_temp.put('ev2', public.acm_payment_evidence_add(pg_temp.v('att1'), 'bank_confirmation', 'acm/statement.pdf', pg_temp.v('ev1'))->>'id');
+select matches(pg_temp.probe(format($$select public.acm_payment_reconcile_attempt(%L, 'ZZ-BANKREF-001', 750, %L, %L)$$, pg_temp.s('att1'), pg_temp.today(), pg_temp.s('ev2'))), '^refused: The settled amount must equal',
+  'UAT-017 the settled amount must equal the payment');
+select public.acm_payment_reconcile_attempt(pg_temp.v('att1'), 'ZZ-BANKREF-001', 759, pg_temp.today(), pg_temp.v('ev2'));
+select pg_temp.as_postgres();
+select is((select payment_status from public.acm_batches where id = pg_temp.v('cb1')), 'closed', 'UAT-017 settlement confirmed: the batch is paid and closed');
+select is((select amount_cents || ':' || gst_cents || ':' || source from public.agent_commissions where acm_batch_id = pg_temp.v('cb1')), '69000:6900:acm', 'ACM-FR-11 the payment enters the agent benefits register once');
+select is((select count(*)::int from public.acm_outbox where dedupe_key = 'acm_payment_settled:' || pg_temp.s('att1') and audience = 'agency_finance'), 1, 'the agency financial users are told it was paid');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe(format($$select public.acm_payment_initiate(%L, 759, 'manual_transfer', 'cb1-pay-4')$$, pg_temp.s('cb1'))), '^refused', 'PER-T06 a settled batch is never paid again');
+
+-- ================================================================================================ 6. refund before lock, cancel, discrepancy (UAT-002, UAT-011, UAT-012, UAT-018, UAT-023)
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_payment_reconcile(pg_temp.v(k), 'Bank statement line ' || k) from unnest(array['p5', 'pt1']) k;
+select pg_temp.as_postgres();
+select is((select rate || ':' || commission_ex_gst from pg_temp.txn('alt1')), '25.00:287.50', 'UAT-002 the older enrolment keeps 25%: $287.50 on $1,150');
+select is((select rate || ':' || commission_ex_gst from pg_temp.txn('al5')), '30.00:345.00', 'UAT-002 the new enrolment uses the new 30%: $345 on $1,150');
+-- a $150 refund before batching: the payments ledger adds a negative (reversal) allocation; allocations are never edited
+insert into public.payment_allocations(payment_id, invoice_id, amount_cents, reason) values (pg_temp.v('p5'), 'f8a00000-0000-0000-0000-000000000005', -15000, 'Reversed: the payment was refunded or failed');
+select is((select gross_basis || ':' || commission_ex_gst || ':' || gst || ':' || total || ':' || processing_status from pg_temp.txn('al5')), '1000.00:300.00:30.00:330.00:unbatched',
+  'UAT-018 refund before batching: commission on the net $1,000 = $300 (+ GST)');
+select is((select count(*)::int from public.acm_transaction_revisions where transaction_id = (pg_temp.txn('al5')).id), 2, 'UAT-018 the recalculation is a new transaction revision');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('cb2', pg_temp.batch(public.acm_batch_generate(pg_temp.v('A'), pg_temp.today()), 'CB')::text);
+select is((select display_name from public.acm_batches where id = pg_temp.v('cb2')), 'CB_' || to_char(pg_temp.today(), 'Mon_YYYY') || '_02', 'UAT-009 a second CB in the same month is _02');
+select public.acm_batch_cancel(pg_temp.v('cb2'), 'Prepared too early');
+select pg_temp.as_postgres();
+select is((select string_agg(processing_status, ',') from public.acm_transactions where id in ((pg_temp.txn('al5')).id, (pg_temp.txn('alt1')).id)), 'unbatched,unbatched',
+  'UAT-011 cancelling a draft releases its reservations');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('cb3', pg_temp.batch(public.acm_batch_generate(pg_temp.v('A'), pg_temp.today()), 'CB')::text);
+select pg_temp.as_postgres();
+select is((select display_name from public.acm_batches where id = pg_temp.v('cb3')), 'CB_' || to_char(pg_temp.today(), 'Mon_YYYY') || '_03', 'UAT-011 a cancelled batch''s name is never reused');
+select is((select payable_total from pg_temp.rev(pg_temp.v('cb3'))), 646.25, 'the new draft holds the released receipts ($330 + $316.25)');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_batch_submit(pg_temp.v('cb3'));
+select pg_temp.as_postgres();
+-- approval reminders and escalation (UAT-023): sent 45 days ago, still waiting: reminders and escalations, never an automatic approval
+update public.acm_batches set submitted_at = submitted_at - interval '45 days' where id = pg_temp.v('cb3');
+select public.acm_daily();
+select is((select string_agg(audience, ',' order by audience) from public.acm_outbox where dedupe_key like 'acm_batch_escalation:' || pg_temp.s('cb3') || ':%'), 'accountant,ceo,rto_manager',
+  'UAT-023 / AUT-020 an unapproved batch is escalated to the Accountant, RTO Manager and CEO');
+select is((select count(*)::int from public.acm_outbox where dedupe_key like 'acm_batch_reminder:' || pg_temp.s('cb3') || ':1:7'), 1, 'UAT-023 the agency gets the day-7 reminder (no burst of missed days)');
+select is((select status from public.acm_batches where id = pg_temp.v('cb3')), 'submitted', 'UAT-023 a batch is never approved automatically');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select pg_temp.put('disc1', public.acm_batch_dispute(pg_temp.v('cb3'), 1, (select id from public.acm_batch_lines where batch_id = pg_temp.v('cb3') and transaction_id = (pg_temp.txn('alt1')).id),
+  'Our agreement says 30% for this student')->>'id');
+select pg_temp.as_postgres();
+select is((select status from public.acm_batches where id = pg_temp.v('cb3')), 'disputed', 'UAT-012 a line discrepancy puts the statement back with SLIT');
+-- a second refund while the draft waits (UAT-018: repeat on the draft batch)
+insert into public.payment_allocations(payment_id, invoice_id, amount_cents, reason) values (pg_temp.v('p5'), 'f8a00000-0000-0000-0000-000000000005', -10000, 'Reversed: the payment was refunded or failed');
+select is((select stale::text || ':' || status from public.acm_batches where id = pg_temp.v('cb3')), 'true:draft', 'UAT-018 / BR-024 a refund on a reserved receipt makes its draft stale (approval reset)');
+select is((select total from pg_temp.txn('al5')), 297.00, 'UAT-018 recalculated on the net $900: $270 + $27 GST');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe(format($$select public.acm_batch_submit(%L)$$, pg_temp.s('cb3'))), '^refused: This draft changed after it was prepared', 'BR-024 a stale draft must be recalculated before it is sent');
+select public.acm_discrepancy_decide(pg_temp.v('disc1'), 'rejected', 'The student enrolled before the new rate: 25% applies (rate version 1, new enrolments scope)');
+select is((public.acm_batch_revise(pg_temp.v('cb3'), null, 'Recalculated after the refund')->>'revisionNo')::int, 2, 'UAT-012 the corrected draft is a new revision');
+select public.acm_batch_submit(pg_temp.v('cb3'));
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select is(pg_temp.hint(format($$select public.acm_batch_approve(%L, 1)$$, pg_temp.s('cb3'))), 'stale_revision', 'UAT-012 / PER-T03 the replaced version can no longer be approved');
+select is((public.acm_batch_approve(pg_temp.v('cb3'), 2)->>'payable')::numeric, 613.25, 'UAT-012 the current version is approved and locked ($297 + $316.25)');
+
+-- ================================================================================================ 7. paid batch clawback (UAT-019, BR-030, client Q2)
+-- $150 refunded on the $1,150 Stripe receipt after CB 1 was paid
+select pg_temp.as_postgres();
+with x as (insert into public.payment_allocations(payment_id, invoice_id, amount_cents, reason) values (pg_temp.v('p1'), 'f8a00000-0000-0000-0000-000000000001', -15000, 'Reversed: the payment was refunded or failed') returning id)
+select pg_temp.put('rev1', id::text) from x;
+select pg_temp.put('v1', (select id::text from public.acm_variations where transaction_id = (pg_temp.txn('al1')).id));
+select is((select type || ':' || is_clawback || ':' || delta_net || ':' || delta_gst || ':' || delta_total || ':' || status from public.acm_variations where id = pg_temp.v('v1')),
+  'refund:true:-45.00:-4.50:-49.50:proposed', 'UAT-019 refund after payment: a proposed clawback variation of -$45 (+ GST)');
+select is((select code from public.acm_variations where id = pg_temp.v('v1')), 'VAR_CB_' || to_char(pg_temp.today(), 'Mon_YYYY') || '_01', 'variation named VAR_<batch>_01');
+select public.acm_receipt_changed(pg_temp.v('p1'), 'f8a00000-0000-0000-0000-000000000001', pg_temp.v('rev1'));
+select is((select count(*)::int from public.acm_variations where transaction_id = (pg_temp.txn('al1')).id), 1, 'duplicate event: the same reversal never proposes a second variation');
+select is((select payable_total || ':' || line_count from pg_temp.rev(pg_temp.v('cb1'))), '759.00:2', 'UAT-019 / BR-030 the original batch stays $759');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_variation_send(pg_temp.v('v1'));
+select matches(pg_temp.probe(format($$select public.finance_approval_decide(%L, 'approve')$$, pg_temp.appr('acm_variation', pg_temp.v('v1')))), '^refused: This approval needs', 'BR-025 the Accountant cannot authorise variations');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.finance_approval_decide(pg_temp.appr('acm_variation', pg_temp.v('v1')), 'approve', 'Refund confirmed');
+select pg_temp.as_postgres();
+select is((select status from public.acm_variations where id = pg_temp.v('v1')), 'submitted', 'BR-025 authorised by the RTO Manager: sent to the agency');
+select pg_temp.as_user(pg_temp.v('ua_k1'));
+select matches(pg_temp.probe(format($$select public.acm_variation_agency_decide(%L, 'approve')$$, pg_temp.s('v1'))), '^refused', 'PER a consultant cannot approve variations');
+select pg_temp.as_user(pg_temp.v('ua_admin'));
+select public.acm_variation_agency_decide(pg_temp.v('v1'), 'approve', 'Agreed');
+select pg_temp.as_postgres();
+select pg_temp.put('l1', (select id::text from public.acm_recovery_ledgers where variation_id = pg_temp.v('v1')));
+select is((select status || ':' || coalesce(recovery_method, '-') || ':' || original_total || ':' || clawback_basis from public.acm_recovery_ledgers where id = pg_temp.v('l1')), 'pending_review:-:49.50:proportional',
+  'Q2 the agreement''s recovery authority is unclear: the recovery stays pending review');
+select is((select count(*)::int from public.acm_outbox where dedupe_key = 'acm_recovery_review:' || pg_temp.s('v1') and audience = 'ceo'), 1, 'Q2 the CEO is asked to review the recovery');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe(format($$select public.acm_recovery_review(%L, 'deduction', 'x')$$, pg_temp.s('l1'))), '^refused', 'Q2 only the CEO decides an unclear recovery');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_recovery_review(pg_temp.v('l1'), 'deduction', 'Agreement clause 9.2 allows deduction from future commission');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_agreement_recovery_set(%L, 'deduction', '')$$, pg_temp.s('agA'))), '^refused: Quote or cite', 'Q2 the recovery authority is recorded with its clause');
+select public.acm_agreement_recovery_set(pg_temp.v('agA'), 'deduction', 'Clause 9.2: SLIT may deduct overpaid commission from future commission');
+select pg_temp.as_postgres();
+-- a further $350 refund on the same receipt: measured from the line as already varied ($300), never the original twice
+insert into public.payment_allocations(payment_id, invoice_id, amount_cents, reason) values (pg_temp.v('p1'), 'f8a00000-0000-0000-0000-000000000001', -35000, 'Reversed: the payment was refunded or failed');
+select pg_temp.put('v2', (select id::text from public.acm_variations where transaction_id = (pg_temp.txn('al1')).id and id <> pg_temp.v('v1')));
+select is((select original_net || ':' || revised_net || ':' || delta_net || ':' || delta_gst from public.acm_variations where id = pg_temp.v('v2')), '300.00:195.00:-105.00:-10.50',
+  'BR-030 the second refund variation: $300 -> $195 (-$105, GST -$10.50)');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_variation_send(pg_temp.v('v2'));
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.finance_approval_decide(pg_temp.appr('acm_variation', pg_temp.v('v2')), 'approve', null, 'ceo');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select public.acm_variation_agency_decide(pg_temp.v('v2'), 'approve');
+select pg_temp.as_postgres();
+select is((select status || ':' || recovery_method from public.acm_recovery_ledgers where variation_id = pg_temp.v('v2')), 'open:deduction', 'Q2 with a recorded deduction authority the recovery is open at once');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_payment_reconcile(pg_temp.v('p4'), 'Bank statement line p4');
+select pg_temp.put('cb4', pg_temp.batch(public.acm_batch_generate(pg_temp.v('A'), pg_temp.today()), 'CB')::text);
+select pg_temp.as_postgres();
+select is((select net_total || ':' || gst_total || ':' || payable_total from pg_temp.rev(pg_temp.v('cb4'))), '195.00:19.50:214.50',
+  'BR-030 next CB: $345 - $150 = $195 net, $34.50 - $15 = $19.50 GST, payable $214.50');
+select is((select count(*)::int from public.acm_batch_lines where batch_id = pg_temp.v('cb4') and source_type = 'recovery'), 2, 'UAT-019 both recoveries are offset as their own lines');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_batch_submit(pg_temp.v('cb4'));
+select pg_temp.as_user(pg_temp.v('ua_admin'));
+select public.acm_batch_approve(pg_temp.v('cb4'), 1);
+select pg_temp.as_postgres();
+select is((select string_agg(status, ',') from public.acm_recovery_ledgers where variation_id in (pg_temp.v('v1'), pg_temp.v('v2'))), 'closed,closed', 'UAT-019 the recoveries are applied once and closed');
+select is((select count(*)::int from public.acm_recovery_allocations where ledger_id = pg_temp.v('l1') and status = 'posted'), 1, 'UAT-019 applied once (one posted offset)');
+select is((select payable_total from pg_temp.rev(pg_temp.v('cb1'))), 759.00, 'BR-030 October-style original $759 remains unchanged');
+
+-- ================================================================================================ 8. agency B: drafts pay nothing, RCTI, direct repayment (UAT-015, UAT-020)
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select pg_temp.put('rvB', public.acm_rate_save(pg_temp.v('B'), '{"effectiveFrom": "2025-01-01", "reason": "From the signed F04: 30% tuition", "categories": {"tuition": {"enabled": true, "percent": 30}}}')->>'id');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('txB', public.acm_tax_save(pg_temp.v('B'), '{"treatment": "na", "effectiveFrom": "2025-01-01", "note": "F04: not GST registered"}')->>'id');
+select public.acm_payment_reconcile(pg_temp.v('pt3'), 'Bank statement line pt3');
+select pg_temp.as_postgres();
+select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt3')), 'held:No confirmed commission rate (CEO)', 'a draft rate (e.g. from the F04) pays nothing until the CEO confirms it');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_rate_confirm(pg_temp.v('rvB'), null, null);
+select pg_temp.as_postgres();
+select is((select eligibility_status || ':' || hold_reason from pg_temp.txn('alt3')), 'held:Tax profile pending accountant confirmation', 'tax settings stay "pending accountant confirmation" until verified');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_tax_verify(pg_temp.v('txB'), 'ABN Lookup: no GST registration');
+select pg_temp.as_postgres();
+select is((select eligibility_status || ':' || total from pg_temp.txn('alt3')), 'eligible:345.00', 'confirmed rate and verified tax (no GST): $345');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('cbB1', pg_temp.batch(public.acm_batch_generate(pg_temp.v('B'), pg_temp.today()), 'CB')::text);
+select public.acm_batch_submit(pg_temp.v('cbB1'));
+select pg_temp.as_user(pg_temp.v('ub_admin'));
+select public.acm_batch_approve(pg_temp.v('cbB1'), 1);
+-- UAT-015: RCTI switched on SLIT-wide (with the Accountant's verification), then for the agency
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select matches(pg_temp.probe($$select public.acm_settings_save('{"rctiEnabled": true, "reason": "Sandbox"}')$$), '^refused: RCTI can be switched on only with', 'UAT-015 RCTI needs the Accountant''s eligibility evidence');
+select public.acm_settings_save('{"rctiEnabled": true, "rctiVerifiedBy": "ACM Acct", "rctiEvidence": "RCTI eligibility checked (sandbox)", "reason": "UAT-015 sandbox"}');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is(pg_temp.hint(format($$select public.acm_rcti_issue(%L)$$, pg_temp.s('cbB1'))), 'rcti_agency_off', 'UAT-015 global on, agency off: still no RCTI');
+select matches(pg_temp.probe(format($$select public.acm_config_save(%L, '{"rctiEnabled": true, "invoiceMethod": "rcti", "rctiEvidence": "x"}')$$, pg_temp.s('B'))), '^refused', 'UAT-015 only the CEO switches RCTI on for an agency');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.acm_config_save(pg_temp.v('B'), '{"rctiEnabled": true, "invoiceMethod": "rcti", "rctiEvidence": "Written RCTI agreement with Agency B; eligibility verified by the Accountant"}');
+select pg_temp.as_user(pg_temp.v('ub_admin'));
+select matches(pg_temp.probe(format($$select public.acm_invoice_upload(%L, '{"number": "B-1", "issueDate": "2026-12-01", "legalName": "B", "total": 345, "documentPath": "b.pdf"}')$$, pg_temp.s('cbB1'))),
+  '^refused: SLIT issues a recipient-created tax invoice', 'UAT-015 with RCTI on, the agency does not send its own invoice');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select ok((public.acm_rcti_issue(pg_temp.v('cbB1'))->>'number') like 'RCTI-%', 'UAT-015 the RCTI is issued once the agency is switched on');
+select matches(pg_temp.probe(format($$select public.acm_rcti_issue(%L)$$, pg_temp.s('cbB1'))), '^refused: This batch already has an invoice', 'UAT-015 never a second invoice for the same supply');
+-- UAT-020: full refund after lock (not yet paid), recovered first from the next commission, then by direct repayment
+select pg_temp.as_postgres();
+insert into public.payment_allocations(payment_id, invoice_id, amount_cents, reason) values (pg_temp.v('pt3'), 'f8a00000-0000-0000-0000-000000000103', -115000, 'Reversed: the payment was refunded or failed');
+select pg_temp.put('vB', (select id::text from public.acm_variations where transaction_id = (pg_temp.txn('alt3')).id));
+select is((select is_clawback || ':' || delta_total || ':' || revised_net from public.acm_variations where id = pg_temp.v('vB')), 'false:-345.00:0.00', 'UAT-020 a full refund before payment: negative variation to $0 (not a clawback)');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_variation_send(pg_temp.v('vB'));
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.finance_approval_decide(pg_temp.appr('acm_variation', pg_temp.v('vB')), 'approve');
+select pg_temp.as_user(pg_temp.v('ub_admin'));
+select public.acm_variation_agency_decide(pg_temp.v('vB'), 'approve');
+select pg_temp.as_postgres();
+select is((select status || ':' || recovery_method || ':' || clawback_basis from public.acm_recovery_ledgers where variation_id = pg_temp.v('vB')), 'open:both:full', 'Q2 agreement B authorises both methods; full recovery');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_payment_reconcile(pg_temp.v('pt3b'), 'Bank statement line pt3b');
+select pg_temp.put('cbB2', pg_temp.batch(public.acm_batch_generate(pg_temp.v('B'), pg_temp.today()), 'CB')::text);
+select pg_temp.as_postgres();
+select is((select subtotal || ':' || payable_total from pg_temp.rev(pg_temp.v('cbB2'))), '150.00:0.00', 'UAT-020 the next commission ($150) is fully offset; a batch never pays below zero');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_batch_submit(pg_temp.v('cbB2'));
+select pg_temp.as_user(pg_temp.v('ub_admin'));
+select public.acm_batch_approve(pg_temp.v('cbB2'), 1);
+select pg_temp.as_postgres();
+select is((select public.acm_ledger_outstanding(id) from public.acm_recovery_ledgers where variation_id = pg_temp.v('vB')), 195.00, 'UAT-020 $195 is still owed after the offset');
+select pg_temp.as_user(pg_temp.v('ub_admin'));
+select is((public.acm_portal_home()->>'negativeBalance')::numeric, 195.00, 'the agency sees its negative balance');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe(format($$select public.acm_repayment_record(%L, 200, 'B-REPAY', %L, 'Bank line')$$, pg_temp.s('B'), pg_temp.today())), '^refused: The agency owes 195', 'UAT-020 no double recovery: a repayment above the balance is refused');
+select pg_temp.put('rp1', public.acm_repayment_record(pg_temp.v('B'), 195, 'ZZ-B-REPAY-1', pg_temp.today(), 'Bank statement line')->>'id');
+select public.acm_repayment_reconcile(pg_temp.v('rp1'), 'Matched with the bank statement line of the receipt date');
+select pg_temp.as_postgres();
+select is((select status || ':' || public.acm_ledger_outstanding(id) from public.acm_recovery_ledgers where variation_id = pg_temp.v('vB')), 'closed:0.00', 'UAT-020 the direct repayment clears the balance');
+
+-- ================================================================================================ 9. Standard 4 commission restriction (client Q10, UAT-005)
+-- E4 commenced 1 March 2026 (before 1 April), E5 previous study with the principal course completed, E6 previous study not completed (application
+-- answers), E7 unknown (application answers), E8 not completed but an exception claimed, E9 nothing known and a Standard 7 transfer approved
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_payment_reconcile(pg_temp.v('pt' || k), 'Bank statement line pt' || k) from generate_series(4, 9) k;
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.acm_transactions where enrolment_id in (select id from public.intake_enrolments where id::text like '8ea00000-%' and right(id::text, 1) between '4' and '9')
+             and eligibility_status = 'held' and hold_reason like 'Compliance hold%'), 6,
+  'Q10 rule unverified: every overseas student''s commission is on compliance hold (never CB, never NCB)');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_prior_study_save(%L, '{"previousAuStudy": "yes", "previousProvider": "ZZ Uni", "previousCourse": "ZZ Bachelor"}')$$, pg_temp.s('e5'))),
+  '^refused: Record the evidence', 'Q10 a previous-study answer is recorded with its evidence');
+select public.acm_prior_study_save(pg_temp.v('e5'), '{"previousAuStudy": "yes", "studyEvidence": "PRISMS history and completion letter", "previousProvider": "ZZ University", "previousCourse": "ZZ Bachelor",
+  "principalCommencedOn": "2022-02-01", "principalCompleted": "yes", "principalCompletedOn": "2025-11-30", "originalCoes": "ZZCOE1234"}');
+select public.acm_prior_study_save(pg_temp.v('e8'), '{"previousAuStudy": "yes", "studyEvidence": "PRISMS history", "previousProvider": "ZZ College", "previousCourse": "ZZ Diploma",
+  "principalCompleted": "no", "exceptionClaimed": "Provider closure (statutory exception)", "exceptionEvidence": "TPS placement letter"}');
+select public.acm_std7_decide(pg_temp.v('e9'), 'approved', 'Release granted by the previous provider', 'Release letter');
+select pg_temp.as_postgres();
+select is((select eligibility_status from pg_temp.txn('alt5')), 'held', 'Q10 facts alone do not decide while the rule is unverified');
+select is((select eligibility_status from pg_temp.txn('alt9')), 'held', 'Q10 transfer approved (Standard 7) but commission held (Standard 4 is a separate decision)');
+select is((select count(*)::int from public.acm_regulatory_assessments where enrolment_id = pg_temp.v('e9') and basis = 'documented'), 0, 'Q10 the Standard 7 decision creates no Standard 4 assessment');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select is(pg_temp.hint(format($$select public.acm_regulatory_decide(%L, %L, 'prohibited', 'Not completed', 'PRISMS')$$, pg_temp.s('e6'), pg_temp.s('rule'))), 'rule_unverified',
+  'Q10 an unverified rule cannot decide a prohibition');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_regulatory_rule_verify(%L, '{"legalReference": "x", "clause": "4.7", "effectiveFrom": "2026-04-01", "evidence": "x"}')$$, pg_temp.s('rule'))), '^refused',
+  'ACM-009 only the RTO Manager or CEO verifies a regulatory rule');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.acm_regulatory_rule_verify(pg_temp.v('rule'), '{"legalReference": "National Code 2018 Standard 4 (as amended); SLIT Agent Agreement April 2026", "clause": "4.7 / 4.8",
+  "effectiveFrom": "2026-04-01", "evidence": "Compliance verification (lab fixture)"}');
+select pg_temp.as_postgres();
+select is((select eligibility_status || ':' || total from pg_temp.txn('alt4')), 'eligible:316.25', 'Q10 commenced before 1 April 2026: restriction not engaged (transitional)');
+select is((select eligibility_status from pg_temp.txn('alt5')), 'eligible', 'Q10 previous Australian study, principal course completed: not engaged');
+select is((select eligibility_status || ':' || reason_code from pg_temp.txn('alt6')), 'ineligible:NC01', 'Q10 previous study, principal course not completed: prohibited (NC01)');
+select is((select eligibility_status from pg_temp.txn('alt7')), 'held', 'Q10 previous study unknown: cannot be established, held');
+select is((select eligibility_status from pg_temp.txn('alt9')), 'held', 'Q10 transfer approved but commission still held (unknown previous study)');
+select is((select eligibility_status || ':' || reason_code from pg_temp.txn('alt8')), 'ineligible:NC01', 'Q10 a claimed exception is not applied until documented');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select is(pg_temp.hint(format($$select public.acm_regulatory_decide(%L, %L, 'not_engaged', 'Commercial reasons', 'CEO decision')$$, pg_temp.s('e6'), pg_temp.s('rule'))), 'no_override',
+  'Q10 no one (CEO included) overrides a confirmed statutory prohibition');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.acm_regulatory_decide(pg_temp.v('e8'), pg_temp.v('rule'), 'permitted_exception', 'Statutory exception: provider closure', 'TPS placement letter', 'PROVIDER-CLOSURE');
+select pg_temp.as_postgres();
+select is((select eligibility_status from pg_temp.txn('alt8')), 'eligible', 'UAT-005 a documented exception under the verified rule makes it payable');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('g5', public.acm_batch_generate(pg_temp.v('A'), pg_temp.today())::text);
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.acm_batch_lines where batch_id = pg_temp.batch(pg_temp.s('g5')::jsonb, 'CB')), 3, 'UAT-005 permitted / not engaged go to the CB');
+select is((select string_agg(reason_code, ',') from public.acm_batch_lines where batch_id = pg_temp.batch(pg_temp.s('g5')::jsonb, 'NCB')), 'NC01', 'UAT-005 the prohibited one goes to the NCB with NC01');
+select is((select string_agg(processing_status, ',') from public.acm_transactions where id in ((pg_temp.txn('alt7')).id, (pg_temp.txn('alt9')).id)), 'unbatched,unbatched',
+  'UAT-005 held commission stays outside both batches');
+
+-- ================================================================================================ 10. attribution and reassignment (UAT-003, ACM-FR-03, CEO 10 Dec)
+select is(pg_temp.hint($$update public.enrollment_applications set agency_id = 'c8a00000-0000-0000-0000-000000000002' where id = 'b8a00000-0000-0000-0000-000000000002'$$), 'reassignment_required',
+  'ACM-FR-03 a submitted application never changes agency directly');
+select pg_temp.as_user(pg_temp.v('ua_admin'));
+select pg_temp.put('ra1', public.acm_reassignment_request(pg_temp.v('app1'), null, 'd8a00000-0000-0000-0000-000000000014', 'Consultant One left the agency')->>'id');
+select matches(pg_temp.probe(format($$select public.acm_reassignment_request(%L, %L, null, 'Student moved')$$, pg_temp.s('app2'), pg_temp.s('B'))), '^refused: Moving a student to another agency is requested by SLIT',
+  'CEO 10 Dec a cross-agency move is requested by SLIT');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select public.acm_reassignment_decide(pg_temp.v('ra1'), 'approve', 'Confirmed with the agency');
+select pg_temp.as_postgres();
+select is((select assigned_agent_id::text from public.enrollment_applications where id = pg_temp.v('app1')), 'd8a00000-0000-0000-0000-000000000014', 'UAT-003 SLIT admin approval moves the student within the agency');
+select is((select count(*)::int || ':' || count(*) filter (where ended_at is null and source = 'reassignment') from public.acm_attributions where application_id = pg_temp.v('app1')), '2:1',
+  'UAT-003 attribution is versioned: the old one is ended, the new one records the reassignment');
+select is((select consultant_profile_id::text from pg_temp.txn('alt1')), 'd8a00000-0000-0000-0000-000000000013', 'UAT-003 commission already earned keeps its original consultant');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('ra2', public.acm_reassignment_request(pg_temp.v('app2'), pg_temp.v('B'), 'd8a00000-0000-0000-0000-000000000022', 'Student asked to move to Agency B (signed request)', 'Student email')->>'id');
+select pg_temp.as_postgres();
+select ok((select regulatory_check ? 'regulatory' and regulatory_check ? 'targetAgreement' from public.acm_reassignments where id = pg_temp.v('ra2')), 'ACM-FR-03-02 the regulatory checks run before the first approval');
+select is((select string_agg(role || '=' || status, ',' order by step) from public.finance_approvals where subject_type = 'acm_reassignment' and subject_id = pg_temp.v('ra2')), 'rto_manager=pending,ceo=waiting',
+  'CEO 10 Dec cross-agency: RTO Manager first, then CEO');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select matches(pg_temp.probe(format($$select public.finance_approval_decide(%L, 'approve')$$, pg_temp.appr('acm_reassignment', pg_temp.v('ra2')))), '^refused: This approval needs', 'CEO 10 Dec the CEO does not take the RTO Manager''s step');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.finance_approval_decide(pg_temp.appr('acm_reassignment', pg_temp.v('ra2')), 'approve', 'Checks reviewed');
+select pg_temp.as_postgres();
+select is((select agency_id::text from public.enrollment_applications where id = pg_temp.v('app2')), 'c8a00000-0000-0000-0000-000000000001', 'CEO 10 Dec nothing changes until both approve');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select public.finance_approval_decide(pg_temp.appr('acm_reassignment', pg_temp.v('ra2')), 'approve', 'Approved');
+select pg_temp.as_postgres();
+select is((select agency_id::text || ':' || assigned_agent_id from public.enrollment_applications where id = pg_temp.v('app2')), 'c8a00000-0000-0000-0000-000000000002:d8a00000-0000-0000-0000-000000000022',
+  'CEO 10 Dec after both approvals the student is with Agency B');
+select is((select count(distinct agency_id)::int || ':' || min(agency_id::text) from public.acm_transactions where application_id = pg_temp.v('app2')), '1:c8a00000-0000-0000-0000-000000000001',
+  'BR-003 historical commission stays with the original agency');
+select is((select payable_total from pg_temp.rev(pg_temp.v('cb1'))), 759.00, 'locked batches never change on reassignment');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('ra3', public.acm_reassignment_request(pg_temp.v('app3'), pg_temp.v('A'), 'd8a00000-0000-0000-0000-000000000013', 'Requested by agency A')->>'id');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.finance_approval_decide(pg_temp.appr('acm_reassignment', pg_temp.v('ra3')), 'reject', 'No signed student request');
+select pg_temp.as_postgres();
+select is((select r.status || ':' || a.agency_id from public.acm_reassignments r join public.enrollment_applications a on a.id = r.application_id where r.id = pg_temp.v('ra3')),
+  'rejected:c8a00000-0000-0000-0000-000000000002', 'CEO 10 Dec either approver can reject; nothing changes');
+
+-- ================================================================================================ 11. portal isolation, toggles, reports (UAT-021, UAT-025, PER-T04, PER-T05, BR-031)
+select pg_temp.as_user(pg_temp.v('ub_admin'));
+select matches(pg_temp.probe(format($$select public.acm_batch_detail(%L)$$, pg_temp.s('cb1'))), '^refused: Batch not found', 'PER-T05 another agency cannot open the batch (not even its existence)');
+select pg_temp.as_user(pg_temp.v('ua_k1'));
+select matches(pg_temp.probe(format($$select public.acm_batch_detail(%L)$$, pg_temp.s('cb1'))), '^refused: Batch not found', 'PER a consultant does not see commission batches');
+select is(public.acm_portal_home()->'batches', '[]'::jsonb, 'UAT-021 the consultant''s portal has no financial batches');
+select is(public.acm_portal_me()->'toggles', '{"adminCourse": false, "adminPayment": false, "consultantCourse": false, "consultantPayment": false, "accountantPayment": false}'::jsonb,
+  'UAT-021 the five visibility toggles are OFF by default');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select is((public.acm_batch_detail(pg_temp.v('cb1'))->'revisions'->0->>'payable_total')::numeric, 759.00, 'BR-031 the agency accountant sees the $759 batch detail');
+select ok(public.portal_agency_id() is null and public.acm_my_agency() = pg_temp.v('A'), 'ACM-004 the agency accountant has no student / application access (financial only)');
+select is(public.portal_scope_options()->>'legacyAllowed', 'true', 'ACM-004 the agency accountant can open the agency portal');
+select is(public.portal_identity()->>'role', 'agency_accountant', 'ACM-004 the portal knows the agency accountant role');
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select matches(pg_temp.probe(format($$select public.acm_visibility_save(%L, '{"consultantCourse": true, "reason": "x"}')$$, pg_temp.s('A'))), '^refused', 'PER a CMS user without an ACM role cannot change portal visibility');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select public.acm_visibility_save(pg_temp.v('A'), '{"consultantCourse": true, "reason": "Agency asked consultants to see course progress"}');
+select pg_temp.as_user(pg_temp.v('ua_k1'));
+select is(public.acm_portal_me()->'toggles', '{"adminCourse": false, "adminPayment": false, "consultantCourse": true, "consultantPayment": false, "accountantPayment": false}'::jsonb,
+  'PER-T04 a toggle affects only its own role and data category');
+select pg_temp.as_user(pg_temp.v('ub_admin'));
+select is(public.acm_report_build((select code from public.acm_report_catalog where audience = 'agency_all' order by code limit 1), jsonb_build_object('agencyId', pg_temp.s('A')))->>'error',
+  'You can only report on your own agency.', 'UAT-021 / PER-T05 a report on another agency is refused');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.acm_audit where action = 'access_denied' and agency_id = pg_temp.v('B')), 1, 'PER-T05 the refused cross-agency request is audited');
+select pg_temp.as_user(pg_temp.v('ua_k1'));
+select is(public.acm_report_build((select code from public.acm_report_catalog where audience = 'agency_financial' order by code limit 1), '{}')->>'error',
+  'This report is not available to your role.', 'UAT-025 financial reports are not available to consultants');
+select is(jsonb_array_length(public.acm_report_build('R03', '{}')->'rows'), 1, 'UAT-021 a consultant''s consultant report shows only themselves');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('snap', public.acm_report_snapshot('R03', jsonb_build_object('agencyId', pg_temp.s('A')))::text);
+select ok(length(pg_temp.s('snap')::jsonb->>'sha256') = 64, 'BR-031 a report snapshot is fingerprinted (SHA-256)');
+select is(public.acm_report_snapshot_get((pg_temp.s('snap')::jsonb->>'id')::uuid)->'rows', public.acm_report_build('R03', jsonb_build_object('agencyId', pg_temp.s('A')))->'rows',
+  'BR-031 PDF / XLSX / CSV come from the same stored snapshot');
+select ok((public.acm_report_template_save(jsonb_build_object('name', 'ZZ consultants', 'code', 'R03', 'filters', jsonb_build_object('agencyId', pg_temp.s('A')), 'columns', '["Consultant", "Agency"]'::jsonb))->>'id') is not null,
+  'UAT-025 a report template is saved');
+
+-- ================================================================================================ 12. SLA, compliance, retention, termination, MFA, audit (UAT-022, UAT-024, UAT-026, PER-T07, PER-T09)
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('sla', public.acm_sla_start(pg_temp.v('app4'), 'loo')->>'id');
+select pg_temp.as_postgres();
+select is((select target_days from public.acm_sla_timers where id = pg_temp.v('sla')), 1, 'UAT-022 the Letter of Offer target is one business day');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select matches(pg_temp.probe(format($$select public.acm_sla_update(%L, 'pause')$$, pg_temp.s('sla'))), '^refused: Say what SLIT is waiting for', 'UAT-022 a pause names the external dependency');
+select public.acm_sla_update(pg_temp.v('sla'), 'pause', 'Waiting for the agency to send the passport');
+select public.acm_sla_update(pg_temp.v('sla'), 'resume');
+select is(public.acm_sla_update(pg_temp.v('sla'), 'complete')->>'status', 'met', 'UAT-022 resolved within the target');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe(format($$select public.acm_risk_rate(%L, 'high', 'x')$$, pg_temp.s('A'))), '^refused', 'ACM-FR-11 risk ratings are an RTO Manager / CEO decision');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select pg_temp.put('risk', public.acm_risk_rate(pg_temp.v('A'), 'medium', 'Two disputes this year; indicators reviewed')->>'id');
+select pg_temp.as_postgres();
+select matches(pg_temp.probe(format($$update public.acm_risk_ratings set rating = 'low' where id = %L$$, pg_temp.s('risk'))), '^refused', 'risk ratings are append-only');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select is((public.acm_compliance_save(jsonb_build_object('agencyId', pg_temp.s('A'), 'kind', 'complaint', 'title', 'Student complaint about advice'))->>'restricted')::boolean, true,
+  'ACM-FR-11 complaints are restricted by default');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select pg_temp.put('sub', public.acm_submission_save(jsonb_build_object('kind', 'prisms_commission', 'agencyId', pg_temp.s('A'), 'periodStart', pg_temp.today() - 31, 'periodEnd', pg_temp.today()))->>'id');
+select pg_temp.as_postgres();
+select ok((select snapshot_sha is not null and jsonb_array_length(snapshot->'rows') = 1 from public.acm_regulatory_submissions where id = pg_temp.v('sub')), 'UAT-024 the regulatory snapshot holds the paid commission row');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select matches(pg_temp.probe(format($$select public.acm_submission_save('{"id": "%s", "status": "submitted"}')$$, pg_temp.s('sub'))), '^refused: Record the date submitted and the reference',
+  'UAT-024 a manual submission records its date and government reference');
+select is(public.acm_submission_save(jsonb_build_object('id', pg_temp.s('sub'), 'status', 'submitted', 'submittedOn', pg_temp.today(), 'reference', 'PRISMS-ZZ-1'))->>'status', 'submitted',
+  'UAT-024 manual acknowledgement recorded');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select is(public.acm_disposal_decide('commission_batches', pg_temp.s('cb1'), 'Old')->>'decision', 'refused', 'UAT-026 no disposal under an unverified retention policy');
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select public.acm_retention_save('{"recordType": "commission_batches", "retentionYears": 7, "evidence": "Tax record keeping advice (fixture)", "verify": true}');
+select pg_temp.put('rh', public.acm_retention_hold(jsonb_build_object('recordType', 'commission_batches', 'recordId', pg_temp.s('cb1'), 'reason', 'Under investigation'))->>'id');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select is(public.acm_disposal_decide('commission_batches', pg_temp.s('cb1'), 'Retention expired')->>'reason', 'A retention hold applies', 'UAT-026 a record under an investigation hold is not disposed');
+select pg_temp.as_postgres();
+select ok(exists (select 1 from public.acm_batches where id = pg_temp.v('cb1')), 'UAT-026 nothing is deleted automatically');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select public.acm_agreement_status_set(pg_temp.v('agB'), 'terminated', 'Agreement terminated by SLIT (fixture)');
+select matches(pg_temp.probe(format($$select public.acm_agreement_status_set(%L, 'active', 'Reinstate')$$, pg_temp.s('agB'))), '^refused: A terminated agreement stays terminated', 'UAT-026 termination is final for that version');
+select pg_temp.as_postgres();
+select is(pg_temp.hint($$insert into public.enrollment_applications(agency_id, status, data) values ('c8a00000-0000-0000-0000-000000000002', 'draft', '{}')$$), 'agreement_blocked',
+  'UAT-026 a terminated agency cannot submit new applications');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select pg_temp.put('share', public.acm_sharing_record(jsonb_build_object('studentId', 'e8a00000-0000-0000-0000-000000000003', 'agencyId', pg_temp.s('B'), 'purpose', 'Course progress updates',
+  'lawfulBasis', 'Student consent'))->>'id');
+select public.acm_sharing_withdraw(pg_temp.v('share'), 'Student withdrew consent');
+select pg_temp.as_postgres();
+select ok(public.acm_sharing_withdrawn('e8a00000-0000-0000-0000-000000000003', pg_temp.v('B')), 'UAT-026 a withdrawn authorisation wins over any toggle');
+-- MFA (ACM-FR-12-03): Business Rule on -> SLIT and agency financial users need AAL2
+select pg_temp.rule('acm.mfa_required', 'true'::jsonb);
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select is(pg_temp.hint(format($$select public.acm_payment_reconcile(%L, 'x')$$, pg_temp.s('p2'))), 'mfa_required', 'ACM-FR-12-03 with the rule on, a financial action needs two-step sign-in');
+select pg_temp.as_user(pg_temp.v('u_acct'), 'aal2');
+select is((public.acm_payment_reconcile(pg_temp.v('p2'), 'x')->>'already')::boolean, true, 'ACM-FR-12-03 signed in with the authenticator (AAL2) it goes through');
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select is(pg_temp.hint(format($$select public.acm_bank_request(%L, '{"holder": "A", "bsb": "063000", "accountNumber": "12345678"}')$$, pg_temp.s('A'))), 'mfa_required', 'ACM-FR-12-03 agency financial users too');
+select pg_temp.rule('acm.mfa_required', 'false'::jsonb);
+select pg_temp.as_postgres();
+update public.agency_memberships set status = 'Inactive' where user_id = 'd8a00000-0000-0000-0000-000000000012';
+select pg_temp.as_user(pg_temp.v('ua_acct'));
+select matches(pg_temp.probe(format($$select public.acm_bank_request(%L, '{"holder": "A", "bsb": "063000", "accountNumber": "12345678"}')$$, pg_temp.s('A'))), '^refused: Only the agency administrator',
+  'PER-T07 a deactivated agency user loses access at once');
+select pg_temp.as_postgres();
+select ok((select count(*) from public.acm_audit where action in ('batch_locked', 'transaction_created', 'variation_proposed', 'payment_reconciled', 'reassignment_applied')) >= 5, 'ACM-FR-12-04 every action is audited');
+select matches(pg_temp.probe('update public.acm_audit set reason = null'), '^refused', 'PER-T09 the audit trail is append-only');
+select public.acm_outbox_dispatch(1000);
+select is((select count(*)::int from public.notification_deliveries where event like 'finance_acm_%' and recipient_email in ('acm.a.k1@example.test', 'acm.a.k2@example.test', 'acm.b.k1@example.test')), 0,
+  'AUT-034 financial messages never reach consultants');
+select ok((select count(*) from public.notification_deliveries where event = 'finance_acm_batch_submitted' and recipient_email = 'acm.a.acct@example.test') >= 1, 'AUT-034 the agency accountant receives the batch notice');
+
+select pg_temp.as_user(pg_temp.v('u_acct'));
+select ok((select public.acm_admin_registers() ?& array['reconcile', 'submissions', 'retention', 'sla', 'benefits', 'library', 'announcements']), 'ACM-006 the staff registers read');
+select ok((select jsonb_array_length(public.acm_admin_registers()->'benefits') >= 1), 'AUT-030 the paid commission is in the agent benefits register');
+select pg_temp.as_user(pg_temp.v('ua_admin'));
+select matches(pg_temp.probe('select public.acm_admin_registers()'), '^refused: Commission data is for SLIT', 'PER-T05 agency users never read the staff registers');
+select is(jsonb_typeof(public.acm_portal_templates()), 'array', 'the agency reads only its own report templates');
+select pg_temp.as_postgres();
+
+select * from finish();
+rollback;

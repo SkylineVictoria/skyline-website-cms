@@ -14,7 +14,8 @@ import { countPortalMetric } from "@/pages/agency/lib/devMetrics";
 import { passwordRecoveryUrl } from "@/lib/siteUrl";
 import type { PortalScope } from "@/lib/portalScope";
 
-export type PortalRole = "slit_admin" | "agency_admin" | "agent" | "student";
+// ACM-004 (client 2026-12-10): agency_accountant is the financial-only agency user (Commissions, tickets, profile).
+export type PortalRole = "slit_admin" | "agency_admin" | "agent" | "agency_accountant" | "student";
 
 export interface PortalProfile {
   id: string;
@@ -40,7 +41,7 @@ export interface PortalAgency {
 }
 
 export interface PortalMembership {
-  role: "agency_admin" | "agent" | "student";
+  role: "agency_admin" | "agent" | "agency_accountant" | "student";
   status: string;
 }
 

@@ -1,0 +1,165 @@
+import { expect, test, type Page } from "@playwright/test";
+import { createAuthUser, person, resetRateLimits, shot, signInThroughTheForm, signOutEverywhere, sql } from "./support";
+
+// ACM (client 2026-12-10, SLIT-ACM-001..009): the screens of Agent Commission Management. The rules and the worked numbers are proved by
+// supabase/tests/acm.sql; these tests prove the screens: SLIT's Commissions page, the agency administrator's batch approval (lock), the
+// financial-only agency accountant, the consultant's hub without batches, and the paused New application of an agency whose agreement ended.
+test.describe.configure({ mode: "serial" });
+
+const tag = Math.random().toString(36).slice(2, 8);
+const rows = (out: string) => out.split("\n").map((l) => l.trim()).filter((l) => l && !/^(BEGIN|COMMIT|SET)$/.test(l));
+/** One RPC call (or several) signed in as a user, committed. Returns the last result line. */
+function as(uid: string, body: string): string {
+  const out = sql(`begin;
+select set_config('role', 'authenticated', true), set_config('request.jwt.claim.sub', '${uid}', true),
+       set_config('request.jwt.claims', json_build_object('sub', '${uid}', 'role', 'authenticated', 'aal', 'aal1')::text, true);
+${body};
+commit;`);
+  return rows(out).pop() ?? "";
+}
+const one = (out: string) => rows(out)[0];
+
+interface Seed { ceo: string; acct: string; rto: string; ceoEmail: string; acctEmail: string; agency: string; adminEmail: string; accountantEmail: string; consultantEmail: string;
+  endedAdminEmail: string; enrolment: string; payment: string }
+let seed: Seed;
+
+async function staff(label: string, role: "Admin" | "Editor", extra: { permission?: string; rto?: boolean } = {}) {
+  const { email } = person(label);
+  const id = await createAuthUser(email);
+  sql(`insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager) values (gen_random_uuid()::text, 'E2E ${label}', '${email}', '${role}', 'Active', '${id}', false, ${extra.rto ? "true" : "false"})`);
+  if (extra.permission) sql(`insert into public.cms_permissions(user_id, permission) values ('${id}', '${extra.permission}')`);
+  return { id, email };
+}
+async function agencyUser(agency: string, label: string, role: string) {
+  const { email, local } = person(label);
+  const id = await createAuthUser(email);
+  const profile = one(sql(`insert into public.portal_profiles(auth_user_id, full_name, email, phone, status) values ('${id}', 'E2E ${label}', '${email}', '${local}', 'Active') returning id`));
+  sql(`insert into public.agency_memberships(user_id, agency_id, role, status) values ('${profile}', '${agency}', '${role}', 'Active')`);
+  return { id, email, profile };
+}
+function newAgency(name: string): string {
+  const id = one(sql(`insert into public.agencies(name, code, status) values ('${name}', 'E2E-' || substr(md5(random()::text), 1, 8), 'Active') returning id`));
+  sql(`insert into public.business_documents(business_id, kind, file_name, storage_path) values ('${id}', 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/${id}/agreement.pdf')`);
+  return id;
+}
+
+test.beforeAll(async () => {
+  resetRateLimits();
+  const ceo = await staff(`acm-ceo-${tag}`, "Admin", { permission: "finance.ceo" });
+  const acct = await staff(`acm-acct-${tag}`, "Admin", { permission: "finance.accountant" });
+  const rto = await staff(`acm-rto-${tag}`, "Editor", { rto: true });
+  const agency = newAgency(`ZZ E2E ACM Agency ${tag}`);
+  const admin = await agencyUser(agency, `acm-agency-admin-${tag}`, "agency_admin");
+  const accountant = await agencyUser(agency, `acm-agency-acct-${tag}`, "agency_accountant");
+  const consultant = await agencyUser(agency, `acm-consultant-${tag}`, "agent");
+  const ended = newAgency(`ZZ E2E ACM Ended ${tag}`);
+  const endedAdmin = await agencyUser(ended, `acm-ended-admin-${tag}`, "agency_admin");
+  // one student of the consultant: application, enrolment, a $1,150 tuition invoice, paid by bank transfer (not reconciled yet)
+  const course = `course-acm-e2e-${tag}`;
+  const ids = rows(sql(`
+insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
+values ('${course}', '${course}', 'ZZE${tag.slice(0, 4).toUpperCase()}', 'ZZ E2E ACM course ${tag}', 'Published', 'Face to Face', '0403', '332211', 'Certificate III');
+set session_replication_role = replica;
+with s as (insert into public.enrollment_students(agency_id, full_name, email, residency_status) values ('${agency}', 'Zz E2e Acm ${tag}', 'acm.e2e.${tag}@example.test', 'international') returning id),
+a as (insert into public.enrollment_applications(agency_id, assigned_agent_id, student_id, student_name, student_email, status, submitted_at, reference, data)
+      select '${agency}', '${consultant.profile}', s.id, 'Zz E2e Acm ${tag}', 'acm.e2e.${tag}@example.test', 'enrolled', now() - interval '20 days', 'ZZ-E2E-ACM-${tag}', '{"values": {}}' from s returning id, student_id),
+at as (insert into public.acm_attributions(application_id, agency_id, consultant_profile_id, assigned_at, source, reason) select id, '${agency}', '${consultant.profile}', now() - interval '20 days', 'application', 'Application created' from a),
+i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('${course}', current_date - 10, 'ZZ E2E ACM intake', 'coe') returning id),
+e as (insert into public.intake_enrolments(intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date, actual_start_date)
+      select i.id, a.student_id, a.id, '${course}', 'CoE', 'active', current_date - 10, current_date - 10, current_date - 10, current_date - 10 from i, a returning id, student_id),
+v as (insert into public.student_invoices(student_id, intake_enrolment_id, course_id, invoice_number, invoice_date, due_date, currency, total_cents, paid_cents, balance_cents, source, kind)
+      select e.student_id, e.id, '${course}', 'ZZE2E-${tag}', current_date - 10, current_date, 'aud', 115000, 115000, 0, 'manual', 'tuition' from e returning id, student_id, intake_enrolment_id),
+p as (insert into public.payments(subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, status, paid_at, source, student_id, intake_enrolment_id, invoice_id)
+      select 'other', gen_random_uuid(), 'ZZ E2E ACM receipt', 115000, 115000, 'aud', 'paid', now() - interval '1 hour', 'manual', v.student_id, v.intake_enrolment_id, v.id from v returning id, invoice_id),
+al as (insert into public.payment_allocations(payment_id, invoice_id, amount_cents) select p.id, p.invoice_id, 115000 from p returning payment_id)
+select (select id from e) || ',' || (select payment_id from al);
+set session_replication_role = origin;`));
+  const [enrolment, payment] = ids[ids.length - 1].split(",");
+  const rule = one(sql(`select id from public.acm_regulatory_rules where rule_code = 'NC-STD4-ONSHORE-TRANSFER' order by version desc limit 1`));
+  // the agreement (Admin), the 30% tuition rate (CEO), GST not applicable (Accountant), the course commissionable and the Standard 4
+  // assessment documented (RTO Manager); then the Accountant reconciles the receipt, builds the batches and sends the CB to the agency
+  as(ceo.id, `select public.acm_agreement_save('${agency}', '{"signedAt": "2025-12-01", "startDate": "2026-01-01", "endDate": "2027-12-31", "activate": true}')`);
+  as(ceo.id, `select public.acm_agreement_save('${ended}', jsonb_build_object('signedAt', '2024-12-01', 'startDate', '2025-01-01', 'endDate', public.course_intake_today() - 1, 'activate', true))`);
+  as(ceo.id, `select public.acm_rate_save('${agency}', '{"effectiveFrom": "2026-01-01", "reason": "E2E 30% tuition", "scope": "new", "confirm": true, "categories": {"tuition": {"enabled": true, "percent": 30}}}')`);
+  as(acct.id, `select public.acm_tax_save('${agency}', '{"treatment": "na", "effectiveFrom": "2026-01-01", "verify": true, "evidence": "E2E: not registered for GST"}')`);
+  as(rto.id, `select public.acm_eligibility_set('qualification', '${course}', true, null, 'E2E course is commissionable')`);
+  as(rto.id, `select public.acm_regulatory_decide('${enrolment}', '${rule}', 'not_engaged', 'No previous study with an Australian registered provider', 'E2E student declaration')`);
+  as(acct.id, `select public.acm_payment_reconcile('${payment}', 'E2E bank statement line')`);
+  const generated = as(acct.id, `select public.acm_batch_generate('${agency}', public.course_intake_today())`);
+  const cb = (JSON.parse(generated).batches as Array<{ id: string; type: string; status: string }>).find((b) => b.type === "CB" && b.status === "draft")?.id;
+  if (!cb) throw new Error(`no CB batch: ${generated}`);
+  as(acct.id, `select public.acm_batch_submit('${cb}')`);
+  seed = { ceo: ceo.id, acct: acct.id, rto: rto.id, ceoEmail: ceo.email, acctEmail: acct.email, agency, adminEmail: admin.email, accountantEmail: accountant.email,
+    consultantEmail: consultant.email, endedAdminEmail: endedAdmin.email, enrolment, payment };
+});
+
+async function signIn(page: Page, email: string) {
+  await signOutEverywhere(page).catch(() => undefined);
+  await signInThroughTheForm(page, email);
+}
+
+test("SLIT: the Commissions page shows the agency, its rate and the batch sent for approval", async ({ page }) => {
+  await signIn(page, seed.acctEmail);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/finance/commissions?view=batches");
+  await expect(page.getByTestId("acm-batches")).toContainText(/CB_/);
+  await expect(page.getByTestId("acm-batches")).toContainText(/\$345\.00/);
+  await shot(page, "acm-staff-batches");
+  await page.goto("/admin/finance/commissions?view=agencies");
+  await expect(page.getByText(`ZZ E2E ACM Agency ${tag}`).first()).toBeVisible();
+});
+
+test("agency administrator: Commissions in the menu, reviews the CB and approves it (the batch locks)", async ({ page }) => {
+  await signIn(page, seed.adminEmail);
+  await expect(page).toHaveURL(/\/agency/);
+  await expect(page.getByRole("link", { name: "Commissions" }).first()).toBeVisible();
+  await page.goto("/agency/commissions?view=batches");
+  await expect(page.getByTestId("agency-commissions")).toBeVisible();
+  await page.getByTestId("acm-batches").getByText(/CB_/).first().click();
+  await expect(page).toHaveURL(/open=/);
+  await expect(page.getByTestId("acm-batch-decide")).toBeVisible();
+  await page.getByTestId("acm-batch-approve").click();
+  await page.getByTestId("acm-batch-approve-confirm").click();
+  await expect.poll(() => sql(`select status from public.acm_batches where agency_id = '${seed.agency}' and type = 'CB'`)).toBe("locked");
+  await shot(page, "acm-agency-approved");
+});
+
+test("agency accountant: lands on Commissions, sees only Commissions and Support tickets, other pages lead back", async ({ page }) => {
+  await signIn(page, seed.accountantEmail);
+  await expect(page).toHaveURL(/\/agency\/commissions/);
+  await expect(page.getByRole("heading", { name: "Commissions" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Support tickets" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Applications$/ })).toHaveCount(0);
+  await page.goto("/agency/applications");
+  await expect(page).toHaveURL(/\/agency\/commissions/);
+  await page.goto("/agency/commissions?view=batches");
+  await expect(page.getByTestId("acm-batches")).toContainText(/CB_/);
+});
+
+test("consultant: the Agency hub has no batches, payments or bank details", async ({ page }) => {
+  await signIn(page, seed.consultantEmail);
+  await expect(page).toHaveURL(/\/agency/);
+  await page.goto("/agency/commissions");
+  await expect(page.getByRole("heading", { name: "Agency hub" })).toBeVisible();
+  for (const name of ["Batches", "Bank details", "Negative balance", "Variations"]) await expect(page.getByRole("tab", { name })).toHaveCount(0);
+  await page.goto("/agency/commissions?view=batches");
+  await expect(page.getByTestId("acm-batches")).toHaveCount(0);
+});
+
+test("an agency whose agreement ended cannot start a new application (clear message)", async ({ page }) => {
+  await signIn(page, seed.endedAdminEmail);
+  await expect(page).toHaveURL(/\/agency/);
+  await page.goto("/agency/applications/new");
+  await expect(page.getByTestId("agreement-blocked")).toContainText(/paused/i);
+  await shot(page, "acm-agreement-blocked");
+});
+
+test("student record: the Commission tab shows the agency, the Standard 4 decision and the commission", async ({ page }) => {
+  await signIn(page, seed.ceoEmail);
+  await expect(page).toHaveURL(/\/admin/);
+  const student = sql(`select student_id from public.intake_enrolments where id = '${seed.enrolment}'`);
+  await page.goto(`/admin/students/${student}?tab=commission`);
+  await expect(page.getByTestId("enrolment-commission")).toContainText(`ZZ E2E ACM Agency ${tag}`);
+  await expect(page.getByTestId("enrolment-std4")).toContainText(/Restriction not engaged/);
+  await expect(page.getByTestId("enrolment-commission")).toContainText(/\$345\.00/);
+});

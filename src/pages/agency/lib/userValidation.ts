@@ -1,6 +1,6 @@
 /** Pure validation for the add / edit / deactivate user dialogs. Mirrors, never replaces, the server rules (portal-admin-users + RLS). */
 
-export type UserRole = "agent" | "agency_admin";
+export type UserRole = "agent" | "agency_admin" | "agency_accountant";
 export interface UserFormValues { name: string; email: string; role: string; agencyId: string }
 export type UserFormErrors = Partial<Record<keyof UserFormValues, string>>;
 

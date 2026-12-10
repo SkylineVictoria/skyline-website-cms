@@ -18,6 +18,8 @@ import { deactivationBlock, roleChangeBlock, type UserFormValues } from "../lib/
 const ROLES = [
   { value: "agent", label: "Agent" },
   { value: "agency_admin", label: "Business admin agent" },
+  // ACM-004 (client 2026-12-10): financial-only (commission batches, invoices, payments); not a consultant, sees no students
+  { value: "agency_accountant", label: "Agency accountant (commissions only)" },
 ];
 
 export default function AdminUsersPage() {

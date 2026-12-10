@@ -1241,6 +1241,24 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       // OSHC-STUDENT-TICKS: only the student ticks it (required of them); staff and agents see it and keep the student's answer.
       if (role === "student" && filled("oshc_require") === "No" && filled("oshc_self_confirm") !== "Yes") errors.oshc_self_confirm = "Tick to confirm you will arrange your own health cover.";
       for (const name of ["oshc_start_date", "oshc_expiry"]) if (filled(name) && !validDate(filled(name))) errors[name] = "Enter a valid date.";
+      // ACM Q10 (client 2026-12-10): Standard 4 previous-study facts, asked of overseas students only (staff confirm them with evidence).
+      if (kind === "international") {
+        const prior = filled("prior_au_study"); const done = filled("prior_principal_completed");
+        if (!["yes", "no", "unknown"].includes(prior)) errors.prior_au_study = "Choose Yes, No or Not sure.";
+        if (prior === "yes") {
+          if (!filled("prior_au_provider")) errors.prior_au_provider = "Enter the provider.";
+          if (!filled("prior_au_course")) errors.prior_au_course = "Enter the course.";
+          if (!["yes", "no", "unknown"].includes(done)) errors.prior_principal_completed = "Choose Yes, No or Not sure.";
+          for (const name of ["prior_principal_commenced", "prior_principal_completed_on"]) if (filled(name) && !validDate(filled(name))) errors[name] = "Enter a valid date.";
+        }
+        const yes = prior === "yes";
+        Object.assign(values, {
+          prior_au_study: prior, prior_au_provider: yes ? filled("prior_au_provider") : "", prior_au_course: yes ? filled("prior_au_course") : "",
+          prior_principal_commenced: yes ? filled("prior_principal_commenced") : "", prior_principal_completed: yes ? done : "",
+          prior_principal_completed_on: yes && done === "yes" ? filled("prior_principal_completed_on") : "", prior_original_coes: yes ? filled("prior_original_coes") : "",
+          prior_exception_claimed: yes ? filled("prior_exception_claimed") : "",
+        });
+      }
       Object.assign(values, {
         study_reason: filled("study_reason"), rpl: filled("rpl"), oshc_require: filled("oshc_require"), hear_about: filled("hear_about"),
         oshc_start_date: filled("oshc_require") === "Yes" ? filled("oshc_start_date") : "",
@@ -1486,7 +1504,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           {neededHere ? <div className="mb-3" data-testid="wizard-needed"><WizardNotice tone="error">{neededHere === 1 ? "1 answer needed" : `${neededHere} answers needed`}: it is marked in red below.</WizardNotice></div> : null}
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); void nextFromQuestion(); }}>
             {finishScreen ? (
-              <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry}
+              <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"}
                 studentRole={role === "student"} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 onDeclarations={(ticked, complete) => { declarationsRef.current = { ticked, complete }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
                 signExtras={switchView ? <SwitchViewSignStatus /> : signsHere ? <>

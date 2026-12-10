@@ -141,7 +141,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
         setStudentId(identity.role === "student" && identity.student_id ? String(identity.student_id) : null);
         setProfile(p.data ? mapProfile(p.data as Record<string, unknown>) : null);
         setAgency(a.data ? mapAgency(a.data as Record<string, unknown>) : null);
-        setMembership(m.data ? { role: m.data.role === "agency_admin" ? "agency_admin" : m.data.role === "student" ? "student" : "agent", status: String(m.data.status) } : null);
+        setMembership(m.data ? { role: m.data.role === "agency_admin" ? "agency_admin" : m.data.role === "student" ? "student" : m.data.role === "agency_accountant" ? "agency_accountant" : "agent", status: String(m.data.status) } : null);
         setSelectedScope(selected);
         try { sessionStorage.setItem("skyline-portal-scope:" + u.id, selected.key); } catch { /* storage unavailable */ }
       } catch (e) {

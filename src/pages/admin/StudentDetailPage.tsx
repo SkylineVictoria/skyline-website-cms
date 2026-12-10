@@ -39,6 +39,7 @@ import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRe
 import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
 import CoeExceptionsCard from "@/pages/admin/students/CoeExceptionsCard";
+import EnrolmentCommission from "@/pages/admin/finance/commissions/EnrolmentCommission";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): the student page's tabs; fixed layout, no configurable value.
@@ -46,6 +47,8 @@ const STUDENT_TABS = [
   { id: "qualification", label: "Qualification", icon: "ri-graduation-cap-line" }, { id: "profile", label: "Profile & applications", icon: "ri-user-line" },
   // rule-policy: technical profile-applications-one-tab 2026-12-03 owner (PROFILE-APPLICATIONS-ONE-TAB): Profile and Applications in one tab; fixed layout, no configurable value.
   { id: "fees", label: "Payments", icon: "ri-bill-line" },
+  // ACM (client 2026-12-10, Q10): the Qualification's agency attribution, previous-study facts, Standard 4 / 7 records and commission
+  { id: "commission", label: "Commission", icon: "ri-hand-coin-line" },
   // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
   { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "progress", label: "Progress & attendance", icon: "ri-line-chart-line" },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line" }, { id: "axcelerate", label: "aXcelerate", icon: "ri-database-2-line" },
@@ -208,6 +211,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
         <div className="mt-4"><Card className="p-5"><h2 className="mb-2 font-heading text-base font-semibold text-foreground-900">Attendance</h2><AttendanceSummary studentId={id} /></Card></div>
         <div className="mt-4"><CoeExceptionsCard studentId={id} /></div>
         <div className="mt-4"><StudentTimelinePanel studentId={id} /></div></>
+      : tab === "commission" ? (enrolmentId ? <EnrolmentCommission key={enrolmentId} enrolmentId={enrolmentId} /> : <Card className="p-5"><p className="text-sm text-foreground-600">No Qualification yet: commission starts with an enrolment.</p></Card>)
       : tab === "signing" ? <SubjectSigningPanel type="student" id={id} name={student.name} />
       : tab === null ? <LoadingState variant="panel" rows={5} label="Loading student" />
       : <>

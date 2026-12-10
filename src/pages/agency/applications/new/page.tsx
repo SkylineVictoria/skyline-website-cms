@@ -19,6 +19,7 @@ import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/componen
 
 import { portalScopeCacheKey } from "@/lib/portalScope";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { acm } from "@/lib/acm";
 
 function newClientKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -68,6 +69,15 @@ export default function NewApplicationPage() {
   const paths = useApplicationPaths();
   const { role, studentId, agency, profile, authUser, authLoading, identityLoading, reloadIdentity } = usePortalAuth();
   const navigate = useNavigate();
+  // ACM (client 2026-12-10): an expired, suspended or terminated agreement pauses NEW applications from the agency (the database refuses
+  // them too, acm_application_agreement_guard); the reason is shown before anything is typed.
+  const [agreementBlock, setAgreementBlock] = useState<string | null>(null);
+  useEffect(() => {
+    if (role !== "agency_admin" && role !== "agent") return;
+    let live = true;
+    void acm<{ blockedReason?: string | null } | null>("acm_portal_me").then((me) => { if (live) setAgreementBlock(me?.blockedReason ?? null); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [role]);
   const { push } = useToast();
 
   const clientKeyRef = useRef(newClientKey());
@@ -266,6 +276,17 @@ export default function NewApplicationPage() {
             <PortalLoading label={creating ? "Preparing your blank application…" : "Opening…"} />
           )}
         </div>
+      </div>
+    );
+  }
+
+  if (agreementBlock) {
+    return (
+      <div data-testid="agreement-blocked">
+        <PageHeading eyebrow="Add New Form" title="New applications are paused" description="Your agency's agreement with SLIT does not allow new applications at the moment." />
+        <div className="mt-6 max-w-2xl space-y-3"><PortalError message={agreementBlock} />
+          <p className="text-sm text-foreground-600">Existing applications and students continue as before. Contact SLIT about renewing the agreement.</p>
+          <Link to={paths.list} className={secondary}>Back to applications</Link></div>
       </div>
     );
   }

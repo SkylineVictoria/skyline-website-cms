@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
+import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
 import Drawer from "@/components/ui/Drawer";
 import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
 import CourseRoomsDrawer from "@/pages/admin/lms/CourseRoomsDrawer";
@@ -117,6 +118,10 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
   const [bx, setBx] = useState<{ t: string; r: string }>({ t: "", r: "" });
   const [bxScope, setBxScope] = useState<"weekly" | "one">("weekly");
   const [bxClass, setBxClass] = useState("");
+  // ONE-CLASS-TIME (owner, 2026-12-10: "One class is not allowing to change the time to another time with a trainer and room that are available"):
+  // the picked class can also move to another time or day (Reschedule a class: only free times, trainer / room cards).
+  // rule-policy: technical one-class-time 2026-12-10 owner (ONE-CLASS-TIME): opens Reschedule a class for the picked class; the database checks the move. No configurable value.
+  const [moving, setMoving] = useState<string | null>(null);
   const [bxClasses, setBxClasses] = useState<BxClass[]>([]);
   // ONE-CLASS-DAY (owner 2026-12-10: "for One class only create a good view"): the picked class's trainers and rooms are checked for that
   // date only (batch_slot_check from that date: a resource is busy that day when its first clash is on that date).
@@ -514,6 +519,11 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
                   {staffLine("t", c.trainer_id)}{staffLine("r", c.room_id)}</button>; })}</div>
             </div>)}</div>}
         </section> : null}
+        {one && cls ? <button type="button" onClick={() => setMoving(cls.id)} data-testid="slot-drawer-move"
+          className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-primary-300 bg-primary-50 px-3 py-1.5 text-sm font-semibold text-primary-800 hover:bg-primary-100">
+          <i className="ri-time-line" aria-hidden="true" />Change the time or day of {dayLabel(cls.session_date)}&rsquo;s class</button> : null}
+        {moving ? <RescheduleClassDialog sessionId={moving} onClose={() => setMoving(null)}
+          onDone={(msg) => { setMoving(null); setBoxOf(null); setNotice(msg); onSaved?.(); }} /> : null}
         {showStaff ? <>
           {/* // rule-policy: technical one-class-view 2026-12-10 owner (ONE-CLASS-DAY): wording of the drawer; no configurable value. */}
           <p className="mb-3 text-sm text-foreground-600">{one && cls ? <><b className="text-foreground-900">2. Trainer and room for {dayLabel(cls.session_date)}</b> · checked for that date only.</>

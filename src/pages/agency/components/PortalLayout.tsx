@@ -25,6 +25,8 @@ const AGENCY_NAV: NavEntry[] = [
 const STUDENT_NAV: NavEntry[] = [
   { to: "/agency/applications", label: "My applications", icon: "ri-file-list-3-line", end: true },
   { to: "/agency/qualification", label: "My Qualification", icon: "ri-graduation-cap-line" },
+  // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): menu link to the student's own schedule; no configurable value.
+  { to: "/agency/schedule", label: "My schedule", icon: "ri-calendar-2-line" },
   { to: "/agency/profile", label: "My Profile", icon: "ri-user-line" },
   // FEES-PAYMENTS-NAME (owner 2026-12-09): "My fees" is "Fees & payments".
   { to: "/agency/fees", label: "Fees & payments", icon: "ri-bill-line" },
@@ -68,6 +70,8 @@ const CRUMB_LABELS: Record<string, string> = {
   // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.
   attendance: "My attendance",
   timetable: "My timetable",
+  // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.
+  schedule: "My schedule",
   messages: "Messages",
   notifications: "Notifications",
   "agency-profile": "Agency Profile",

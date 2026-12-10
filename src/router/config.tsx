@@ -113,6 +113,7 @@ import StudentAssessmentsPage from "@/pages/agency/assessments/page";
 import StudentAssessmentPage from "@/pages/agency/assessments/detail/page";
 import StudentLearningPage from "@/pages/agency/learning/page";
 import MyQualificationPage from "@/pages/agency/qualification/page";
+import MySchedulePage from "@/pages/agency/schedule/page";
 import { PracticeRedirect } from "@/pages/agency/practice/page";
 import StudentMessagesPage from "@/pages/agency/messages/page";
 import StaffTimetablePage from "@/pages/staff/TimetablePage";
@@ -244,6 +245,9 @@ const routes: RouteObject[] = [
           { path: "assessments/:id", element: <StudentAssessmentPage /> },
           { path: "learning", element: <StudentLearningPage /> },
           { path: "qualification", element: <MyQualificationPage /> },
+          // MY-SCHEDULE-BOXES (owner 2026-12-10): the student's own schedule (week / month boxes, attendance, units).
+          // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.
+          { path: "schedule", element: <MySchedulePage /> },
           // PORTAL-MENU-SPLIT (owner, 2026-12-04): My fees and My attendance are their own pages; My study plan is off the menu and its
           // address opens My Qualification.
           { path: "fees", element: <MyFeesPage /> },
@@ -253,8 +257,9 @@ const routes: RouteObject[] = [
           { path: "study-plan", element: <Navigate to="/agency/qualification" replace /> },
           // Practice is a tab of My learning now; old links keep working.
           { path: "practice", element: <PracticeRedirect /> },
-          // MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "timetable is not needed"): the class days are under each unit on My Qualification
-          { path: "timetable", element: <Navigate to="/agency/qualification" replace /> },
+          // MY-SCHEDULE-BOXES (owner 2026-12-10): the old timetable address opens My schedule.
+          // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.
+          { path: "timetable", element: <Navigate to="/agency/schedule" replace /> },
           { path: "messages", element: <StudentMessagesPage /> },
           { path: "notifications", element: <PortalNotificationsPage /> },
           { path: "bookings", element: <BookingsHub /> },

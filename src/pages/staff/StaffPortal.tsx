@@ -45,7 +45,7 @@ const DAY = 86_400_000;
 const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
 const CRUMBS: Record<string, string> = {
   // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
-  workspace: "Trainer workspace", units: "My units", timetable: "My classes", cohorts: "Cohorts", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
+  workspace: "Trainer workspace", units: "My units", timetable: "My schedule", cohorts: "Cohorts", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
   profile: "My profile", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
 };
 
@@ -125,7 +125,8 @@ export default function StaffPortalLayout() {
   const nav: NavEntry[] = [
     { to: "/staff", label: "Home", icon: "ri-home-5-line", end: true },
     { to: "/staff/workspace", label: "Trainer workspace", icon: "ri-briefcase-4-line" },
-    { to: "/staff/timetable", label: "My classes", icon: "ri-calendar-2-line" },
+    // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.
+    { to: "/staff/timetable", label: "My schedule", icon: "ri-calendar-2-line" },
     // rule-policy: technical trainer-unit-resources 2026-12-07 owner (TRAINER-UNIT-RESOURCES): My units (resources and assessments) for trainers; no configurable value.
     ...(trainer ? [{ to: "/staff/units", label: "My units", icon: "ri-folder-open-line" }] : []),
     { to: "/staff/assessments", label: "Assessments & marking", icon: "ri-edit-box-line" },

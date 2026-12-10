@@ -143,15 +143,24 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   await wizard.getByTestId("bulk-missing-english").setInputFiles({ name: `results-${student.local}.pdf`, mimeType: "application/pdf", buffer: pdfFor("English") });
   await expect.poll(() => sql(`select count(*) from public.enrollment_application_documents where application_id = '${applicationId}' and category = 'English Test' and is_current`), { timeout: 60_000 }).toBe("1");
   markStudentDocumentRead(applicationId, "English Test", { english_type: "IELTS Academic", english_score: "7.0", english_date: "2025-03-01" });
-  await expect(wizard.getByTestId("bulk-item-english")).toHaveAttribute("data-state", "done", { timeout: 30_000 });
-  await expect(page.getByTestId("bulk-continue")).toBeEnabled();
-  await page.getByTestId("bulk-continue").click();
+  // The wizard now goes on to the questions by itself once every document is in (no Continue to press).
   // DRAFT-WIZARD-ONLY (owner 2026-12-08, replaces the card view after the bulk upload): the same wizard goes on to the questions.
   await expect(wizard.getByText("Personal details", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("one-page-cards")).toHaveCount(0);
   expect(sql(`select (a.data->'wizard'->>'bulkDone') || '/' || (s.details->>'holds_visa') || '/' || (s.details->>'english_pathway') from public.enrollment_applications a
     join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("true/Yes/English test");
   await page.screenshot({ path: "test-results/bulk-wizard-next.png", fullPage: true });
+  // APPLICATION-PHONE-REQUIRED (owner 2026-12-10): nothing gave this student a number yet, so Personal details asks "Mobile (or phone) *";
+  // Next without one is refused under the field; a landline is accepted (any phone type, the shared phone field).
+  await expect(wizard.locator('label[for="wizard-mobile"]')).toContainText("Mobile (or phone)");
+  await expect(wizard.locator("#wizard-mobile")).toBeVisible();
+  await wizard.getByRole("button", { name: /^Next/ }).click();
+  await expect(wizard.getByText("Enter the student's mobile (or phone) number.")).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: "test-results/phone-required-personal.png", fullPage: true });
+  await wizard.locator("#wizard-mobile").fill("03 9125 1661");
+  await wizard.getByRole("button", { name: /^Next/ }).click();
+  await expect(wizard.getByText("Enter the student's mobile (or phone) number.")).toHaveCount(0, { timeout: 15_000 });
+  await expect(wizard.locator("#wizard-mobile-error")).toHaveCount(0);
 });
 
 // DOCUMENT-FINDER (owner 2026-11-28): the student gives first and last name at sign-up; on the bulk screen "Find my documents" asks

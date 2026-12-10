@@ -1,5 +1,4 @@
 import { useLiveLocation } from "@/router/recordDrawerCore";
-import { ruleBool } from "@/lib/businessRules";
 import { inSwitchView } from "@/lib/viewAs";
 import { hasValidatedDocumentPath } from "../../../../supabase/functions/_shared/document-category";
 import { FormCountrySearch } from "@/components/shared/CountrySearch";
@@ -77,8 +76,6 @@ const courseCodeOf = (label: string) => label.split(" - ")[0].trim().toUpperCase
 
 const FORM_ID = "portal-application-form";
 const STUDENT_CONTACT_FIELDS = new Set(["mobile", "email", "confirm_email", "email_note"]);
-/** STUDENT-PHONE-OPTIONAL (owner 2026-11-28): the student's mobile is not shown unless SLIT publishes the rule requiring it (kept if saved). */
-const mobileHidden = (name: string) => name === "mobile" && !ruleBool("admissions.application_mobile_required", false);
 const AUSTRALIAN_ADDRESS: Record<string, string> = { address_type: "Australian Address", au_country: "Australia" };
 // Answers the portal fixes (greyed out, not editable): an Australian address, and a USI while Business Rules
 // admissions.usi_required says Required (today); when SLIT makes the USI optional the "Do you already have a USI?" answer is asked.
@@ -296,7 +293,9 @@ export default function ApplicationWorkspace({
     return courseChoices ? saved.filter(label => !courseChoices.some(c => c.label === label || c.row.code.toUpperCase() === courseCodeOf(label))) : [];
   }, [application.data, courseChoices]);
   const courseLabels = useMemo(() => courseChoices ? [...courseChoices.map(c => c.label), ...legacyCourses] : [], [courseChoices, legacyCourses]);
-  const sections = useMemo(() => portalSections.map(section => ({ ...section, fields: section.fields.map(field => field.name === COURSE_FIELD ? { ...field, options: courseLabels } : field) })), [courseLabels]);
+  const sections = useMemo(() => portalSections.map(section => ({ ...section, fields: section.fields.map(field => field.name === COURSE_FIELD ? { ...field, options: courseLabels }
+    // rule-policy: technical application-phone-required APPLICATION-PHONE-REQUIRED (owner 2026-12-10): the student's number is required and may be a mobile or another phone (the stored form keeps "Mobile"); no configurable value.
+    : field.name === "mobile" ? { ...field, label: "Mobile (or phone)", required: true } : field) })), [courseLabels]);
   const resolveCourse = useCallback((label: string): ApplicationCourseRow => {
     // The staff form saves "CODE - Name (duration)", this page lists "CODE - Name": match on the course code when the text differs.
     const code = courseCodeOf(label);
@@ -568,8 +567,7 @@ export default function ApplicationWorkspace({
       let total = 0;
       for (const field of section.fields) {
         if (!field.required) continue;
-        // rule-policy: technical student-phone-optional 2026-12-08 owner (STUDENT-PHONE-OPTIONAL): a hidden mobile does not count in progress; no configurable value.
-        if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
+        if (field.type === "static" || field.type === "table" || field.type === "terms") continue;
         if (!isConditionMet(field.showIf, values)) continue;
         total += 1;
         const category = field.type === "file" ? documentCategoryForField(field.name) : null;
@@ -1505,7 +1503,7 @@ export default function ApplicationWorkspace({
     sections.forEach((section, index) => {
       if (!isConditionMet(section.showIf, values)) return;
       for (const field of section.fields) {
-        if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
+        if (field.type === "static" || field.type === "table" || field.type === "terms") continue;
         if (!field.required && !field.format) continue;
         if (!isConditionMet(field.showIf, values)) continue;
         if (field.required ? fieldMissing(field) : fieldInvalid(field)) {
@@ -1537,8 +1535,7 @@ export default function ApplicationWorkspace({
     if (!section || !isConditionMet(section.showIf, values)) return [];
     const out: Array<{ name: string; label: string }> = [];
     for (const field of section.fields) {
-      // rule-policy: technical student-phone-optional 2026-12-08 owner (STUDENT-PHONE-OPTIONAL): a hidden mobile is never a missing answer (the same rule as Submit); no configurable value.
-      if (field.type === "static" || field.type === "table" || field.type === "terms" || mobileHidden(field.name)) continue;
+      if (field.type === "static" || field.type === "table" || field.type === "terms") continue;
       if (!field.required && !field.format) continue;
       if (!isConditionMet(field.showIf, values)) continue;
       if (field.required ? fieldMissing(field) : fieldInvalid(field)) out.push({ name: field.name, label: field.label });
@@ -1715,14 +1712,14 @@ export default function ApplicationWorkspace({
 
   /** Shown as a field on its page (not a value the form keeps out of sight, and not a note or reference table). */
   const visibleField = (field: AppField) =>
-    !(contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) && !LOCKED_AGENT_FIELDS.has(field.name) && !mobileHidden(field.name)
+    !(contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) && !LOCKED_AGENT_FIELDS.has(field.name)
     && !["address_type", "holds_visa", "visa_copy", "english_upload", "checklist"].includes(field.name)
     && !["static", "table", "terms"].includes(field.type) && isConditionMet(field.showIf, values) && !hiddenField(field.name);
 
   const renderField = (field: AppField, marks: boolean) => {
     // The student's email and mobile are set once, uniquely, when the application is started; they are kept with the
     // form (saved, counted as filled) but not shown or editable here.
-    if ((contactFixed && STUDENT_CONTACT_FIELDS.has(field.name)) || mobileHidden(field.name)) {
+    if ((contactFixed && STUDENT_CONTACT_FIELDS.has(field.name))) {
       if (field.type === "static") return null;
       const saved = String(mergedInitial[field.name] ?? (field.name === "confirm_email" ? mergedInitial.email ?? "" : ""));
       return <input key={field.name} type="hidden" name={field.name} defaultValue={saved} />;

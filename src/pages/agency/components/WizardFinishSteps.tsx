@@ -1,4 +1,3 @@
-import { ruleBool } from "@/lib/businessRules";
 import { useEffect, useState, type ReactNode } from "react";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import AddressFields from "@/components/shared/wizard/AddressFields";
@@ -13,12 +12,11 @@ import { OTHER_LANGUAGE } from "@/pages/agency/lib/wizardConfig";
 import { PriorEducationInput } from "@/pages/admin/components/avetmiss/AvetmissInputs";
 import { parseCodeList, parsePriorEducation, serializeCodeList, serializePriorEducation } from "@/pages/admin/components/avetmiss/avetmissValues";
 import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
-import { textableMobile } from "@/lib/textableMobile";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 
 const PERSONAL_LABELS: Record<string, string> = {
   title: "Title", gender: "Gender", first_name: "Given name", middle_name: "Middle name", last_name: "Surname", dob: "Date of birth",
-  email: "Email", nationality: "Nationality", citizenship: "Citizenship", birth_country: "Country of birth",
+  email: "Email", mobile: "Mobile (or phone)", nationality: "Nationality", citizenship: "Citizenship", birth_country: "Country of birth",
   place_of_birth: "Town / city of birth", passport_number: "Passport number", passport_expiry: "Passport expiry",
 };
 const PERSONAL_FIELDS = Object.keys(PERSONAL_LABELS);
@@ -60,13 +58,6 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   useEffect(() => {
     setPrefilled(new Set(PERSONAL_FIELDS.filter((name) => String(answers[name] ?? "").trim())));
     // Captured when the screen opens or the answers are refilled from the draft, not on every keystroke.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version, question.id]);
-  // The mobile taken on the first screen (or earlier) is not asked again: it shows in the summary with Change (owner 2026-11-26).
-  const [mobileKnown, setMobileKnown] = useState(false);
-  useEffect(() => {
-    setMobileKnown(textableMobile(String(answers.mobile ?? "")));
-    // Captured when the screen opens or the draft is refilled, not on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, question.id]);
   // USI-FIRST-NAME (owner 2026-12-08): a given name with a space (e.g. a passport's "HIMANI GIRISHKUMAR") is shown with Middle name, so
@@ -136,6 +127,14 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             {ask("last_name") ? text("last_name", "Surname") : null}
             {ask("dob") ? text("dob", "Date of birth", { type: "date" }) : null}
             {ask("email") ? text("email", "Email", { type: "email" }) : null}
+            {ask("mobile") ? (
+              <div>
+                {/* // rule-policy: technical application-phone-required APPLICATION-PHONE-REQUIRED (owner 2026-12-10): a mobile or phone number for the student, asked here when missing, with the shared phone field (country picker, AU 9 digits); no configurable value. */}
+                <Label htmlFor="wizard-mobile" required>Mobile (or phone)</Label>
+                <PhoneInput kind="any" key={`mobile-${version}`} id="wizard-mobile" name="mobile" value={v("mobile")} required onValueChange={(value) => onChange("mobile", value)} />
+                <FieldError text={errors.mobile} />
+              </div>
+            ) : null}
             {ask("nationality") ? select("nationality", "Nationality") : null}
             {ask("citizenship") ? select("citizenship", "Country of citizenship") : null}
             {/* USI-WIZARD-LOCATE (owner 2026-12-08): always asked when empty, before the USI screen (the USI Registry search needs it). */}
@@ -233,21 +232,14 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
 
       {question.id === "declare" ? (
         <div className="space-y-5">
-          {/* STUDENT-PHONE-OPTIONAL (owner 2026-11-28): the mobile is asked only when SLIT publishes the rule requiring it. */}
-          {(mobileKnown && !errors.mobile) || (!ruleBool("admissions.application_mobile_required", false) && !errors.mobile) ? null : <div>
-            <Label htmlFor="wizard-mobile" required={ruleBool("admissions.application_mobile_required", false)}>Mobile</Label>
-            {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
-            <PhoneInput kind="mobile" key={`mobile-${version}`} id="wizard-mobile" name="mobile" value={v("mobile")} required={ruleBool("admissions.application_mobile_required", false)} placeholder="0412 345 678" onValueChange={(value) => onChange("mobile", value)} />
-            <FieldError text={errors.mobile} />
-          </div>}
           <div className="rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
               <dt className="text-foreground-500">Student</dt><dd className="font-medium text-foreground-900">{summary.name || "—"}</dd>
               <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{summary.course || "—"}</dd>
               <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900">{summary.intake || "—"}</dd>
-              {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
-              {mobileKnown && !errors.mobile && ruleBool("admissions.application_mobile_required", false) ? <><dt className="text-foreground-500">Mobile</dt><dd className="font-medium text-foreground-900">{formatPhone(v("mobile"))}
-                <button type="button" onClick={() => setMobileKnown(false)} className="ml-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" data-testid="wizard-mobile-change">Change</button></dd></> : null}
+              {/* APPLICATION-PHONE-REQUIRED: the number from Personal details (Change goes back there). */}
+              <dt className="text-foreground-500">Mobile (or phone)</dt><dd className="font-medium text-foreground-900">{v("mobile") ? formatPhone(v("mobile")) : "—"}
+                <button type="button" onClick={() => onEdit("personal")} className="ml-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" data-testid="wizard-mobile-change">Change</button></dd>
               <dt className="text-foreground-500">Documents</dt><dd className="text-foreground-800">{summary.documents.length ? summary.documents.join(", ") : "—"}</dd>
             </dl>
             <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold text-primary-700">

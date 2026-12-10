@@ -962,7 +962,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       setIntakeList(null);
       Object.assign(pendingWizard.current, { courseChoice: value, intakeChoice: "", intakeLabel: "", intakeJoin: "" });
       markDirty();
-    } else if (name !== "mobile" && name !== "ec_phone" || !value || !phoneProblem(value, name === "mobile" ? "mobile" : "any")) {
+    } else if (name !== "mobile" && name !== "ec_phone" || !value || !phoneProblem(value, "any")) {
       const declaration = ["declaration_read", "consent_confirmed", "consent_authorised"];
       if (!declaration.includes(name) && (name !== "email" || (!emailProblem(value) && role !== "student"))) {
         pendingValues.current[name] = value;
@@ -1111,6 +1111,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       else elsewhere.push({ label: message, screen: at });
     }
     if (mode === "submit") for (const item of check.missingForSubmit) elsewhere.push({ label: `Missing: ${item}`, screen: avetmissMissingScreen(item) });
+    // APPLICATION-PHONE-REQUIRED: Submit / Send to student lists a missing number with a link to Personal details.
+    if (mode === "submit" && !String({ ...answers, ...values }.mobile ?? "").trim()) elsewhere.push({ label: "Missing: mobile (or phone) number", screen: "personal" });
     // AVETMISS-PAGE-CHECK (owner 2026-11-26): every page's Next also stops while an answer this page holds is still missing for AVETMISS
     // (the same list Submit checks), shown under its field, or in the summary when the field is not on this page.
     const missingHere: { label: string; screen: string }[] = [];
@@ -1180,6 +1182,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (!validDate(filled("dob")) || filled("dob") >= todayIso()) errors.dob = "Enter the date of birth.";
       const emailIssue = filled("email") ? emailProblem(filled("email")) : "Enter the student's email.";
       if (emailIssue) errors.email = emailIssue;
+      // APPLICATION-PHONE-REQUIRED (owner 2026-12-10): a mobile or phone number for the student (mobile preferred), whoever fills it.
+      // rule-policy: technical application-phone-required APPLICATION-PHONE-REQUIRED (owner 2026-12-10): required here and by the database at Submit / Send to student; no configurable value.
+      const phoneIssue = filled("mobile") ? phoneProblem(filled("mobile"), "any") : "Enter the student's mobile (or phone) number.";
+      if (phoneIssue) errors.mobile = phoneIssue;
       oneOf("nationality", "Choose the nationality.");
       oneOf("citizenship", "Choose the country of citizenship.");
       // Owner 2026-11-25: country of birth = the passport country (Yes) or a country picked from the AVETMISS list (No / no passport country).
@@ -1245,12 +1251,6 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         oshc_expiry: filled("oshc_require") === "Already Have" ? filled("oshc_expiry") : "",
       });
     } else if (target.id === "declare") {
-      const mobile = filled("mobile");
-      // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged.
-      const mobileProblem = mobile ? phoneProblem(mobile, "mobile") : ruleBool("admissions.application_mobile_required", false) ? "Enter the student's mobile number." : "";
-      if (mobileProblem) errors.mobile = mobileProblem;
-      values.mobile = mobile;
-
       // One tick agrees and signs: the name is the student's own (from Personal details), never typed again.
       const signer = filled("declaration_name") || [filled("first_name"), filled("middle_name"), filled("last_name")].filter(Boolean).join(" ");
       if (signsHere && !declarationsRef.current.complete) errors.declaration_read = "Read and tick each declaration to sign.";

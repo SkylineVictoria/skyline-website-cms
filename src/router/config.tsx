@@ -97,6 +97,8 @@ import AdminSigningPage from "@/pages/admin/SigningPage";
 import FinancePaymentsPage from "@/pages/admin/finance/PaymentsPage";
 import FinanceInvoicesPage from "@/pages/admin/finance/InvoicesPage";
 import FinancePaymentPlansPage from "@/pages/admin/finance/PaymentPlansPage";
+import FinanceCommissionsPage from "@/pages/admin/finance/CommissionsPage";
+import AgencyCommissionsPage from "@/pages/agency/commissions/page";
 import SigningPage from "@/pages/SigningPage";
 import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
@@ -256,6 +258,8 @@ const routes: RouteObject[] = [
           { path: "messages", element: <StudentMessagesPage /> },
           { path: "notifications", element: <PortalNotificationsPage /> },
           { path: "bookings", element: <BookingsHub /> },
+          // ACM (client 2026-12-10): Commissions for every agency user (the agency accountant works only here)
+          { path: "commissions", element: <AgencyCommissionsPage /> },
           { path: "tickets", element: <PortalTicketsPage /> },
           { path: "tickets/:id", element: <PortalTicketDetailPage /> },
           { path: "agency-profile", element: <AgencyProfilePage /> },
@@ -369,6 +373,8 @@ const routes: RouteObject[] = [
           { path: "staff/templates", element: <RequireAdmin><TemplatesPage /></RequireAdmin> },
           { path: "finance/payments", element: <FinancePaymentsPage /> },
           { path: "finance/invoices", element: <FinanceInvoicesPage /> },
+          // ACM (client 2026-12-10): Finance › Commissions (like Payments: any CMS user opens it, the finance roles act; the database checks every action).
+          { path: "finance/commissions", element: <FinanceCommissionsPage /> },
           // PAYMENT-PLANS (owner 2026-12-07): Finance › Payment plans (admins).
           { path: "finance/payment-plans", element: <RequireAdmin><FinancePaymentPlansPage /></RequireAdmin> },
           { path: "signing", element: <RequireAdmin><AdminSigningPage /></RequireAdmin> },
@@ -438,6 +444,7 @@ registerDrawerRoutes("admin", [
   // ALL-DRAWERS (owner 2026-12-09)
   { path: "/admin/agencies/new", element: <RequireAdmin><AgencyNewPage /></RequireAdmin> },
   { path: "/admin/finance/payments", element: <RequireAdmin><DrawerScreen area="admin"><FinancePaymentsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/finance/commissions", element: <RequireAdmin><DrawerScreen area="admin"><FinanceCommissionsPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/signing/:view", element: <RequireAdmin><DrawerScreen area="admin"><AdminSigningPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
   markingRoute,

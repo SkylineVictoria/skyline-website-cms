@@ -20,6 +20,8 @@ const PERSONAL_LABELS: Record<string, string> = {
   place_of_birth: "Town / city of birth", passport_number: "Passport number", passport_expiry: "Passport expiry",
 };
 const PERSONAL_FIELDS = Object.keys(PERSONAL_LABELS);
+// rule-policy: technical acm-std4-facts 2026-12-10 client (Q10): the answers stored for the Standard 4 facts; no configurable value.
+const PRIOR_ANSWERS: [string, string][] = [["yes", "Yes"], ["no", "No"], ["unknown", "Not sure"]];
 export const FIRST_NAME_SPACE_HINT = "Put middle names in the Middle name field; the USI checks only your first given name.";
 
 /**
@@ -27,7 +29,9 @@ export const FIRST_NAME_SPACE_HINT = "Put middle names in the Middle name field;
  * About the student (AVETMISS), Study details and Declaration and submit. Options come from the application form's own fields
  * (portalSections), so the wizard and the form always offer the same answers and the database's submission check accepts them.
  */
-export default function WizardFinishSteps({ question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras }: {
+export default function WizardFinishSteps({ question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false }: {
+  /** ACM Q10: an overseas student (student visa) answers the previous-study questions on Study details. */
+  international?: boolean;
   question: WizardQuestion;
   answers: Record<string, string>;
   errors: Record<string, string>;
@@ -233,6 +237,36 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             </div>
           ) : null}
           {select("hear_about", "How did the student hear about SLIT?")}
+          {international ? (
+            // ACM Q10 (client 2026-12-10): Standard 4 previous-study facts for overseas students; staff confirm them with evidence on the student record.
+            <fieldset className="space-y-3 rounded-lg border border-background-200 p-4" data-testid="wizard-prior-au-study">
+              <legend className={LABEL}>Previous study in Australia <span className="text-primary-600">*</span></legend>
+              <p className="text-xs text-foreground-600">Has the student studied with another Australian registered provider (school, college or university) on a student visa before?</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                {PRIOR_ANSWERS.map(([value, label]) => (
+                  <label key={value} className="flex items-center gap-2"><input type="radio" name="prior_au_study" value={value} checked={v("prior_au_study") === value} onChange={() => onChange("prior_au_study", value)} /> {label}</label>
+                ))}
+              </div>
+              <FieldError text={errors.prior_au_study} />
+              {v("prior_au_study") === "yes" ? <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {text("prior_au_provider", "Provider")}
+                {text("prior_au_course", "Main (principal) course")}
+                {text("prior_principal_commenced", "Date that course started", { type: "date", required: false })}
+                <fieldset>
+                  <legend className={LABEL}>Was that course completed? <span className="text-primary-600">*</span></legend>
+                  <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                    {PRIOR_ANSWERS.map(([value, label]) => (
+                      <label key={value} className="flex items-center gap-2"><input type="radio" name="prior_principal_completed" value={value} checked={v("prior_principal_completed") === value} onChange={() => onChange("prior_principal_completed", value)} /> {label}</label>
+                    ))}
+                  </div>
+                  <FieldError text={errors.prior_principal_completed} />
+                </fieldset>
+                {v("prior_principal_completed") === "yes" ? text("prior_principal_completed_on", "Date completed", { type: "date", required: false }) : null}
+                {text("prior_original_coes", "CoE number(s), if known", { required: false })}
+                {text("prior_exception_claimed", "Any special circumstance (e.g. the provider closed)", { required: false })}
+              </div> : null}
+            </fieldset>
+          ) : null}
         </div>
       ) : null}
 

@@ -129,7 +129,18 @@ export default function PortalLayout() {
     // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
     if (isStudent && enrolled === false && !applicantPath(location.pathname)) navigate("/agency/applications", { replace: true });
   }, [isStudent, enrolled, location.pathname, navigate]);
-  const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : STUDENT_NAV) : role === "agency_admin" ? [...agencyNav, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution agents" : "Agents", icon: "ri-group-line" }] : agencyNav;
+  // ACM-004 (client 2026-12-10): the agency accountant is financial-only (Commissions, support tickets, profile, notifications); every
+  // agency user has Commissions (consultants see their dashboard, reports, library and announcements there, never batches).
+  // rule-policy: technical acm-portal 2026-12-10 client (ACM-004): the accountant's pages; no configurable value.
+  const isAccountant = role === "agency_accountant";
+  const accountantPath = (path: string) => ["/agency/commissions", "/agency/tickets", "/agency/profile", "/agency/notifications"].some((p) => path.startsWith(p));
+  useEffect(() => {
+    if (isAccountant && !accountantPath(location.pathname)) navigate("/agency/commissions", { replace: true });
+  }, [isAccountant, location.pathname, navigate]);
+  const commissions: NavEntry = { to: "/agency/commissions", label: role === "agent" ? "Agency hub" : "Commissions", icon: "ri-hand-coin-line" };
+  const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : STUDENT_NAV)
+    : isAccountant ? [commissions, { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" }]
+    : role === "agency_admin" ? [...agencyNav, commissions, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution agents" : "Agents", icon: "ri-group-line" }] : [...agencyNav, commissions];
   const crumbs = buildCrumbs(location.pathname).map((crumb, index) => (index === 0 && isStudent ? { ...crumb, label: "Student Portal" } : crumb));
   // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
   const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";

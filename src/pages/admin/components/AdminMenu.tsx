@@ -58,7 +58,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
     "/admin/communication", email, "/admin/notifications", "/admin/tickets"] },
   { id: "staff", label: "HR", icon: "ri-user-star-line", items: [
-    "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/timesheets", "/admin/staff/leave", "/admin/staff/pay-schedules",
+    "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/timesheets", "/admin/staff/trainer-hours", "/admin/staff/leave", "/admin/staff/pay-schedules",
     "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export", "/admin/staff/templates"] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [

@@ -53,6 +53,10 @@ test('admin menu: order, nesting and active deep links follow backend rows', () 
   assert.equal(menuActive(tree[0], '/admin/pages'), false);
   assert.equal(menuActive(tree[1], '/admin/pages-lookalike'), false);
   // The Documents & Signatures row (20261110154917) is a top-level link: it must be shown, and active on its pages.
+  // INDUCTIONS-MENU (2026-12-10): Students › Inductions (agency_inductions, 2026-12-09) and HR › Trainer hours (staff_trainer_hours, 2026-12-06)
+  // were dropped here because their routes were not listed
+  assert.deepEqual(menuTree([row('agencies', null, null, 30), row('agency_inductions', 'agencies', '/admin/inductions', 31)])[0].children.map(n => n.route), ['/admin/inductions']);
+  assert.deepEqual(menuTree([row('staff', null, null, 40), row('staff_trainer_hours', 'staff', '/admin/staff/trainer-hours', 35)])[0].children.map(n => n.route), ['/admin/staff/trainer-hours']);
   const signing = menuTree([row('document_signing', null, '/admin/signing', 85)]);
   assert.deepEqual(signing.map(n => n.id), ['document_signing']);
   assert.equal(menuActive(signing[0], '/admin/signing'), true);

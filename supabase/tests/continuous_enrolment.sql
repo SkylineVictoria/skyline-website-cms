@@ -60,6 +60,7 @@ begin
  insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ OD campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZOD1') returning id into v_loc;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ OD room 1', v_loc, 30) returning id into v_r1;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ OD room 2', v_loc, 30) returning id into v_r2;
+ insert into public.course_default_rooms(course_id, room_id) values (cO, v_r1), (cO, v_r2) on conflict do nothing; -- rooms of the course only (ROOM-SEATS-COURSES, 20261211040000)
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'OD Trainer', 'zz.od.tr1@example.test', 'active') returning id into tr1;
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'OD Second', 'zz.od.tr2@example.test', 'active') returning id into tr2;
  insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cO, tr1, 'confirmed', true, 'manual'), (cO, tr2, 'confirmed', false, 'manual');
@@ -211,6 +212,7 @@ begin
  insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ PL campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZPL1') returning id into v_loc;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ PL room 1', v_loc, 30) returning id into v_r1;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ PL room 2', v_loc, 30) returning id into v_r2;
+ insert into public.course_default_rooms(course_id, room_id) values (cP, v_r1), (cP, v_r2) on conflict do nothing; -- rooms of the course only (ROOM-SEATS-COURSES, 20261211040000)
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PL Trainer', 'zz.pl.tr1@example.test', 'active') returning id into tr1;
  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'PL Second', 'zz.pl.tr2@example.test', 'active') returning id into tr2;
  insert into public.course_trainers(course_id, staff_id, status, is_main, source) values (cP, tr1, 'confirmed', true, 'manual'), (cP, tr2, 'confirmed', false, 'manual');
@@ -622,6 +624,7 @@ begin
  perform pg_temp.chk('UE', 'the one check (unit_enrolment_from_skyline_allowed) now allows it: the row is reused', public.unit_enrolment_from_skyline_allowed(s7) and (public.unit_enrolment_ensure(e7, (select unit_id from public.batch_allocations where enrolment_id = e7 limit 1))->>'action') = 'reused');
  update public.cms_courses set delivery_mode_identifier = 'YNN', predominant_delivery_mode = 'I' where id = cA;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ CE room', v_loc, 30) returning id into v_room;
+ insert into public.course_default_rooms(course_id, room_id) values (cA, v_room) on conflict do nothing; -- rooms of the course only (ROOM-SEATS-COURSES, 20261211040000)
  update public.intake_batch_units set classroom_id = v_room where unit_id = a1;
  -- IMPORTED-UNIT-STATUS (owner 2026-12-04): a deferred Qualification is re-planned by an Admin / RTO Manager, from the resume date only
  perform set_config('qualification.system', 'on', true);
@@ -2010,6 +2013,7 @@ do $cdays$ declare rb uuid; rub uuid; rub2 uuid; c text := 'zz-ce-days'; s0 date
  select id into v_loc from public.locations limit 1;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ CD room 1', v_loc, 30) returning id into r1;
  insert into public.classrooms(name, location_id, capacity) values ('ZZ CD room 2', v_loc, 30) returning id into r2;
+ insert into public.course_default_rooms(course_id, room_id) values (c, r1), (c, r2) on conflict do nothing; -- rooms of the course only (ROOM-SEATS-COURSES, 20261211040000)
  insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, status) values (t1, 'ce000000-0000-0000-0000-0000000000d1', 'ZZ', 'Days trainer', 'active');
  insert into public.course_trainers(course_id, staff_id, status, source) values (c, t1, 'confirmed', 'manual') on conflict (course_id, staff_id) do update set status = 'confirmed'; -- course trainers only (20261209410000)
  insert into public.enrollment_students(agency_id, full_name, email, details)
@@ -2803,14 +2807,18 @@ begin
  perform pg_temp.chk('course-rooms-many', 'the main room must be on the list', t like 'refused: The main room must be one of the course''s rooms%', t);
  perform pg_temp.chk('course-rooms-many', 'the course''s rooms come first in the room picker',
   coalesce((select (x->>'tier')::int from jsonb_array_elements(public.course_room_candidates_x(v_c, 'theory', current_date + 400, '06:00', '06:30', null)) x where (x->>'roomId')::uuid = v_r1 limit 1), 0) = 0);
- insert into public.classrooms(name, is_active, location_id) select 'ZZ CDR closed room', false, location_id from public.classrooms where id = v_r1 returning id into v_off;
+ insert into public.classrooms(name, is_active, location_id, capacity) select 'ZZ CDR closed room', false, location_id, 10 from public.classrooms where id = v_r1 returning id into v_off;
  begin perform public.course_default_room_set(v_c, v_off); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('course-default-room', 'an inactive room is refused', t like 'refused: Room not found or not active%', t);
  perform pg_temp.chk('course-default-room', 'staff read the table; the browser cannot write it',
   has_table_privilege('authenticated', 'public.course_default_rooms', 'select') and not has_table_privilege('authenticated', 'public.course_default_rooms', 'insert')
   and not has_function_privilege('anon', 'public.course_default_room_set(text, uuid)', 'execute'));
- begin perform public.course_rooms_set(v_c, array[v_off], null); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-rooms-many', 'an inactive room is refused in the list', t like 'refused: Room not found or not active%', t);
+ -- ROOM-SEATS-COURSES (20261211040000): an inactive room may keep a course (it needs one to be made active) but is never the main room
+ begin perform public.course_rooms_set(v_c, array[v_r1, v_off], v_off); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('course-rooms-many', 'an inactive room cannot be the main room', t like 'refused: The main room must be active%', t);
+ perform public.course_rooms_set(v_c, array[v_off, v_r1], null);
+ perform pg_temp.chk('course-rooms-many', 'an inactive room may be on the list; an active one is main',
+  (select count(*) from public.course_default_rooms where course_id = v_c) = 2 and (select room_id from public.course_default_rooms where course_id = v_c and is_main) = v_r1);
  perform pg_temp.chk('course-rooms-many', 'anon cannot set a course''s rooms', not has_function_privilege('anon', 'public.course_rooms_set(text, uuid[], uuid)', 'execute'));
 end $cdr$;
 
@@ -2868,10 +2876,17 @@ do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.cl
  perform set_config('axcelerate.importing', '', true);
  begin insert into public.classrooms(name, is_active, location_id) values ('ZZ RS no seats', true, v_l); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('room-seats', 'a new active room without seats is refused', t = 'refused: Enter the number of seats for ZZ RS no seats before making it active.', t);
- insert into public.classrooms(name, is_active, location_id) values ('ZZ RS draft', false, v_l) returning id into v_r;
- perform pg_temp.chk('room-seats', 'an inactive room may be saved without seats', v_r is not null);
+ -- ROOM-SEATS-COURSES (20261211040000): every room is added with its seats (rooms without seats from before stay until edited)
+ begin insert into public.classrooms(name, is_active, location_id) values ('ZZ RS draft', false, v_l); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats', 'an inactive room without seats is refused too', t = 'refused: Enter the number of seats for ZZ RS draft (a whole number, 1 or more).', t);
+ insert into public.classrooms(name, is_active, location_id, capacity) values ('ZZ RS draft', false, v_l, 5) returning id into v_r;
+ set local session_replication_role = replica;
+ update public.classrooms set capacity = null where id = v_r; -- a room from before, without seats
+ set local session_replication_role = origin;
  begin update public.classrooms set is_active = true where id = v_r; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('room-seats', 'switching it on without seats is refused', t like 'refused: Enter the number of seats%', t);
+ update public.classrooms set name = 'ZZ RS draft' where id = v_r;
+ perform pg_temp.chk('room-seats', 'a room from before without seats can still be edited while inactive', (select capacity from public.classrooms where id = v_r) is null);
  begin update public.classrooms set capacity = 0 where id = v_r; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
  perform pg_temp.chk('room-seats', 'seats must be 1 or more', t = 'refused: Seats must be 1 or more.', t);
  update public.classrooms set capacity = 20, is_active = true where id = v_r;
@@ -2885,17 +2900,89 @@ do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.cl
 exception when others then perform set_config('axcelerate.importing', '', true); perform pg_temp.chk('room-seats', 'scenario ran', false, sqlerrm);
 end $rs$;
 
+-- ROOM-SEATS-COURSES (owner 2026-12-10, 20261211040000): seats required; rooms linked to courses like trainers; allocation only to linked rooms
+do $rsc$
+declare v_c text := 'zz-ce-cto-course'; v_u text := 'zz-ce-cto-unit'; v_l uuid := (select location_id from public.classrooms where location_id is not null limit 1);
+ v_i uuid; v_new uuid; v_other uuid; v_s uuid; t text; v_n int;
+begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform set_config('axcelerate.importing', '', true);
+ -- earlier fixtures left active rooms without a course (rolled back, never committed): give them one, so the deferred checks below see only this scenario
+ insert into public.course_default_rooms(course_id, room_id) select v_c, r.id from public.classrooms r
+  where r.is_active and r.capacity is not null and not exists (select 1 from public.course_default_rooms d where d.room_id = r.id and d.status = 'confirmed');
+ perform pg_temp.chk('room-seats-courses', 'the link table has the course_trainers shape (status, source, updated_at, updated_by)',
+  (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'course_default_rooms' and column_name in ('status', 'source', 'updated_at', 'updated_by')) = 4);
+ begin perform public.room_save(null, 'ZZ RSC room', 12, v_l, true, '{}'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats-courses', 'an active room without courses is refused', t like 'refused: Pick the courses that use ZZ RSC room%', t);
+ begin perform public.room_save(null, 'ZZ RSC room', null, v_l, false, array[v_c]); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats-courses', 'a room without seats is refused', t like 'refused: Seats must be a whole number%', t);
+ v_new := public.room_save(null, 'ZZ RSC room', 12, v_l, true, array[v_c], array[v_c]);
+ perform pg_temp.chk('room-seats-courses', 'a room is saved active with its seats and courses, main for the course, and its location confirmed for the course',
+  (select is_active and capacity = 12 from public.classrooms where id = v_new)
+  and exists (select 1 from public.course_default_rooms where room_id = v_new and course_id = v_c and status = 'confirmed' and is_main)
+  and exists (select 1 from public.course_location_links where course_id = v_c and location_id = v_l and status = 'confirmed'));
+ begin
+  delete from public.course_default_rooms where room_id = v_new;
+  set constraints public.c_course_default_rooms_room_keeps_course immediate;
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ set constraints public.c_course_default_rooms_room_keeps_course deferred;
+ perform pg_temp.chk('room-seats-courses', 'an active room cannot lose its last course', t like 'refused: ZZ RSC room is active and needs at least one course%', t);
+ insert into public.classrooms(name, is_active, location_id, capacity) values ('ZZ RSC other', false, v_l, 12) returning id into v_other;
+ begin
+  update public.classrooms set is_active = true where id = v_other;
+  set constraints public.zz_classrooms_needs_course immediate;
+  t := 'accepted';
+ exception when others then t := 'refused: ' || sqlerrm; end;
+ set constraints public.zz_classrooms_needs_course deferred;
+ perform pg_temp.chk('room-seats-courses', 'a room is made active only with a course', t like 'refused: Pick the courses that use ZZ RSC other%', t);
+ set local session_replication_role = replica;
+ update public.classrooms set is_active = true where id = v_other; -- an active room of no course (as before this change)
+ set local session_replication_role = origin;
+ select id into v_i from public.course_intakes where course_id = v_c order by start_date limit 1;
+ insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, room_id)
+  values (current_date + 33, '06:00', '06:30', 'theory', v_u, 'scheduled', v_i, v_new) returning id into v_s;
+ perform pg_temp.chk('room-seats-courses', 'a room linked to the course is accepted on its class', (select room_id from public.class_sessions where id = v_s) = v_new);
+ begin update public.class_sessions set room_id = v_other where id = v_s; t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats-courses', 'a room not linked to the course is refused on the class', t like 'refused: ZZ RSC other is not a room of%', t);
+ perform pg_temp.chk('room-seats-courses', 'automatic placement offers the course''s rooms only',
+  not exists (select 1 from jsonb_array_elements(public.course_room_candidates_x(v_c, 'theory', current_date + 33, '06:00', '06:30', null)) x where (x->>'roomId')::uuid = v_other));
+ perform set_config('lms.room_override', 'on', true);
+ update public.class_sessions set room_id = v_other where id = v_s;
+ perform set_config('lms.room_override', '', true);
+ select count(*) into v_n from public.lms_audit_log where action = 'course_room_override' and entity_id = v_c;
+ perform pg_temp.chk('room-seats-courses', 'an Admin''s override puts it there and is logged', (select room_id from public.class_sessions where id = v_s) = v_other and v_n = 1, 'audit ' || v_n);
+ perform pg_temp.chk('room-seats-courses', 'the pickers and the reschedule slots know the course''s rooms; the override covers the room in batch_resources_set',
+  position('courseRoom' in pg_get_functiondef('public.batch_resources_options(uuid,text,date,uuid)'::regprocedure)) > 0
+  and position('courseRoom' in pg_get_functiondef('public.placement_resource_options(text,jsonb,integer)'::regprocedure)) > 0
+  and position('course_room_ok(v_course, r.id)' in pg_get_functiondef('public.class_reschedule_slots(uuid)'::regprocedure)) > 0
+  and position('lms.room_override' in pg_get_functiondef('public.batch_resources_set(uuid,uuid,uuid,text,date,uuid,boolean,text,boolean,boolean)'::regprocedure)) > 0);
+ update public.class_sessions set room_id = null where id = v_s;
+ update public.classrooms set is_active = false where id = v_new;
+ perform pg_temp.chk('room-seats-courses', 'an inactive room keeps its courses but is no longer a main room',
+  exists (select 1 from public.course_default_rooms where room_id = v_new and course_id = v_c and not is_main));
+ begin perform public.room_save(v_new, 'ZZ RSC room', 12, v_l, true, array[v_c]); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats-courses', 'with its seats and course it is made active again', t = 'accepted' and (select is_active from public.classrooms where id = v_new), t);
+ perform set_config('request.jwt.claims', '', true);
+ begin perform public.room_save(v_new, 'ZZ RSC room', 12, v_l, true, array[v_c]); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('room-seats-courses', 'only Admins and RTO Managers save rooms and their courses', t like 'refused: Admins and RTO Managers only%'
+  and not has_function_privilege('anon', 'public.room_save(uuid,text,integer,uuid,boolean,text[],text[])', 'execute'), t);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+exception when others then perform set_config('lms.room_override', '', true); perform pg_temp.chk('room-seats-courses', 'scenario ran', false, sqlerrm);
+end $rsc$;
+
 -- INACTIVE-PULLED (owner 2026-12-09): an inactive room leaves upcoming classes; an inactive trainer leaves upcoming classes and their courses.
 do $ip$ declare c record; v_past uuid; v_course text; begin
  select s.id, s.room_id, s.trainer_id into c from public.class_sessions s join public.classrooms r on r.id = s.room_id
-  where s.session_date > current_date + 1 and s.status <> 'cancelled' and s.trainer_id is not null and r.is_active limit 1;
+  where s.session_date > current_date + 1 and s.status <> 'cancelled' and s.trainer_id is not null and r.is_active
+    and public.trainer_last_for(s.trainer_id) is null and public.room_last_for(r.id) is null limit 1; -- not the last trainer / room of a course with students
  if c.id is null then perform pg_temp.chk('inactive-pulled', 'a future class with a room and a trainer exists', false, 'none in the fixtures'); return; end if;
  -- a past class in the same room keeps it
  insert into public.class_sessions select (jsonb_populate_record(null::public.class_sessions,
    to_jsonb(s) || jsonb_build_object('id', gen_random_uuid(), 'session_date', current_date - 30, 'status', 'scheduled', 'joined_session_id', null))).*
   from public.class_sessions s where s.id = c.id returning id into v_past;
  update public.classrooms set capacity = coalesce(capacity, 20), is_active = false where id = c.room_id;
- perform pg_temp.chk('inactive-pulled', 'an inactive room is taken out of upcoming classes', (select room_id from public.class_sessions where id = c.id) is null);
+ perform pg_temp.chk('inactive-pulled', 'an inactive room is taken out of upcoming classes (another free room of the course may take them, STAFF-COVER)', (select room_id from public.class_sessions where id = c.id) is distinct from c.room_id);
  perform pg_temp.chk('inactive-pulled', 'no upcoming class keeps the inactive room', not exists (select 1 from public.class_sessions where room_id = c.room_id and session_date >= current_date and status <> 'cancelled'));
  perform pg_temp.chk('inactive-pulled', 'past classes keep the room', (select room_id from public.class_sessions where id = v_past) = c.room_id);
  perform pg_temp.chk('inactive-pulled', 'weekly timetables no longer use it', not exists (select 1 from public.intake_class_times where room_id = c.room_id) and not exists (select 1 from public.batch_week_times where room_id = c.room_id));
@@ -2903,7 +2990,7 @@ do $ip$ declare c record; v_past uuid; v_course text; begin
  select ct.course_id into v_course from public.course_trainers ct where ct.staff_id = c.trainer_id and ct.status = 'confirmed' limit 1;
  update hr.staff_profiles set status = 'inactive' where id = c.trainer_id and status = 'active';
  perform pg_temp.chk('inactive-pulled', 'an inactive trainer is taken out of upcoming classes', not exists (select 1 from public.class_sessions where trainer_id = c.trainer_id and session_date >= current_date and status <> 'cancelled'));
- perform pg_temp.chk('inactive-pulled', 'an inactive trainer is pulled out of every course', not exists (select 1 from public.course_trainers where staff_id = c.trainer_id and status <> 'removed'), coalesce(v_course, 'no course'));
+ perform pg_temp.chk('inactive-pulled', 'an inactive trainer stays on their courses but is no longer a main trainer (INACTIVE-TRAINER-STAYS)', not exists (select 1 from public.course_trainers where staff_id = c.trainer_id and is_main), coalesce(v_course, 'no course'));
  perform pg_temp.chk('inactive-pulled', 'batches and unit runs no longer name them', not exists (select 1 from public.intake_batches where default_trainer_id = c.trainer_id and (end_date is null or end_date >= current_date))
    and not exists (select 1 from public.intake_class_times where trainer_id = c.trainer_id) and not exists (select 1 from public.batch_week_times where trainer_id = c.trainer_id));
  update hr.staff_profiles set status = 'active' where id = c.trainer_id;

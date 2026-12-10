@@ -38,6 +38,7 @@ const routes = new Set([
   '/admin/signing', '/admin/signing/templates', '/admin/signing/sent', '/admin/signing/partial', '/admin/signing/signed', '/admin/signing/declined', '/admin/signing/expired', '/admin/signing/void', // Sign child routes
   '/admin/qualifications', // QUALIFICATION (Admissions › Qualifications)
   '/admin/finance/payments', // Finance group (admin_menu_items 'finance' / 'finance_payments')
+  '/admin/finance/commissions', // ACM-MENU (admin_menu_items 'finance_commissions', ACM 20261211003000; was dropped from the sidebar)
   '/admin/finance/invoices', // AXCELERATE-FEES (admin_menu_items 'finance_invoices')
   '/admin/finance/payment-plans', // PAYMENT-PLANS (admin_menu_items 'finance_payment_plans')
   '/admin/integrations/axcelerate', // AXCELERATE-SETUP-STEPS (admin_menu_items 'axcelerate_import')

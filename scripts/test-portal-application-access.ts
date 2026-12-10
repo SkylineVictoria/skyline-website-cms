@@ -57,6 +57,8 @@ test('admin menu: order, nesting and active deep links follow backend rows', () 
   // were dropped here because their routes were not listed
   assert.deepEqual(menuTree([row('agencies', null, null, 30), row('agency_inductions', 'agencies', '/admin/inductions', 31)])[0].children.map(n => n.route), ['/admin/inductions']);
   assert.deepEqual(menuTree([row('staff', null, null, 40), row('staff_trainer_hours', 'staff', '/admin/staff/trainer-hours', 35)])[0].children.map(n => n.route), ['/admin/staff/trainer-hours']);
+  // ACM-MENU (2026-12-10): Finance › Commissions (finance_commissions, ACM 20261211003000) after Payments, same cause
+  assert.deepEqual(menuTree([row('finance', null, null, 50), row('finance_payments', 'finance', '/admin/finance/payments', 10), row('finance_commissions', 'finance', '/admin/finance/commissions', 15), row('finance_invoices', 'finance', '/admin/finance/invoices', 20)])[0].children.map(n => n.route), ['/admin/finance/payments', '/admin/finance/commissions', '/admin/finance/invoices']);
   const signing = menuTree([row('document_signing', null, '/admin/signing', 85)]);
   assert.deepEqual(signing.map(n => n.id), ['document_signing']);
   assert.equal(menuActive(signing[0], '/admin/signing'), true);

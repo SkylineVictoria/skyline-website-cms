@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge, Button } from '@/pages/admin/components/ui';
+import Drawer from '@/components/ui/Drawer';
+import { ghostBtn, primaryBtn } from '@/pages/admin/lms/resources/kit';
+import { AxcelerateResourceDrawer } from '@/components/axcelerate/AxcelerateResourceImport';
+import AxcelerateImportReport from '@/components/axcelerate/AxcelerateImportReport';
 import { supabase } from '@/pages/admin/lib/supabase';
 import AxcelerateRecordImport from '@/components/axcelerate/AxcelerateRecordImport';
 import AxcelerateImportButton from '@/components/axcelerate/AxcelerateImportButton';
 import AxcelerateStudentCheck from '@/components/axcelerate/AxcelerateStudentCheck';
 import { builtSides, calendarDone, courseReady, finishCourse, finishCourses, flag, loadSetupCourses, needsFinish, sideName, sideOff, sideReady,
   type Outcome, type SetupCourse, type Side } from '@/lib/axcelerateCourseSetup';
-import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSearchResult, type ImportOverview } from '@/lib/axcelerateImport';
+import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSearchResult, type ImportOverview, type ImportRun } from '@/lib/axcelerateImport';
 
 /**
  * AXCELERATE-SETUP-STEPS (owner, 2026-12-05: "fix navigation so the user imports one item at a time, like a course, and the system guides
@@ -18,7 +22,15 @@ import { axcelerateCatalogue, ENTITY_LABEL, runAxcelerateImport, type CourseSear
  * from the aXcelerate class name, else the admin chooses it once); a side no student needs is not offered and its empty batches go.
  */
 type Row = { ax: CourseSearchResult; sk: SetupCourse | null };
-type Step = { id: string; title: string; summary: string; done: boolean; optional?: boolean; body: ReactNode };
+type St = 'done' | 'warn' | 'todo' | 'lock';
+type Step = { id: string; icon: string; title: string; what: string; st: St; count: string; detail: string; action: string; body: ReactNode };
+const TONE: Record<St, { ring: string; icon: string; dot: string; text: string }> = {
+  done: { ring: 'ring-emerald-200 bg-emerald-50/50', icon: 'ri-checkbox-circle-fill text-emerald-600', dot: 'bg-emerald-500', text: 'text-emerald-800' },
+  warn: { ring: 'ring-amber-300 bg-amber-50/60', icon: 'ri-error-warning-fill text-amber-500', dot: 'bg-amber-400', text: 'text-amber-800' },
+  todo: { ring: 'ring-primary-200 bg-white', icon: 'ri-arrow-right-circle-fill text-primary-600', dot: 'bg-primary-500', text: 'text-primary-800' },
+  lock: { ring: 'ring-background-200 bg-background-50', icon: 'ri-lock-fill text-foreground-300', dot: 'bg-background-300', text: 'text-foreground-500' },
+};
+type PendingItem = { axId: string; name: string };
 type Filter = 'all' | 'out' | 'notready' | 'ready';
 const of = (n: number, total: number | null | undefined) => (total === null || total === undefined ? `${n} in` : `${n} of ${total} in`);
 
@@ -190,6 +202,9 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [results, setResults] = useState<Outcome[]>([]);
+  const [pending, setPending] = useState<{ rooms: PendingItem[]; trainers: PendingItem[] } | null>(null);
+  const [report, setReport] = useState<ImportRun | null>(null);
+  const [nonce, setNonce] = useState(0);
 
   const loadSetup = useCallback(async () => {
     try { const list = await loadSetupCourses(); setError(''); setSetup(list); return list; }
@@ -199,6 +214,8 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
   const loadRecords = useCallback(async () => {
     const { data: r, error: e } = await supabase.rpc('axcelerate_setup_records');
     if (!e) setRecords(r as SetupRecords);
+    const [ro, tr] = await Promise.all([supabase.rpc('axcelerate_pending_resources', { p_kind: 'rooms' }), supabase.rpc('axcelerate_pending_resources', { p_kind: 'trainers' })]);
+    if (!ro.error && !tr.error) setPending({ rooms: (ro.data?.items ?? []) as PendingItem[], trainers: (tr.data?.items ?? []) as PendingItem[] });
   }, []);
   useEffect(() => { void loadSetup(); void loadRecords(); }, [loadSetup, loadRecords, data]);
   useEffect(() => {
@@ -207,7 +224,7 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
     axcelerateCatalogue().then((c) => { if (live) setCatalogue({ courses: c.courses ?? [], locations: c.locations ?? null }); })
       .catch((e) => { if (live) setCatalogueError(e instanceof Error ? e.message : 'aXcelerate could not be read.'); });
     return () => { live = false; };
-  }, [saved]);
+  }, [saved, nonce]);
   const done = () => { onDone(); void loadSetup(); void loadRecords(); };
 
   const rows: Row[] = useMemo(() => {
@@ -264,78 +281,167 @@ export default function AxcelerateImportSteps({ data, disabled, onDone }: { data
   const lastAll = data?.runs.find((r) => r.status === 'done' && r.entities.includes('students') && r.cursor?.scope === 'all' && (r.cursor?.contacts?.length ?? 0) > 0);
   const studentTotal = lastAll?.cursor?.contacts?.length ?? null;
 
+  const inCourses = rows.flatMap((r) => (r.sk ? [r.sk] : []));
+  const started = inCourses.flatMap((c) => builtSides(c).map((s) => ({ c, s, key: `${c.code || c.name} ${sideName(s)}` })));
+  const masterGap = started.filter(({ c, s }) => c.hasPrereq && !flag(c, s, 'Prereq'));
+  const weeklyGap = started.filter(({ c, s }) => !flag(c, s, 'Weekly') || (c.hasPrereq && !flag(c, s, 'PrereqWeekly')));
+  const batchGap = started.filter(({ c, s }) => !flag(c, s, 'Batch') || (c.hasPrereq && !flag(c, s, 'PrereqBatch')));
+  const coursesOut = rows.filter((r) => !r.sk);
+  const noUnits = inCourses.filter((c) => c.units === 0);
+  const campusProblems = campusRows.filter((r) => r.rec && r.rec.problems.length);
+  const campusOut = campusRows.filter((r) => !r.rec);
+  const pendingRooms = pending?.rooms ?? [];
+  const pendingTrainers = pending?.trainers ?? [];
+  const names = (list: string[], more = 2) => `${list.slice(0, more).join(', ')}${list.length > more ? ` and ${list.length - more} more` : ''}`;
+  const lastReport = data?.runs.find((r) => r.status === 'done' && r.entities.includes('students') && !r.cursor?.check && !r.cursor?.listOnly && (r.cursor?.results?.length ?? 0) > 0) ?? null;
+
+  const progressBox = <>
+    {/* // rule-policy: technical axcelerate-setup-steps 2026-12-05 owner (AXCELERATE-SETUP-STEPS): import progress and X-of-Y counts shown on the Import centre steps; read only, no configurable value. */}
+    {busy && <p role="status" className="font-medium text-primary-800">{busy}</p>}
+    {results.length > 0 && <ul className="list-disc space-y-0.5 pl-5" data-testid="axcelerate-course-results">{results.map((o) => <li key={o.text} className={o.stopped ? 'text-red-700' : ''}>{o.text}
+      {o.problems.length > 0 && <ul className="mt-1 space-y-1">{o.problems.map((p) => <li key={p.what} className="list-none rounded border border-red-200 bg-red-50 p-2 text-red-800">
+        <p className="font-medium">{p.what}</p><p className="text-foreground-700">How to fix: {p.fix}</p>
+        {p.link && <Link className="font-medium text-primary-700 underline" to={p.link.to}>{p.link.label}</Link>}</li>)}</ul>}</li>)}</ul>}
+  </>;
+  const sidesBody = (intro: ReactNode, gap: typeof started) => <div className="space-y-3">
+    <p>{intro}</p>
+    {progressBox}
+    <div className="flex flex-wrap gap-2">
+      {inCourses.some(needsFinish) ? <Button size="sm" icon="ri-team-line" disabled={!!busy || off} onClick={() => void finishAll()} data-testid="axcelerate-courses-finish">
+        Finish setup of {inCourses.filter(needsFinish).length} course{inCourses.filter(needsFinish).length === 1 ? '' : 's'}</Button> : null}
+    </div>
+    {gap.length ? <p className="font-medium text-amber-800">Not finished: {names(gap.map((g) => g.key), 6)}.</p> : null}
+    <ul className="divide-y divide-background-200 rounded border border-background-200 bg-white">
+      {inCourses.map((c) => <li key={c.courseId} className="space-y-1 p-3">
+        <p><span className="font-medium">{c.code || '(no code)'}</span> <span className="text-foreground-600">{c.name}</span></p>
+        <SideMarks c={c} side="coe" /><SideMarks c={c} side="voe" />
+        <div className="flex flex-wrap gap-3 pt-1 text-xs">{builtSides(c).map((s) => <Link key={s} className="font-medium text-primary-700 hover:underline"
+          to={`/admin/lms/master-calendar?course=${encodeURIComponent(c.courseId)}&load=${s}`}>Open the {sideName(s)} calendar</Link>)}</div>
+      </li>)}
+      {!inCourses.length && <li className="p-3 text-foreground-600">No course in Skyline yet (step 3).</li>}
+    </ul>
+  </div>;
+
+  const lock = (st: St) => (saved ? st : 'lock');
   const steps: Step[] = [
-    // rule-policy: technical axcelerate-setup-steps 2026-12-05 owner (AXCELERATE-SETUP-STEPS): import progress and X-of-Y counts shown on the Import centre steps; read only, no configurable value.
-    { id: 'connect', title: 'Connect aXcelerate', done: saved && conn?.status === 'connected',
-      summary: saved ? (conn?.status === 'connected' ? 'Connected' : 'Saved, not checked') : 'Not set up',
+    // rule-policy: technical axcelerate-import-flow 2026-12-10 owner (AXCELERATE-IMPORT-FLOW): the import's steps in the order records depend on each other, each with its state and the drawer that does it; read only, no configurable value.
+    { id: 'connect', icon: 'ri-plug-line', title: 'Connection', what: 'aXcelerate account linked (Skyline only reads it)',
+      st: saved && conn?.status === 'connected' ? 'done' : saved ? 'warn' : 'todo', count: saved ? (conn?.status === 'connected' ? 'Connected' : 'Not checked') : 'Not set up',
+      detail: conn?.lastSuccessAt ? `Last checked ${new Date(conn.lastSuccessAt).toLocaleString()}` : 'Add the subdomain and the two tokens', action: 'Set up connection',
       body: <p>Add the aXcelerate subdomain and the two tokens in <Link className="font-medium text-primary-700 hover:underline" to="/admin/integrations/applications">External Integrations › aXcelerate (Accelerate CRM)</Link>, then <span className="font-medium">Check connection</span>. Skyline only reads aXcelerate.</p> },
-    { id: 'campuses', title: 'Campuses', done: campusesIn > 0 && (locTotal === null || campusesIn >= locTotal),
-      summary: recSummary(campusRows, locTotal),
+    { id: 'campuses', icon: 'ri-map-pin-line', title: 'Campuses', what: "Every class's campus, with its AVETMISS location ID",
+      st: lock(campusesIn > 0 && !campusProblems.length && !campusOut.length ? 'done' : campusesIn ? 'warn' : 'todo'), count: of(campusesIn, locTotal),
+      detail: campusProblems.length ? `${names(campusProblems.map((r) => `${r.name}: ${r.rec!.problems.join(', ')}`))}` : campusOut.length ? `${campusOut.length} not in Skyline yet` : campusesIn ? 'All complete' : 'None yet',
+      action: 'Import campuses',
       body: <div className="space-y-2"><p>Bring aXcelerate&rsquo;s delivery locations in as campuses first: classes and AVETMISS reporting need them. A location with an incomplete address is created switched off until it is completed.</p>
         <AxcelerateRecordImport kind="locations" label="Import campuses" onDone={done} />
         <RecordList rows={campusRows} testId="axcelerate-setup-campuses" outNote="Import campuses brings it in"
           fix={(r) => (r.problems.every((p) => p === 'No active room') ? { label: 'Add a room', to: '/admin/lms/rooms' } : { label: 'Fix on Locations', to: '/admin/staff/locations' })} /></div> },
-    { id: 'courses', title: 'Courses', done: coursesIn > 0 && coursesReady === coursesIn,
-      summary: courseTotal === null && !rows.length ? (catalogueError ? 'aXcelerate could not be read' : '…') : `${of(coursesIn, courseTotal)} · ${coursesReady} ready for students`,
+    { id: 'courses', icon: 'ri-book-2-line', title: 'Courses and units', what: 'Course, its units and classes (the units students are enrolled in)',
+      st: lock(coursesIn > 0 && !coursesOut.length && !noUnits.length ? 'done' : coursesIn ? 'warn' : 'todo'),
+      count: courseTotal === null && !rows.length ? (catalogueError ? 'Not read' : '…') : of(coursesIn, courseTotal),
+      detail: [coursesOut.length ? `${coursesOut.length} not in Skyline` : '', noUnits.length ? `${names(noUnits.map((c) => c.code))} ha${noUnits.length === 1 ? 's' : 've'} no units` : ''].filter(Boolean).join(' · ') || `${coursesReady} ready for students`,
+      action: 'Import courses',
       body: <div className="space-y-3">
-        <p>Every course in aXcelerate is listed. <span className="font-medium">Import course</span> brings its units, classes and trainers. There is no separate calendar import: when a student is imported (step Students), the side of their class (CoE or VoE) gets its master, weekly and PreReq calendars, its batch week and its Regular, PreReq and Catch-up batches, and the student is placed. Nothing Skyline already has is overwritten. If something stops a side (a trainer or room clash, a class without a room or trainer), it is listed here with the fix; fix it and press <span className="font-medium">Finish setup</span>.</p>
+        <p>Every course in aXcelerate is listed. <span className="font-medium">Import course</span> brings its units, classes and trainers. Each side&rsquo;s (CoE or VoE) calendars and batches are built when its first student is imported. Nothing Skyline already has is overwritten.</p>
         {catalogueError && <p role="alert" className="text-red-700">aXcelerate&rsquo;s course list could not be read: {catalogueError}. Only courses already in Skyline are shown.</p>}
         {error && <p role="alert" className="text-red-700">{error}</p>}
-        {/* // rule-policy: technical axcelerate-setup-steps 2026-12-05 owner (AXCELERATE-SETUP-STEPS): import progress and X-of-Y counts shown on the Import centre steps; read only, no configurable value. */}
-        {busy && <p role="status" className="font-medium text-primary-800">{busy}</p>}
-        {results.length > 0 && <ul className="list-disc space-y-0.5 pl-5" data-testid="axcelerate-course-results">{results.map((o) => <li key={o.text} className={o.stopped ? 'text-red-700' : ''}>{o.text}
-          {o.problems.length > 0 && <ul className="mt-1 space-y-1">{o.problems.map((p) => <li key={p.what} className="list-none rounded border border-red-200 bg-red-50 p-2 text-red-800">
-            <p className="font-medium">{p.what}</p><p className="text-foreground-700">How to fix: {p.fix}</p>
-            {p.link && <Link className="font-medium text-primary-700 underline" to={p.link.to}>{p.link.label}</Link>}</li>)}</ul>}</li>)}</ul>}
+        {progressBox}
         <CourseList rows={rows} total={courseTotal} loading={setup === null || (saved && !catalogue && !catalogueError)} busy={busy || (off ? 'off' : '')}
           onBring={(r) => void bring([r])} onBringAll={(rs) => void bring(rs)} onFinishAll={() => void finishAll()} />
       </div> },
-    { id: 'trainers', title: 'Trainers and breaks', optional: true, done: trainerRows.length > 0,
-      summary: trainerRows.length ? `${recSummary(trainerRows, null)} (aXcelerate has no trainer list; they come with the classes)` : 'Optional',
-      body: <div className="space-y-2"><p>Optional: a course import already brings its classes&rsquo; trainers. Use these to bring every trainer named on aXcelerate&rsquo;s classes, or aXcelerate&rsquo;s calendar events as term breaks.</p>
+    { id: 'rooms', icon: 'ri-door-open-line', title: 'Rooms', what: 'Rooms classes use, with location, seats and courses',
+      st: lock(pending === null ? 'todo' : pendingRooms.length ? 'warn' : 'done'), count: pending === null ? '…' : pendingRooms.length ? `${pendingRooms.length} waiting` : 'Nothing waiting',
+      detail: pendingRooms.length ? `${names(pendingRooms.map((r) => r.name))} wait${pendingRooms.length === 1 ? 's' : ''} for location, seats and courses` : 'Every aXcelerate room is in Skyline',
+      action: 'Import rooms', body: null },
+    { id: 'trainers', icon: 'ri-user-star-line', title: 'Trainers', what: 'Trainers who teach the classes, with their courses',
+      st: lock(pending === null ? 'todo' : pendingTrainers.length ? 'warn' : 'done'), count: pending === null ? '…' : pendingTrainers.length ? `${pendingTrainers.length} waiting` : 'Nothing waiting',
+      detail: pendingTrainers.length ? `${names(pendingTrainers.map((r) => r.name))} wait${pendingTrainers.length === 1 ? 's' : ''} for their courses` : `${linked.trainer ?? 0} linked to Skyline staff`,
+      action: 'Import trainers',
+      body: <div className="space-y-3"><p>A trainer from aXcelerate is matched to Skyline staff by email. One with no match waits here until you import them with their courses.</p>
         <div className="flex flex-wrap gap-2">
-          <AxcelerateImportButton entities={['trainers']} label="Import trainers" size="sm" onDone={done} />
+          <button type="button" className={primaryBtn} disabled={off} onClick={() => setOpen('trainers-import')} data-testid="axcelerate-trainers-waiting">
+            <i className="ri-download-cloud-2-line" aria-hidden="true" />Import waiting trainers ({pendingTrainers.length})</button>
+          <AxcelerateImportButton entities={['trainers']} label="Read trainers from classes" size="sm" onDone={done} />
           <AxcelerateImportButton entities={['breaks']} label="Import breaks" size="sm" onDone={done} />
         </div>
         <RecordList rows={trainerRows} testId="axcelerate-setup-trainers" fix={(r) => ({ label: 'Open staff profile', to: `/admin/staff/employees/${encodeURIComponent(r.id)}` })} /></div> },
-    { id: 'agents', title: 'Agents', optional: true, done: agentRows.length > 0,
-      summary: agentRows.length ? `${recSummary(agentRows, null)} (agents come with their students, or one at a time)` : 'Optional: they come with their students',
-      body: <div className="space-y-2"><p>Each student&rsquo;s agent and agency come with the student. An agent stays Inactive until the agreement is signed. Import one agent on its own here.</p>
-        <AxcelerateRecordImport kind="agents" label="Import one agent" onDone={done} />
-        <RecordList rows={agentRows} testId="axcelerate-setup-agents" fix={(r) => ({ label: 'Open agent', to: `/admin/agents/${encodeURIComponent(r.id)}` })} /></div> },
-    { id: 'students', title: 'Students', done: (linked.student ?? 0) > 0 && (studentTotal === null || (linked.student ?? 0) >= studentTotal),
+    { id: 'master', icon: 'ri-calendar-2-line', title: 'Master calendars', what: 'Intakes, teaching weeks and breaks, per side (CoE / VoE)',
+      st: lock(!coursesIn ? 'lock' : masterGap.length ? 'warn' : 'done'), count: started.length ? `${started.length - masterGap.length} of ${started.length} sides` : 'With students',
+      detail: masterGap.length ? `${names(masterGap.map((g) => g.key))}: PreReq master calendar missing` : started.length ? 'Every started side has its master calendar' : 'Built when the first student of a side is imported',
+      action: 'Fix master calendars',
+      body: sidesBody(<>A side&rsquo;s master calendar (CoE or VoE) is built from aXcelerate when its first student is imported; a side with no students is not offered. A course with prerequisite units also needs the PreReq master calendar.</>, masterGap) },
+    { id: 'weekly', icon: 'ri-calendar-schedule-line', title: 'Weekly calendars', what: "Each day's times, unit, room and trainer, per side",
+      st: lock(!coursesIn ? 'lock' : weeklyGap.length ? 'warn' : 'done'), count: started.length ? `${started.length - weeklyGap.length} of ${started.length} sides` : 'With students',
+      detail: weeklyGap.length ? `${names(weeklyGap.map((g) => g.key))}: weekly calendar not finished` : started.length ? 'Every started side has its weekly calendar' : 'Built when the first student of a side is imported',
+      action: 'Fix weekly calendars',
+      body: sidesBody(<><span className="font-medium">Finish setup</span> builds each started side&rsquo;s weekly calendar (and the PreReq one) from its aXcelerate classes. A day without a room or trainer, or a clash, is listed with its fix.</>, weeklyGap) },
+    { id: 'batches', icon: 'ri-stack-line', title: 'Batches', what: 'An active Regular batch with free seats per side; PreReq when needed',
+      st: lock(!coursesIn ? 'lock' : batchGap.length ? 'warn' : 'done'), count: started.length ? `${started.length - batchGap.length} of ${started.length} sides` : 'With students',
+      detail: batchGap.length ? `${names(batchGap.map((g) => g.key))}: batch missing` : started.length ? 'Every started side has its batches' : 'Made when a side is finished',
+      action: 'Make batches',
+      body: sidesBody(<><span className="font-medium">Finish setup</span> books each finished side&rsquo;s week from its weekly calendar and makes its Regular, PreReq and Catch-up batches. A side that already has batches is left as it is.</>, batchGap) },
+    { id: 'students', icon: 'ri-graduation-cap-line', title: 'Students', what: 'Student details, Qualification, results, attendance, fees, documents',
+      st: lock(!coursesIn ? 'lock' : (linked.student ?? 0) > 0 && studentTotal !== null && (linked.student ?? 0) >= studentTotal ? 'done' : 'todo'),
       // rule-policy: technical axcelerate-setup-steps 2026-12-05 owner (AXCELERATE-SETUP-STEPS): import progress and X-of-Y counts shown on the Import centre steps; read only, no configurable value.
-      summary: studentTotal === null ? `${linked.student ?? 0} in (run the check to count aXcelerate's enrolled students)` : of(linked.student ?? 0, studentTotal),
-      body: <div className="space-y-3"><p>Load the student list, check 5 students at a time, then import the ones that are OK. Each student&rsquo;s agent and agency come with them.</p>
-        <AxcelerateStudentCheck runs={data?.runs} disabled={off || (!!running && !running.entities.includes('students'))} onDone={done} />
+      count: of(linked.student ?? 0, studentTotal), detail: studentTotal === null ? 'Load the student list to count aXcelerate’s students' : 'Each student is checked against every step before import',
+      action: 'Import students',
+      body: <div className="space-y-3"><p>Load the student list, check 5 students at a time, then import the ones that are ready. A student is imported only when every box is green.</p>
+        <AxcelerateStudentCheck runs={data?.runs} disabled={off || (!!running && !running.entities.includes('students'))} onDone={done}
+          onStep={(s) => setOpen(s)} onReport={(r) => setReport(r)} />
+        <div className="rounded-2xl bg-white p-4 ring-1 ring-background-200">
+          <p className="text-sm font-semibold text-foreground-900">Comes in with each student</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">{['Agent and agency', 'Qualification (application)', 'Unit results', 'Attendance', 'Invoices and payments', 'Documents', 'Photo, notes and custom fields'].map((x) =>
+            <span key={x} className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800"><i className="ri-check-line" aria-hidden="true" />{x}</span>)}</div>
+          <p className="mt-2 text-xs text-foreground-600">An agent stays Inactive until the agreement is signed ({agentRows.length} agent{agentRows.length === 1 ? '' : 's'} in so far).</p>
+        </div>
         <div className="flex flex-wrap gap-2 border-t border-background-200 pt-3">
           <AxcelerateRecordImport kind="students" label="Import one student" onDone={done} />
+          <AxcelerateRecordImport kind="agents" label="Import one agent" onDone={done} />
         </div></div> },
   ];
-  const next = steps.find((s) => !s.done && !s.optional) ?? null;
-  const shown = open ?? next?.id ?? null;
+  const complete = steps.filter((s) => s.st === 'done').length;
+  const current = steps.find((s) => s.id === open) ?? null;
 
-  return <div className="space-y-2" data-testid="axcelerate-steps">
-    <p className="text-sm text-foreground-700">{next ? <>Next: <span className="font-semibold">step {steps.indexOf(next) + 1}, {next.title}</span>. Work down the steps in order; each one needs the ones above it.</> : 'Every step is done. Run the student check again whenever students change in aXcelerate.'}</p>
-    <ol className="space-y-2">
-      {steps.map((s, i) => {
-        const isOpen = shown === s.id;
-        const isNext = next?.id === s.id;
-        return <li key={s.id} className={`rounded-lg border ${isNext ? 'border-primary-400' : 'border-background-200'} bg-white`} data-testid={`axcelerate-step-${s.id}`}>
-          <button type="button" className="flex w-full items-center gap-3 p-3 text-left" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? '' : s.id)}>
-            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${s.done ? 'bg-green-600 text-white' : isNext ? 'bg-primary-600 text-white' : 'bg-background-100 text-foreground-700'}`}>
-              {s.done ? <i className="ri-check-line" aria-hidden="true" /> : i + 1}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">{s.title}{s.optional ? <span className="ml-1 text-xs font-normal text-foreground-500">(optional)</span> : null}</span>
-              <span className="block text-xs text-foreground-600">{s.summary}</span>
-            </span>
-            {isNext && <Badge tone="primary">Next</Badge>}
-            <i className={isOpen ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} aria-hidden="true" />
-          </button>
-          {isOpen && <div className="border-t border-background-200 p-3 text-sm">{s.body}</div>}
-        </li>;
-      })}
-    </ol>
+  return <div className="space-y-4" data-testid="axcelerate-steps">
+    <div className="rounded-2xl bg-gradient-to-b from-background-50 to-white p-4 ring-1 ring-background-200">
+      <p className="max-w-3xl text-sm text-foreground-600">Bring records in this order: each step needs the ones before it. A step that is not complete shows what is missing; nothing is imported half done.</p>
+      <div className="mt-4 flex flex-wrap items-center gap-4">
+        <div className="min-w-[12rem] flex-1"><div className="flex justify-between text-xs font-semibold text-foreground-700"><span>{complete} of {steps.length} steps complete</span><span>{Math.round((complete / steps.length) * 100)}%</span></div>
+          <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-background-100"><div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${(complete / steps.length) * 100}%` }} /></div></div>
+        {lastReport ? <button type="button" className={ghostBtn} onClick={() => setReport(lastReport)} data-testid="axcelerate-last-report"><i className="ri-file-chart-line" aria-hidden="true" />Last import report</button> : null}
+        <button type="button" className={ghostBtn} onClick={() => { done(); setNonce((n) => n + 1); }} data-testid="axcelerate-check-again"><i className="ri-search-eye-line" aria-hidden="true" />Check everything again</button>
+      </div>
+      <ol className="mt-4 flex items-center gap-1 overflow-x-auto pb-1">{steps.map((s, i) => <li key={s.id} className="flex shrink-0 items-center gap-1">
+        <span className={`grid h-7 w-7 place-items-center rounded-full text-xs font-bold text-white ${TONE[s.st].dot}`}>{s.st === 'done' ? <i className="ri-check-line" aria-hidden="true" /> : i + 1}</span>
+        <span className={`text-xs font-semibold ${TONE[s.st].text}`}>{s.title}</span>{i < steps.length - 1 ? <span className="mx-1 h-px w-5 bg-background-300" /> : null}</li>)}</ol>
+    </div>
+    <ul className="space-y-2.5">{steps.map((s, i) => {
+      const t = TONE[s.st];
+      const blocked = s.st === 'lock';
+      return <li key={s.id} className={`flex flex-wrap items-center gap-4 rounded-2xl px-4 py-3.5 ring-1 ${t.ring}`} data-testid={`axcelerate-step-${s.id}`}>
+        <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-xl text-foreground-700 ring-1 ring-background-200"><i className={s.icon} aria-hidden="true" />
+          <i className={`${t.icon} absolute -bottom-1 -right-1 rounded-full bg-white text-base`} aria-hidden="true" /></span>
+        <span className="min-w-[14rem] flex-1">
+          <span className="flex items-baseline gap-2"><span className="text-[11px] font-bold text-foreground-400">STEP {i + 1}</span><b className="text-sm text-foreground-950">{s.title}</b></span>
+          <span className="block text-xs text-foreground-500">{s.what}</span>
+          <span className={`mt-1 block text-xs ${t.text}`}>{blocked ? (saved ? 'Waits for step 3, Courses and units' : 'Waits for step 1, Connection') : s.detail}</span></span>
+        <span className="sm:w-28 sm:text-right"><b className={`text-sm ${t.text}`}>{s.count}</b></span>
+        {blocked ? <span className="ml-auto inline-flex justify-end text-xs font-semibold text-foreground-400 sm:ml-0 sm:w-[9.5rem]"><i className="ri-lock-line mr-1" aria-hidden="true" />Locked</span>
+          : s.st === 'done' ? <button type="button" onClick={() => setOpen(s.id)} className="ml-auto inline-flex items-center justify-end gap-1 text-xs font-semibold text-emerald-700 hover:underline sm:ml-0 sm:w-[9.5rem]">
+            <i className="ri-check-double-line" aria-hidden="true" />Complete · View</button>
+          : <button type="button" onClick={() => setOpen(s.id)} data-testid={`axcelerate-step-open-${s.id}`}
+            className={s.st === 'warn' ? 'inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-600' : primaryBtn}>
+            {s.action}<i className="ri-arrow-right-line" aria-hidden="true" /></button>}
+      </li>;
+    })}</ul>
+
+    {open === 'rooms' ? <AxcelerateResourceDrawer kind="rooms" onClose={() => setOpen(null)} onDone={done} /> : null}
+    {open === 'trainers-import' ? <AxcelerateResourceDrawer kind="trainers" onClose={() => setOpen('trainers')} onDone={done} /> : null}
+    {current && current.body ? <Drawer title={<span className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-primary-50 text-primary-700"><i className={current.icon} aria-hidden="true" /></span>
+      Step {steps.indexOf(current) + 1} · {current.title}</span>} onClose={() => setOpen(null)} testId={`axcelerate-step-drawer-${current.id}`}>
+      <div className="space-y-3 text-sm">{current.body}</div>
+    </Drawer> : null}
+    {report ? <AxcelerateImportReport run={report} onClose={() => setReport(null)} onStep={(s) => { setReport(null); setOpen(s); }} /> : null}
   </div>;
 }

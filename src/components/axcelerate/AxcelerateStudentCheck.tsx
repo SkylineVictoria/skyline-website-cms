@@ -19,7 +19,6 @@ import {
  */
 // rule-policy: technical axcelerate-precheck 2026-12-05 owner (AXCELERATE-PRECHECK): these problem kinds belong to a course or class and are listed once for every student they hold back; wording and grouping only, no configurable value.
 const SHARED = new Set(['course', 'units', 'calendar', 'class', 'batch', 'side']);
-const AREA: Record<string, string> = { course: 'Course', units: 'Units', calendar: 'Master calendar', class: 'Class', batch: 'Batch', side: 'Class side (CoE / VoE)', avetmiss: 'AVETMISS', student: 'Student' };
 // rule-policy: technical axcelerate-pick-five 2026-12-05 owner (AXCELERATE-PICK-FIVE): an aXcelerate enrolment is not active when it is completed, withdrawn, cancelled, discontinued, deferred or suspended (the import's own reading); no configurable value.
 const NOT_ACTIVE = /(withdraw|cancel|discontinu|complete|defer|suspend)/i;
 type Show = 'todo' | 'ok' | 'fix' | 'done';
@@ -34,48 +33,102 @@ const IMPORTED = new Set(['created', 'updated', 'unchanged', 'linked']);
 const stateOf = (r?: Result): Show => (!r ? 'todo' : r.action === 'ready' ? 'ok' : IMPORTED.has(r.action) ? 'done' : 'fix');
 const SHOW_LABEL: Record<Show | 'all', string> = { all: 'All students', todo: 'Not checked yet', ok: 'Ready to import', fix: 'Needs a fix', done: 'Imported' };
 
-function Fix({ p }: { p: PrecheckProblem }) {
-  return <div className="space-y-1">
-    <p className="font-medium text-foreground-900">{p.problem}</p>
-    <p className="text-foreground-700"><span className="font-semibold">Fix: </span>{p.fix}</p>
-    {p.action?.path ? <Link className="inline-flex items-center gap-1 font-medium text-primary-700 hover:underline" to={p.action.path}>
-      <i className="ri-arrow-right-up-line" aria-hidden="true" />{p.action.label}</Link> : null}
-  </div>;
+// AXCELERATE-IMPORT-FLOW (owner 2026-12-10: "show me ui so nothing is missed while importing"): every student is shown against each
+// thing they need (campus, course, units, rooms and trainers, class, master and weekly calendar, batch seat, student details); a cell
+// is green, amber (what is missing, with the step that fixes it) or locked (waits for an earlier one). Built from the check's problems.
+// rule-policy: technical axcelerate-import-flow 2026-12-10 owner (AXCELERATE-IMPORT-FLOW): the check's problem kinds shown as columns; wording and grouping only, no configurable value.
+type Col = 'campus' | 'course' | 'units' | 'rooms' | 'class' | 'master' | 'weekly' | 'batch' | 'student';
+const COLS: [Col, string, string][] = [['campus', 'Campus', 'ri-map-pin-line'], ['course', 'Course', 'ri-book-2-line'], ['units', 'Units', 'ri-stack-line'],
+  ['rooms', 'Rooms · trainers', 'ri-door-open-line'], ['class', 'Class', 'ri-team-line'], ['master', 'Master', 'ri-calendar-2-line'],
+  ['weekly', 'Weekly', 'ri-calendar-schedule-line'], ['batch', 'Batch seat', 'ri-armchair-line'], ['student', 'Student details', 'ri-user-line']];
+const COL_LABEL = Object.fromEntries(COLS.map(([c, l]) => [c, l])) as Record<Col, string>;
+/** The step of the import overview that fixes a column (opened in place of this drawer). */
+const COL_STEP: Partial<Record<Col, string>> = { campus: 'campuses', course: 'courses', units: 'courses', rooms: 'rooms', master: 'master', weekly: 'weekly', batch: 'batches' };
+const AFTER_COURSE: Col[] = ['units', 'rooms', 'class', 'master', 'weekly', 'batch'];
+function colsOf(p: PrecheckProblem): Col[] {
+  if (p.area === 'course') return ['course'];
+  if (p.area === 'units') return ['units'];
+  if (p.area === 'batch') return ['batch'];
+  if (p.area === 'avetmiss' || p.area === 'student') return ['student'];
+  if (p.area === 'calendar') return /master calendar\.$/i.test(p.problem) ? ['master', 'weekly'] : /weekly|VoE calendar|timetable/i.test(p.problem) ? ['weekly'] : ['master'];
+  if (/campus|location/i.test(p.problem)) return ['campus'];
+  if (/\broom|trainer/i.test(p.problem)) return ['rooms'];
+  return ['class'];
 }
+type Cell = 'done' | 'warn' | 'lock' | 'todo';
+function cellsOf(r: Result | undefined, problems: PrecheckProblem[]): Record<Col, Cell> {
+  const state = stateOf(r);
+  const out = Object.fromEntries(COLS.map(([c]) => [c, state === 'todo' ? 'todo' : 'done'])) as Record<Col, Cell>;
+  if (state !== 'fix') return out;
+  for (const p of problems) for (const c of colsOf(p)) out[c] = 'warn';
+  if (out.course === 'warn') for (const c of AFTER_COURSE) if (out[c] !== 'warn') out[c] = 'lock';
+  if (!problems.length) out.student = 'warn';
+  return out;
+}
+function CellMark({ s }: { s: Cell }) {
+  return <span className={`grid h-7 w-7 place-items-center rounded-lg text-sm ${s === 'done' ? 'bg-emerald-50 text-emerald-600' : s === 'warn' ? 'bg-amber-100 text-amber-700' : s === 'lock' ? 'bg-background-100 text-foreground-300' : 'bg-background-50 text-foreground-300 ring-1 ring-background-200'}`}
+    title={s === 'done' ? 'OK' : s === 'warn' ? 'Needs a fix' : s === 'lock' ? 'Waits for an earlier step' : 'Not checked yet'}>
+    <i className={s === 'done' ? 'ri-check-line' : s === 'warn' ? 'ri-error-warning-line' : s === 'lock' ? 'ri-lock-line' : 'ri-subtract-line'} aria-hidden="true" /></span>;
+}
+const pill = 'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs';
 
 const problemsOf = (r?: Result) => [...(r?.check?.problems ?? []), ...(r?.check?.qualifications ?? []).flatMap((q) => q.problems ?? [])];
 
-function TableRow({ s, r, on, checking, disabled, onToggle }: { s: RosterEntry; r?: Result; on: boolean; checking: boolean; disabled: boolean; onToggle: () => void }) {
-  const state = stateOf(r);
-  const problems = problemsOf(r);
-  return <tr className="border-t border-background-200 align-top" data-testid="axcelerate-pick-row">
-    <td className="p-2">
-      <input type="checkbox" className="h-5 w-5" checked={on} disabled={disabled || state !== 'ok'} onChange={onToggle}
-        aria-label={`Select ${s.name}`} title={state === 'ok' ? 'Select to import' : 'Only students ready to import can be selected'} />
-    </td>
-    <td className="p-2">
-      <p className="font-semibold">{s.name || `aXcelerate ${s.id}`}</p>
-      {/* // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): student list, check 5 at a time, import OK ones; wording and read-only listing, no configurable value. */}
-      <p className="text-foreground-600">{s.course || 'Class not named'}</p>
-      <p className={NOT_ACTIVE.test(s.status) ? 'text-foreground-500' : 'text-green-800'}>aXcelerate: {s.status}</p>
-    </td>
-    <td className="p-2">
-      {checking && state === 'todo' ? <Badge tone="muted">Checking…</Badge>
-        : state === 'ok' ? <Badge tone="success">Ready to import</Badge>
-        : state === 'done' ? <Badge tone="primary">{STUDENT_OUTCOME[r!.action] ?? 'Imported'}</Badge>
-        : state === 'todo' ? <Badge tone="muted">Not checked</Badge>
-        : <details>
-          <summary className="cursor-pointer"><Badge tone="warn">Needs a fix</Badge> <span className="font-medium text-red-800 underline">View problem</span></summary>
-          <div className="mt-1 space-y-2">
-            {problems.map((p) => <div key={p.problem}><p className="text-xs font-semibold uppercase tracking-wide text-red-800">{AREA[p.area] ?? p.area}</p><Fix p={p} /></div>)}
-            {!problems.length ? <p className="text-red-700">{r?.message ?? STUDENT_OUTCOME[r?.action ?? ''] ?? 'Not imported.'}</p> : null}
-          </div>
-        </details>}
-    </td>
-  </tr>;
+function FixButton({ p, onStep }: { p: PrecheckProblem; onStep?: (step: string) => void }) {
+  const cls = 'inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 ring-1 ring-amber-300 hover:bg-amber-100';
+  const step = COL_STEP[colsOf(p)[0]];
+  if (step && onStep) return <button type="button" className={cls} onClick={() => onStep(step)}>{p.action?.label ?? 'Open the step'}<i className="ri-arrow-right-line" aria-hidden="true" /></button>;
+  return p.action?.path ? <Link className={cls} to={p.action.path}>{p.action.label}<i className="ri-arrow-right-line" aria-hidden="true" /></Link> : null;
 }
 
-export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { runs?: ImportRun[]; disabled?: boolean; onDone?: () => void }) {
+function TableRow({ s, r, on, checking, disabled, open, onOpen, onToggle, onStep }: { s: RosterEntry; r?: Result; on: boolean; checking: boolean; disabled: boolean;
+  open: boolean; onOpen: () => void; onToggle: () => void; onStep?: (step: string) => void }) {
+  const state = stateOf(r);
+  const problems = problemsOf(r);
+  const cells = cellsOf(r, problems);
+  const waits = cells.course === 'warn';
+  const side = r?.check?.side;
+  const edge = '[&>td]:border-y [&>td]:border-background-200 [&>td:first-child]:rounded-l-xl [&>td:first-child]:border-l [&>td:last-child]:rounded-r-xl [&>td:last-child]:border-r';
+  return <>
+    <tr className={`align-middle ${state === 'ok' ? 'bg-emerald-50/40' : 'bg-white'} ${state === 'fix' ? 'cursor-pointer' : ''} ${edge}`} data-testid="axcelerate-pick-row" onClick={() => { if (state === 'fix') onOpen(); }}>
+      <td className="pl-3" onClick={(e) => e.stopPropagation()}>
+        <input type="checkbox" className="h-4 w-4 accent-primary-600" checked={on} disabled={disabled || state !== 'ok'} onChange={onToggle}
+          aria-label={`Select ${s.name}`} title={state === 'ok' ? 'Select to import' : 'Only students ready to import can be selected'} />
+      </td>
+      <td className="px-2 py-2.5">
+        <b className="text-foreground-950">{s.name || `aXcelerate ${s.id}`}</b> <span className="text-[11px] text-foreground-400">#{s.id}</span>
+        {/* // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): student list, check 5 at a time, import OK ones; wording and read-only listing, no configurable value. */}
+        <span className="mt-0.5 flex flex-wrap gap-1">
+          <span className={`${pill} bg-background-100 text-foreground-600`}>{s.course || 'Class not named'}</span>
+          {side ? <span className={`${pill} bg-primary-50 text-primary-800`}>{side.toUpperCase() === 'COE' ? 'CoE' : side.toUpperCase() === 'VOE' ? 'VoE' : side}</span> : null}
+          <span className={`${pill} ${NOT_ACTIVE.test(s.status) ? 'bg-background-100 text-foreground-500' : 'bg-emerald-50 text-emerald-800'}`}>{s.status}</span>
+        </span>
+      </td>
+      {COLS.map(([c]) => <td key={c} className="px-1 text-center"><span className="inline-grid"><CellMark s={checking && state === 'todo' ? 'todo' : cells[c]} /></span></td>)}
+      <td className="px-3 text-right whitespace-nowrap">
+        {checking && state === 'todo' ? <Badge tone="muted">Checking…</Badge>
+          : state === 'ok' ? <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">Ready</span>
+          : state === 'done' ? <Badge tone="primary">{STUDENT_OUTCOME[r!.action] ?? 'Imported'}</Badge>
+          : state === 'todo' ? <span className="rounded-full bg-background-100 px-2.5 py-1 text-xs font-semibold text-foreground-600">Not checked</span>
+          : waits ? <span className="rounded-full bg-background-100 px-2.5 py-1 text-xs font-semibold text-foreground-600"><i className="ri-lock-line mr-1" aria-hidden="true" />Waits for its course</span>
+          : <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">{Math.max(1, problems.length)} to fix <i className={open ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'} aria-hidden="true" /></span>}
+      </td>
+    </tr>
+    {open && state === 'fix' ? <tr><td /><td colSpan={COLS.length + 2} className="pb-2">
+      <div className="space-y-2 rounded-xl bg-amber-50/50 p-3 ring-1 ring-amber-200" data-testid="axcelerate-fix-row">
+        {problems.map((p) => <div key={p.problem} className="flex flex-wrap items-start gap-3">
+          <span className="w-28 pt-0.5 text-xs font-bold uppercase text-amber-800">{colsOf(p).map((c) => COL_LABEL[c]).join(' · ')}</span>
+          <span className="min-w-[16rem] flex-1 text-sm text-amber-900">{p.problem}<span className="mt-0.5 block text-xs text-foreground-700"><b>Fix: </b>{p.fix}</span></span>
+          <FixButton p={p} onStep={onStep} />
+        </div>)}
+        {!problems.length ? <p className="text-sm text-red-700">{r?.message ?? STUDENT_OUTCOME[r?.action ?? ''] ?? 'Not imported.'}</p> : null}
+      </div>
+    </td></tr> : null}
+  </>;
+}
+
+export default function AxcelerateStudentCheck({ runs, disabled, onDone, onStep, onReport }: { runs?: ImportRun[]; disabled?: boolean; onDone?: () => void;
+  /** Opens the overview step that fixes a problem. */ onStep?: (step: string) => void; /** Shows the report of a finished import. */ onReport?: (run: ImportRun) => void }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [roster, setRoster] = useState<RosterEntry[] | null>(null);
@@ -86,6 +139,7 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
   const [show, setShow] = useState<Show | 'all'>('all');
   const [checking, setChecking] = useState<string[]>([]);
   const [find, setFind] = useState('');
+  const [openRow, setOpenRow] = useState('');
   const finish = useFinishCourses();
   // A student run left open (the page that ran it was closed): it holds every import button until it is stopped.
   // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): student list, check 5 or 10 at a time, import OK ones; wording and read-only listing, no configurable value.
@@ -105,7 +159,7 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
   const go = async (label: string, start: Parameters<typeof runAxcelerateImport>[0], progress: (r: ImportRun) => string, imports = false) => {
     setError(''); setBusy(`${label}…`);
     // rule-policy: technical axcelerate-student-roster 2026-12-06 owner (AXCELERATE-STUDENT-ROSTER): student list, check 5 or 10 at a time, import OK ones; wording and read-only listing, no configurable value.
-    try { const r = await runAxcelerateImport(start, (x) => setBusy(x.status === 'running' ? progress(x) : `${label}…`)); if (imports) await finish.after(r); }
+    try { const r = await runAxcelerateImport(start, (x) => setBusy(x.status === 'running' ? progress(x) : `${label}…`)); if (imports) { await finish.after(r); onReport?.(r); } }
     catch (e) { setError(e instanceof Error ? e.message : 'It stopped.'); }
     await after();
   };
@@ -207,19 +261,21 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
           value={find} onChange={(e) => { setFind(e.target.value); setPage(0); setPicked([]); }} aria-label="Find a student or class" />
       </div>
 
-      <div className="overflow-x-auto rounded border border-background-200">
-        <table className="w-full text-left" data-testid="axcelerate-student-table">
-          <thead className="bg-background-50 text-foreground-700">
-            <tr>
-              <th className="w-10 p-2"><input type="checkbox" className="h-5 w-5" checked={allOn} disabled={off || !ready.length}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[56rem] border-separate border-spacing-y-1.5 text-sm" data-testid="axcelerate-student-table">
+          <thead>
+            <tr className="text-[11px] font-semibold uppercase tracking-wide text-foreground-500">
+              <th className="w-8 pl-3 text-left"><input type="checkbox" className="h-4 w-4 accent-primary-600" checked={allOn} disabled={off || !ready.length}
                 onChange={() => setPicked(allOn ? [] : ready)} aria-label="Select every student ready to import on this page" /></th>
-              <th className="p-2">Student</th>
-              <th className="p-2">Ready to import</th>
+              <th className="px-2 text-left">Student</th>
+              {COLS.map(([c, l, ic]) => <th key={c} className="px-1 text-center font-semibold"><i className={`${ic} block text-base text-foreground-400`} aria-hidden="true" /><span className="block leading-tight">{l}</span></th>)}
+              <th className="px-2 text-right">Status</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((x) => <TableRow key={x.id} s={x} r={results[x.id]} on={picked.includes(x.id)} checking={checking.includes(x.id)} disabled={off} onToggle={() => toggle(x.id)} />)}
-            {!rows.length ? <tr><td colSpan={3} className="p-3 text-foreground-600">No student here{q ? ' matches' : ''}.</td></tr> : null}
+            {rows.map((x) => <TableRow key={x.id} s={x} r={results[x.id]} on={picked.includes(x.id)} checking={checking.includes(x.id)} disabled={off}
+              open={openRow === x.id} onOpen={() => setOpenRow(openRow === x.id ? '' : x.id)} onToggle={() => toggle(x.id)} onStep={onStep} />)}
+            {!rows.length ? <tr><td colSpan={COLS.length + 3} className="p-3 text-foreground-600">No student here{q ? ' matches' : ''}.</td></tr> : null}
           </tbody>
         </table>
       </div>
@@ -233,13 +289,15 @@ export default function AxcelerateStudentCheck({ runs, disabled, onDone }: { run
         <Button size="sm" icon="ri-download-2-line" disabled={off || !picked.length} onClick={() => void importPicked()} data-testid="axcelerate-pick-import">
           Import selected ({picked.length} of {PAGE})</Button>
       </div>
-      <p className="text-foreground-600">Next brings the next 5 students and checks them (checking changes nothing). Tick the ones that are Ready to import, at most 5, and press Import selected. Open View problem to see what stops a student and how to fix it.</p>
+      <p className="text-foreground-600">Next brings the next 5 students and checks them (checking changes nothing). Tick the ones that are Ready to import, at most 5, and press Import selected. Press a row with something to fix to see what stops the student, how to fix it, and the step that fixes it.</p>
 
       {shared.length ? <details data-testid="axcelerate-check-shared">
         <summary className="cursor-pointer font-medium">Fix once for many students ({shared.length})</summary>
         <ul className="mt-2 space-y-2">{shared.map((g) => <li key={g.p.problem} className="rounded border border-amber-300 bg-amber-50 p-2">
-          <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{AREA[g.p.area] ?? g.p.area} · holds back {g.n} students</p>
-          <Fix p={g.p} />
+          <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">{colsOf(g.p).map((c) => COL_LABEL[c]).join(' · ')} · holds back {g.n} students</p>
+          <p className="font-medium text-foreground-900">{g.p.problem}</p>
+          <p className="text-foreground-700"><span className="font-semibold">Fix: </span>{g.p.fix}</p>
+          <div className="mt-1"><FixButton p={g.p} onStep={onStep} /></div>
         </li>)}</ul>
       </details> : null}
     </> : null}

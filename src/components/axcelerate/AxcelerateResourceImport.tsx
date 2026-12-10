@@ -49,11 +49,11 @@ export default function AxcelerateResourceImport({ kind, onDone, compact }: { ki
   return <>
     <button type="button" className={ghostBtn} onClick={() => setOpen(true)} data-testid={`ax-import-${kind}`}>
       <i className="ri-download-cloud-2-line" aria-hidden="true" />{compact ? "aXcelerate" : t.button}</button>
-    {open ? <ImportDrawer kind={kind} onClose={() => setOpen(false)} onDone={onDone} /> : null}
+    {open ? <AxcelerateResourceDrawer kind={kind} onClose={() => setOpen(false)} onDone={onDone} /> : null}
   </>;
 }
 
-function ImportDrawer({ kind, onClose, onDone }: { kind: ResourceKind; onClose: () => void; onDone?: () => void }) {
+export function AxcelerateResourceDrawer({ kind, onClose, onDone }: { kind: ResourceKind; onClose: () => void; onDone?: () => void }) {
   const t = TEXT[kind];
   const [data, setData] = useState<Pending | null>(null);
   const [error, setError] = useState("");

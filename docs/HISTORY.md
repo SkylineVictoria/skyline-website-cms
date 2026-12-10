@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 ## 2026-12-10
+- CALENDAR-CLICK-LIKE-COHORTS (owner 2026-12-10: "make it easy clickable like cohort"): on branch ccr-20c14ad5-3xp5dk, not on main yet; frontend only.
+  - Resource calendar: clicking a booked class opens the Cohorts batch planner box drawer for that class's batch, already on "One class only" with the class, trainer and room picked; "Every <day> <part> class" is one click away; time changes go through the same reschedule step. Tentative and prerequisite classes keep the side panel only (the panel still opens behind the drawer for Register / Can't run).
+  - BatchSlotPlanner gains focusClass (opens the box for that weekday and part once the boxes are loaded; a past class is not in the list, so it stays on "Every ...").
+  - Checks: type-check, lint, build, offline test:* (test:e2e needs the lab, NOT RUN), AVETMISS and business rules passed. Browser check NOT RUN.
 - STAFF-COVER-SUITES (owner 2026-12-10, ACM step 0: "fix the 7 SQL suites broken by STAFF-COVER"): released 2026-12-10, 38e1d962, tests only (no migration / function / frontend).
   - assessment_management, qualification, qualification_brief, phase2_cms_trigger, public_assistant_integration, phase4_authorization_positive and continuous_enrolment fixtures now give their courses a tuition fee item before publishing (qualification_brief: $0 intake-level tuition so its inductions need no payment plan), an active confirmed trainer and an active default room (continuous_enrolment: a fixture trigger adds both to every course it creates; phase2 deletes the fee rows before its course delete).
   - Fresh lab (highest migration 20261210230000): 21 suites PASS; the 3 known fail as before (hr_staff_registration 705/706, hrms_time_leave 105/265, phase2_authorization_red 475/477). continuous_enrolment once failed 1 check (prereq-first 184) in a full run and passed 442/442 alone and in the next full run (intermittent).

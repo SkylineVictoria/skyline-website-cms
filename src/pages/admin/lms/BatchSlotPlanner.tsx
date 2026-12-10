@@ -4,7 +4,7 @@
 // start (batch_slot_check), and if not, why. A click picks or drops a box; the picked boxes add up to the week's hours and are saved as
 // the batch's week (batch_week_save, which lays its classes out again and checks the CoE / VoE hours).
 // rule-policy: technical slot-planner 2026-12-10 owner (SLOT-PLANNER): display, batch_slot_check and batch_week_save; the database checks the week; no configurable value.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
@@ -86,7 +86,10 @@ export type SlotPick = { room: string; trainer: string; roomName: string; traine
 
 /** onPick: Assign batch's step 1 (ASSIGN-SETS-STAFF): below the grid the trainer and room free in every picked box are chosen; the week is
  *  saved first when it was changed, then the pick goes on to the students. */
-export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onPick }: { batchId: string; courseId?: string; from: string | null; onSaved?: () => void; onPick?: (p: SlotPick) => void }) {
+/** focusClass: CALENDAR-CLICK-LIKE-COHORTS (owner 2026-12-10: "make it easy clickable like Cohorts"): a class clicked on the Resource calendar
+ *  opens this batch's box drawer at once, on "One class only" with that class picked (trainer, room, time); "Every ... class" stays one click away. */
+export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onPick, focusClass }: { batchId: string; courseId?: string; from: string | null; onSaved?: () => void; onPick?: (p: SlotPick) => void;
+  focusClass?: { id: string; date: string; start: string } }) {
   const [week, setWeek] = useState<{ calendar: "coe" | "voe" | null; sessions: Session[] } | null>(null);
   const [starts, setStarts] = useState<string[]>(PARTS.map((p) => p.start));
   const [len, setLen] = useState(4);
@@ -140,6 +143,10 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
     });
   };
   const [assign, setAssign] = useState<Record<string, { t: string; r: string }>>({});
+  // CALENDAR-CLICK-LIKE-COHORTS: open the clicked class's box once the boxes are checked, then pick the class when its list arrives.
+  // rule-policy: technical calendar-click-like-cohorts 2026-12-10 owner (CALENDAR-CLICK-LIKE-COHORTS): which drawer opens first; no configurable value.
+  const focusDone = useRef("");
+  const [focusPending, setFocusPending] = useState("");
   useEffect(() => {
     setDayBusy(null);
     const c = bxScope === "one" ? bxClasses.find((x) => x.id === bxClass) : undefined;
@@ -227,6 +234,22 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
   }, [local, starts, len, batchId]);
   useEffect(() => { if (week && !local) void check(); }, [week, check, local, again]);
 
+  useEffect(() => {
+    if (!focusClass || onPick || !slots || focusDone.current === focusClass.id) return;
+    focusDone.current = focusClass.id;
+    const wd = ((new Date(`${focusClass.date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
+    openBox(key(wd, partOf(focusClass.start.slice(0, 5))));
+    setFocusPending(focusClass.id);
+  }, [focusClass, onPick, slots]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!focusPending || !boxOf) return;
+    const c = bxClasses.find((x) => x.id === focusPending);
+    if (!c) return;
+    setFocusPending("");
+    const [wd, p] = boxOf.split(":").map(Number), sl = at(wd, p);
+    setBxScope("one"); setBxClass(c.id);
+    setBx({ t: c.trainer_id && sl?.trainers.some((x) => x.id === c.trainer_id) ? c.trainer_id : "", r: c.room_id && sl?.rooms.some((x) => x.id === c.room_id) ? c.room_id : "" });
+  }, [focusPending, bxClasses, boxOf]); // eslint-disable-line react-hooks/exhaustive-deps
   const at = (wd: number, p: number) => {
     const s = slots?.find((x) => x.weekday === wd && partOf(x.start) === p);
     return s && { ...s, trainers: s.trainers.filter((t) => !useT || useT.has(t.id)), rooms: s.rooms.filter((r) => !useR || useR.has(r.id)) };

@@ -8,6 +8,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { Link } from "react-router-dom";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
+import BatchSlotPlanner from "@/pages/admin/lms/BatchSlotPlanner";
 import LmsUnitBatchesPage from "@/pages/admin/lms/LmsUnitBatchesPage";
 import CohortsPage from "@/pages/admin/lms/CohortsPage";
 import LmsTermBreaksPage from "@/pages/admin/lms/LmsTermBreaksPage";
@@ -35,8 +36,10 @@ interface Cls {
 }
 type View = "rooms" | "trainers" | "batches";
 type Span = "day" | "week" | "month";
+// rule-policy: technical calendar-click-like-cohorts 2026-12-10 owner (CALENDAR-CLICK-LIKE-COHORTS): a booked class opens the Cohorts box drawer (this class only / every week, trainer and room cards, time); no configurable value.
 type Popup = { kind: "catch_up" } | { kind: "new_batch" } | { kind: "cohorts" } | { kind: "holidays" } | { kind: "batch"; id: string; name: string } | { kind: "student"; id: string; name: string }
-  | { kind: "hours"; noun: "room" | "trainer"; id: string | null; name: string } | { kind: "prereq"; courseId: string; name: string };
+  | { kind: "hours"; noun: "room" | "trainer"; id: string | null; name: string } | { kind: "prereq"; courseId: string; name: string }
+  | { kind: "class_box"; cls: Cls };
 // rule-policy: technical resource-calendar-everything 2026-12-03 owner (RESOURCE-CALENDAR-EVERYTHING): rooms' and trainers' Bookings hours and time off, holidays and the prerequisite class open in side popups; no configurable value.
 const ROOM_KIND: ResourceKind = { noun: "room", load: roomAvailability, save: saveRoomAvailability, empty: "No rooms yet." };
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
@@ -219,7 +222,7 @@ export default function ResourceCalendarPage() {
 
   const box = (c: Cls) => {
     const bad = problems.some((p) => p.cls.id === c.id && p.tone === "red"), warn = problemIds.has(c.id);
-    return <button key={c.id} type="button" onClick={() => pick(selected === c.id ? null : c.id)} data-testid="rc-class"
+    return <button key={c.id} type="button" onClick={() => { const on = selected !== c.id; pick(on ? c.id : null); if (on && realId(c) && c.cohortId && !c.tentative) setPopup({ kind: "class_box", cls: c }); }} data-testid="rc-class"
       title={`${c.unitCode ?? ""} ${c.courseCode} ${c.cohortName ?? c.batch} · ${clock(c.start)}–${clock(c.end)} · ${c.room ?? "No room"} · ${c.trainers.map((t) => t.name).join(", ") || "No trainer"}${c.tentative ? `\nTentative: ${TENTATIVE_TIP}` : ""}`}
       className={`relative block w-full rounded border border-l-4 px-1.5 py-0.5 text-left text-[10px] leading-tight ${KIND[c.kind].tone} ${c.tentative ? TENTATIVE_BOX : ""} ${bad ? "ring-2 ring-red-500" : ""} ${selected === c.id ? "outline outline-2 outline-primary-500" : ""}`} data-tentative={c.tentative ? "true" : undefined}>
       <b className="flex items-center gap-1"><span className="min-w-0 truncate">{c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}</span>{c.tentative ? <TentativeTag /> : null}</b>
@@ -345,6 +348,9 @@ export default function ResourceCalendarPage() {
 
     {popup?.kind === "batch" ? <Modal open title={`Batch week · ${popup.name}`} width="max-w-5xl" onClose={() => { setPopup(null); void load(); }}>
       <BatchWeekPanel batchId={popup.id} canManage end={null} onSaved={load} /></Modal> : null}
+    {popup?.kind === "class_box" && popup.cls.cohortId ? <Modal open title={`${popup.cls.courseCode} · ${popup.cls.cohortName ?? popup.cls.batch} · ${dayLabel(popup.cls.date)} ${clock(popup.cls.start)}`} width="max-w-5xl"
+      onClose={() => { setPopup(null); void load(); }}>
+      <BatchSlotPlanner batchId={popup.cls.cohortId} courseId={popup.cls.courseId} from={null} onSaved={load} focusClass={{ id: popup.cls.id, date: popup.cls.date, start: popup.cls.start }} /></Modal> : null}
     {popup?.kind === "student" ? <Modal open title={popup.name} width="max-w-4xl" onClose={() => setPopup(null)}><StudentProfilePanel studentId={popup.id} editable={false} /></Modal> : null}
     {popup?.kind === "hours" ? <HoursPopup noun={popup.noun} id={popup.id} onClose={hoursClosed} /> : null}
     {popup?.kind === "holidays" ? <Modal open title="Holidays and term breaks" width="max-w-5xl" onClose={() => { setPopup(null); void load(); }}><LmsTermBreaksPage /></Modal> : null}

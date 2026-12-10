@@ -1461,6 +1461,9 @@ begin
     begin perform public.class_reschedule_decide(v_id, true); v_e := 'none'; exception when others then v_e := sqlerrm; end;
     perform pg_temp.chk('schedule-requests', 'a trainer cannot approve', v_e like 'Only an Admin or an RTO Manager%', v_e);
     perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
+    -- RESOURCE-CALENDAR-REQUESTS (20261211030000): the calendar marks the class whose move waits for an Admin
+    perform pg_temp.chk('schedule-requests', 'the resource calendar flags the class with a waiting reschedule',
+     exists (select 1 from jsonb_array_elements(public.resource_calendar_flags((select session_date from public.class_sessions where id = c4), (select session_date from public.class_sessions where id = c4))) x where (x->>'sessionId')::uuid = c4 and (x->>'moveRequested')::boolean));
     perform pg_temp.chk('schedule-requests', 'the admin sees the waiting request with the class and the proposal',
      (public.class_reschedule_requests_list()->>'admin')::boolean and exists (select 1 from jsonb_array_elements(public.class_reschedule_requests_list()->'requests') x
        where (x->>'id')::uuid = v_id and x->>'proposal' = 'Needs a new time later' and (x->'class'->>'date')::date = v_today + 5));
@@ -1497,6 +1500,8 @@ begin
     v_reg := public.trainer_session_attendance(c3);
     perform pg_temp.chk('schedule-requests', 'approved: the student''s register line starts as Excused, on leave',
      v_ab->>'status' = 'approved' and exists (select 1 from jsonb_array_elements(v_reg->'students') x where (x->>'enrolmentId')::uuid = em and x->>'status' = 'excused' and (x->>'onLeave')::boolean), left(v_reg::text, 400));
+    perform pg_temp.chk('schedule-requests', 'the resource calendar flags the student on leave in that class',
+     exists (select 1 from jsonb_array_elements(public.resource_calendar_flags((select session_date from public.class_sessions where id = c3), (select session_date from public.class_sessions where id = c3))) x where (x->>'sessionId')::uuid = c3 and jsonb_array_length(x->'onLeave') = 1));
     perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000c7', 'role', 'authenticated')::text, true);
     v_ab := public.portal_absence_cancel((v_ab->>'id')::uuid);
     perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);

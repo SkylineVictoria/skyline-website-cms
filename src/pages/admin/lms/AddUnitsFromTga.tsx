@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ruleText } from "@/lib/businessRules";
 import { Button, Modal } from "@/pages/admin/components/ui";
-import { invokeTga } from "@/pages/admin/lib/tga";
+import { invokeTga, saveRegisterSnapshot } from "@/pages/admin/lib/tga";
 import { supabase } from "@/pages/admin/lib/supabase";
 import UnitDeliveryOrder from "./UnitDeliveryOrder";
 import { orderProblem, syncOrder, type OrderItem } from "@/pages/admin/lib/unitOrder";
@@ -73,14 +73,28 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
 
   useEffect(() => {
     let live = true;
-    call<Release>({ action: "details", code: course.code.trim().toUpperCase() }).then(data => {
+    // TGA-UNIT-ONCE (owner, 2026-12-10: "API called only one time; once you grab the data store it in the db"): the qualification comes from
+    // the copy stored on the course (cms_courses.tga_snapshot, COURSE-REGISTER-ONCE); Training.gov.au is read (and the copy stored) only when there is none.
+    // rule-policy: technical tga-unit-once 2026-12-10 owner (TGA-UNIT-ONCE): register data read once and stored; no configurable value.
+    const qualification = course.code.trim().toUpperCase();
+    const loadRelease = async (): Promise<Release> => {
+      const { data: row } = await supabase.from("cms_courses").select("tga_snapshot").eq("id", course.id).maybeSingle<{ tga_snapshot: Release | null }>();
+      const stored = row?.tga_snapshot;
+      if (stored && String(stored.code ?? "").toUpperCase() === qualification && Array.isArray(stored.core) && Array.isArray(stored.electives)) {
+        return { ...stored, groups: stored.groups ?? {}, specialisations: stored.specialisations ?? [] };
+      }
+      const fresh = await call<Release>({ action: "details", code: qualification });
+      void saveRegisterSnapshot(course.id, "tga", fresh);
+      return fresh;
+    };
+    loadRelease().then(data => {
       if (!live) return;
       setRelease(data);
       // Core units are required: tick the ones not yet active on the course.
       setChosen(new Set(data.core.filter(unit => onCourse.get(unit.code.toUpperCase())?.isActive !== true).map(unit => unit.code)));
     }).catch(e => { if (live) setError(e instanceof Error ? e.message : "Could not read the qualification."); });
     return () => { live = false; };
-  }, [course.code, onCourse]);
+  }, [course.code, course.id, onCourse]);
 
   const official = useMemo(() => new Map<string, { unit: TgaUnit; core: boolean }>([
     ...(release?.core ?? []).map((unit): [string, { unit: TgaUnit; core: boolean }] => [unit.code.toUpperCase(), { unit, core: true }]),
@@ -194,6 +208,7 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
     let live = true;
     const queue = [...release.electives, ...release.core].map(unit => unit.code.toUpperCase()).filter(code => lookups[code] === undefined);
     setLookups(all => ({ ...all, ...Object.fromEntries(queue.map(code => [code, null])) }));
+    // TGA-UNIT-ONCE: the units read before come from the database in one call; only the ones never read go to Training.gov.au (and are then stored).
     const worker = async () => {
       while (live && queue.length) {
         const key = queue.shift()!;
@@ -201,7 +216,16 @@ export default function AddUnitsFromTga({ course, units, onClose, onDone, nextSt
         catch (e) { if (live) setLookups(all => ({ ...all, [key]: { error: e instanceof Error ? e.message : "Could not read the unit." } })); }
       }
     };
-    void Promise.all(Array.from({ length: 8 }, worker));
+    void (async () => {
+      if (queue.length) {
+        const stored = await call<{ units: Record<string, UnitLookup> }>({ action: "unit_lookups", codes: queue }).catch(() => ({ units: {} as Record<string, UnitLookup> }));
+        if (!live) return;
+        const found = stored.units ?? {};
+        if (Object.keys(found).length) setLookups(all => ({ ...all, ...found }));
+        for (let i = queue.length - 1; i >= 0; i--) if (found[queue[i]]) queue.splice(i, 1);
+      }
+      await Promise.all(Array.from({ length: 8 }, worker));
+    })();
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per release
   }, [release]);

@@ -4,6 +4,9 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-10
+- BATCHES-LIST-DRAWERS (owner 2026-12-10: "Inside resources fix batch like trainor and rooms list view and drawers"): frontend only. Resources › Batches is a table like Trainers and Rooms (Batch, Kind, Course, Status, Dates, Progress, Students, Seats, Classes) instead of cards; the row opens a side drawer (was a centred popup) with Weekly timetable / Sessions delivered / Name & seats and "Open batch". Every column opens a drawer: the name the batch's own record drawer, the course its course setup, Students the students dialog, Dates / Progress the weekly timetable, Seats name and seats, Classes the sessions delivered. Checks: type-check, lint, build PASS; offline test:* 13/13; gates PASS. Browser check NOT RUN.
+
 ## 2026-12-09
 - AVETMISS-81-READINESS (owner 2026-12-09: "Yes build all the fixes" after the 8.1 readiness audit): released 2026-12-10. Migration 20261209470000_avetmiss_81_readiness (rolled-back hosted probes PASS, then applied with its history row), commit A 31b68508 (migration, suite, pdf-form-layout + applicationForms), commit B (frontend, docs); register AVM-RPT-04.
   - NAT: NAT00060 subject flag, NAT00100 recognition identifier, NAT00120 extended to the predominant delivery mode (lengths 124 / 14 / 158, to verify in AVS); every NAT00130 client is in NAT00080/85/90/100 (a completed enrolment with no unit rows was missing); an outcome dated after the period end is 70 with no end date; overseas residence = OSPC / 99, survey O (Australian address wins when given).

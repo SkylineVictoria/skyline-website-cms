@@ -4,6 +4,8 @@
 // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): batches from cohorts_overview and the existing batch actions; no configurable value.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal, SidePopups } from "@/pages/admin/components/ui";
+import Drawer from "@/components/ui/Drawer";
+import { useNavigate } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import BatchWeekPanel from "@/pages/admin/lms/BatchWeekPanel";
@@ -13,7 +15,7 @@ import CohortsPage from "@/pages/admin/lms/CohortsPage";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { addDays, daysBetween, rto, shortDate, todayIso } from "@/pages/admin/lib/rto";
 import { HoldBadge, loadRcClasses } from "@/pages/admin/lib/tentative";
-import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, field, ghostBtn, label, primaryBtn, surface } from "./kit";
+import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, ResourceTable, SearchBox, Toolbar, field, ghostBtn, label, primaryBtn, rowCls } from "./kit";
 
 interface Batch {
   // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
@@ -30,6 +32,10 @@ const KIND: Record<Kind, { label: string; bar: string; chip: string }> = {
   prereq: { label: "PreReq", bar: "bg-violet-500", chip: "bg-violet-50 text-violet-800 ring-violet-200" },
   catch_up: { label: "Catch-up", bar: "bg-amber-500", chip: "bg-amber-50 text-amber-900 ring-amber-200" },
 };
+// BATCHES-LIST-DRAWERS (owner 2026-12-10: "Inside resources fix batch like trainor and rooms list view and drawers"): batches are a table
+// like Trainers and Rooms; every column opens a drawer over the screen: the batch's own drawer (name), the course setup (course), the
+// students, or this list's batch drawer on the tab of the column (dates / progress: weekly timetable; classes: sessions delivered; seats:
+// name and seats). The row opens the weekly timetable.
 const kindOf = (b: Batch): Kind => b.type === "catch_up" ? "catch_up" : b.type === "prerequisite" ? "prereq" : b.calendar === "voe" ? "voe" : "coe";
 
 export default function ResourcesBatchesPage() {
@@ -44,6 +50,7 @@ export default function ResourcesBatchesPage() {
   const [when, setWhen] = useState<When>("running");
   const [course, setCourse] = useState("");
   const [open, setOpen] = useState<{ id: string; tab: "week" | "delivered" | "settings" } | null>(null);
+  const navigate = useNavigate();
   const [students, setStudents] = useState<Batch | null>(null);
   const [cohorts, setCohorts] = useState(false);
   // SOFT-HOLD-UI (owner, 2026-12-07): Tentative while every coming class of the batch is soft (no students: room and trainer not held), Booked once
@@ -88,31 +95,35 @@ export default function ResourcesBatchesPage() {
 
   const row = (b: Batch) => {
     const k = kindOf(b), w = whenOf(b), s = seats[b.id];
-    // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
+    // rule-policy: technical batches-list-drawers 2026-12-10 owner (BATCHES-LIST-DRAWERS): display of existing data and drawers; no configurable value.
     const total = b.start && b.end ? Math.max(1, daysBetween(b.start, b.end)) : 0;
     const done = b.start && total ? Math.min(total, Math.max(0, daysBetween(b.start, today))) : 0;
     const full = s?.allowed && s.filled >= s.allowed;
-    return <button key={b.id} type="button" onClick={() => setOpen({ id: b.id, tab: "week" })} data-testid="batch-row"
-      /* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */
-      className={`${surface} group relative flex w-full flex-wrap items-center gap-x-5 gap-y-2 overflow-hidden py-3.5 pl-5 pr-4 text-left transition hover:border-primary-300 hover:shadow-md`}>
-      <span className={`absolute inset-y-0 left-0 w-1.5 ${KIND[k].bar}`} aria-hidden="true" />
-      <span className="min-w-[14rem] flex-1">
-        <span className="flex items-center gap-2"><b className="truncate text-foreground-950">{b.name}</b>
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${KIND[k].chip}`}>{KIND[k].label}</span>
-          {b.id in hold ? <HoldBadge tentative={hold[b.id]} /> : null}</span>
-        <span className="block truncate text-xs text-foreground-500">{b.courseCode ?? "No course"} · {b.courseName ?? ""}</span>
-      </span>
-      <span className="w-56 space-y-1">
-        <span className="flex justify-between text-xs text-foreground-600"><span>{shortDate(b.start)}</span><span>{shortDate(b.end)}</span></span>
-        {/* // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value. */}
+    const go = (tab: "week" | "delivered" | "settings") => (e: React.MouseEvent) => { e.stopPropagation(); setOpen({ id: b.id, tab }); };
+    // rule-policy: technical batches-list-drawers 2026-12-10 owner (BATCHES-LIST-DRAWERS): display of existing data and drawers; no configurable value.
+    const pill = w === "upcoming" ? ["bg-sky-50 text-sky-800 ring-sky-200", "Upcoming"] : w === "finished" ? ["bg-background-100 text-foreground-600 ring-background-200", "Finished"] : ["bg-emerald-50 text-emerald-800 ring-emerald-200", "Running"];
+    return <tr key={b.id} className={`${rowCls} ${w === "finished" ? "opacity-70" : ""}`} onClick={() => setOpen({ id: b.id, tab: "week" })} data-testid="batch-row">
+      <td className="px-3 py-2"><button type="button" className="flex items-center gap-2 text-left hover:underline" title="Open the batch" data-testid="batch-open"
+        onClick={(e) => { e.stopPropagation(); navigate(`/admin/lms/batch/${b.id}`); }}>
+        <span className={`h-7 w-1.5 shrink-0 rounded-full ${KIND[k].bar}`} aria-hidden="true" /><b className="max-w-[16rem] truncate text-foreground-950">{b.name}</b></button></td>
+      <td className="px-3 py-2" onClick={go("week")}><span className="flex flex-wrap items-center gap-1">
+        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${KIND[k].chip}`}>{KIND[k].label}</span>
+        {b.id in hold ? <HoldBadge tentative={hold[b.id]} /> : null}</span></td>
+      <td className="max-w-[14rem] truncate px-3 py-2 text-xs text-foreground-700" onClick={(e) => e.stopPropagation()}>{b.courseId
+        ? <button type="button" className="truncate text-left hover:underline" title={`Open the course setup: ${b.courseName ?? ""}`} onClick={() => navigate(`/admin/lms/courses?course=${encodeURIComponent(b.courseId as string)}`)}>
+            <b className="text-foreground-900">{b.courseCode}</b> {b.courseName ?? ""}</button> : "No course"}</td>
+      <td className="px-3 py-2" onClick={go("week")} title="Open the weekly timetable"><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
+      <td className="whitespace-nowrap px-3 py-2 text-xs text-foreground-700 hover:underline" onClick={go("week")} title="Open the weekly timetable">{shortDate(b.start)} – {shortDate(b.end)}</td>
+      <td className="w-44 px-3 py-2" onClick={go("week")} title="Open the weekly timetable">
+        {/* // rule-policy: technical batches-list-drawers 2026-12-10 owner (BATCHES-LIST-DRAWERS): display of existing data and drawers; no configurable value. */}
         <Meter value={w === "finished" ? 1 : w === "upcoming" ? 0 : done} max={w === "running" ? total : 1} />
-        <span className="block text-[11px] text-foreground-500">{w === "upcoming" ? `Starts in ${daysBetween(today, b.start ?? today)} days` : w === "finished" ? "Finished"
-          : b.currentUnit ? `Unit ${b.currentUnit.index} of ${b.units} · ${b.currentUnit.code}` : `${b.units} unit${b.units === 1 ? "" : "s"}`}</span>
-      </span>
-      <span className="w-20 text-center"><b className={`block text-base ${full ? "text-red-700" : "text-foreground-950"}`}>{seatText(b)}</b><span className="text-[11px] text-foreground-500">students</span></span>
-      <span className="w-16 text-center"><b className="block text-base text-foreground-950">{b.classes ?? 0}</b><span className="text-[11px] text-foreground-500">classes</span></span>
-      <i className="ri-arrow-right-s-line text-xl text-foreground-300 group-hover:text-primary-600" aria-hidden="true" />
-    </button>;
+        <span className="mt-0.5 block truncate text-[11px] text-foreground-500">{w === "upcoming" ? `Starts in ${daysBetween(today, b.start ?? today)} days` : w === "finished" ? "Finished"
+          : b.currentUnit ? `Unit ${b.currentUnit.index} of ${b.units} · ${b.currentUnit.code}` : `${b.units} unit${b.units === 1 ? "" : "s"}`}</span></td>
+      <td className={`px-3 py-2 text-right tabular-nums hover:underline ${full ? "font-semibold text-red-700" : ""}`} title="Open the students" data-testid="batch-students"
+        onClick={(e) => { e.stopPropagation(); setStudents(b); }}>{seatText(b)}</td>
+      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("settings")} title="Open name and seats">{s?.seats ?? (s?.room ? `room ${s.room}` : "—")}</td>
+      <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={go("delivered")} title="Open the sessions delivered">{b.classes ?? 0}</td>
+    </tr>;
   };
 
   return <SidePopups><div className="mx-auto max-w-7xl space-y-5 pb-12" data-testid="resources-batches">
@@ -143,9 +154,11 @@ export default function ResourcesBatchesPage() {
     {loading ? <LoadingState variant="list" rows={8} label="Loading batches" />
       : !rows.length ? <Empty icon="ri-stack-line" title="No batches yet" text="Batches are made from a course's cohort (intake). Use New batch to start one." />
       : !shown.length ? <Empty icon="ri-search-line" title="No batches match" text="Try another search, kind or time." />
-      : <div className="space-y-2">{shown.map(row)}</div>}
+      // rule-policy: technical batches-list-drawers 2026-12-10 owner (BATCHES-LIST-DRAWERS): display of existing data and drawers; no configurable value.
+      : <ResourceTable head={["Batch", "Kind", "Course", "Status", "Dates", "Progress", "Students", "Seats", "Classes"]} right={[6, 7, 8]}>{shown.map(row)}</ResourceTable>}
 
-    {current && open ? <Modal open title={current.name} width="max-w-5xl" onClose={() => { setOpen(null); void load(); }}>
+    {current && open ? <Drawer title={current.name} onClose={() => { setOpen(null); void load(); }} testId="resource-batch-drawer"
+      actions={<button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => navigate(`/admin/lms/batch/${current.id}`)}>Open batch</button>}>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${KIND[kindOf(current)].chip}`}>{KIND[kindOf(current)].label}</span>
         <span className="text-foreground-700">{current.courseCode} · {shortDate(current.start)} – {shortDate(current.end)}</span>
@@ -158,7 +171,7 @@ export default function ResourcesBatchesPage() {
         : open.tab === "delivered" ? <BatchDelivery key={current.id} batchId={current.id} />
         : <BatchSettings key={current.id} batch={current} seats={seats[current.id]?.seats ?? null} room={seats[current.id]?.room ?? null} canManage={canManage}
           onDone={async (m) => { setNotice(m); await load(); }} onError={setError} />}
-    </Modal> : null}
+    </Drawer> : null}
 
     {students ? <BatchStudentsDialog batchId={students.id} title={students.name} onClose={() => { setStudents(null); void load(); }} /> : null}
     {cohorts ? <Modal open title="Cohorts · new batches" width="max-w-7xl" onClose={() => { setCohorts(false); void load(); }}><CohortsPage /></Modal> : null}

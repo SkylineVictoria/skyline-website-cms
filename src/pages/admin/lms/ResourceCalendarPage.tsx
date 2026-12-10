@@ -25,6 +25,12 @@ import CantRunDialog from "@/pages/admin/components/rto/CantRunDialog";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import LoadingState from "@/components/ui/LoadingState";
 import { TENTATIVE_BOX, TENTATIVE_TIP, TentativeTag } from "@/pages/admin/lib/tentative";
+import { courseTrainersCached, courseTrainersSet, forgetCourseTrainers } from "@/pages/admin/lib/courseTrainers";
+import { courseRooms } from "@/pages/admin/lib/courseStaffChoice";
+import CourseTrainersDrawer from "@/pages/admin/lms/CourseTrainersDrawer";
+import CourseRoomsDrawer from "@/pages/admin/lms/CourseRoomsDrawer";
+import AddBatchDrawer from "@/pages/admin/lms/AddBatchDrawer";
+import type { RtoCourse } from "@/pages/admin/lib/rto";
 
 type Kind = "coe" | "voe" | "prereq" | "catch_up";
 interface Cls {
@@ -39,7 +45,7 @@ type Span = "day" | "week" | "month";
 // rule-policy: technical calendar-click-like-cohorts 2026-12-10 owner (CALENDAR-CLICK-LIKE-COHORTS): a booked class opens the Cohorts box drawer (this class only / every week, trainer and room cards, time); no configurable value.
 type Popup = { kind: "catch_up" } | { kind: "new_batch" } | { kind: "cohorts" } | { kind: "holidays" } | { kind: "batch"; id: string; name: string } | { kind: "student"; id: string; name: string }
   | { kind: "hours"; noun: "room" | "trainer"; id: string | null; name: string } | { kind: "prereq"; courseId: string; name: string }
-  | { kind: "class_box"; cls: Cls } | { kind: "slot"; date: string; period: number };
+  | { kind: "class_box"; cls: Cls } | { kind: "slot"; date: string; period: number } | { kind: "more" };
 // rule-policy: technical resource-calendar-everything 2026-12-03 owner (RESOURCE-CALENDAR-EVERYTHING): rooms' and trainers' Bookings hours and time off, holidays and the prerequisite class open in side popups; no configurable value.
 const ROOM_KIND: ResourceKind = { noun: "room", load: roomAvailability, save: saveRoomAvailability, empty: "No rooms yet." };
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
@@ -66,26 +72,37 @@ const monthEnd = (iso: string) => { const d = new Date(`${monthStart(iso)}T00:00
 const overlap = (a: Cls, b: Cls) => a.id !== b.id && !a.tentative && !b.tentative && a.date === b.date && a.start < b.end && b.start < a.end;
 const live = (c: Cls) => c.status !== "cancelled";
 const realId = (c: Cls) => !c.prerequisite && !c.id.startsWith("prereq:");
+/** CALENDAR-FILTERS: the place and filters are kept in the address (?span=&date=&layout=&loc=&course=&trainer=&room=&q=), so a refresh keeps them. */
+// rule-policy: technical calendar-filters 2026-12-10 owner (CALENDAR-FILTERS): which classes show; display only, no configurable value.
+const urlAt = (k: string) => (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(k));
 const btn = "inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-semibold disabled:opacity-50";
 
 export default function ResourceCalendarPage() {
   const narrow = typeof window !== "undefined" && window.matchMedia?.("(max-width: 640px)").matches;
   const [view, setView] = useState<View>("rooms");
-  const [span, setSpan] = useState<Span>(narrow ? "day" : "week");
+  const [span, setSpan] = useState<Span>(() => { const v = urlAt("span"); return v === "day" || v === "week" || v === "month" ? v : narrow ? "day" : "week"; });
   // CALENDAR-BOXES (owner 2026-12-10: "make it like week vs morning / afternoon / evening, calendar boxes, and manage from there"): Day / Week
   // open as the Cohorts planner's grid, days across and Morning / Afternoon / Evening down; each box holds that time's classes and opens a
   // drawer that manages it (its classes, rooms and trainers free or busy, classes waiting for a new time). "By resource" keeps the rows.
   // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; the free / busy marks are display, the moves are checked by the server. No configurable value.
-  const [layout, setLayout] = useState<"boxes" | "rows">("boxes");
-  const [anchor, setAnchor] = useState(todayIso());
+  const [layout, setLayout] = useState<"boxes" | "rows">(() => (urlAt("layout") === "rows" ? "rows" : "boxes"));
+  const [anchor, setAnchor] = useState(() => { const v = urlAt("date") ?? ""; return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : todayIso(); });
   const [classes, setClasses] = useState<Cls[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [locations, setLocations] = useState<LocationRooms[]>([]);
   const [staff, setStaff] = useState<StaffOption[]>([]);
-  const [location, setLocation] = useState("");
-  const [course, setCourse] = useState("");
-  const [kinds, setKinds] = useState<Record<Kind, boolean>>({ coe: true, voe: true, prereq: true, catch_up: true });
+  const [location, setLocation] = useState(() => urlAt("loc") ?? "");
+  const [course, setCourse] = useState(() => urlAt("course") ?? "");
+  // CALENDAR-FILTERS (owner 2026-12-10: "add filters so it's easy to move"; "no need to show all batch types"): one row (search, location,
+  // course, trainer, room, problems, Clear, More); every batch type always shows (its colour tells it apart); More holds the time of day,
+  // the free counts and tentative classes.
+  // rule-policy: technical calendar-filters 2026-12-10 owner (CALENDAR-FILTERS): which classes show; display only, no configurable value.
+  const kinds: Record<Kind, boolean> = { coe: true, voe: true, prereq: true, catch_up: true };
+  const [q, setQ] = useState(() => urlAt("q") ?? "");
+  const [trainerF, setTrainerF] = useState(() => urlAt("trainer") ?? "");
+  const [roomF, setRoomF] = useState(() => urlAt("room") ?? "");
+  const [parts, setParts] = useState<boolean[]>([true, true, true]);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [showFree, setShowFree] = useState(true);
   // SOFT-HOLD-UI (owner, 2026-12-07): "Show tentative classes" (on by default).
@@ -133,7 +150,10 @@ export default function ResourceCalendarPage() {
   const all = useMemo(() => (classes ?? []).filter((c) => live(c) && c.batchActive !== false), [classes]);
   const courses = useMemo(() => [...new Map(all.map((c) => [c.courseCode, c.courseName])).entries()].sort(), [all]);
   const roomCampus = useMemo(() => new Map(locations.flatMap((l) => l.rooms.map((r) => [r.id, l.name] as const))), [locations]);
-  const shown = all.filter((c) => kinds[c.kind] && (showTentative || !c.tentative) && (!course || c.courseCode === course) && (!location || roomCampus.get(c.roomId ?? "") === location));
+  const ql = q.trim().toLowerCase();
+  const shown = all.filter((c) => kinds[c.kind] && (showTentative || !c.tentative) && (!course || c.courseCode === course) && parts[periodOf(c.start)]
+    && (!trainerF || c.trainers.some((t) => t.id === trainerF)) && (!roomF || c.roomId === roomF)
+    && (!ql || [c.unitCode, c.unitName, c.courseCode, c.courseName, c.cohortName, c.batch, c.room, ...c.trainers.map((t) => t.name)].some((v) => (v ?? "").toLowerCase().includes(ql))) && (!location || roomCampus.get(c.roomId ?? "") === location));
 
   // Needs attention
   const problems = useMemo(() => {
@@ -221,6 +241,16 @@ export default function ResourceCalendarPage() {
   const sel = all.find((c) => c.id === selected) ?? null;
   const pick = (id: string | null) => { setSelected(id); setFreeSlot(null); if (id) window.setTimeout(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50); };
   const go = (n: number) => setAnchor(span === "day" ? addDays(anchor, n) : span === "week" ? addDays(anchor, 7 * n) : (() => { const d = new Date(`${monthStart(anchor)}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); })());
+  useEffect(() => {
+    const u = new URLSearchParams(window.location.search);
+    const put = (k: string, v: string) => { if (v) u.set(k, v); else u.delete(k); };
+    put("span", span); put("date", anchor === todayIso() ? "" : anchor); put("layout", layout === "rows" ? "rows" : ""); put("loc", location); put("course", course);
+    put("trainer", trainerF); put("room", roomF); put("q", q.trim());
+    const next = `${window.location.pathname}${u.toString() ? `?${u}` : ""}${window.location.hash}`;
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) window.history.replaceState(window.history.state, "", next);
+  }, [span, anchor, layout, location, course, trainerF, roomF, q]);
+  const filtered = !!(q.trim() || location || course || trainerF || roomF || onlyProblems || parts.some((x) => !x));
+  const clearFilters = () => { setQ(""); setLocation(""); setCourse(""); setTrainerF(""); setRoomF(""); setOnlyProblems(false); setParts([true, true, true]); };
   const rangeText = span === "day" ? dayLabel(anchor, true) : span === "week" ? `${shortDate(from).replace(/ \d{4}$/, "")} – ${shortDate(to)}` : new Date(`${from}T00:00:00Z`).toLocaleDateString("en-AU", { month: "long", year: "numeric", timeZone: "UTC" });
   const done = (msg: string) => { setDialog(null); setNotice(msg); void load(); };
   const fix = (p: Problem) => { pick(p.cls.id); if (realId(p.cls)) setDialog({ kind: p.fix === "cant_run" ? "cant_run" : "reschedule", cls: p.cls }); };
@@ -273,6 +303,35 @@ export default function ResourceCalendarPage() {
   // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; the free / busy marks are display, the moves are checked by the server. No configurable value.
   const waitingList = problems.filter((p) => p.fix === "cant_run").map((p) => p.cls);
   const inSlot = (d: string, p: number) => visible.filter((c) => c.date === d && periodOf(c.start) === p).sort((a, b) => a.start.localeCompare(b.start));
+  // CALENDAR-BOXES (Month): a month calendar, one box per day with its Morning / Afternoon / Evening counts and class-type dots; a part opens
+  // that time's Manage drawer, the date opens the day. Days of the months either side are faded (their classes are not loaded).
+  // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; no configurable value.
+  const monthBoxes = () => {
+    const start = mondayOf(from), cells: string[] = [];
+    // rule-policy: technical calendar-manage 2026-12-10 owner (CALENDAR-MANAGE): display and the course drawers; no configurable value.
+    for (let d = start; d <= to || cells.length % 7; d = addDays(d, 1)) cells.push(d);
+    return <div className="min-w-[900px] p-1.5" data-testid="rc-month-boxes">
+      <div className="grid grid-cols-7 gap-1.5">{["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <p key={d} className="py-1 text-center text-xs font-semibold uppercase tracking-wide text-foreground-500">{d}</p>)}
+        {cells.map((d) => {
+          const out = d < from || d > to, list = out ? [] : visible.filter((c) => c.date === d);
+          const bad = list.some((c) => problems.some((x) => x.cls.id === c.id && x.tone === "red")), today = d === todayIso();
+          return <div key={d} data-testid="rc-month-day" className={`flex min-h-28 flex-col gap-1 rounded-lg border p-1.5 text-[11px] ${out ? "border-background-100 bg-background-50 opacity-40"
+            : bad ? "border-red-300 bg-red-50/60" : list.length ? "border-primary-200 bg-white" : "border-background-200 bg-background-50"} ${today ? "ring-2 ring-primary-500" : ""}`}>
+            <span className="flex items-center justify-between gap-1">
+              <button type="button" disabled={out} onClick={() => { setAnchor(d); setSpan("day"); }} title="Open this day"
+                className={`rounded-full px-1.5 text-sm font-bold ${today ? "bg-primary-600 text-white" : "text-foreground-900 hover:bg-background-100"}`}>{Number(d.slice(8))}</button>
+              {out ? null : bad ? <span className="rounded bg-red-600 px-1 text-[10px] font-bold text-white">Clash</span>
+                : list.length ? <span className="rounded bg-emerald-100 px-1 text-[10px] font-bold text-emerald-800">{list.length} class{list.length === 1 ? "" : "es"}</span>
+                : <span className="text-foreground-400">No classes</span>}</span>
+            {PERIODS.map((pp, p) => { const inP = list.filter((c) => periodOf(c.start) === p); if (!inP.length) return null;
+              return <button key={pp.label} type="button" onClick={() => setPopup({ kind: "slot", date: d, period: p })} data-testid="rc-month-part"
+                className={`flex items-center gap-1 rounded-md px-1.5 py-0.5 text-left hover:bg-primary-50 ${inP.some((c) => problemIds.has(c.id)) ? "bg-amber-50" : "bg-background-100"}`}>
+                <b className="w-16 font-semibold text-foreground-700">{pp.label}</b>
+                {inP.slice(0, 4).map((c) => <span key={c.id} className={`h-2 w-2 rounded-full border ${KIND[c.kind].chip} ${c.tentative ? TENTATIVE_BOX : ""}`} />)}
+                <span className="ml-auto font-semibold">{inP.length}</span></button>; })}
+          </div>;
+        })}</div></div>;
+  };
   const boxGrid = () => <table className={`w-full table-fixed border-separate border-spacing-1 text-xs ${span === "week" ? "min-w-[1050px]" : "min-w-[360px]"}`} data-testid="rc-boxes">
     {/* // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; no configurable value. */}
     <thead><tr><th className="w-24" />{days.map((d) => <th key={d} className={`rounded-md py-1 text-center font-semibold uppercase tracking-wide ${d === todayIso() ? "bg-primary-600 text-white" : "text-foreground-500"}`}>
@@ -284,10 +343,10 @@ export default function ResourceCalendarPage() {
         const fr = f.rooms.filter((x) => x.free).length, ft = f.trainers.filter((x) => x.free).length;
         const bad = list.some((c) => problems.some((x) => x.cls.id === c.id && x.tone === "red"));
         return <td key={d} className="align-top"><div data-testid="rc-box" className={`flex min-h-36 flex-col gap-1 rounded-lg border p-1.5 ${bad ? "border-red-300 bg-red-50/50" : list.length ? "border-primary-200 bg-white" : "border-background-200 bg-background-50"}`}>
-          <button type="button" onClick={() => setPopup({ kind: "slot", date: d, period: p })} className="flex items-start justify-between gap-1 text-left" title="Manage this time">
+          <button type="button" onClick={() => setPopup({ kind: "slot", date: d, period: p })} className="flex flex-col items-start gap-0.5 text-left" title="Manage this time">
             <b className={list.length ? "text-foreground-900" : "font-normal text-foreground-400"}>{list.length ? `${list.length} class${list.length === 1 ? "" : "es"}` : "No classes"}</b>
-            <span className="rounded bg-emerald-100 px-1 text-right text-[10px] font-semibold leading-tight text-emerald-800">{fr} room{fr === 1 ? "" : "s"} · {ft} trainer{ft === 1 ? "" : "s"} free</span></button>
-          {list.map(box)}
+            {showFree ? <span className="rounded bg-emerald-100 px-1 text-right text-[10px] font-semibold leading-tight text-emerald-800">{fr} room{fr === 1 ? "" : "s"} · {ft} trainer{ft === 1 ? "" : "s"} free</span> : null}</button>
+          <div className={span === "day" ? "grid gap-1 sm:grid-cols-2 xl:grid-cols-3" : "space-y-1"}>{list.map(box)}</div>
           <button type="button" onClick={() => setPopup({ kind: "slot", date: d, period: p })} data-testid="rc-box-manage"
             className="mt-auto flex items-center justify-center gap-1 rounded-md border border-primary-300 bg-primary-50 px-1 py-0.5 text-[11px] font-semibold text-primary-800 hover:bg-primary-100"><i className="ri-settings-3-line" aria-hidden="true" />Manage</button>
         </div></td>;
@@ -295,6 +354,9 @@ export default function ResourceCalendarPage() {
     </tr>)}</tbody>
   </table>;
   const hoursClosed = () => { setPopup(null); setHours({}); setHoursKey((k) => k + 1); void load(); };
+  const fsel = (label: string, icon: string, cur: string, set: (v: string) => void, opts: [string, string][]) => <label className={`inline-flex max-w-[15rem] items-center gap-1 rounded-lg border px-2 py-1.5 ${cur ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 bg-white text-foreground-800"}`}>
+    <i className={`${icon} ${cur ? "text-primary-600" : "text-foreground-500"}`} aria-hidden="true" />
+    <select aria-label={label} value={cur} onChange={(e) => set(e.target.value)} className="min-w-0 truncate bg-transparent font-semibold outline-none">{opts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>;
   const seg = (cur: string, set: (v: never) => void, opts: [string, string][]) => <div className="flex rounded-lg bg-background-200 p-0.5 text-xs font-semibold">
     {opts.map(([v, l]) => <button key={v} type="button" aria-pressed={cur === v} onClick={() => set(v as never)} className={`rounded-md px-2.5 py-1 ${cur === v ? "bg-white text-foreground-950 shadow-sm" : "text-foreground-600"}`}>{l}</button>)}</div>;
   const tile = (v: string | number, label: string, tone = "") => <div className={`rounded-lg border px-3 py-2 ${tone || "border-background-200 bg-white"}`}><p className="text-lg font-bold leading-tight">{v}</p><p className="text-xs opacity-80">{label}</p></div>;
@@ -308,8 +370,8 @@ export default function ResourceCalendarPage() {
           <span className="min-w-[9rem] px-1 text-center font-semibold">{rangeText}</span>
           <button type="button" aria-label="Later" onClick={() => go(1)} className="px-2 py-1.5"><i className="ri-arrow-right-s-line" /></button></div>
         <button type="button" onClick={() => setAnchor(todayIso())} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold">Today</button>
-        {span !== "month" ? seg(layout, setLayout, [["boxes", "Boxes"], ["rows", "By resource"]]) : null}
-        {span === "month" || layout === "rows" ? seg(view, setView, [["rooms", "Rooms"], ["trainers", "Trainers"], ["batches", "Batches"]]) : null}
+        {seg(layout, setLayout, [["boxes", "Boxes"], ["rows", "By resource"]])}
+        {layout === "rows" ? seg(view, setView, [["rooms", "Rooms"], ["trainers", "Trainers"], ["batches", "Batches"]]) : null}
         {seg(span, setSpan, [["day", "Day"], ["week", "Week"], ["month", "Month"]])}
         <button type="button" onClick={() => setPopup({ kind: "hours", noun: view === "rooms" ? "room" : "trainer", id: null, name: "" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-time-line" /> Hours &amp; time off</button>
         <button type="button" onClick={() => setPopup({ kind: "holidays" })} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold"><i className="ri-sun-line" /> Holidays</button>
@@ -327,15 +389,21 @@ export default function ResourceCalendarPage() {
       {tile(waiting, "Waiting for a new time", waiting ? "border-sky-200 bg-sky-50 text-sky-900" : "")}
     </div>
 
-    <div className="flex flex-wrap items-center gap-2 text-xs">
-      <select aria-label="Location" value={location} onChange={(e) => setLocation(e.target.value)} className="rounded-md border border-background-300 bg-white px-2 py-1"><option value="">All locations</option>{locations.map((l) => <option key={l.name}>{l.name}</option>)}</select>
-      <select aria-label="Course" value={course} onChange={(e) => setCourse(e.target.value)} className="max-w-[14rem] rounded-md border border-background-300 bg-white px-2 py-1"><option value="">All courses</option>{courses.map(([code, name]) => <option key={code} value={code}>{code} {name}</option>)}</select>
-      {(Object.keys(KIND) as Kind[]).map((k) => <button key={k} type="button" aria-pressed={kinds[k]} onClick={() => setKinds((m) => ({ ...m, [k]: !m[k] }))}
-        className={`rounded-full border px-2.5 py-0.5 font-semibold ${kinds[k] ? KIND[k].chip : "border-background-300 bg-white text-foreground-400 line-through"}`}>{KIND[k].label}</button>)}
-      <label className="ml-auto inline-flex items-center gap-1"><input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Only problems</label>
-      <label className="inline-flex items-center gap-1"><input type="checkbox" checked={showFree} onChange={(e) => setShowFree(e.target.checked)} /> Show free slots</label>
-      {/* // rule-policy: technical soft-hold-ui 2026-12-07 owner (SOFT-HOLD-UI): tentative classes can be hidden; on by default. No configurable value. */}
-      <label className="inline-flex items-center gap-1" title={TENTATIVE_TIP}><input type="checkbox" checked={showTentative} onChange={(e) => setShowTentative(e.target.checked)} data-testid="rc-show-tentative" /> <span className="h-3 w-4 rounded-sm border border-dashed border-amber-500 bg-amber-50" aria-hidden="true" />Show classes with no students{tentativeCount ? ` (${tentativeCount})` : ""}</label>
+    {/* // rule-policy: technical calendar-filters 2026-12-10 owner (CALENDAR-FILTERS): which classes show; display only, no configurable value. */}
+    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="rc-filters">
+      <label className="relative min-w-[12rem] flex-1 sm:max-w-xs"><i className="ri-search-line absolute left-2.5 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden="true" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search batch, unit or trainer" aria-label="Search" data-testid="rc-search"
+          className="w-full rounded-lg border border-background-300 bg-white py-1.5 pl-8 pr-2" /></label>
+      {fsel("Location", "ri-map-pin-line", location, setLocation, [["", "All locations"], ...locations.map((l) => [l.name, l.name] as [string, string])])}
+      {fsel("Course", "ri-book-2-line", course, setCourse, [["", "All courses"], ...courses.map(([code, name]) => [code, `${code} ${name}`] as [string, string])])}
+      {fsel("Trainer", "ri-user-star-line", trainerF, setTrainerF, [["", "All trainers"], ...staff.filter((x) => x.isTrainer).map((x) => [x.id, x.name] as [string, string])])}
+      {fsel("Room", "ri-door-open-line", roomF, setRoomF, [["", "All rooms"], ...locations.filter((l) => !location || l.name === location).flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => [r.id, location ? r.name : `${r.name} · ${l.name}`] as [string, string]))])}
+      <button type="button" aria-pressed={onlyProblems} onClick={() => setOnlyProblems((v) => !v)} disabled={!problems.length && !onlyProblems} data-testid="rc-only-problems"
+        className={`rounded-lg border px-3 py-1.5 font-semibold disabled:opacity-50 ${onlyProblems ? "border-red-600 bg-red-600 text-white" : "border-red-200 bg-red-50 text-red-700"}`}>
+        <i className="ri-error-warning-line mr-1" aria-hidden="true" />{problemIds.size} problem{problemIds.size === 1 ? "" : "s"}</button>
+      {filtered ? <button type="button" onClick={clearFilters} className="font-semibold text-primary-700 hover:underline" data-testid="rc-clear">Clear</button> : null}
+      <button type="button" onClick={() => setPopup({ kind: "more" })} className="ml-auto rounded-lg border border-background-300 bg-white px-3 py-1.5 font-semibold text-foreground-700" data-testid="rc-more">
+        <i className="ri-settings-3-line mr-1" aria-hidden="true" />More{!showFree || !showTentative || parts.some((x) => !x) ? <span className="ml-1 inline-block h-2 w-2 rounded-full bg-primary-600" /> : null}</button>
     </div>
     {notice ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{notice} <button type="button" className="ml-2 text-xs underline" onClick={() => setNotice("")}>Close</button></p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
@@ -343,7 +411,7 @@ export default function ResourceCalendarPage() {
     <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_330px]">
       <div className="min-w-0 overflow-x-auto rounded-xl border border-background-200 bg-white">
         {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton while the classes load; no configurable value. */}
-        {classes === null ? <div className="p-3"><LoadingState variant="table" rows={6} columns={8} label="Loading the classes" /></div> : span === "month" ? <MonthGrid days={days} rows={rows} visible={visible} inRow={inRow} problemIds={problemIds} rowButton={rowButton}
+        {classes === null ? <div className="p-3"><LoadingState variant="table" rows={6} columns={8} label="Loading the classes" /></div> : span === "month" && layout === "boxes" ? monthBoxes() : span === "month" ? <MonthGrid days={days} rows={rows} visible={visible} inRow={inRow} problemIds={problemIds} rowButton={rowButton}
           onDay={(d) => { setAnchor(d); setSpan("day"); }} /> : layout === "boxes" ? boxGrid() :
         <table className={`w-full border-separate border-spacing-1 ${span === "week" ? "min-w-[1050px]" : "min-w-[560px]"} table-fixed`}>
           <thead><tr>
@@ -407,7 +475,18 @@ export default function ResourceCalendarPage() {
       <SlotDrawer list={inSlot(popup.date, popup.period)} free={slotFree(all, staff, locations, hours, popup.date, popup.period, location)} problems={problems} waiting={waitingList}
         onClass={(c) => { pick(c.id); if (realId(c) && c.cohortId && !c.tentative) setPopup({ kind: "class_box", cls: c }); else setPopup(null); }}
         // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; no configurable value.
-        onCantRun={(c) => setDialog({ kind: "cant_run", cls: c })} onMove={(c) => setDialog({ kind: "reschedule", cls: c })} onCatchUp={() => setPopup({ kind: "catch_up" })} /></Modal> : null}
+        onCantRun={(c) => setDialog({ kind: "cant_run", cls: c })} onMove={(c) => setDialog({ kind: "reschedule", cls: c })} onCatchUp={() => setPopup({ kind: "catch_up" })} onChanged={(msg) => { if (msg) setNotice(msg); void load(); }} /></Modal> : null}
+    {popup?.kind === "more" ? <Modal open title="More filters" width="max-w-md" onClose={() => setPopup(null)}>
+      <div className="space-y-4 text-sm" data-testid="rc-more-drawer">
+        <div><p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-foreground-500">Time of day</p>
+          {PERIODS.map((pp, i) => <label key={pp.label} className="mb-1 flex items-center gap-2 rounded-lg border border-background-200 px-3 py-2"><input type="checkbox" checked={parts[i]}
+            onChange={(e) => setParts((v) => v.map((x, j) => (j === i ? e.target.checked : x)))} /><b>{pp.label}</b><span className="text-xs text-foreground-500">{PART_TEXT[i]}</span></label>)}</div>
+        <div><p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-foreground-500">Show</p>
+          <label className="mb-1 flex items-center gap-2 rounded-lg border border-background-200 px-3 py-2"><input type="checkbox" checked={showFree} onChange={(e) => setShowFree(e.target.checked)} />Free rooms and trainers on each box</label>
+          <label className="flex items-center gap-2 rounded-lg border border-background-200 px-3 py-2" title={TENTATIVE_TIP}><input type="checkbox" checked={showTentative} onChange={(e) => setShowTentative(e.target.checked)} data-testid="rc-show-tentative" />Tentative classes <span className="text-xs text-foreground-500">(no students yet)</span></label></div>
+        <div className="flex gap-2 border-t border-background-200 pt-3"><button type="button" onClick={() => setPopup(null)} className={`${btn} bg-primary-600 text-white hover:bg-primary-700`}>Done</button>
+          <button type="button" onClick={() => { setParts([true, true, true]); setShowFree(true); setShowTentative(true); }} className={`${btn} border border-background-300 hover:bg-background-100`}>Reset</button></div>
+      </div></Modal> : null}
     {popup?.kind === "student" ? <Modal open title={popup.name} width="max-w-4xl" onClose={() => setPopup(null)}><StudentProfilePanel studentId={popup.id} editable={false} /></Modal> : null}
     {popup?.kind === "hours" ? <HoursPopup noun={popup.noun} id={popup.id} onClose={hoursClosed} /> : null}
     {popup?.kind === "holidays" ? <Modal open title="Holidays and term breaks" width="max-w-5xl" onClose={() => { setPopup(null); void load(); }}><LmsTermBreaksPage /></Modal> : null}
@@ -491,7 +570,7 @@ function ClassPanel({ c, problems, onClose, onAction, onPopup }: { c: Cls; probl
 }
 
 const PART_TEXT = ["before 12pm", "12pm – 5pm", "after 5pm"];
-type Free = { rooms: { id: string; name: string; free: boolean; by?: string }[]; trainers: { id: string; name: string; free: boolean; by?: string }[] };
+type Free = { rooms: { id: string; name: string; free: boolean; by?: string; capacity?: number | null }[]; trainers: { id: string; name: string; free: boolean; by?: string }[] };
 // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; the free / busy marks are display, the moves are checked by the server. No configurable value.
 /** Rooms and trainers free or busy in that day's part (a cancelled or tentative class holds nothing; a trainer off or outside their Bookings hours is busy). */
 function slotFree(all: Cls[], staff: StaffOption[], locations: LocationRooms[], hours: Record<string, { avail: AvailabilityRow[]; off: TimeOffRow[] }>, date: string, period: number, location: string): Free {
@@ -502,22 +581,82 @@ function slotFree(all: Cls[], staff: StaffOption[], locations: LocationRooms[], 
     if (h.off.some((o) => o.start.slice(0, 10) <= date && date <= o.end.slice(0, 10))) return "Time off";
     return h.avail.length && !h.avail.some((r) => r.weekday === wd && toMin(r.start) < hi && toMin(r.end) > lo) ? "Not working then" : ""; };
   const rooms = locations.filter((l) => !location || l.name === location).flatMap((l) => l.rooms.filter((r) => r.isActive).map((r) => {
-    const c = busy.find((x) => x.roomId === r.id); return { id: r.id, name: r.name, free: !c, by: c ? what(c) : undefined }; }));
+    const c = busy.find((x) => x.roomId === r.id); return { id: r.id, name: r.name, free: !c, by: c ? what(c) : undefined, capacity: r.capacity }; }));
   const trainers = staff.filter((s) => s.isTrainer).map((s) => { const c = busy.find((x) => x.trainers.some((t) => t.id === s.id)), off = c ? "" : offWhy(s.id);
     return { id: s.id, name: s.name, free: !c && !off, by: c ? what(c) : off || undefined }; });
   return { rooms, trainers };
 }
 
-function SlotDrawer({ list, free, problems, waiting, onClass, onCantRun, onMove, onCatchUp }: { list: Cls[]; free: Free; problems: Problem[]; waiting: Cls[];
-  onClass: (c: Cls) => void; onCantRun: (c: Cls) => void; onMove: (c: Cls) => void; onCatchUp: () => void }) {
+// CALENDAR-MANAGE (owner 2026-12-10: "allow to assign trainer to course, add batch and also rooms from here"): the Manage drawer of a box
+// lists its classes (Change / Can't run), every trainer and room free or busy with the courses of these classes they are on, a quick
+// "+ add to <course>" for a free trainer when a class here has none, "+ Add trainer / room to a course" (the course's own trainer / room
+// drawers) and "+ Add batch here" (course, intake side, Regular / PreReq, then the week step that suggests and checks the times).
+// rule-policy: technical calendar-manage 2026-12-10 owner (CALENDAR-MANAGE): the Manage drawer calls course_trainers_set / course_rooms_set (through the course drawers) and the parallel batch step; the database checks each. No configurable value.
+function SlotDrawer({ list, free, problems, waiting, onClass, onCantRun, onMove, onCatchUp, onChanged }: { list: Cls[]; free: Free; problems: Problem[]; waiting: Cls[];
+  onClass: (c: Cls) => void; onCantRun: (c: Cls) => void; onMove: (c: Cls) => void; onCatchUp: () => void; onChanged: (msg?: string) => void }) {
   const fr = free.rooms.filter((x) => x.free).length, ft = free.trainers.filter((x) => x.free).length;
-  const res = (x: Free["rooms"][number], icon: string) => <li key={x.id} title={x.by} className="flex items-start justify-between gap-1 rounded-md border border-background-200 bg-white px-2 py-1 text-xs">
-    <span className="min-w-0"><i className={`${icon} mr-1 text-foreground-500`} aria-hidden="true" /><b>{x.name}</b>{x.by ? <span className="block truncate text-[10px] text-foreground-500">{x.by}</span> : null}</span>
+  const here = useMemo(() => [...new Map(list.filter((c) => c.courseId).map((c) => [c.courseId!, c.courseCode])).entries()].map(([id, code]) => ({ id, code })), [list]);
+  const [mode, setMode] = useState<null | "batch" | "trainer" | "room">(null);
+  const [allCourses, setAllCourses] = useState<RtoCourse[] | null>(null);
+  const [groups, setGroups] = useState<{ id: string; courseId: string; calendar: string; name: string }[] | null>(null);
+  const [pc, setPc] = useState(""), [grp, setGrp] = useState(""), [bType, setBType] = useState<"regular" | "prerequisite">("regular");
+  const [drawer, setDrawer] = useState<null | { kind: "trainers" | "rooms"; courseId: string } | { kind: "batch"; groupId: string; type: "regular" | "prerequisite" }>(null);
+  const [onCourse, setOnCourse] = useState<{ t: Record<string, string[]>; r: Record<string, string[]> }>({ t: {}, r: {} });
+  const [version, setVersion] = useState(0);
+  const [added, setAdded] = useState<{ name: string; cls: Cls } | null>(null);
+  const [busy, setBusy] = useState(""), [err, setErr] = useState("");
+  useEffect(() => {
+    let live = true;
+    // rule-policy: technical calendar-manage 2026-12-10 owner (CALENDAR-MANAGE): display and the course drawers; no configurable value.
+    void Promise.all(here.map(async (c) => ({ code: c.code, t: (await courseTrainersCached(c.id)).filter((x) => x.status === "confirmed").map((x) => x.staffId), r: ((await courseRooms(c.id).catch(() => null)) ?? []).map((x) => x.roomId) })))
+      .then((rows) => { if (!live) return; const t: Record<string, string[]> = {}, r: Record<string, string[]> = {};
+        for (const row of rows) { for (const id of row.t) (t[id] ??= []).push(row.code); for (const id of row.r) (r[id] ??= []).push(row.code); }
+        setOnCourse({ t, r }); });
+    return () => { live = false; };
+  }, [here, version]);
+  useEffect(() => {
+    if (!mode || allCourses) return;
+    rto<RtoCourse[]>("course_list").then(setAllCourses).catch((e: Error) => setErr(e.message));
+    void supabase.rpc("cohort_groups_overview").then(({ data }) => setGroups(((data ?? []) as { id: string; courseId: string; calendar: string; name: string }[])));
+  }, [mode, allCourses]);
+  const courseOpts = useMemo(() => { const ids = new Set(here.map((c) => c.id));
+    return [...here.map((c) => ({ id: c.id, label: `${c.code} (a class here)` })), ...(allCourses ?? []).filter((c) => !ids.has(c.id)).map((c) => ({ id: c.id, label: `${c.code} ${c.name}` }))]; }, [here, allCourses]);
+  const openMode = (m: "batch" | "trainer" | "room") => { setMode(mode === m ? null : m); setPc(here[0]?.id ?? ""); setGrp(""); setErr(""); };
+  const noTrainer = list.find((c) => !c.tentative && !c.trainers.length && c.courseId);
+  const addToCourse = async (t: Free["trainers"][number], c: Cls) => {
+    setBusy(t.id); setErr("");
+    try { await courseTrainersSet(c.courseId!, t.id, "confirmed"); forgetCourseTrainers(c.courseId!); setAdded({ name: t.name, cls: c }); setVersion((v) => v + 1); onChanged(); }
+    catch (x) { setErr(x instanceof Error ? x.message : String(x)); } finally { setBusy(""); }
+  };
+  const sel = "w-full rounded-lg border border-background-300 bg-white px-2 py-1.5 text-sm";
+  const sec = "mb-1 mt-4 flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wide text-foreground-500";
+  const addBtn = (m: "batch" | "trainer" | "room", label: string) => <button type="button" onClick={() => openMode(m)} aria-expanded={mode === m} data-testid={`rc-slot-add-${m}`}
+    className="rounded-md border border-primary-300 bg-primary-50 px-2 py-0.5 text-[11px] font-bold normal-case tracking-normal text-primary-800 hover:bg-primary-100"><i className="ri-add-line" aria-hidden="true" />{label}</button>;
+  const coursePick = <label className="block text-xs font-semibold text-foreground-600">Course<select value={pc} onChange={(e) => { setPc(e.target.value); setGrp(""); }} className={sel}>
+    <option value="">Pick a course…</option>{courseOpts.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>;
+  const res = (x: Free["rooms"][number], icon: string, codes: string[] | undefined, extra?: React.ReactNode) => <li key={x.id} title={x.by} className="flex items-start justify-between gap-1 rounded-md border border-background-200 bg-white px-2 py-1 text-xs">
+    <span className="min-w-0"><i className={`${icon} mr-1 text-foreground-500`} aria-hidden="true" /><b>{x.name}</b>
+      {/* // rule-policy: technical calendar-manage 2026-12-10 owner (CALENDAR-MANAGE): display and the course drawers; no configurable value. */}
+      <span className="block truncate text-[10px] text-foreground-500">{[x.capacity ? `holds ${x.capacity}` : "", codes?.length ? `on ${codes.join(" · ")}` : here.length ? "not on these courses" : ""].filter(Boolean).join(" · ")}</span>
+      {x.by ? <span className={`block truncate text-[10px] ${x.free ? "text-foreground-500" : "text-red-700"}`}>{x.free ? x.by : `Busy: ${x.by}`}</span> : null}{extra}</span>
     <span className={`shrink-0 rounded px-1 text-[10px] font-bold ${x.free ? "bg-emerald-100 text-emerald-800" : "bg-red-600 text-white"}`}>{x.free ? "Free" : "Busy"}</span></li>;
-  const sec = "mb-1 mt-4 text-[11px] font-bold uppercase tracking-wide text-foreground-500";
   return <div className="text-sm" data-testid="rc-slot-drawer">
     <p className="text-foreground-600">{list.length} class{list.length === 1 ? "" : "es"} · {fr} room{fr === 1 ? "" : "s"} and {ft} trainer{ft === 1 ? "" : "s"} free</p>
-    <p className={sec}>Classes at this time</p>
+    {err ? <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{err}</p> : null}
+    <div className={sec}><span>Classes at this time</span>{addBtn("batch", "Add batch here")}</div>
+    {mode === "batch" ? <div className="mb-2 space-y-2 rounded-xl border-2 border-primary-200 bg-primary-50/40 p-3" data-testid="rc-slot-batch-form">
+      <div className="grid gap-2 sm:grid-cols-2">{coursePick}
+        <label className="block text-xs font-semibold text-foreground-600">Intake<select value={grp} onChange={(e) => setGrp(e.target.value)} disabled={!pc} className={sel}>
+          <option value="">{groups === null ? "Loading…" : "Pick an intake…"}</option>{(groups ?? []).filter((g) => g.courseId === pc).map((g) => <option key={g.id} value={g.id}>{g.calendar.toUpperCase()} · {g.name}</option>)}</select></label>
+        <label className="block text-xs font-semibold text-foreground-600">Kind<select value={bType} onChange={(e) => setBType(e.target.value as "regular" | "prerequisite")} className={sel}>
+          <option value="regular">Regular</option><option value="prerequisite">PreReq</option></select></label></div>
+      {pc && groups && !groups.some((g) => g.courseId === pc) ? <p className="text-xs text-amber-800">This course has no intake yet: finish its setup first.</p> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={!grp} onClick={() => setDrawer({ kind: "batch", groupId: grp, type: bType })} className={`${btn} bg-primary-600 text-white hover:bg-primary-700`} data-testid="rc-slot-batch-next">Next: plan its week</button>
+        <button type="button" onClick={onCatchUp} className={`${btn} border border-background-300 bg-white hover:bg-background-100`}>Catch-up batch instead</button>
+        <button type="button" onClick={() => setMode(null)} className="text-xs font-semibold text-foreground-600 hover:underline">Cancel</button></div>
+      <p className="text-[11px] text-foreground-500">The next step suggests the batch&rsquo;s class times and checks rooms and trainers; nothing is made until you create it there.</p>
+    </div> : null}
     {!list.length ? <p className="rounded-lg border border-background-200 bg-background-50 p-3 text-xs text-foreground-600">No classes at this time.</p> : <ul className="space-y-1.5">
       {list.map((c) => { const pr = problems.filter((x) => x.cls.id === c.id), red = pr.some((x) => x.tone === "red");
         return <li key={c.id} className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-l-4 px-2 py-1.5 ${KIND[c.kind].tone} ${red ? "ring-1 ring-red-400" : ""}`}>
@@ -525,22 +664,34 @@ function SlotDrawer({ list, free, problems, waiting, onClass, onCantRun, onMove,
             <b className="block text-foreground-950">{clock(c.start)}–{clock(c.end)} · {c.unitCode ?? c.courseCode} · {c.cohortName ?? c.batch}{c.tentative ? <TentativeTag className="ml-1" /> : null}</b>
             <span className="flex flex-wrap gap-x-2 text-xs text-foreground-700"><span><i className="ri-user-star-line mr-0.5" aria-hidden="true" />{c.trainers.map((t) => t.name).join(", ") || (c.tentative ? "Given when a student joins" : "No trainer")}</span>
               <span><i className="ri-door-open-line mr-0.5" aria-hidden="true" />{c.room ?? (c.tentative ? "Given when a student joins" : "No room")}</span>
-              {/* // rule-policy: technical calendar-boxes 2026-12-10 owner (CALENDAR-BOXES): layout only; no configurable value. */}
               <span><i className="ri-group-line mr-0.5" aria-hidden="true" />{c.students}{c.capacity ? ` of ${c.capacity}` : ""}</span></span>
             {pr.length ? <span className="mt-0.5 block text-[11px] font-semibold text-red-700">{pr.map((x) => x.title).join(" · ")}</span> : null}</button>
           <span className="flex gap-1">
             <button type="button" onClick={() => onClass(c)} className={`${btn} border border-primary-300 bg-white text-primary-800 hover:bg-primary-50`}><i className="ri-edit-line" aria-hidden="true" />Change</button>
             {realId(c) ? <button type="button" onClick={() => onCantRun(c)} className={`${btn} border border-red-200 bg-white text-red-700 hover:bg-red-50`}>Can&rsquo;t run</button> : null}</span>
         </li>; })}</ul>}
-    <p className={sec}>Rooms</p>
-    {free.rooms.length ? <ul className="grid gap-1 sm:grid-cols-2">{free.rooms.map((x) => res(x, "ri-door-open-line"))}</ul> : <p className="text-xs text-foreground-500">No active rooms.</p>}
-    <p className={sec}>Trainers</p>
-    {free.trainers.length ? <ul className="grid gap-1 sm:grid-cols-2">{free.trainers.map((x) => res(x, "ri-user-star-line"))}</ul> : <p className="text-xs text-foreground-500">No trainers.</p>}
-    {waiting.length ? <><p className={sec}>Waiting for a new time</p><ul className="space-y-1">{waiting.slice(0, 8).map((c) => <li key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-background-200 bg-white px-2 py-1 text-xs">
+    <div className={sec}><span>Trainers</span>{addBtn("trainer", "Add trainer to a course")}</div>
+    {mode === "trainer" ? <div className="mb-2 flex flex-wrap items-end gap-2 rounded-xl border-2 border-primary-200 bg-primary-50/40 p-3"><div className="min-w-[14rem] flex-1">{coursePick}</div>
+      <button type="button" disabled={!pc} onClick={() => setDrawer({ kind: "trainers", courseId: pc })} className={`${btn} bg-primary-600 text-white hover:bg-primary-700`}>Choose its trainers</button></div> : null}
+    {/* // rule-policy: technical calendar-manage 2026-12-10 owner (CALENDAR-MANAGE): display and the course drawers; no configurable value. */}
+    {added ? <p className="mb-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-xs text-emerald-900" role="status"><i className="ri-check-line mr-1" aria-hidden="true" />{added.name} now teaches {added.cls.courseCode}.
+      <button type="button" onClick={() => onClass(added.cls)} className="ml-1 font-bold underline">Give the {clock(added.cls.start)} class to {added.name}</button></p> : null}
+    {free.trainers.length ? <ul className="grid gap-1 sm:grid-cols-2">{free.trainers.map((x) => res(x, "ri-user-star-line", onCourse.t[x.id],
+      noTrainer && x.free && !(onCourse.t[x.id] ?? []).includes(noTrainer.courseCode) ? <button type="button" disabled={busy === x.id} onClick={() => void addToCourse(x, noTrainer)}
+        className="mt-0.5 text-[10px] font-bold text-primary-700 hover:underline disabled:opacity-50">+ add to {noTrainer.courseCode}</button> : undefined))}</ul> : <p className="text-xs text-foreground-500">No trainers.</p>}
+    <div className={sec}><span>Rooms</span>{addBtn("room", "Add room to a course")}</div>
+    {mode === "room" ? <div className="mb-2 flex flex-wrap items-end gap-2 rounded-xl border-2 border-primary-200 bg-primary-50/40 p-3"><div className="min-w-[14rem] flex-1">{coursePick}</div>
+      <button type="button" disabled={!pc} onClick={() => setDrawer({ kind: "rooms", courseId: pc })} className={`${btn} bg-primary-600 text-white hover:bg-primary-700`}>Choose its rooms</button></div> : null}
+    {free.rooms.length ? <ul className="grid gap-1 sm:grid-cols-2">{free.rooms.map((x) => res(x, "ri-door-open-line", onCourse.r[x.id]))}</ul> : <p className="text-xs text-foreground-500">No active rooms.</p>}
+    {waiting.length ? <><div className={sec}><span>Waiting for a new time</span></div><ul className="space-y-1">{waiting.slice(0, 8).map((c) => <li key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-background-200 bg-white px-2 py-1 text-xs">
       <span><b>{c.unitCode ?? c.courseCode}</b> · {c.cohortName ?? c.batch} · was {dayLabel(c.date)} {clock(c.start)}</span>
       <button type="button" onClick={() => onMove(c)} className={`${btn} border border-primary-300 bg-white text-primary-800 hover:bg-primary-50`}>Reschedule…</button></li>)}</ul></> : null}
-    <p className="mt-3 text-[11px] text-foreground-500">Reschedule and Change offer only the times, rooms and trainers that are free; the server checks again when you save.</p>
-    <button type="button" onClick={onCatchUp} className={`${btn} mt-3 border border-background-300 bg-white hover:bg-background-100`}><i className="ri-add-line" aria-hidden="true" />Catch-up batch</button>
+    {/* // rule-policy: technical calendar-manage 2026-12-10 owner (CALENDAR-MANAGE): display and the course drawers; no configurable value. */}
+    <p className="mt-3 text-[11px] text-foreground-500">Change and Reschedule offer only the times, rooms and trainers that are free; the server checks again when you save.</p>
+    {drawer?.kind === "trainers" ? <CourseTrainersDrawer courseId={drawer.courseId} onClose={() => { setDrawer(null); forgetCourseTrainers(drawer.courseId); setVersion((v) => v + 1); onChanged(); }} /> : null}
+    {drawer?.kind === "rooms" ? <CourseRoomsDrawer courseId={drawer.courseId} onClose={() => { setDrawer(null); setVersion((v) => v + 1); onChanged(); }} /> : null}
+    {drawer?.kind === "batch" ? <AddBatchDrawer groupId={drawer.groupId} type={drawer.type} onClose={() => setDrawer(null)}
+      onCreated={(made) => { setDrawer(null); setMode(null); onChanged(`${made.name} was made with ${made.classes} class${made.classes === 1 ? "" : "es"}.`); }} /> : null}
   </div>;
 }
 

@@ -5376,9 +5376,34 @@ test("new applications track their draft version on creation, so the first save 
   assert.ok(lib.includes("p_expected_version: draftVersions.get(id)"));
 });
 
+test("E2E-FIXES (owner 2026-12-10): wizard dropdowns in a drawer stay usable; the OSHC statement is ticked by the student only; the plan total is typed directly", () => {
+  // WIZARD-POPUPS: the wizard's isolation leaves the record drawer's popup layer usable (the dropdowns opened in the wizard are placed there).
+  const shell = read("src/components/shared/wizard/WizardShell.tsx");
+  assert.ok(shell.includes(`sibling.matches('[data-testid="record-drawer-overlays"]')`), "the record drawer's popup layer is not made inert");
+  // OSHC-STUDENT-TICKS: never pre-ticked; required of the student only; staff and agents see it, not tickable.
+  const wizard = read("src/pages/agency/components/ApplicationWizard.tsx");
+  assert.ok(!wizard.includes('fill("oshc_self_confirm", "Yes")') && !wizard.includes('{ oshc_self_confirm: "Yes" }'), "the wizard never ticks the OSHC statement");
+  assert.ok(wizard.includes('if (role === "student" && filled("oshc_require") === "No" && filled("oshc_self_confirm") !== "Yes")'), "only the student must tick it");
+  const steps = read("src/pages/agency/components/WizardFinishSteps.tsx");
+  assert.ok(steps.includes('data-testid="oshc-student-ticks"') && steps.includes("The student ticks this themselves"), "staff and agents see the statement, not tickable");
+  const workspace = read("src/pages/agency/components/ApplicationWorkspace.tsx");
+  assert.ok(!/FORM_DEFAULTS[^}]*oshc_self_confirm/.test(workspace), "the full form does not pre-tick it");
+  assert.ok(workspace.includes('field.name === "oshc_self_confirm" && !studentSigns'), "the full form shows it read-only to staff and agents");
+  // PLAN-TOTAL-EDITABLE: "Course tuition" is typed directly; a different total shows the difference and needs a reason; no checkbox.
+  const library = read("src/pages/admin/finance/payments/LibraryView.tsx");
+  assert.ok(!library.includes("Use a different total than the course tuition"), "the checkbox is gone");
+  assert.ok(library.includes('testId="library-total"') && library.includes("Course fee {centsToDollars(courseFee ?? 0)} · Plan total {centsToDollars(typedTotal ?? 0)} · Difference"), "the total is typed; the difference is shown");
+  assert.ok(library.includes('data-testid="library-total-reason"'), "a different total asks the reason");
+  assert.ok(read("src/pages/admin/finance/payments/LibraryRows.tsx").includes('total: "Plan total changed"'), "the change log shows total changes to the approvers");
+});
+
 test("Student-only add (owner 2026-11-27): CMS Add student saves only the student, then asks whether to add an application; applications start in Applications", () => {
   const dialog = read("src/pages/admin/components/AddStudentDialog.tsx");
-  assert.ok(dialog.includes("await saveStudent({ agentId: agent.id"), "the student is saved on their own (portal_student_save)");
+  assert.ok(dialog.includes("await saveStudent({ agentId: agent ? agent.id : null"), "the student is saved on their own (portal_student_save)");
+  // DIRECT-STUDENT-ADD (owner 2026-12-10): SLIT's direct-students business takes a student with no agent (the database allows it for an Admin only).
+  assert.ok(dialog.includes("getBusiness(businessKey)") && dialog.includes("Boolean(detail?.isDirect)") && dialog.includes("const ready = Boolean(business && (agent || direct));"),
+    "a direct-students business needs no agent");
+  assert.ok(dialog.includes("Direct student: no agent. SLIT looks after the student."), "the dialog says the direct student has no agent");
   assert.ok(!dialog.includes("createStudentDraft(") && !dialog.includes("sendApplicationInvitation("), "no draft or invitation when the student is added");
   assert.ok(dialog.includes('title="Add an application too?"'), "asks whether to add an application");
   assert.ok(dialog.includes("navigate(`/admin/applications/${id}?wizard=1`)"), "Yes continues in the wizard");

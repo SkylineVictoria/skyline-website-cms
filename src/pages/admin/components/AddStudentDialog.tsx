@@ -9,7 +9,7 @@ import { Field, TextInput } from "@/pages/admin/components/ui";
 import EmailField from "@/components/identity/EmailField";
 import EmailWhereLink from "@/components/identity/EmailWhereLink";
 import ContactLinkFields from "@/components/shared/ContactLinkFields";
-import { activateAgent, listBusinesses, setBusinessStatus, type BusinessStatus } from "@/pages/admin/lib/businessData";
+import { activateAgent, getBusiness, listBusinesses, setBusinessStatus, type BusinessStatus } from "@/pages/admin/lib/businessData";
 import { createApplicationForStudent, agentPickable, findStudentByEmail, listAgentsOfBusiness, saveStudent, type BusinessAgentOption } from "@/pages/agency/lib/portalApplications";
 import { isEmailTakenError, normalizeEmail, type EmailAvailability, type EmailWhere } from "@/lib/identity/email";
 import { validateEmail } from "@/pages/agency/lib/userValidation";
@@ -27,6 +27,7 @@ type Business = { id: string; name: string; status: BusinessStatus };
  * email and mobile. STUDENT-ONLY-ADD (owner 2026-11-27): only the student is saved (portal_student_save); then "Add an application
  * too?": Yes starts their application and opens the wizard (/admin/applications/:id?wizard=1); No opens the student's page and the
  * application is started later from Applications › New application. Agents and students keep their own flows.
+ * DIRECT-STUDENT-ADD (owner 2026-12-10): SLIT's own direct-students business has no agent; a student added there is saved without one.
  */
 export default function AddStudentDialog({ open, onClose, onAdded, presetBusiness }: { open: boolean; onClose: () => void; onAdded?: () => void;
   /** Opened from a business page (2026-11-24): that business is already chosen. */
@@ -35,6 +36,9 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
   const navigate = useNavigate();
   const [business, setBusiness] = useState<Business | null>(null);
   const [agent, setAgent] = useState<BusinessAgentOption | null>(null);
+  // rule-policy: technical direct-student-add DIRECT-STUDENT-ADD (owner 2026-12-10): SLIT's direct-students business takes a student without an agent; no configurable value.
+  // null while the chosen business is being read.
+  const [direct, setDirect] = useState<boolean | null>(null);
   const [recordDialogMode, setRecordDialogMode] = useState<"business" | "agent" | null>(null);
   const [initialAgentName, setInitialAgentName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -56,6 +60,14 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
     setBusiness(presetBusiness ?? null); setAgent(null); setRecordDialogMode(null); setInitialAgentName(""); setError("");
     setEmailError(null); setEmailWhere(null); setFirstName(""); setLastName(""); setEmail(""); setMobile(""); setSaved(null);
   }, [open, presetBusiness]);
+  const businessKey = business?.id ?? "";
+  useEffect(() => {
+    if (!businessKey) { setDirect(null); return undefined; }
+    let live = true;
+    setDirect(null);
+    getBusiness(businessKey).then((detail) => { if (live) setDirect(Boolean(detail?.isDirect)); }).catch(() => { if (live) setDirect(false); });
+    return () => { live = false; };
+  }, [businessKey]);
 
   const checkEmail = useCallback(async (value: string): Promise<EmailAvailability> => {
     const result = await findStudentByEmail(value);
@@ -103,7 +115,7 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
 
   // STUDENT-ONLY-ADD: save the student only, then ask whether to add an application too.
   const saveStudentOnly = async () => {
-    if (!business || !agent || busy) return;
+    if (!business || !(agent || direct) || busy) return;
     const address = normalizeEmail(email);
     const problem = !firstName.trim() || !lastName.trim() ? "Enter the student's first and last name."
       : validateEmail(address);
@@ -121,11 +133,12 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
         await setBusinessStatus(business.id, "Active");
         notes.push(`${business.name} was activated.`);
       }
-      if (agent.status === "Inactive") {
+      // rule-policy: technical direct-student-add DIRECT-STUDENT-ADD (owner 2026-12-10): a direct student has no agent to activate; no configurable value.
+      if (agent && agent.status === "Inactive") {
         await activateAgent({ agentId: agent.id, businessId: business.id, name: agent.name, email: agent.email, role: agent.role });
         notes.push(`${agent.name} was activated.`);
       }
-      const student = await saveStudent({ agentId: agent.id, fullName: `${firstName.trim()} ${lastName.trim()}`, firstName: firstName.trim(), lastName: lastName.trim(), email: address, mobile });
+      const student = await saveStudent({ agentId: agent ? agent.id : null, fullName: `${firstName.trim()} ${lastName.trim()}`, firstName: firstName.trim(), lastName: lastName.trim(), email: address, mobile });
       push([`${student.name || "Student"} added.`, ...notes].join(" "));
       onAdded?.();
       setSaved({ id: student.id, name: student.name || `${firstName.trim()} ${lastName.trim()}` });
@@ -170,7 +183,7 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
     </div>
   );
 
-  const ready = Boolean(business && agent);
+  const ready = Boolean(business && (agent || direct));
   if (saved) {
     return (
       <Modal closable={!busy} open={open} onClose={() => { if (!busy) skipApplication(); }} width="max-w-lg" title="Add an application too?"
@@ -193,7 +206,7 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
         <Button icon="ri-user-add-line" disabled={busy || emailBlocked} onClick={() => void saveStudentOnly()} data-testid="add-student-save">{busy ? "Saving…" : "Add student"}</Button>
       </> : <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>}>
       <div className="space-y-5">
-        {!ready ? <p className="text-sm text-foreground-600">Choose the business and the agent who looks after the student, then enter the student's name and email.</p> : null}
+        {!ready ? <p className="text-sm text-foreground-600">Choose the business and the agent who looks after the student (a direct student needs no agent), then enter the student's name and email.</p> : null}
 
         {/* Business */}
         <div>
@@ -207,7 +220,14 @@ export default function AddStudentDialog({ open, onClose, onAdded, presetBusines
         </div>
 
         {/* Agent */}
-        {business ? (
+        {business && direct ? (
+          <div data-testid="add-student-direct">
+            <p className="mb-1.5 text-label font-medium text-foreground-800">Agent</p>
+            <p className="rounded-md border border-background-300 bg-background-100 px-3 py-2.5 text-sm text-foreground-700">Direct student: no agent. SLIT looks after the student.</p>
+          </div>
+        ) : business && direct === null ? (
+          <p className="text-sm text-foreground-500">Loading the business…</p>
+        ) : business ? (
           <div>
             <p className="mb-1.5 text-label font-medium text-foreground-800">Agent</p>
             {agent ? (

@@ -955,9 +955,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const setAnswer = (name: string, value: string) => {
     touchedRef.current.add(name);
     // A new course clears the intake: intakes belong to one course.
-    setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "", prereq_join_date: "", preferred_batch_id: "" } : {}),
-      // OSHC changed to No: the own-cover confirmation is ticked (owner 2026-11-25).
-      ...(name === "oshc_require" && value === "No" ? { oshc_self_confirm: "Yes" } : {}) }));
+    setAnswers((prev) => ({ ...prev, [name]: value, ...(name === "course" && value !== prev.course ? { intake_id: "", preferred_intake: "", intake_join_date: "", prereq_join_date: "", preferred_batch_id: "" } : {}) }));
     if (name === "course") {
       setIntakeList(null);
       Object.assign(pendingWizard.current, { courseChoice: value, intakeChoice: "", intakeLabel: "", intakeJoin: "" });
@@ -1057,8 +1055,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (!next.study_reason) fill("study_reason", "For personal interest or self-development - 09");
       if (!next.rpl) fill("rpl", "No");
       if (!next.oshc_require) fill("oshc_require", "No");
-      // Owner 2026-11-25: with OSHC arranged by the student (No), the "I understand I must arrange my own cover" box starts ticked.
-      if (next.oshc_require === "No" && next.oshc_self_confirm !== "Yes") fill("oshc_self_confirm", "Yes");
+      // rule-policy: technical oshc-student-ticks OSHC-STUDENT-TICKS (owner 2026-12-10): the "I understand I must arrange my own cover" statement is the
+      // student's own; it is never ticked for anyone (replaces the 2026-11-25 pre-tick); no configurable value.
       if (!next.hear_about) fill("hear_about", role === "student" ? "" : "Agent");
       if (!next.declaration_name) fill("declaration_name", [next.first_name, next.middle_name, next.last_name].filter(Boolean).join(" "));
       fill("declaration_date", todayIso());
@@ -1240,12 +1238,13 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       for (const [name, message] of [["study_reason", "Choose the main reason."], ["rpl", "Choose Yes or No."], ["oshc_require", "Choose an answer."], ["hear_about", "Choose how the student heard about SLIT."]] as const) {
         if (!optionsOf(name).includes(filled(name))) errors[name] = message;
       }
-      if (filled("oshc_require") === "No" && filled("oshc_self_confirm") !== "Yes") errors.oshc_self_confirm = "Confirm the student will arrange their own health cover.";
+      // OSHC-STUDENT-TICKS: only the student ticks it (required of them); staff and agents see it and keep the student's answer.
+      if (role === "student" && filled("oshc_require") === "No" && filled("oshc_self_confirm") !== "Yes") errors.oshc_self_confirm = "Tick to confirm you will arrange your own health cover.";
       for (const name of ["oshc_start_date", "oshc_expiry"]) if (filled(name) && !validDate(filled(name))) errors[name] = "Enter a valid date.";
       Object.assign(values, {
         study_reason: filled("study_reason"), rpl: filled("rpl"), oshc_require: filled("oshc_require"), hear_about: filled("hear_about"),
         oshc_start_date: filled("oshc_require") === "Yes" ? filled("oshc_start_date") : "",
-        oshc_self_confirm: filled("oshc_require") === "No" && OSHC_SELF_CONFIRM ? [OSHC_SELF_CONFIRM] : [],
+        oshc_self_confirm: filled("oshc_require") === "No" && filled("oshc_self_confirm") === "Yes" && OSHC_SELF_CONFIRM ? [OSHC_SELF_CONFIRM] : [],
         oshc_provider: filled("oshc_require") === "Already Have" ? filled("oshc_provider") : "",
         oshc_policy_number: filled("oshc_require") === "Already Have" ? filled("oshc_policy_number") : "",
         oshc_expiry: filled("oshc_require") === "Already Have" ? filled("oshc_expiry") : "",

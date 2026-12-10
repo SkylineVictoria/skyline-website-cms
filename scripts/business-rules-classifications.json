@@ -6628,5 +6628,43 @@
       "f7351fa589f0bf4e2db50d05c5a556ebead059fdbcd4ef645878309e7881b1a7",
       "fcae6498a94df71bc04001351b319a2b4213cfe38bdc91abe4b4920113b78db9"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "e2e-fixes",
+    "reason": "E2E-FIXES (owner 2026-12-10, migration 20261210060000): portal_student_save, payment_template_preview and payment_library_admin are copied from hosted with only DIRECT-STUDENT-ADD (no agent = SLIT direct-students business, Admin / RTO Manager only) and PLAN-TOTAL-EDITABLE (a different plan total needs a reason, logged and shown to the approvers; equal to the course fee = no change). No new configurable value.",
+    "fingerprints": [
+      "027dbb97fefcc32e269063db582b3c4bf07a5e6f58ef2573b6097fdafa3c5855",
+      "0bfd1a47d47965b5b079473513ccbb6af24983ab4df3dddc1e60a9f98faedb93",
+      "1307efdec59eee42809dd8e2d9b02986bcc7c3b1094dedc0cabeebf667853b32",
+      "1529bc4f229989a9549abd444e31b7315b46e2c58f2e80392865442ee0b2af28",
+      "210a3843284e601a2e13762b08876adad229b9672734141301ac08877ff83a3b",
+      "2adb6634d64a8ddb9b2491ee1ec53c49e7b9696fc1d4f0231208f7d37c66db50",
+      "3f5b269ebdcad362395de7534842dfb43ca46009a5eee55352e5288c45e0f293",
+      "425825dbeaac8ebaca303f59b485b9af1a4a2c7640a9ae233ed47581fc07176b",
+      "42a39a11feafad4f8e979065dcd5a98cee12b7e2fa50955c9263ee9a55cdc1dc",
+      "70c865e390269eabbe64b5f0de6d8679e7825d66b8efe0b1d47c68d256ce8cd4",
+      "715cde30f568197452dce5cec8057b1e8608234b7ea448c3184b30b49799433a",
+      "844287ae0fb4244e7d368d7d85181083ecc1ca712b8e2eebe51bc683282abcb7",
+      "8826fd57c62e3ccaa3b5dbe52eccda824c2a131e3e520a15249b8ec3afb2da10",
+      "8ed49b02a564211132293dfd7c171c943fc94535347be1bf08314fc53a0932d7",
+      "a35a896486d525ecb99c7f03d9d38435b51af0709489b9528e8a8b68d5d609f3",
+      "a61aa84f808e923ff5f88a3900f3af7063bbe5effdfade169b7c5b0bd5e8262c",
+      "b84dea17e99211d349b6e11c09bb4170d02202a2dc0e2a3a6962c84541f4f8b4",
+      "b8580571fb2e064b444c45b274c0b3e152b8acac0b66a278d7af52b1d6fd8973",
+      "bf7640dd8dede2f8c5be2e64c96eb6e7edfe991c83b62b6469aac44909de0910",
+      "c2c355a08783c8bff6c09e1362c9f52515f707a6ae8cf20f9471a384d8f20de8",
+      "c661fc62550592159686a548e5809f9bdbbc9ac596077bb96842dffb4517efa7",
+      "c99e59fb9a9a9913726ee8e866f23985a22fc37201e915dbc72b1e276a14a822",
+      "ce4190c12fbae884f5efc19e18c2de929a8b08ef65c8ccc0f73c0f9994c8725c",
+      "ce6a4f8756fb965658d11ff16572d9e18e1567422dd17e834494afb67b043cc4",
+      "cfcd0e7e7a506d7bec536190239e1ecb8385ee6d3a20d58c1d852c1a1458c5bd",
+      "d52d4f31f5c892071074689b8ca1c81371090ed2b99f679727358e23127fab3a",
+      "df5b535db115c7e858682905e2e160045ca070af1d417a767b660f6d5cf0301b",
+      "e1c70060185dc7b5e9d0f1f2526f61c9eb2b1f19e98db4eb2f215b7581160805",
+      "e9210c5d03ba9f0e30074cdd30a84c8c89074b0ae6872e670f028617a91b9547",
+      "ead3630b1bba38ae4220355ed3ac9cae6aa31ad8fa4edda148a8bff460bcaecd",
+      "ed9bead472306f659e7959964257f28b9f72c3410ebaff6050e78cdca24b58e0"
+    ]
   }
 ]

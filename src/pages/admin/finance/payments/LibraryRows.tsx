@@ -37,7 +37,7 @@ export function LibraryRowsSection({ preview, error, start, onStart, rows, onRow
 }
 
 const MODE: Record<string, string> = { amount: "by amount per instalment", count: "by number of instalments", custom: "custom rows" };
-const ACTION: Record<string, string> = { created: "Created", saved: "Saved", copied: "Copied" };
+const ACTION: Record<string, string> = { created: "Created", saved: "Saved", copied: "Copied", total: "Plan total changed" };
 const amounts = (rows: { amountCents: number }[] | null | undefined) => (rows?.length ? rows.map((r) => centsToDollars(r.amountCents)).join(" · ") : "—");
 
 /** The plan's change log: who saved which rows, when, and the amounts before and after (approvers see who moved what). */
@@ -47,6 +47,10 @@ export function ChangesLog({ log }: { log: LibraryLogEntry[] | undefined }) {
     <p className="text-foreground-900"><span className="font-medium">{ACTION[g.action] ?? g.action}</span> {when(g.at)}{g.by ? ` by ${g.by}` : ""}
       {g.detail?.calcMode ? <span className="text-foreground-600"> · {MODE[g.detail.calcMode] ?? g.detail.calcMode}</span> : null}
       {g.action === "copied" ? <span className="text-foreground-600"> · {g.detail?.kind === "new_version" ? "a new version" : "a copy"} of another plan</span> : null}</p>
+    {g.action === "total" ? <p className="mt-1 text-xs text-foreground-700" data-testid="library-total-change">
+      {g.detail?.beforeCents != null ? centsToDollars(g.detail.beforeCents) : "—"} → {g.detail?.afterCents != null ? centsToDollars(g.detail.afterCents) : "—"}
+      {g.detail?.courseFeeCents != null ? ` (course fee ${centsToDollars(g.detail.courseFeeCents)})` : ""}
+      {g.detail?.reason ? <> · <span className="font-medium">Reason:</span> {g.detail.reason}</> : " · back to the course fee"}</p> : null}
     {g.detail?.after ? <div className="mt-1 space-y-0.5 text-xs text-foreground-700">
       {g.detail.before ? <p><span className="font-medium">Before:</span> {amounts(g.detail.before)}</p> : null}
       <p><span className="font-medium">{g.detail.before ? "After" : "Rows"}:</span> {amounts(g.detail.after)}</p>

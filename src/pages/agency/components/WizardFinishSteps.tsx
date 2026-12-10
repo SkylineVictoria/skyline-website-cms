@@ -218,7 +218,13 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           {v("rpl") === "Yes" ? <p className="text-xs text-foreground-600">SLIT will ask for the supporting documents (prior qualifications, transcripts) after the application is submitted.</p> : null}
           {select("oshc_require", "Should SLIT arrange Overseas Student Health Cover (OSHC)?")}
           {v("oshc_require") === "Yes" ? text("oshc_start_date", "Preferred cover start date", { type: "date", required: false }) : null}
-          {v("oshc_require") === "No" ? <div>{tick("oshc_self_confirm", OSHC_SELF_CONFIRM)}<FieldError text={errors.oshc_self_confirm} /></div> : null}
+          {v("oshc_require") === "No" ? (studentRole
+            ? <div>{tick("oshc_self_confirm", OSHC_SELF_CONFIRM)}<FieldError text={errors.oshc_self_confirm} /></div>
+            // OSHC-STUDENT-TICKS: the student's own statement; staff and agents only see it.
+            : <div data-testid="oshc-student-ticks"><label className="flex items-start gap-2 text-sm text-foreground-600">
+                <input type="checkbox" checked={v("oshc_self_confirm") === "Yes"} disabled readOnly className="mt-0.5 h-4 w-4 accent-primary-500" />
+                <span className="leading-snug">{OSHC_SELF_CONFIRM}</span></label>
+                <p className="mt-1 text-xs text-foreground-500">The student ticks this themselves when they review and sign the application.</p></div>) : null}
           {v("oshc_require") === "Already Have" ? (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               {text("oshc_provider", "Provider", { required: false })}

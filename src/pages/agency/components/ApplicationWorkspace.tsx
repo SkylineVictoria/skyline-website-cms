@@ -100,7 +100,6 @@ const FORM_DEFAULTS: Record<string, string | string[]> = {
   study_reason: "For personal interest or self-development - 09",
   rpl: "No",
   oshc_require: "No",
-  oshc_self_confirm: ["I understand I must arrange and maintain my own Overseas Student Health Cover for the full duration of my student visa and provide proof when requested."],
   hear_about: "Agent",
 };
 const PREFILL_LOCK_FIELDS = ["atsi", "employment", "language_home", "disability", "usi_consent"];
@@ -1748,6 +1747,26 @@ export default function ApplicationWorkspace({
     // The visa question is answered by the choice on the Visa page; the old file field is replaced by its upload.
     if (field.name === "holds_visa") return <KeptValue key={field.name} name={field.name} value={String(mergedInitial.holds_visa ?? "")} />;
     if (field.name === "visa_copy" || field.name === "english_upload") return null;
+    // OSHC-STUDENT-TICKS (owner 2026-12-10): the own-cover statement is the student's; staff and agents see it (not tickable) and the
+    // student's answer is kept as it is.
+    if (field.name === "oshc_self_confirm" && !studentSigns && !hiddenField(field.name)) {
+      const kept = mergedInitial[field.name];
+      const ticked = new Set(Array.isArray(kept) ? kept.map(String) : String(kept ?? "") ? [String(kept)] : []);
+      return (
+        <div key={field.name} className="md:col-span-2" data-field={field.name} data-testid="oshc-student-ticks">
+          <p className={`${FORM_LABEL} mb-1`}>{field.label}</p>
+          {(field.options ?? []).map((option) => (
+            <label key={option} className="flex items-start gap-2 text-sm text-foreground-600">
+              <input type="checkbox" checked={ticked.has(option)} disabled readOnly className="mt-0.5 h-4 w-4" />
+              <span className="leading-snug">{option}</span>
+              {/* // rule-policy: technical oshc-student-ticks OSHC-STUDENT-TICKS (owner 2026-12-10): the student's own tick is kept as it is; no configurable value. */}
+              {ticked.has(option) ? <input type="checkbox" name={`${field.name}[]`} value={option} defaultChecked hidden tabIndex={-1} aria-hidden="true" /> : null}
+            </label>
+          ))}
+          <p className="mt-1 text-xs text-foreground-500">The student ticks this themselves when they review and sign the application.</p>
+        </div>
+      );
+    }
     // The Application checklist page is gone; its required answer is always ticked and kept out of sight.
     if (field.name === "checklist") {
       return (

@@ -2,6 +2,8 @@
 // override with a reason) split into instalments at a frequency, the first due on the course start, each issued N days before it is due.
 // Draft -> RTO Manager -> CEO -> active; returned plans are edited and resubmitted; an active plan changes through a new version; the CEO
 // deactivates. Student plans are copies and never change with the library.
+// PLAN-TOTAL-EDITABLE (owner 2026-12-10): "Course tuition" is the plan total, typed directly: it starts from the course's tuition fee; a
+// different total shows "Course fee · Plan total · Difference" and needs a reason (logged, shown to the approvers). LMS course fees never change.
 // PAYMENT-PLAN-ROWS (owner 2026-12-09): calculated by the amount per instalment or the number of instalments (the balance row last), or
 // Custom once its rows are edited directly (drag, amounts, dates, rows added / removed); the "Balance instalment first / last" choice is gone.
 // rule-policy: technical payment-charts-ui 2026-12-09 owner (PAYMENT-CHARTS): the library screen; every rule is checked by payment_library_admin.
@@ -55,7 +57,7 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
         {plans.map((p) => { const s = statusOf(PLAN_STATUS, p.status); return <tr key={p.id} className={rowClass} onClick={() => setOpen(p.id)} data-testid="library-row">
           <td className="px-3 py-2"><p className="font-medium text-foreground-900">{p.name}</p><p className="text-xs text-foreground-500">Version {p.version}{p.newerDraft ? " · a new version is in progress" : ""}</p></td>
           <td className="px-3">{p.courseCode ?? "—"}</td>
-          <td className="px-3 whitespace-nowrap">{centsToDollars(p.totalCents)}{p.feeOverrideCents ? <span className="block text-xs text-amber-800">override</span> : null}</td>
+          <td className="px-3 whitespace-nowrap">{centsToDollars(p.totalCents)}{p.feeOverrideCents ? <span className="block text-xs text-amber-800">differs from the course fee</span> : null}</td>
           <td className="px-3">{scheduleText(p)}</td>
           <td className="px-3"><Pill label={s.label} tone={s.tone} /></td>
           <td className="px-3">{p.studentPlans}</td>
@@ -67,13 +69,15 @@ export default function LibraryView({ roles, fixedCourseId, compact = false }: {
   </div>;
 }
 
-interface Form { name: string; courseId: string; frequency: string; customDays: string; issueDays: string; override: boolean; overrideAmount: string; overrideReason: string;
+/** total: the plan total as typed, or null while it follows the course's tuition fee. */
+interface Form { name: string; courseId: string; frequency: string; customDays: string; issueDays: string; total: string | null; totalReason: string;
   description: string; calcMode: CalcMode; basis: CalcBasis; amount: string; count: string }
-const emptyForm = (courseId = ""): Form => ({ name: "", courseId, frequency: "monthly", customDays: "", issueDays: "", override: false, overrideAmount: "", overrideReason: "",
+// rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): the plan total follows the course fee until it is typed; no configurable value.
+const emptyForm = (courseId = ""): Form => ({ name: "", courseId, frequency: "monthly", customDays: "", issueDays: "", total: null, totalReason: "",
   description: "", calcMode: "amount", basis: "amount", amount: "", count: "" });
 const formOf = (p: LibraryPlan): Form => ({ name: p.name, courseId: p.courseId ?? "", frequency: p.frequency ?? "monthly",
   customDays: p.customDays != null ? String(p.customDays) : "", issueDays: p.issueDaysBefore != null ? String(p.issueDaysBefore) : "",
-  override: p.feeOverrideCents != null, overrideAmount: centsInput(p.feeOverrideCents), overrideReason: p.feeOverrideReason ?? "", description: p.description ?? "",
+  total: p.feeOverrideCents != null ? centsInput(p.feeOverrideCents) : null, totalReason: p.feeOverrideReason ?? "", description: p.description ?? "",
   calcMode: p.calcMode ?? "amount", basis: p.calcMode === "count" ? "count" : "amount", amount: centsInput(p.amountCents),
   count: p.instalmentCount != null ? String(p.instalmentCount) : p.instalments ? String(p.instalments) : "" });
 /** A Custom plan's saved rows as editable rows (their dates come from the sample course start). */
@@ -83,7 +87,8 @@ const fromPreview = (r: PreviewRow): PlanRow => ({ ...emptyRow(r.dueDate, r.amou
   k: r.k ?? null, dueDays: r.k == null ? r.dueDays ?? null : null });
 const defOf = (f: Form, rows: PlanRow[], legacyFirst: boolean): LibraryDef => ({ name: f.name.trim(), courseId: f.courseId, frequency: f.frequency,
   customDays: f.frequency === "custom" && f.customDays ? Number(f.customDays) : null, issueDaysBefore: f.issueDays.trim() === "" ? null : Number(f.issueDays),
-  feeOverrideCents: f.override ? toCents(f.overrideAmount) : null, feeOverrideReason: f.override ? f.overrideReason.trim() : "", description: f.description.trim(),
+  // a total equal to the course fee is no change (the database stores none and asks no reason)
+  feeOverrideCents: f.total != null ? toCents(f.total) : null, feeOverrideReason: f.total != null ? f.totalReason.trim() : "", description: f.description.trim(),
   calcMode: f.calcMode,
   ...(f.calcMode === "amount" ? { amountCents: toCents(f.amount) } : f.calcMode === "count" ? { instalmentCount: f.count.trim() ? Number(f.count) : null }
     : { rows: rows.map((r) => (r.k == null && r.dueDays != null ? { amountCents: rowCents(r) ?? 0, dueDays: r.dueDays } : { amountCents: rowCents(r) ?? 0, k: r.k ?? null })) }),
@@ -154,6 +159,10 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
     } catch (e) { setError(errorText(e, "The plan could not be saved.")); } finally { setSaving(false); }
   };
   const course = courses.find((c) => c.id === form.courseId);
+  const courseFee = preview?.courseFeeCents ?? course?.tuitionCents ?? null;
+  const typedTotal = form.total != null ? toCents(form.total) : null;
+  const totalDiffers = typedTotal != null && typedTotal !== (courseFee ?? 0);
+  const difference = typedTotal != null ? typedTotal - (courseFee ?? 0) : 0;
   const adminWhy = whyNot(roles, roles.admin, "Admin");
   const ceoWhy = whyNot(roles, roles.ceo, "CEO");
   const status = plan ? statusOf(PLAN_STATUS, plan.status) : null;
@@ -169,18 +178,20 @@ export function PlanPanel({ id, roles, courses, fixedCourseId, onOpen, onClose, 
           <fieldset disabled={!editable || saving} className="grid gap-3 sm:grid-cols-2">
             <Field label="Plan name" required><TextInput value={form.name} maxLength={120} onChange={(e) => set("name", e.target.value)} data-testid="library-name" /></Field>
             <Field label="Qualification" required>{fixedCourseId || !editable ? <TextInput value={course ? courseLabel(course) : plan ? courseLabel({ code: plan.courseCode, title: plan.courseTitle }) : fixedCourseId ?? ""} disabled />
-              : <Select value={form.courseId} onChange={(e) => set("courseId", e.target.value)} data-testid="library-plan-course"><option value="">Choose the course</option>
+              : <Select value={form.courseId} onChange={(e) => setForm((f) => ({ ...f, courseId: e.target.value, total: null, totalReason: "" }))} data-testid="library-plan-course"><option value="">Choose the course</option>
                 {courses.map((c) => <option key={c.id} value={c.id}>{courseLabel(c)}</option>)}</Select>}</Field>
-            <Field label="Course tuition" hint="From the course's tuition fee lines (LMS › Courses › Fees)."><TextInput value={preview?.courseFeeCents != null ? centsToDollars(preview.courseFeeCents) : course ? centsToDollars(course.tuitionCents) : "—"} disabled /></Field>
+            {/* // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): the plan total typed directly, the database checks it; no configurable value. */}
+            <Field label="Course tuition" required hint="Starts from the course's tuition fee (LMS › Courses › Fees); a different total for this plan needs a reason. The course fees are not changed.">
+              <MoneyInput value={form.total ?? (courseFee != null ? centsInput(courseFee) : "")} onChange={(v) => set("total", v)} testId="library-total" /></Field>
             <Field label="Frequency" required><Select value={form.frequency} onChange={(e) => set("frequency", e.target.value)} data-testid="library-frequency">
               {Object.entries(FREQUENCY).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
             {form.frequency === "custom" ? <Field label="Days between instalments" required><TextInput type="number" min={1} max={366} value={form.customDays} onChange={(e) => set("customDays", e.target.value)} /></Field> : null}
             <Field label="Issue days before the due date" hint="Empty: the Business Rules value (finance.plan_issue_days_before, 15)."><TextInput type="number" min={0} max={120} value={form.issueDays} placeholder="15" onChange={(e) => set("issueDays", e.target.value)} /></Field>
-            <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={form.override} onChange={(e) => set("override", e.target.checked)} /> Use a different total than the course tuition (the approvers see it and the reason)</label>
-            {form.override ? <>
-              <Field label="Total for this plan" required><MoneyInput value={form.overrideAmount} onChange={(v) => set("overrideAmount", v)} /></Field>
-              <Field label="Reason for the different total" required><TextInput value={form.overrideReason} maxLength={1000} onChange={(e) => set("overrideReason", e.target.value)} /></Field>
-            </> : null}
+            {totalDiffers ? <div className="space-y-2 sm:col-span-2" data-testid="library-total-differs">
+              <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">Course fee {centsToDollars(courseFee ?? 0)} · Plan total {centsToDollars(typedTotal ?? 0)} · Difference {difference > 0 ? "+" : difference < 0 ? "-" : ""}{centsToDollars(Math.abs(difference))}</p>
+              {/* // rule-policy: technical plan-total-editable PLAN-TOTAL-EDITABLE (owner 2026-12-10): a different total needs a reason, checked by the database; no configurable value. */}
+              <Field label="Reason for the different total" required hint="Logged with your name and shown to the approvers."><TextInput value={form.totalReason} maxLength={1000} onChange={(e) => set("totalReason", e.target.value)} data-testid="library-total-reason" /></Field>
+            </div> : null}
             <div className="sm:col-span-2"><Field label="Description (optional)"><TextArea rows={2} value={form.description} maxLength={2000} onChange={(e) => set("description", e.target.value)} /></Field></div>
           </fieldset>
           {!editable && plan && ["draft", "returned"].includes(plan.status) ? <p className="text-xs text-foreground-500">{adminWhy ?? "Read-only."}</p> : null}

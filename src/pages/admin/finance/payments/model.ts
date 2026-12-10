@@ -25,9 +25,9 @@ export interface Preview { courseFeeCents: number | null; totalCents: number | n
   errors: string[]; warnings: string[]; calcMode?: CalcMode; regularCents?: number | null; sumCents?: number; differenceCents?: number; sumMessage?: string | null;
   rowErrors?: boolean; roundTo?: string }
 /** Who changed a library plan's rows (payment_template_log). */
-export interface LibraryLogEntry { at: string; by: string | null; action: "created" | "saved" | "copied";
+export interface LibraryLogEntry { at: string; by: string | null; action: "created" | "saved" | "copied" | "total";
   detail: { calcMode?: CalcMode; before?: { seq: number; amountCents: number; dueDays: number }[] | null; after?: { seq: number; amountCents: number; dueDays: number }[];
-    kind?: string } }
+    kind?: string; courseFeeCents?: number | null; beforeCents?: number | null; afterCents?: number | null; reason?: string | null; beforeReason?: string | null } }
 export interface LibraryPlan { id: string; lineageId: string; version: number; previousId: string | null; name: string; status: string; courseId: string | null;
   courseCode: string | null; courseTitle: string | null; feeCents: number | null; feeOverrideCents: number | null; feeOverrideReason: string | null; totalCents: number | null;
   amountCents: number | null; frequency: string | null; customDays: number | null; balancePosition: "first" | "last" | null; issueDaysBefore: number | null; description: string | null;

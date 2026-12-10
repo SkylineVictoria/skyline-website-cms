@@ -569,8 +569,9 @@ export async function findStudentByEmail(email: string): Promise<StudentEmailLoo
 
 export interface StudentInput {
   studentId?: string | null;
-  /** The agent (agents.id) who looks after the student; the business follows from it. */
-  agentId: string;
+  /** The agent (agents.id) who looks after the student; the business follows from it. null: a direct student (SLIT's own direct
+   * business, no agent; Admin / RTO Manager only, DIRECT-STUDENT-ADD). */
+  agentId: string | null;
   fullName: string;
   email: string;
   mobile: string;

@@ -640,6 +640,76 @@ test("student picker: an admin searches, selects an existing student (mobile pre
   expect(sql(`select count(*) from public.enrollment_applications where student_id = '${student}'`)).toBe("1");
 });
 
+// WIZARD-POPUPS (owner 2026-12-10): the application wizard opened in the record drawer made the drawer's popup layer inert (ALL-DRAWERS put the
+// dropdowns there), so lists could not be clicked, scrolled, searched or used with the keys. Both ways of picking are checked in the drawer.
+test("dropdowns in the application wizard opened in a record drawer: picked by mouse (click, scroll, search) and by keyboard (WIZARD-POPUPS)", async ({ page }) => {
+  test.setTimeout(180_000);
+  const admin = await createAdmin("popup-admin");
+  const agency = pickerAgency("E2E popup business");
+  const agentId = sql(`insert into public.agents(business_id, full_name, email) values ('${agency}', 'E2E Popup Agent', '${person("popup-agent").email}') returning id`).split("\n")[0];
+  const who = person("popup-student");
+  const student = pickerStudent(agency, agentId, `Popup ${who.local.slice(-6)}`, who.email, who.phone);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // The application, its four documents read, and the wizard left on the Study details screen (it opens where it was left).
+  await page.goto("/admin/applications/new");
+  await page.getByTestId("student-search").fill(`Popup ${who.local.slice(-6)}`);
+  await page.getByTestId("student-result").click();
+  await page.getByRole("radio", { name: "No" }).check();
+  await page.getByTestId("student-continue").click();
+  await expect(page.locator("#wizard-title")).toBeVisible({ timeout: 30_000 });
+  const applicationId = sql(`select id from public.enrollment_applications where student_id = '${student}' order by created_at desc limit 1`);
+  const docs: Array<[string, Record<string, string>]> = [["Passport", { first_name: "POPUP", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PP1234567", passport_expiry: "2034-01-01", nationality: "India" }],
+    ["Visa", { visa_subclass: "500", visa_grant_number: "0012345678903", visa_stay_until: "2034-01-01" }], ["English Test", { english_type: "IELTS Academic", english_score: "7.0" }],
+    ["Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" }]];
+  for (const [category, read] of docs) {
+    const path = `${applicationId}/${category.replace(/\s/g, "-").toLowerCase()}.pdf`;
+    sql(`insert into storage.objects(bucket_id, name) values ('enrollment-documents', '${path}') on conflict do nothing;
+      select public.record_passport_matched_document('enrollment-documents', '${path}', '${category}', (public.current_upload_passport('enrollment-documents', '${applicationId}'::uuid)->>'id')::uuid);
+      insert into public.enrollment_application_documents(application_id, category, storage_path, filename) values ('${applicationId}', '${category}', '${path}', '${category}.pdf');`);
+    markStudentDocumentRead(applicationId, category, read);
+  }
+  sql(`update public.enrollment_applications set data = jsonb_set(coalesce(data, '{}'::jsonb), '{wizard}', coalesce(data->'wizard', '{}'::jsonb) || '{"activeStep": "study", "docMode": "steps"}'::jsonb) where id = '${applicationId}'`);
+  // Opened from the list: the application opens in the record drawer, and its wizard over it.
+  await page.goto(`/admin/applications?drawer=/admin/applications/${applicationId}`);
+  const wizard = page.getByRole("dialog").filter({ has: page.locator("#wizard-title") });
+  await expect(wizard.locator("#wizard-study_reason")).toBeVisible({ timeout: 30_000 });
+  expect(await page.getByTestId("record-drawer-overlays").evaluate((el) => el.hasAttribute("inert"))).toBe(false);
+
+  // Mouse: open, scroll the list with the wheel, search, click an option.
+  await wizard.locator("#wizard-study_reason").click();
+  const list = page.getByRole("listbox");
+  await expect(list).toBeVisible();
+  const scroller = page.locator("[data-dropdown-portal] .sel-scroll");
+  if (await scroller.evaluate((el) => el.scrollHeight > el.clientHeight + 4)) {
+    await scroller.hover();
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  }
+  await page.locator("[data-dropdown-portal] input").fill("promotion");
+  await expect(list.getByRole("option")).toHaveCount(1);
+  await list.getByRole("option", { name: /To get a better job or promotion/ }).click();
+  await expect(list).toHaveCount(0);
+  await expect(selectOf(wizard.locator("#wizard-study_reason"))).toHaveValue("To get a better job or promotion - 05");
+
+  // Keyboard: the trigger opens with Enter, arrows move, Enter picks; the search box takes typing.
+  await wizard.locator("#wizard-study_reason").focus();
+  await page.keyboard.press("Enter");
+  await expect(list).toBeVisible();
+  await page.keyboard.type("own business");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(list).toHaveCount(0);
+  await expect(selectOf(wizard.locator("#wizard-study_reason"))).toHaveValue(/own business/);
+  await shot(page, "wizard-popups-in-drawer");
+  // OSHC-STUDENT-TICKS (owner 2026-12-10): with "No" (the default), staff see the student's own statement, not ticked and not tickable.
+  await expect(selectOf(wizard.locator("#wizard-oshc_require"))).toHaveValue("No");
+  const oshc = wizard.getByTestId("oshc-student-ticks");
+  await expect(oshc).toContainText("The student ticks this themselves");
+  await expect(oshc.getByRole("checkbox")).toBeDisabled();
+  await expect(oshc.getByRole("checkbox")).not.toBeChecked();
+});
+
 test("student picker: an agent adds a new student from the popup (search text prefilled) and the new student is selected", async ({ page }) => {
   const agency = pickerAgency("E2E picker agent business");
   const agent = await pickerAgentLogin("pick-new-agent", agency);

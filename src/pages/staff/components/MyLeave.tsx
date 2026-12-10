@@ -12,10 +12,12 @@ const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text
 const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
 const TONE: Record<string, string> = { pending: "bg-amber-50 text-amber-900", approved: "bg-secondary-50 text-secondary-900", rejected: "bg-primary-50 text-primary-900", cancelled: "bg-background-200 text-foreground-700" };
 
-/** My HR > Leave: balances, a request (days or hours), the history with cancel. */
-export default function MyLeave() {
+/** My HR > Leave: balances, a request (days or hours), the history with cancel. `startDate`: the first day filled in (opened from a
+ *  class on My schedule, SCHEDULE-REQUESTS). */
+export default function MyLeave({ startDate: firstDay = "" }: { startDate?: string } = {}) {
   const [data, setData] = useState<MyLeaveData | null>(null);
-  const [form, setForm] = useState({ leaveTypeId: "", startDate: "", endDate: "", unit: "days" as "days" | "hours", quantity: "", note: "" });
+  // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
+  const [form, setForm] = useState({ leaveTypeId: "", startDate: firstDay, endDate: "", unit: "days" as "days" | "hours", quantity: "", note: "" });
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try { setError(""); const d = await myLeave(); setData(d); setForm((f) => ({ ...f, leaveTypeId: f.leaveTypeId || d.types[0]?.id || "" })); }

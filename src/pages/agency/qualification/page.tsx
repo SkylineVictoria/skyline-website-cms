@@ -8,12 +8,13 @@ import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/
 import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 import { deferralReturnOptions, DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, qualificationTone, returnOptionLabel, type PortalQualification, type ReturnOption } from "@/lib/qualification";
 
-type MyQualification = PortalQualification & { type: string };
+export type MyQualification = PortalQualification & { type: string };
 // DEFERRAL-REQUESTS-PORTAL (owner, 2026-12-04: "not able to see where the student can request a deferral"): the student asks for a
 // deferral here; an Admin approves or rejects it; the answer (and the reason of a rejection) is shown on the course.
-type MyDeferral = { id: string; enrolmentId: string; effectiveOn: string; resumeDate: string; reason: string; status: "pending" | "approved" | "rejected";
+// rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
+export type MyDeferral = { id: string; enrolmentId: string; effectiveOn: string; resumeDate: string; reason: string; status: "pending" | "approved" | "rejected";
   requestedAt: string; decidedAt: string | null; rejectReason: string | null };
-type DeferralInfo = { reasons: { label: string; isOther: boolean }[]; requests: MyDeferral[] };
+export type DeferralInfo = { reasons: { label: string; isOther: boolean }[]; requests: MyDeferral[] };
 
 const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
@@ -150,9 +151,10 @@ function MyQualification() {
   );
 }
 
-function RequestDeferral({ q, reasons, onClose, onDone }: { q: MyQualification; reasons: DeferralInfo["reasons"]; onClose: () => void; onDone: () => void }) {
+// SCHEDULE-REQUESTS (owner 2026-12-10): also opened from Student portal › My schedule, with the class day as "Defer from".
+export function RequestDeferral({ q, reasons, onClose, onDone, initialFrom }: { q: MyQualification; reasons: DeferralInfo["reasons"]; onClose: () => void; onDone: () => void; initialFrom?: string }) {
   const [reason, setReason] = useState("");
-  const [from, setFrom] = useState(today());
+  const [from, setFrom] = useState(() => (initialFrom && initialFrom > today() ? initialFrom : today()));
   const [back, setBack] = useState("");
   // DEFERRAL-RETURN-AT-UNIT-START (owner, 2026-12-04: "Back on must be the start date of the next unit"): only days a unit of the student starts
   const [returns, setReturns] = useState<ReturnOption[] | null>(null);

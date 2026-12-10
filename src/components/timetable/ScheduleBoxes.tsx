@@ -13,6 +13,9 @@ import { useDataVersion } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import TrainerAttendanceDialog from "@/components/timetable/TrainerAttendanceDialog";
 import { attendanceRate, type AttendanceCounts } from "@/pages/admin/lms/attendanceRate";
+import RescheduleClassDialog from "@/pages/admin/lms/RescheduleClassDialog";
+import MyLeave from "@/pages/staff/components/MyLeave";
+import { RequestDeferral, type DeferralInfo, type MyQualification } from "@/pages/agency/qualification/page";
 
 type Session = { id: string; date: string; start: string; end: string; type: string; status: string; batchName: string; courseName: string; courseCode: string;
   unitCode: string | null; unitName: string | null; room: string | null; campus: string | null; trainers: string; prerequisite?: boolean;
@@ -87,6 +90,13 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
   const [plan, setPlan] = useState<PlanCourse[]>([]);
   const [error, setError] = useState("");
   const [register, setRegister] = useState<Session | null>(null);
+  // SCHEDULE-REQUESTS (owner 2026-12-10): trainer reschedules a class or applies for leave, student asks for a deferral, from here.
+  const [moving, setMoving] = useState<Session | null>(null);
+  const [leaveFrom, setLeaveFrom] = useState<string | null>(null);
+  const [deferFrom, setDeferFrom] = useState<string | null>(null);
+  const [quals, setQuals] = useState<MyQualification[]>([]);
+  const [deferral, setDeferral] = useState<DeferralInfo>({ reasons: [], requests: [] });
+  const [notice, setNotice] = useState("");
   const version = useDataVersion();
   const today = iso(new Date());
   const openId = params.get("open");
@@ -114,6 +124,11 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
       // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the student's own attendance from final registers, read from student_my_attendance.
       void supabase.rpc("student_my_attendance").then(({ data, error: e }) => { if (live && !e && data) setAtt(data as Att); });
       void supabase.rpc("student_my_learning").then(({ data, error: e }) => { if (live && !e) setPlan(((data as { courses?: PlanCourse[] } | null)?.courses) ?? []); });
+      void Promise.all([supabase.rpc("portal_my_qualifications"), supabase.rpc("portal_deferral_info")]).then(([q, d]) => {
+        if (!live) return;
+        if (!q.error) setQuals((q.data ?? []) as MyQualification[]);
+        if (!d.error && d.data) setDeferral(d.data as DeferralInfo);
+      });
     }
     return () => { live = false; };
   }, [who, today, version]);
@@ -321,6 +336,10 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
     </section> : null}
   </>;
 
+  // rule-policy: technical deferral-requests-portal 2026-12-04 owner (DEFERRAL-REQUESTS-PORTAL): a deferral can be asked for while In Progress or Tentative, one at a time; no configurable value.
+  const deferQ = quals.find((q) => ["active", "tentative"].includes(q.status)) ?? null;
+  const deferPending = deferQ ? deferral.requests.find((d) => d.enrolmentId === deferQ.id && d.status === "pending") ?? null : null;
+  const canDefer = !!deferQ && !deferPending;
   const btn = "inline-flex items-center gap-1 rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-medium text-foreground-800 hover:bg-background-100";
   const tab = (on: boolean) => `rounded-md px-3 py-1.5 text-sm font-semibold ${on ? "bg-primary-600 text-white" : "text-foreground-700 hover:bg-background-100"}`;
   const views: [View, string][] = who === "student" ? [["week", "Week"], ["month", "Month"], ["units", "My units"]] : [["week", "Week"], ["month", "Month"]];
@@ -329,8 +348,13 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
     <div className="space-y-4" data-testid={`sched-${who}`}>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{tiles}</div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1 rounded-lg border border-background-200 bg-white p-1" role="tablist" aria-label="View">
-          {views.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={tab(view === id)} onClick={() => setView(id)}>{label}</button>)}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-1 rounded-lg border border-background-200 bg-white p-1" role="tablist" aria-label="View">
+            {views.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={view === id} className={tab(view === id)} onClick={() => setView(id)}>{label}</button>)}
+          </div>
+          {who === "trainer" ? <button type="button" onClick={() => { setNotice(""); setLeaveFrom(""); }} data-testid="sched-leave" className={btn}><i className="ri-suitcase-line" aria-hidden="true" />Apply for leave</button>
+            : canDefer ? <button type="button" onClick={() => { setNotice(""); setDeferFrom(""); }} data-testid="sched-defer" className={btn}><i className="ri-pause-circle-line" aria-hidden="true" />Request a deferral</button>
+            : deferPending ? <span className={`${chip} bg-amber-100 text-amber-900`} data-testid="sched-defer-pending">Deferral requested · waiting for the college</span> : null}
         </div>
         {view !== "units" ? <div className="flex flex-wrap items-center gap-2">
           <p className="mr-1 w-full font-heading text-base font-semibold text-foreground-950 sm:w-auto">{title}</p>
@@ -340,6 +364,8 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
         </div> : null}
       </div>
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+      {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value. */}
+      {notice ? <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" data-testid="sched-notice">{notice}</p> : null}
       {/* // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule display only; no configurable value. */}
       <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0">
@@ -355,7 +381,21 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
       </div>
 
       {open ? <ClassDrawer who={who} s={open} today={today} badgeEl={badge(open)} att={att} ahead={ahead}
-        regState={regState.get(`${open.id}|${open.date}`)} onRegister={() => setRegister(open)} onOpen={openClass} onClose={() => setAddress({ open: null })} /> : null}
+        regState={regState.get(`${open.id}|${open.date}`) ?? (open.date < today && !lateKeys.has(`${open.id}|${open.date}`) ? "final" : undefined)} onRegister={() => setRegister(open)} onOpen={openClass} onClose={() => setAddress({ open: null })}
+        // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
+        onReschedule={() => { setNotice(""); setMoving(open); }} onLeave={() => { setNotice(""); setLeaveFrom(open.date); }}
+        onDefer={canDefer ? () => { setNotice(""); setDeferFrom(open.date); } : undefined} deferPending={!!deferPending} /> : null}
+      {moving ? <RescheduleClassDialog sessionId={moving.id} onClose={() => setMoving(null)} onDone={(msg) => { setMoving(null); setAddress({ open: null }); setNotice(msg); }} /> : null}
+      {leaveFrom !== null ? <Drawer title="Apply for leave" onClose={() => setLeaveFrom(null)} width="wide" testId="sched-leave-drawer">
+        <div className="p-4 sm:p-5">
+          {/* // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): leave carries a new time per class; the admin approves; no configurable value. */}
+          <p className="mb-3 text-sm text-foreground-600">Give each of your classes on the leave days a new time. The admin approves or rejects the leave; once approved your classes move and the students are told.</p>
+          <MyLeave startDate={leaveFrom} />
+        </div>
+      </Drawer> : null}
+      {deferFrom !== null && deferQ ? <RequestDeferral q={deferQ} reasons={deferral.reasons} initialFrom={deferFrom || undefined} onClose={() => setDeferFrom(null)}
+        // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
+        onDone={() => { setDeferFrom(null); setAddress({ open: null }); setNotice("Your deferral request was sent. The college approves or rejects it; you will see the answer here and on My Qualification."); }} /> : null}
       {/* // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule display only; no configurable value. */}
       {register ? <TrainerAttendanceDialog side sessionId={register.id} title={`${register.unitCode ?? ""} · ${shortDay(register.date)} ${register.start}`}
         // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule display only; no configurable value.
@@ -365,8 +405,11 @@ export default function ScheduleBoxes({ who }: { who: "trainer" | "student" }) {
 }
 
 /** One class in a drawer over the schedule: its details, and what this person can do with it. */
-function ClassDrawer({ who, s, today, badgeEl, att, ahead, regState, onRegister, onOpen, onClose }: { who: "trainer" | "student"; s: Session; today: string; badgeEl: ReactNode;
-  att: Att | null; ahead: Session[]; regState?: RegState; onRegister: () => void; onOpen: (s: Session) => void; onClose: () => void }) {
+// rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
+function ClassDrawer({ who, s, today, badgeEl, att, ahead, regState, onRegister, onOpen, onClose, onReschedule, onLeave, onDefer, deferPending }: { who: "trainer" | "student"; s: Session; today: string; badgeEl: ReactNode;
+  att: Att | null; ahead: Session[]; regState?: RegState; onRegister: () => void; onOpen: (s: Session) => void; onClose: () => void;
+  onReschedule: () => void; onLeave: () => void; onDefer?: () => void; deferPending: boolean }) {
+  const coming = !cancelled(s) && s.date >= today;
   const unit = att?.units.find((u) => u.unitCode === s.unitCode) ?? null;
   const more = ahead.filter((x) => x.unitCode && x.unitCode === s.unitCode && x.id !== s.id && !cancelled(x) && x.batchName === s.batchName).slice(0, 4);
   // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): a register opens for a class that has started, never a cancelled one; no configurable value.
@@ -396,6 +439,19 @@ function ClassDrawer({ who, s, today, badgeEl, att, ahead, regState, onRegister,
         {more.length ? <section className="rounded-xl border border-background-200 bg-white p-4">
           <h3 className="font-heading text-sm font-semibold text-foreground-950">Next classes of this unit</h3>
           <ul className="mt-2 divide-y divide-background-100">{more.map((x) => <li key={`${x.id}|${x.date}`}><button type="button" onClick={() => onOpen(x)} className="w-full py-1.5 text-left text-sm text-primary-800 hover:underline">{shortDay(x.date)} · {x.start}–{x.end}{x.room ? ` · ${x.room}` : ""}</button></li>)}</ul>
+        </section> : null}
+        {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value. */}
+        {coming ? <section className="rounded-xl border border-background-200 bg-white p-4" data-testid="sched-requests">
+          <h3 className="font-heading text-sm font-semibold text-foreground-950">{who === "trainer" ? "Can't run it, or away?" : "Can't come?"}</h3>
+          {/* // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value. */}
+          {who === "trainer" ? <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" onClick={onReschedule} data-testid="sched-reschedule" className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-calendar-event-line mr-1" aria-hidden="true" />Reschedule this class</button>
+            <button type="button" onClick={onLeave} data-testid="sched-leave-day" className="rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100"><i className="ri-suitcase-line mr-1" aria-hidden="true" />Apply for leave from this day</button>
+          </div> : onDefer ? <div className="mt-2">
+            {/* // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value. */}
+            <p className="text-sm text-foreground-600">For a longer break, ask for a deferral; the college approves or rejects it and you come back at the start of a unit.</p>
+            <button type="button" onClick={onDefer} data-testid="sched-defer-day" className="mt-2 rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100"><i className="ri-pause-circle-line mr-1" aria-hidden="true" />Request a deferral from this day</button>
+          </div> : <p className="mt-1 text-sm text-foreground-600">{deferPending ? "Your deferral request is waiting for the college." : "Contact the college about a break."}</p>}
         </section> : null}
         {who === "student" && !cancelled(s) && s.date >= today ? <button type="button" onClick={() => downloadIcs(s)} data-testid="sched-ics"
           className="inline-flex items-center gap-1 rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100">
